@@ -1264,8 +1264,8 @@ raise SystemExit(module.main())
         config = self.runtime / 'config.toml'
         original = config.read_bytes()
         observation = tomllib.loads(original.decode())
-        observation['mcp_servers']['aikido']['command'] = str(
-            original_state / 'payload/codex/scripts/aikido-mcp.sh')
+        observation['mcp_servers']['aikido']['command'] = (
+            str(original_state / 'payload/codex/scripts') + '/./aikido-mcp.sh')
         config.write_text(GEN.toml_document(observation))
         try:
             moved_toolchain = {'schema_version': 1, 'payload_sha256': 'f' * 64}

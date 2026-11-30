@@ -684,8 +684,11 @@ def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
     observed = tomllib.loads(raw.decode())
     servers = observed.get('mcp_servers', {})
     aikido = servers.get('aikido') if isinstance(servers, dict) else None
-    if isinstance(aikido, dict) and aikido.get('command') == str(state / 'payload/codex/scripts/aikido-mcp.sh'):
-        binding = read_json(state / 'payload/codex/scripts/.hook-toolchain.json')
+    command = aikido.get('command') if isinstance(aikido, dict) else None
+    script_dir = state / 'payload/codex/scripts'
+    if (isinstance(command, str) and Path(command).is_absolute()
+            and Path(command).resolve() == script_dir / 'aikido-mcp.sh'):
+        binding = read_json(script_dir / '.hook-toolchain.json')
         if binding != hook_toolchain_snapshot():
             raise ValueError('Preserved helper Aikido launcher requires its selected hook toolchain')
     notifier = observed.get('notify')
