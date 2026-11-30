@@ -123,6 +123,15 @@ def sync_installation_directory(path):
         os.close(fd)
 
 
+def seal_copy_directory(path, mode):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fchmod(fd, mode)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def read_json(path):
     return json.loads(SCOPE.read_regular(path, 2 * 1024 * 1024), object_pairs_hook=SCOPE.unique)
 
@@ -173,12 +182,13 @@ def copy_resource(source, target):
         # Preserve sealed code directories: imports must not create bytecode
         # inside the managed tree and turn the next hook into drift.
         for row in reversed(before['directories']):
-            (target / row['path']).chmod(row['mode'])
-        target.chmod(before['mode'])
+            seal_copy_directory(target / row['path'], row['mode'])
+        seal_copy_directory(target, before['mode'])
     else:
         raise ValueError('Only managed regular resources may be copied')
     if semantic(describe(source)) != semantic(before) or semantic(describe(target)) != semantic(before):
         raise ValueError('Resource changed during copy')
+    sync_installation_directory(target.parent)
 
 
 def packaged_braid(payload):
@@ -228,7 +238,7 @@ def recover_rename_permissions(state, runtime):
             or data['schema_version'] != 1 or not isinstance(data['entries'], list)
             or not 1 <= len(data['entries']) <= 2):
         raise ValueError('Invalid directory rename journal')
-    opened = []
+    opened, parents = [], []
     try:
         for entry in data['entries']:
             if (not isinstance(entry, dict) or set(entry) != {'device', 'inode', 'mode', 'paths'}
@@ -244,6 +254,8 @@ def recover_rename_permissions(state, runtime):
                 if not allowed or path.name not in COPY_DIRECTORIES:
                     raise ValueError('Directory recovery path is not managed')
                 SCOPE.physical(path.parent)
+                if path.parent not in parents:
+                    parents.append(path.parent)
                 try:
                     info = path.lstat()
                 except FileNotFoundError:
@@ -264,7 +276,11 @@ def recover_rename_permissions(state, runtime):
             opened.append((matched[0], entry['mode']))
         for fd, mode in opened:
             os.fchmod(fd, mode)
+            os.fsync(fd)
+        for parent in parents:
+            sync_installation_directory(parent)
         journal.unlink()
+        sync_installation_directory(state)
     finally:
         for fd, _ in opened:
             os.close(fd)
@@ -298,11 +314,7 @@ def renameable_directories(state, *paths):
             if entries:
                 save(journal, {'schema_version': 1, 'entries': entries})
                 saved = True
-                directory_fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(directory_fd)
-                finally:
-                    os.close(directory_fd)
+                sync_installation_directory(state)
                 for fd, mode in opened:
                     os.fchmod(fd, mode | 0o200)
         yield
@@ -312,12 +324,16 @@ def renameable_directories(state, *paths):
         for fd, mode in reversed(opened):
             try:
                 os.fchmod(fd, mode)
+                os.fsync(fd)
             except OSError as caught:
                 restored, error = False, caught
             finally:
                 os.close(fd)
         if saved and restored:
+            for parent in dict.fromkeys(path.parent for path in paths):
+                sync_installation_directory(parent)
             journal.unlink()
+            sync_installation_directory(state)
         if error is not None:
             raise error
 
@@ -362,6 +378,35 @@ def rename_absent(staged, target):
         raise OSError(number, os.strerror(number), target)
 
 
+def recover_copied_file(state, runtime, before, expected):
+    journal = state / 'copy-publication.json'
+    if not os.path.lexists(journal):
+        return
+    record = read_json(journal)
+    if (not isinstance(record, dict) or set(record) != {'name', 'staging'}
+            or type(record['name']) is not str or type(record['staging']) is not str):
+        raise ValueError('Invalid managed copy journal')
+    name = record['name']
+    staging = Path(record['staging'])
+    if (Path(name).name != name or name not in before or name not in expected
+            or expected[name]['kind'] != 'file' or type(expected[name].get('mode')) is not int
+            or before[name]['kind'] not in {'file', 'symlink'}
+            or staging.parent != state or not re.fullmatch(r'\.copy-[A-Za-z0-9_-]+', staging.name)):
+        raise ValueError('Invalid managed copy recovery path')
+    SCOPE.physical(staging)
+    current = describe(runtime / name)
+    parked = describe(staging / name)
+    awaiting_exchange = current == before[name] and same(parked, expected[name])
+    exchanged = same(current, expected[name]) and parked == before[name]
+    sync_installation_directory(staging)
+    sync_installation_directory(runtime)
+    sync_installation_directory(state)
+    if not awaiting_exchange and not exchanged:
+        raise ValueError(f'Managed copy conflict preserved in {staging}')
+    journal.unlink()
+    sync_installation_directory(state)
+
+
 def publish_copy(state, row, expected, prepared_before, repair):
     target = Path(SCOPE.context()['home']) / '.codex' / row['name']
     before = describe(target)
@@ -374,17 +419,32 @@ def publish_copy(state, row, expected, prepared_before, repair):
     copy_resource(ROOT / row['source'], staged)
     if not same(describe(staged), expected) or describe(target) != before:
         raise ValueError('Managed copy changed before publication')
+    if before['kind'] in {'file', 'symlink'} and expected['kind'] == 'file':
+        journal = state / 'copy-publication.json'
+        if os.path.lexists(journal):
+            raise ValueError('Recover the previous managed copy before continuing')
+        save(journal, {'name': row['name'], 'staging': str(staging)})
+        sync_installation_directory(state)
+        repair._exchange_paths(staged, target)
+        recover_copied_file(state, target.parent, {row['name']: before}, {row['name']: expected})
+        return
     if before['kind'] == 'absent':
         with renameable_directories(state, staged, target):
             install_absent(staged, target)
     else:
         with renameable_directories(state, staged, target):
             repair._exchange_paths(staged, target)
+    if before['kind'] != 'directory' and expected['kind'] != 'directory':
+        sync_installation_directory(staging)
+        sync_installation_directory(target.parent)
+    sync_installation_directory(state)
+    if before['kind'] != 'absent':
         if describe(staged) != before:
             raise ValueError('Concurrent replacement retained in private recovery directory')
         if before['kind'] == 'directory':
             return  # Retain the displaced tree as private recovery material.
         remove_resource(staged)
+        sync_installation_directory(staging)
     staging.rmdir()
 
 
@@ -2068,6 +2128,7 @@ def apply(state, digest):
     runtime = Path(plan['home']) / '.codex'
     with installation_lock(Path(plan['home'])) as fd:
         recover_rename_permissions(state, runtime)
+        recover_copied_file(state, runtime, plan['before'], plan['expected'])
         result = load_result(state, plan)
         if result['status'] == 'applied':
             checked = check(state, digest)
@@ -2183,6 +2244,7 @@ def apply(state, digest):
             for row in admission.expected_map(deployed=True)['codex_projection']:
                 if row.get('strategy') == 'copy-managed':
                     publish_copy(state, row, plan['expected'][row['name']], plan['before'][row['name']], repair)
+            sync_installation_directory(runtime)
             projector(state, '--repair', lock_fd=fd)
             stable_names = ('config.toml', 'hooks.json')
             observed = {name: describe(runtime / name) for name in plan['expected'] if name not in stable_names}

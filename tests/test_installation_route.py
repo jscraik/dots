@@ -3505,6 +3505,130 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         finally:
             os.close(writer)
 
+    def test_instruction_tree_sync_precedes_applied_receipt(self):
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        original_sync, original_save = installer.sync_installation_directory, installer.save
+        original_load, original_install, original_unlink = installer.module, installer.install_absent, Path.unlink
+        synced, instruction_exchange = [], []
+        fail_parent_sync = True
+        original_seal = installer.seal_copy_directory
+
+        def record_seal(path, mode):
+            original_seal(path, mode)
+            synced.append(path)
+
+        def record_publication(operation, staged, target):
+            operation(staged, target)
+            if target.name == 'instructions':
+                instruction_exchange.append((len(synced), staged.parent, target.parent))
+
+        def record_exchange(name, path):
+            loaded = original_load(name, path)
+            if name == 'installation_repair':
+                exchange = loaded._exchange_paths
+                loaded._exchange_paths = lambda staged, target: record_publication(exchange, staged, target)
+            return loaded
+
+        def record_sync(path):
+            if fail_parent_sync and instruction_exchange and path == instruction_exchange[0][1]:
+                raise OSError('synthetic staging parent sync failure')
+            original_sync(path)
+            synced.append(path)
+
+        def verify_journal_removal(path, *args, **kwargs):
+            if path == self.state / 'rename-modes.json' and instruction_exchange and path.exists():
+                journal = json.loads(path.read_bytes())
+                if any(Path(name).name == 'instructions' for row in journal['entries'] for name in row['paths']):
+                    start, staging, runtime = instruction_exchange[0]
+                    self.assertIn(staging, synced[start:])
+                    self.assertIn(runtime, synced[start:])
+            return original_unlink(path, *args, **kwargs)
+
+        def check_sync_order(path, value):
+            if path == self.state / 'result.json' and value['status'] == 'applied':
+                self.assertEqual(len(instruction_exchange), 1)
+                start, staging, runtime = instruction_exchange[0]
+                copied = staging / 'instructions'
+                self.assertLess(synced.index(copied / 'agents'), synced.index(copied))
+                self.assertIn(staging, synced[start:])
+                self.assertIn(runtime, synced[start:])
+            original_save(path, value)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=record_sync),
+              mock.patch.object(installer, 'seal_copy_directory', side_effect=record_seal),
+              mock.patch.object(Path, 'unlink', autospec=True, side_effect=verify_journal_removal),
+              mock.patch.object(installer, 'save', side_effect=check_sync_order),
+              mock.patch.object(installer, 'module', side_effect=record_exchange),
+              mock.patch.object(installer, 'install_absent',
+                                side_effect=lambda src, dst: record_publication(original_install, src, dst))):
+            sys.modules.pop('migration_scope', None)
+            with self.assertRaisesRegex(ValueError, 'staging parent sync failure'):
+                installer.apply(self.state, digest)
+            self.assertTrue((self.state / 'rename-modes.json').exists())
+            self.assertTrue((self.runtime / 'instructions/agents').is_dir())
+            fail_parent_sync = False
+            self.assertEqual(installer.apply(self.state, digest)['status'], 'applied')
+        self.assertFalse((self.state / 'rename-modes.json').exists())
+        self.success(self.operation('check', digest))
+
+    def test_disputed_regular_copy_remains_failed_on_retry(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        target.write_text('previous managed instructions\n')
+        target.chmod(0o600)
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        original_load = installer.module
+        foreign = b'concurrent local instructions\n'
+        sync = installer.sync_installation_directory
+        exchanged = False
+        synced_after_exchange = set()
+
+        def track_sync(path):
+            sync(path)
+            if exchanged:
+                synced_after_exchange.add(path)
+
+        def load_with_racing_writer(name, path):
+            loaded = original_load(name, path)
+            if name == 'installation_repair':
+                exchange = loaded._exchange_paths
+
+                def replace_before_exchange(staged, destination):
+                    if destination == target:
+                        replacement = self.home / 'config-copy-race.md'
+                        replacement.write_bytes(foreign)
+                        replacement.chmod(0o600)
+                        replacement.replace(target)
+                    nonlocal exchanged
+                    exchange(staged, destination)
+                    if destination == target:
+                        exchanged = True
+
+                loaded._exchange_paths = replace_before_exchange
+            return loaded
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'module', side_effect=load_with_racing_writer),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=track_sync),
+              self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        journal = self.state / 'copy-publication.json'
+        parked = Path(json.loads(journal.read_bytes())['staging']) / 'AGENTS.md'
+        self.assertTrue({parked.parent, self.runtime} <= synced_after_exchange)
+        self.assertEqual(parked.read_bytes(), foreign)
+        refused = self.packaged_operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Managed copy conflict preserved', refused.stdout)
+        self.assertTrue(journal.is_file())
+        self.assertEqual(parked.read_bytes(), foreign)
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+
     def test_config_exchange_stops_if_journal_cannot_be_synced(self):
         digest = self.success(self.prepare())['plan_digest']
         installer = self.import_installer(self.payload)
