@@ -843,7 +843,7 @@ def machine_desktop_review():
         if key[0] == 'plugins' and key[1] in LOCAL_DESKTOP_PLUGINS:
             value = row['after']['value']
             if type(value) is not dict or type(value.get('enabled')) is not bool:
-                raise ValueError('Desktop-owned plugin registration requires an explicit enabled boolean')
+                raise ValueError('Desktop-owned plugin registration needs an explicit enabled boolean')
         rows[key] = dict(row, before=compat.get(canonical, key))
     return {'state_dir': str(ROOT.parent), 'changes': list(rows.values())}
 

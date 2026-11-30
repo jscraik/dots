@@ -159,7 +159,7 @@ class InstallationRouteTests(unittest.TestCase):
                 installer.update_desktop_text(canonical, observed.replace('confirm = true', 'confirm = 1'))
             policy['desktop'][0]['after']['value']['enabled'] = 0
             pin.write_text(json.dumps(policy))
-            with self.assertRaisesRegex(ValueError, 'requires an explicit enabled boolean'):
+            with self.assertRaisesRegex(ValueError, 'Desktop-owned plugin registration needs an explicit enabled boolean'):
                 installer.update_desktop_text(canonical, observed)
             policy['desktop'][0]['after']['value']['enabled'] = False
             policy['desktop'][0]['path'][1] = 'codex-app-tools@openai-bundled'
@@ -1258,6 +1258,9 @@ raise SystemExit(module.main())
         live['mcp_servers']['node_repl'] = {'command': str(self.home / 'app/node'), 'enabled': False}
         live['mcp_servers']['fixture-local'] = dict(live['mcp_servers']['context7'])
         live['plugins']['unified-computer-use@openai-bundled'] = {'enabled': True}
+        live['plugins']['computer-use@openai-bundled'] = {
+            'enabled': False, 'settings': {'fixture_disabled_preference': True},
+        }
         live['notify'] = ['/fixture/SkyComputerUseClient', 'synthetic-event']
         project = self.home / 'dev/example'
         project.mkdir(parents=True)
@@ -1372,7 +1375,8 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
             self.assertEqual(actual[table], live[table])
         self.assertNotIn('state', actual.get('hooks', {}))
         self.assertNotIn('notify', actual)
-        self.assertTrue(actual['plugins']['unified-computer-use@openai-bundled']['enabled'])
+        for plugin in ('computer-use@openai-bundled', 'unified-computer-use@openai-bundled'):
+            self.assertEqual(actual['plugins'][plugin], live['plugins'][plugin])
         self.assertEqual((self.runtime / 'sessions/fixture.jsonl').read_text(), 'synthetic session')
         self.assertEqual((self.runtime / 'auth.json').read_bytes(), baseline['auth.json'][1])
 
@@ -1399,6 +1403,8 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         current = tomllib.loads((self.runtime / 'config.toml').read_text())
         self.assertEqual(current['mcp_servers'], live['mcp_servers'])
         self.assertEqual(current['projects'], live['projects'])
+        self.assertEqual(current['plugins']['computer-use@openai-bundled'],
+                         live['plugins']['computer-use@openai-bundled'])
         self.assertIn('Reviewed fixture instruction update.',
                       (self.runtime / 'instructions/compact-prompt.md').read_text())
         self.success(self.operation('check', update))

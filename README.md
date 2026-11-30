@@ -407,11 +407,11 @@ the original config. Other notifier changes block this route. Supply `reviewed_m
 `mcp_servers` and `projects` tables approved for this machine. A missing live
 projects table means an empty selection. Both tables must match the observed
 state, and the installer renders from the reviewed bindings. Pinned Desktop
-Computer Use tables must have an explicit boolean `enabled` value. The installer
-keeps their full settings, including nested settings on disabled registrations,
-outside canonical validation and verifies them on Desktop readback. Helper
-adoption stops if persisted hook consent is present
-or the runtime `hooks.json` is a symlink. Preserving existing consent requires
+Computer Use tables retain their explicit `enabled` booleans and all settings,
+including nested settings on disabled registrations. These tables and the bounded
+Desktop registration slots remain outside canonical validation and are checked
+through Desktop readback. Helper adoption stops if persisted hook consent is
+present or the runtime `hooks.json` is a symlink. Preserving existing consent requires
 a separate reviewed migration. An Aikido registration that still selects the
 helper package launcher requires the same protected hook toolchain. Sessions,
 auth, and other retained stores stay in place.
