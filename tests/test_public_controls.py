@@ -248,12 +248,14 @@ class PublicGuidanceTests(unittest.TestCase):
                 return subprocess.run([sys.executable, "-B", str(ROOT / "scripts/check-public-guidance.py"),
                                        "--runtime-home", str(runtime)], capture_output=True, text=True, timeout=30)
 
-            def write_config(pr_prompt, limit=canonical["project_doc_max_bytes"], compact_path=compact):
+            def write_config(pr_prompt, limit=canonical["project_doc_max_bytes"], compact_path=compact,
+                             inline=""):
                 desktop = canonical["desktop"]
                 (runtime / "config.toml").write_text(
                     f"developer_instructions = {json.dumps(canonical['developer_instructions'])}\n"
                     f"project_doc_max_bytes = {limit}\n"
                     f"experimental_compact_prompt_file = {json.dumps(str(compact_path))}\n"
+                    f"{inline}"
                     "[desktop]\n"
                     f"git-commit-instructions = {json.dumps(desktop['git-commit-instructions'])}\n"
                     f"git-pr-watch-instructions = {json.dumps(desktop['git-pr-watch-instructions'])}\n"
@@ -266,6 +268,13 @@ class PublicGuidanceTests(unittest.TestCase):
             result = cli()
             self.assertEqual(result.returncode, 0)
             self.assertIn("PASS: managed instruction file contents", result.stdout)
+            write_config(canonical["desktop"]["git-pr-instructions"],
+                         compact_path=Path("instructions/compact-prompt.md"))
+            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [])
+            write_config(canonical["desktop"]["git-pr-instructions"], inline='compact_prompt = "stale"\n')
+            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
+                "Installed inline compact prompt shadows the active package",
+            ])
             write_config(canonical["desktop"]["git-pr-instructions"], compact_path=home / "old/compact-prompt.md")
             result = cli()
             self.assertEqual(result.returncode, 1)

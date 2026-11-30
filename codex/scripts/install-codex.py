@@ -2533,6 +2533,22 @@ def verify_instruction_policy(generated, previous, payload):
             raise ValueError('Rendered policy changed beyond reviewed instruction settings')
 
 
+def selected_compact_prompt(value, package):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    expected = package / 'instructions/compact-prompt.md'
+    path = package / Path(value).expanduser()
+    if path == expected:
+        return path
+    if str(path).casefold() == str(expected).casefold():
+        try:
+            if path.samefile(expected):
+                return path
+        except OSError:
+            pass
+    return None
+
+
 def verify_instruction_prompts(canonical, observed, compat):
     if any(not compat.equal(compat.get(canonical, path), compat.get(observed, path))
            for path in INSTRUCTION_PROMPTS):
