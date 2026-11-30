@@ -755,9 +755,11 @@
         "Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository.",
         "Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository. Qualify separately authorised operation-bound lifecycle receipts with exact transitions, five-minute expiry, remote replacement ancestry, original PR/head coverage and post-state readback; these receipts prove no CI, review or merge clearance.",
         "Report a supersession close on a head outside the receipt using the mutation response or readback.",
-        "Use the provider workflow run ID to group reruns and keep checks without a workflow run separate."
+        "Use the provider workflow run ID to group reruns and keep checks without a workflow run separate.",
+        "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
+        "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "beb6e01a28502c823141a4027eb0fa9ae01837c9894d6b48a80a60ec47aad928"
+      "candidate_sha256": "ba2a50beda9aed6d65ff45f798f5627a14ccc84075ccbc1e373c2bfef62ecbb0"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
@@ -868,9 +870,11 @@
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
         "Exercise supersession close races and verify the blocked CLI result.",
         "Isolate the fsmonitor test from inherited Git repository overrides and verify the monitor can run.",
-        "Cover shared, distinct and absent workflow run identities in the readiness gate."
+        "Cover shared, distinct and absent workflow run identities in the readiness gate.",
+        "Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance.",
+        "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence."
       ],
-      "candidate_sha256": "25c7b1da24430b18d1c6a5e4a6b6a6ec848165ca24d83481e7797b138246c927"
+      "candidate_sha256": "70c63ccfe8dad605379b13acca7a3f44936d700f929cc60542cb384682e2480a"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",
