@@ -3141,11 +3141,14 @@ def _reconciled_tessl_advisory(
         return set(), set()
     reply = replies[0]
     prior_time = _codex_event_time(prior.get("submitted_at"))
+    original_time = _codex_event_time(original.get("created_at"))
     approval_time = _codex_event_time(approval.get("submitted_at"))
     reply_time = _codex_event_time(reply.get("created_at"))
     if (reply.get("node_id") not in latest_resolved_nodes or _review_sha(reply) != head_sha
             or reply.get("original_commit_id") != _review_sha(prior)
-            or not (prior_time and approval_time and reply_time and prior_time < approval_time <= reply_time)
+            or not (prior_time and original_time and approval_time and reply_time
+                    and prior_time <= original_time < approval_time <= reply_time)
+            or original.get("created_at") != original.get("updated_at")
             or reply.get("created_at") != reply.get("updated_at")):
         return set(), set()
     reply_review_id = reply.get("pull_request_review_id")

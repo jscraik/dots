@@ -5654,6 +5654,7 @@ class TesslReviewTests(unittest.TestCase):
         review_comments = {'user': reviewer, 'commit_id': head, 'original_commit_id': old}
         original = review_comments | {
             'id': 4, 'pull_request_review_id': 1, 'path': 'script.sh', 'original_line': 3,
+            'created_at': first, 'updated_at': first,
             'body': f'**Minor · Advisory in Standard mode · {title}**\n\n'
                     'Remove registration on cleanup.\n\n<sub>Correctness</sub>\n\n'
                     '<!-- tessl-code-review:lenses:v1 refs=review-correctness -->\n'
@@ -5686,6 +5687,11 @@ class TesslReviewTests(unittest.TestCase):
              comments, threads),
             ('another historical comment', reviews, [*comments, original | {'id': 6}], threads),
             ('mismatched anchor', reviews, [original | {'original_line': 40}, reply], threads),
+            ('edited original concern', reviews, [original | {
+                'updated_at': '2026-11-22T18:00:00Z',
+                'body': original['body'].replace('Remove registration on cleanup.', 'A different regression remains.'),
+            }, reply], threads),
+            ('malformed original timestamp', reviews, [original | {'created_at': 'invalid'}, reply], threads),
             ('forged reply', reviews, [original, reply | {'user': reviewer | {'id': 1}}], threads),
             ('unrelated reply', reviews, [original, reply | {'in_reply_to_id': 50}], threads),
             ('stale reply', reviews, [original, reply | {'commit_id': old}], threads),
