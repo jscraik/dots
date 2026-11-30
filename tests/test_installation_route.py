@@ -1350,9 +1350,39 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         self.success(self.operation('rollback', update))
         self.state, self.payload = adopted_state, adopted_payload
         self.success(self.packaged_operation('rollback', digest))
+        original_receipt = (adopted_state / 'result.json').read_bytes()
         self.success(self.packaged_operation('rollback', digest))
+        self.assertEqual((adopted_state / 'result.json').read_bytes(), original_receipt)
         self.assert_restored_snapshot(baseline)
         self.assertEqual((self.runtime / 'sessions/fixture.jsonl').read_text(), 'synthetic session')
+
+        prior = {'state_dir': str(adopted_state), 'plan_sha256': digest,
+                 'result_sha256': sha(adopted_state / 'result.json')}
+        self.state = self.home / 'installation/retry'
+        self.payload = self.state / 'payload'
+        args = ('prepare', '--home', self.home, '--state-dir', self.state,
+                '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+                '--mode', 'rehearsal', '--helper-adoption', pins, '--source-revision', revision)
+        pins.write_text(json.dumps(proof | {'rollback': prior | {'result_sha256': '0' * 64}}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Rollback result digest mismatch', refused.stdout)
+        self.assertFalse(self.state.exists())
+        config = self.runtime / 'config.toml'
+        after_rollback = tomllib.loads(config.read_text())
+        added_project = str(self.home / 'dev/new-trust')
+        after_rollback['projects'][added_project] = {'trust_level': 'trusted'}
+        config.write_text(GEN.toml_document(after_rollback))
+        retry_proof = proof | {'rollback': prior, 'config_sha256': sha(config)}
+        pins.write_text(json.dumps(retry_proof))
+        retry_baseline = self.snapshot()
+        retry = self.success(self.run_cli(*args))['plan_digest']
+        self.assert_restored_snapshot(retry_baseline)
+        self.success(self.operation('apply', retry))
+        self.success(self.operation('check', retry))
+        self.assertEqual(tomllib.loads(config.read_text())['projects'], after_rollback['projects'])
+        self.success(self.operation('rollback', retry))
+        self.assert_restored_snapshot(retry_baseline)
 
     def test_cutover_repeat_and_exact_managed_rollback(self):
         config = self.runtime / 'config.toml'

@@ -534,9 +534,66 @@ def helper_record_matches(path, expected, devices):
     return identity == old_identity and description == old
 
 
+def verify_helper_rollback(home, mode, pins, reference, helper_targets):
+    """Authenticate the specific restoration of the same helper baseline."""
+    proof = pins['rollback']
+    if (type(proof) is not dict or set(proof) != {'state_dir', 'plan_sha256', 'result_sha256'}
+            or not all(type(proof[key]) is str and re.fullmatch('[0-9a-f]{64}', proof[key])
+                       for key in ('plan_sha256', 'result_sha256'))):
+        raise ValueError('Helper retry requires exact rollback plan and result pins')
+    state = SCOPE.physical(Path(proof['state_dir']))
+    marker = sealed_state(state, home)
+    if marker['mode'] != mode:
+        raise ValueError('Helper retry rollback is for a different installation mode')
+    payload = state / 'payload'
+    previous = read_json(payload / HELPER_ADOPTION)
+    if any(previous[key] != pins[key] for key in
+           ('plan_sha256', 'result_sha256', 'devices', 'retire_legacy_notifier')):
+        raise ValueError('Rollback did not restore the selected helper baseline')
+    plan = load_plan(state, proof['plan_sha256'], verified_context=marker, package_root=payload)
+    if (set(plan['before']) != set(helper_targets)
+            or SCOPE.read_regular(state / 'backups/.dots-package.json') != reference
+            or plan['before']['.dots-package.json']['sha256'] != hashlib.sha256(reference).hexdigest()
+            or plan['before']['config.toml']['sha256'] != previous['config_sha256']):
+        raise ValueError('Rollback baseline does not match the helper reference and configuration')
+    for name, record in helper_targets.items():
+        if name != 'config.toml' and semantic(plan['before'][name]) != semantic(record['description']):
+            raise ValueError('Rollback baseline differs from the original helper target: ' + name)
+    result = load_result(state, plan, expected_digest=proof['result_sha256'])
+    if result['status'] != 'rolled_back':
+        raise ValueError('Helper retry needs a completed rollback')
+    runtime = home / '.codex'
+    for name, restored in result['after'].items():
+        if Path(name).name != name or name in {'.', '..'}:
+            raise ValueError('Invalid target in the pinned rollback receipt')
+        current = describe(runtime / name)
+        if current == restored:
+            continue
+        if (name != 'config.toml' or current['kind'] != 'file'
+                or current['mode'] != restored['mode'] or current['device'] != restored['device']):
+            raise ValueError('Live target differs from the pinned rollback receipt: ' + name)
+        verify_managed_backup(state, name, plan['before'][name])
+        old = tomllib.loads(SCOPE.read_regular(state / 'backups/config.toml').decode())
+        raw = SCOPE.read_regular(runtime / name)
+        if hashlib.sha256(raw).hexdigest() != pins['config_sha256']:
+            raise ValueError('Pinned live configuration changed')
+        live = tomllib.loads(raw.decode())
+        old_projects = old.pop('projects', {})
+        live_projects = live.pop('projects', {})
+        compat = module('retry_project_trust', ROOT / 'codex/scripts/desktop_compatibility.py')
+        if (not compat.equal(old, live) or type(old_projects) is not dict or type(live_projects) is not dict
+                or any(not compat.equal(value, live_projects.get(key)) for key, value in old_projects.items())):
+            raise ValueError('Only new project trust records may follow helper rollback')
+        for key in live_projects.keys() - old_projects.keys():
+            path = Path(key)
+            if (not path.is_absolute() or '..' in path.parts or path.as_posix() != key
+                    or live_projects[key] not in ({'trust_level': 'trusted'}, {'trust_level': 'untrusted'})):
+                raise ValueError('Invalid project trust record added after helper rollback')
+
+
 def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
     keys = {'plan_sha256', 'result_sha256', 'config_sha256', 'bindings_sha256'}
-    if (type(pins) is not dict or set(pins) != keys | {'devices', 'retire_legacy_notifier'}
+    if (type(pins) is not dict or set(pins) - {'rollback'} != keys | {'devices', 'retire_legacy_notifier'}
             or any(type(pins[key]) is not str or not re.fullmatch('[0-9a-f]{64}', pins[key])
                    for key in keys)):
         raise ValueError('Helper adoption requires four exact SHA-256 pins')
@@ -583,16 +640,21 @@ def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
     targets = plan['other_targets']
     if set(targets) != set(marker['before']) - {'scripts', '.dots-package.json'}:
         raise ValueError('Helper managed inventory differs from its sealed package')
+    check_helper_inodes = backed_up_reference is None and 'rollback' not in pins
+    if backed_up_reference is None and 'rollback' in pins:
+        helper_targets = targets | {'scripts': plan['pairs']['scripts']['new'],
+                                    '.dots-package.json': plan['pairs']['reference']['new']}
+        verify_helper_rollback(home, mode, pins, reference, helper_targets)
     for name, leaf in (('scripts', 'scripts'), ('reference', '.dots-package.json')):
         pair = plan['pairs'][name]
         if (set(pair) != {'new', 'old'}
-                or (backed_up_reference is None and not helper_record_matches(runtime / leaf, pair['new'], devices))
+                or (check_helper_inodes and not helper_record_matches(runtime / leaf, pair['new'], devices))
                 or not helper_record_matches(state / '.copy-helper' / name, pair['old'], devices)):
             raise ValueError('Helper publication or parked original changed: ' + name)
     for name, record in targets.items():
         if Path(name).name != name or name in {'.', '..'}:
             raise ValueError('Invalid helper managed target')
-        if (backed_up_reference is None and name != 'config.toml'
+        if (check_helper_inodes and name != 'config.toml'
                 and not helper_record_matches(runtime / name, record, devices)):
             raise ValueError('Helper managed target changed: ' + name)
     if marker['retained'] != plan['retained']:
@@ -1726,8 +1788,11 @@ def validate_recovery_metadata(result, state, plan):
             raise ValueError('Invalid retained generation path')
 
 
-def load_result(state, plan):
-    result = read_json(state / 'result.json')
+def load_result(state, plan, *, expected_digest=None):
+    raw = SCOPE.read_regular(state / 'result.json')
+    if expected_digest is not None and hashlib.sha256(raw).hexdigest() != expected_digest:
+        raise ValueError('Rollback result digest mismatch')
+    result = json.loads(raw, object_pairs_hook=SCOPE.unique)
     fields = {'status', 'after'}
     optional = {'retained_generation_path', 'rollback_retained_generation_path'}
     if (not isinstance(result, dict) or not fields <= set(result) or set(result) - fields - optional
@@ -2025,6 +2090,8 @@ def restore_selected(state, digest, review_digest=None):
         for name, before in plan['before'].items():
             if semantic(current[name]) != semantic(before) and not (review and name == 'config.toml'):
                 verify_managed_backup(state, name, before)
+        if result['status'] == 'rolled_back' and (ROOT / HELPER_ADOPTION).exists():
+            return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}
         observed = current  # Bind exchanges to this verified generation, including prior rollback copies.
         save(result_path, {'status': 'restoring', 'after': observed, **recovery_metadata})
         repair = module('restoration_exchange', ROOT / 'codex/scripts/repair-runtime-config-drift.py')

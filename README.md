@@ -414,8 +414,13 @@ stores stay in place.
 Review the sealed plan digest before `apply`, run `check` after apply, and use
 that same digest for `rollback`. Rollback restores the pre-cutover files and
 reference by content and mode. It does not repair historical helper inode
-receipts. Verify the loaded Codex configuration and the configured MCP
-inventory separately on the target machine.
+receipts. To prepare a retry after rollback, add a `rollback` object to the
+private pins with the previous `state_dir`, `plan_sha256` and `result_sha256`.
+The old plan must match the original helper inventory. The current files must
+match the completed rollback records, with only explicitly pinned additions to
+project trust allowed in the live config. Managed directory records attest
+their file inventories and modes. Verify the loaded Codex configuration and
+the configured MCP inventory separately on the target machine.
 
 After a full installation is verified, `prepare-instruction-update` is the
 entrypoint for a reviewed instruction-only update. Pass the ordinary prepare
