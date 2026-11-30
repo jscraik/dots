@@ -29,6 +29,11 @@ class WorkerReadinessTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.parent = Path(temporary.name).resolve()
+        git_environment = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+        git_environment.update(HOME=str(self.parent), GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
+        isolated = mock.patch.dict(os.environ, git_environment, clear=True)
+        isolated.start()
+        self.addCleanup(isolated.stop)
         self.checkout = self.parent / 'checkout'
         self.checkout.mkdir()
         self.receipt = self.checkout / self.scope.RECEIPT
@@ -68,7 +73,7 @@ class WorkerReadinessTests(unittest.TestCase):
                 '--expected-base', 'main', '--expected-head', 'worker/fix']
         with (
             mock.patch.object(sys, 'argv', args),
-            mock.patch.dict(os.environ, clear=True),
+            mock.patch.dict(os.environ, {'HOME': str(self.parent)}, clear=True),
             mock.patch.object(os, 'execve') as execve,
         ):
             launcher.main()
