@@ -572,8 +572,10 @@ def verify_helper_rollback(home, mode, pins, reference, helper_targets):
         if (name != 'config.toml' or current['kind'] != 'file'
                 or current['mode'] != restored['mode'] or current['device'] != restored['device']):
             raise ValueError('Live target differs from the pinned rollback receipt: ' + name)
-        verify_managed_backup(state, name, plan['before'][name])
-        old = tomllib.loads(SCOPE.read_regular(state / 'backups/config.toml').decode())
+        baseline = SCOPE.read_regular(state / 'backups/config.toml')
+        if hashlib.sha256(baseline).hexdigest() != plan['before'][name]['sha256']:
+            raise ValueError('Pinned rollback configuration backup changed')
+        old = tomllib.loads(baseline.decode())
         raw = SCOPE.read_regular(runtime / name)
         if hashlib.sha256(raw).hexdigest() != pins['config_sha256']:
             raise ValueError('Pinned live configuration changed')
@@ -584,7 +586,10 @@ def verify_helper_rollback(home, mode, pins, reference, helper_targets):
         if (not compat.equal(old, live) or type(old_projects) is not dict or type(live_projects) is not dict
                 or any(not compat.equal(value, live_projects.get(key)) for key, value in old_projects.items())):
             raise ValueError('Only new project trust records may follow helper rollback')
-        for key in live_projects.keys() - old_projects.keys():
+        new_projects = live_projects.keys() - old_projects.keys()
+        if not new_projects:
+            raise ValueError('Config identity changed without new project trust records')
+        for key in new_projects:
             path = Path(key)
             if (not path.is_absolute() or '..' in path.parts or path.as_posix() != key
                     or live_projects[key] not in ({'trust_level': 'trusted'}, {'trust_level': 'untrusted'})):

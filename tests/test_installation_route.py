@@ -1369,6 +1369,14 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertIn('Rollback result digest mismatch', refused.stdout)
         self.assertFalse(self.state.exists())
         config = self.runtime / 'config.toml'
+        replacement = self.home / 'config-replacement.toml'
+        shutil.copy2(config, replacement)
+        replacement.replace(config)
+        pins.write_text(json.dumps(proof | {'rollback': prior}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Config identity changed without new project trust records', refused.stdout)
+        self.assertFalse(self.state.exists())
         after_rollback = tomllib.loads(config.read_text())
         added_project = str(self.home / 'dev/new-trust')
         after_rollback['projects'][added_project] = {'trust_level': 'trusted'}
