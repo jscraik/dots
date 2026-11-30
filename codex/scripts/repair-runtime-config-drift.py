@@ -1295,12 +1295,13 @@ class RepairPublicationError(OSError):
 
 
 def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None,
-                  expected_identity: tuple[int, int] | None=None,
+                  expected_identity: tuple[int, int, int, int] | None=None,
                   unchanged: tuple[tuple[Path, bytes], ...]=(),
                   before_exchange: Callable[[Path], None] | None=None) -> Path | None:
     def require_expected(path):
         generation, content = _repair_file_snapshot(path)
-        if content != expected or expected_identity is not None and generation[:2] != expected_identity:
+        identity = (*generation[:2], stat.S_IMODE(generation[2]), generation[4])
+        if content != expected or expected_identity is not None and identity != expected_identity:
             raise OSError('runtime config changed during reconciliation; retry from fresh state')
 
     if config_path.is_symlink():

@@ -599,15 +599,13 @@ def verify_helper_rollback(home, mode, pins, reference, helper_targets, config):
     return native_only
 
 
-def verify_preserved_aikido(config, home, toolchain, *, helper_state=None):
+def verify_preserved_aikido(config, home, toolchain):
     servers = config.get('mcp_servers', {})
     aikido = servers.get('aikido') if isinstance(servers, dict) else None
     command = aikido.get('command') if isinstance(aikido, dict) else None
     if not isinstance(command, str) or not Path(command).is_absolute():
         return
     path = Path(command).resolve()
-    if helper_state is not None and path != helper_state / 'payload/codex/scripts/aikido-mcp.sh':
-        return
     if not path.is_relative_to(home) or path.parts[-4:] != ('payload', 'codex', 'scripts', 'aikido-mcp.sh'):
         return
     if read_json(path.with_name('.hook-toolchain.json')) != toolchain:
@@ -702,7 +700,7 @@ def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
     if os.path.lexists(runtime / 'AGENTS.override.md'):
         raise ValueError('Global instruction override needs review before adoption')
     observed = tomllib.loads(raw.decode())
-    verify_preserved_aikido(observed, home, hook_toolchain_snapshot(), helper_state=state)
+    verify_preserved_aikido(observed, home, hook_toolchain_snapshot())
     notifier = observed.get('notify')
     retired = (type(notifier) is list and len(notifier) == 2
                and all(type(part) is str for part in notifier)
@@ -2131,20 +2129,34 @@ def apply(state, digest):
             validation_text, _ = normalized_desktop_update(merged, canonical.decode())
             repair._validate_runtime_snapshot(validation_text)
             verify_hook_toolchain(plan)
+            resuming_exchange = original == merged.encode() and retained_generation is not None
+
+            def verify_retained():
+                before = plan['before']['config.toml']
+                actual = describe(retained_generation)
+                generation, content = repair._repair_file_snapshot(retained_generation)
+                device, inode, mode, size, mtime, _ = generation
+                pinned = {'kind': 'file', 'device': device, 'inode': inode, 'mode': stat.S_IMODE(mode),
+                          'size': size, 'mtime_ns': mtime, 'sha256': hashlib.sha256(content).hexdigest()}
+                if actual != before or pinned != before:
+                    raise ValueError('Retained runtime configuration differs from the prepared generation')
+
             if original != merged.encode():
                 def record_exchange_slot(path):
                     save(state / 'result.json', dict(applying_result,
                         retained_generation_path=str(path)))
 
                 try:
-                    expected_identity = ((config_before['device'], config_before['inode'])
-                                         if original is not None else None)
+                    expected_identity = (tuple(config_before[key] for key in
+                        ('device', 'inode', 'mode', 'mtime_ns')) if original is not None else None)
                     retained_generation = repair._write_repair(target, merged, expected=original,
                         expected_identity=expected_identity, unchanged=((ROOT / 'codex/config.toml', canonical),),
                         before_exchange=record_exchange_slot)
                 except repair.RepairPublicationError as exc:
                     retained_generation = exc.recovery_path
                     raise
+            elif resuming_exchange:
+                verify_retained()
             for row in admission.expected_map(deployed=True)['codex_projection']:
                 if row.get('strategy') == 'copy-managed':
                     publish_copy(state, row, plan['expected'][row['name']], plan['before'][row['name']], repair)
@@ -2152,6 +2164,8 @@ def apply(state, digest):
             observed = {name: describe(runtime / name) for name in plan['expected']}
             if any(not same(observed[name], expected) for name, expected in plan['expected'].items()):
                 raise ValueError('Managed readback failed')
+            if resuming_exchange:
+                verify_retained()
             applied_result = {'status': 'applied', 'after': observed}
             if retained_generation is not None:
                 applied_result['retained_generation_path'] = str(retained_generation)
@@ -2697,7 +2711,7 @@ def verify_instruction_prompts(canonical, observed, compat):
 def prepare_instruction_update(args):
     home = SCOPE.target_home(args.home, args.mode)
     source_candidate(ROOT, args.source_revision)
-    with installation_lock(home):
+    with installation_lock(home, existing_only=True):
         old, state = instruction_predecessor(home, args.source_revision)
         if not instruction_delta(ROOT, old, args.source_revision):
             verified = verify_previous(home, previous_desktop_descriptor(home, args.previous_desktop_review_sha256))

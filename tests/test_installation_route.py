@@ -104,7 +104,8 @@ class DesktopProposalPublicationTests(unittest.TestCase):
 
         with self.assertRaises(repair.RepairPublicationError) as caught:
             repair._write_repair(target, 'model = "new"\n', expected=target.read_bytes(),
-                expected_identity=(before.st_dev, before.st_ino), before_exchange=replace_before_exchange)
+                expected_identity=(before.st_dev, before.st_ino, before.st_mode & 0o7777, before.st_mtime_ns),
+                before_exchange=replace_before_exchange)
         displaced = caught.exception.recovery_path
         self.assertEqual(displaced.lstat().st_ino, foreign.st_ino)
         self.assertEqual(displaced.read_bytes(), b'model = "old"\n')
@@ -1358,6 +1359,13 @@ raise SystemExit(module.main())
             with (mock.patch.object(installer, 'hook_toolchain_snapshot', return_value=moved_toolchain),
                   self.assertRaisesRegex(ValueError, 'Preserved helper Aikido launcher requires')):
                 installer.checked_helper_overlay(self.home, 'rehearsal', proof | {'config_sha256': sha(config)})
+            other_scripts = self.home / 'installation/retained-other/payload/codex/scripts'
+            other_scripts.mkdir(parents=True)
+            (other_scripts / '.hook-toolchain.json').write_text(json.dumps(moved_toolchain))
+            observation['mcp_servers']['aikido']['command'] = str(other_scripts / 'aikido-mcp.sh')
+            config.write_text(GEN.toml_document(observation))
+            with self.assertRaisesRegex(ValueError, 'Preserved helper Aikido launcher requires'):
+                installer.checked_helper_overlay(self.home, 'rehearsal', proof | {'config_sha256': sha(config)})
         finally:
             config.write_bytes(original)
         pins.write_text(json.dumps(proof | {'config_sha256': '0' * 64}))
@@ -1446,6 +1454,15 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
             refused = self.run_cli(*unchanged)
             self.assertNotEqual(refused.returncode, 0)
         self.assertEqual(self.success(self.run_cli(*unchanged))['status'], 'unchanged')
+        lock = self.home / '.local/state/dots/installation.lock'
+        parked_lock = lock.with_name('installation.lock.parked')
+        lock.rename(parked_lock)
+        try:
+            refused = self.run_cli(*unchanged)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertFalse(lock.exists())
+        finally:
+            parked_lock.rename(lock)
         self.assertFalse(self.state.exists())
         compact = self.source_root / 'codex/instructions/compact-prompt.md'
         with compact.open('a') as stream:
@@ -3382,7 +3399,7 @@ except ValueError:
         self.assertFalse(marker.exists())
         self.assert_restored_snapshot(self.before)
 
-    def check_failed_apply_generation_retry(self, internal_failure):
+    def check_failed_apply_generation_retry(self, internal_failure, *, changed_retained=False):
         original = (self.runtime / 'config.toml').read_bytes()
         digest = self.success(self.prepare())['plan_digest']
         installer = self.import_installer(self.payload)
@@ -3411,6 +3428,29 @@ except ValueError:
         self.assertEqual(failed['status'], 'failed')
         retained = Path(failed['retained_generation_path'])
         self.assertEqual(retained.read_bytes(), original)
+        if changed_retained:
+            mode = retained.lstat().st_mode & 0o7777
+            retained.chmod(0o400)
+            refused = self.packaged_operation('apply', digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('Retained runtime configuration differs', refused.stdout)
+            self.assertEqual(json.loads((self.state / 'result.json').read_text()), failed)
+            retained.chmod(mode)
+            project = installer.projector
+
+            def change_during_project(*args, **kwargs):
+                project(*args, **kwargs)
+                retained.chmod(0o400)
+
+            with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+                  mock.patch.dict(sys.modules),
+                  mock.patch.object(installer, 'projector', side_effect=change_during_project),
+                  self.assertRaisesRegex(ValueError, 'Retained runtime configuration differs')):
+                sys.modules.pop('migration_scope', None)
+                installer.apply(self.state, digest)
+            self.assertEqual(json.loads((self.state / 'result.json').read_text()), failed)
+            self.assertEqual(retained.read_bytes(), original)
+            return
         retried = self.success(self.operation('apply', digest))
         self.assertEqual(retried['retained_generation_path'], str(retained))
         self.assertEqual(self.success(self.operation('check', digest))['retained_generation_path'], str(retained))
@@ -3464,6 +3504,9 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             self.assertNotIn(b'# late held native writer', config.read_bytes())
         finally:
             os.close(writer)
+
+    def test_retry_rejects_changed_retained_configuration(self):
+        self.check_failed_apply_generation_retry(internal_failure=True, changed_retained=True)
 
     def test_interruption_before_exchange_keeps_recoverable_slot(self):
         self.check_interrupted_apply_generation(after_exchange=False)
