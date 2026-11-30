@@ -236,11 +236,6 @@ def store_braid(payload, home, source):
     return home / '.codex/hooks' / destination.relative_to(payload / 'codex/hooks')
 
 
-def remove_resource(path):
-    # Displaced directory trees always remain in private recovery storage.
-    path.unlink()
-
-
 def recover_rename_permissions(state, runtime):
     """Recover only inode-bound temporary modes from an interrupted rename."""
     journal = state / 'rename-modes.json'
@@ -908,7 +903,7 @@ def relocate_package_bindings(bindings, home, payload):
 
 
 def selected_machine_policy(generated, template, observed, previous, approved,
-                            project_review=None, native_only=()):
+                            project_review=None, native_only=(), *, desktop_review=None):
     compat = module('local_installation_policy', ROOT / 'codex/scripts/desktop_compatibility.py')
     upstream = {key: hashlib.sha256(json.dumps(template[key], sort_keys=True).encode()).hexdigest()
                 for key in LOCAL_POLICY_TABLES}
@@ -926,9 +921,16 @@ def selected_machine_policy(generated, template, observed, previous, approved,
         if policy['upstream'] != upstream:
             raise ValueError('Reviewed source changed controls for preserved MCP or project trust policy')
         expected = {name: copy.deepcopy(old.get(name, {})) for name in LOCAL_POLICY_TABLES}
-        for row in policy['desktop']:
+        desktop = {tuple(row['path']): row for row in policy['desktop']}
+        for row in desktop.values():
             if row['path'] == ['mcp_servers', 'node_repl']:
                 expected['mcp_servers']['node_repl'] = row['after']['value']
+        if desktop_review:
+            for row in desktop_review['changes']:
+                path = tuple(row['path'])
+                if len(path) == 2 and path[0] == 'plugins' and path[1] in LOCAL_DESKTOP_PLUGINS:
+                    desktop[path] = {'path': row['path'], 'after': row['after']}
+            policy['desktop'] = list(desktop.values())
     policy.pop('project_review', None)
     if native_only:
         policy['native_only_projects'] = sorted(native_only)
@@ -965,7 +967,7 @@ def machine_desktop_review():
         if set(row) != {'path', 'after'} or key not in LOCAL_DESKTOP_PATHS or key in rows:
             raise ValueError('Unexpected preserved Desktop setting')
         compat.validate_desktop_change(key, row['after'])
-        if key[0] == 'plugins' and key[1] in LOCAL_DESKTOP_PLUGINS:
+        if key[0] == 'plugins' and key[1] in LOCAL_DESKTOP_PLUGINS and row['after']['present']:
             value = row['after']['value']
             if type(value) is not dict or type(value.get('enabled')) is not bool:
                 raise ValueError('Desktop-owned plugin registration needs an explicit enabled boolean')
@@ -1745,6 +1747,15 @@ def previous_desktop_descriptor(home, review_sha):
             'review_sha256': review_sha}
 
 
+def native_project_overlap(boundary, root):
+    if boundary.is_relative_to(root) or root.is_relative_to(boundary):
+        return True
+    for ancestor, child in ((root, boundary), (boundary, root)):
+        if ancestor.exists() and any(path.exists() and path.samefile(ancestor) for path in (child, *child.parents)):
+            return True
+    return False
+
+
 def assemble(args, *, policy_update=False):
     toolchain = hook_toolchain_snapshot()
     home = SCOPE.target_home(args.home, args.mode)
@@ -1813,11 +1824,24 @@ def assemble(args, *, policy_update=False):
         excluded.update(local_policy[0].get('native_only_projects', []))
     if project_review is not None:
         excluded.update(project_review['additional_projects'])
+    binding_bytes = SCOPE.read_regular(args.bindings)
+    effective_bindings = json.loads(binding_bytes, object_pairs_hook=SCOPE.unique)
+    session_root = effective_bindings['value_0006']
+    if project_review is not None and session_root != previous_marker['session_evidence_root']:
+        raise ValueError('Reviewed project trust cannot change the session evidence root')
+    session_path = Path(session_root)
+    if not session_path.is_absolute() or '..' in session_path.parts or session_path.name != 'sessions':
+        raise ValueError('Invalid bound session-evidence root')
+    session_paths = {session_path, session_path.resolve()}
     for name in excluded:
-        root = Path(name).resolve()
-        if (state.is_relative_to(root) or root.is_relative_to(state)
-                or root.exists() and any(parent.exists() and parent.samefile(root) for parent in state.parents)):
+        configured_root = Path(name)
+        project_paths = {configured_root, configured_root.resolve()}
+        if any(native_project_overlap(state, root) for root in project_paths):
             raise ValueError('Select an installation state outside every native-only project')
+        if any(native_project_overlap(path, root) for path in session_paths for root in project_paths):
+            raise ValueError('Bound session-evidence root overlaps a native-only project')
+    desktop_review = (load_previous_review(previous_descriptor, home)[0]
+                      if local_policy and previous_descriptor else None)
     state.mkdir(mode=0o700, parents=True)
     payload = state / 'payload'
     payload.mkdir(mode=0o700)
@@ -1833,14 +1857,12 @@ def assemble(args, *, policy_update=False):
     if transition:
         write(payload / 'codex/.policy-transition.json', json.dumps(transition, sort_keys=True).encode())
     generator = module('installation_generator', payload / 'scripts/generate-codex-policy.py')
-    binding_bytes = SCOPE.read_regular(args.bindings)
     if adoption is not None:
         if hashlib.sha256(binding_bytes).hexdigest() != adoption['bindings_sha256']:
             raise ValueError('Helper adoption bindings changed')
         write(payload / HELPER_ADOPTION, json.dumps(adoption, sort_keys=True).encode())
     if project_review is not None and hashlib.sha256(binding_bytes).hexdigest() != project_review['bindings_sha256']:
         raise ValueError('Reviewed project trust bindings changed')
-    effective_bindings = json.loads(binding_bytes, object_pairs_hook=SCOPE.unique)
     approved_machine_policy = effective_bindings.pop('reviewed_machine_policy', None)
     if approved_machine_policy is not None and adoption is None and not local_policy:
         raise ValueError('Reviewed machine policy requires helper adoption or an installation-local predecessor')
@@ -1862,12 +1884,11 @@ def assemble(args, *, policy_update=False):
         raise ValueError('Private bindings changed during generation')
     if transition and hashlib.sha256(binding_bytes).hexdigest() != transition['bindings_sha256']:
         raise ValueError('Private policy binding identity changed after transition review')
-    session_root = json.loads(binding_bytes, object_pairs_hook=SCOPE.unique)['value_0006']
     if adoption is not None or local_policy:
         template = read_json(payload / 'codex/templates/policy-bundle.json')['config']
         generated['config'], machine = selected_machine_policy(
             generated['config'], template, observed, local_policy, approved_machine_policy,
-            project_review, native_only)
+            project_review, native_only, desktop_review=desktop_review)
         if required_predecessor is not None:
             machine['instruction_update'] = True
         else:
@@ -1876,8 +1897,6 @@ def assemble(args, *, policy_update=False):
     if required_predecessor is not None:
         verify_instruction_policy(generated, args.instruction_state, payload)
     if project_review is not None:
-        if session_root != previous_marker['session_evidence_root']:
-            raise ValueError('Reviewed project trust cannot change the session evidence root')
         verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'])
     for name, text in generated.items():
         filename = 'config.toml' if name == 'config' else name + '.config.toml'
@@ -2263,6 +2282,7 @@ def apply(state, digest):
         retained_generation = (Path(result['retained_generation_path'])
             if 'retained_generation_path' in result else None)
         staged_config_identity = result.get('staged_config_identity')
+        diagnostic_slot = None
         applying_result = {'status': 'applying', 'after': {}}
 
         def config_recovery_metadata():
@@ -2316,10 +2336,11 @@ def apply(state, digest):
 
             if original != merged.encode():
                 def record_exchange_slot(path, identity):
-                    nonlocal retained_generation, staged_config_identity
-                    retained_generation, staged_config_identity = path, list(identity)
+                    nonlocal retained_generation, staged_config_identity, diagnostic_slot
+                    diagnostic_slot = path
                     sync_installation_directory(path.parent)
                     sync_installation_directory(target.parent)
+                    retained_generation, staged_config_identity = path, list(identity)
                     save(state / 'result.json', applying_result | config_recovery_metadata())
                     sync_installation_directory(state)
 
@@ -2361,8 +2382,9 @@ def apply(state, digest):
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             failed_result = {'status': 'failed', 'after': {}} | config_recovery_metadata()
             save(state / 'result.json', failed_result)
-            if retained_generation is not None:
-                raise ValueError(f'Installation failed; retained generation remains at {retained_generation}: {exc}') from exc
+            recovery_path = diagnostic_slot or retained_generation
+            if recovery_path is not None:
+                raise ValueError(f'Installation failed; retained generation remains at {recovery_path}: {exc}') from exc
             raise
     return {'schema_version': 1, 'status': 'applied', 'plan_digest': digest,
         'retained_generation_path': str(retained_generation) if retained_generation is not None else None}
@@ -2543,12 +2565,10 @@ def restore_selected(state, digest, review_digest=None):
             if retain_config:
                 recovery_metadata['rollback_retained_generation_path'] = str(staged)
                 save(result_path, {'status': 'restoring', 'after': observed, **recovery_metadata})
-            directory_exchange = 'directory' in {actual['kind'], before['kind']}
-            if directory_exchange:
-                if copy_identity(target) != original or describe(target) != actual:
-                    raise ValueError('Target changed before directory restoration')
-                sync_installation_directory(staging)
-                record_copied_publication(state, staging, name, original, copy_identity(staged), rollback=True)
+            if copy_identity(target) != original or describe(target) != actual:
+                raise ValueError('Target changed before restoration exchange')
+            sync_installation_directory(staging)
+            record_copied_publication(state, staging, name, original, copy_identity(staged), rollback=True)
             with renameable_directories(state, staged, target):
                 if name == 'config.toml' and config_recovery is not None:
                     if verify_config_recovery(runtime, plan, result, rollback=True) != config_recovery:
@@ -2556,15 +2576,8 @@ def restore_selected(state, digest, review_digest=None):
                 repair._exchange_paths(staged, target)
             if name == 'config.toml' and config_recovery is not None:
                 verify_config_recovery(runtime, plan, recovery_metadata, rollback=True)
-            if directory_exchange:
-                recover_copied_publication(state, runtime, {name: observed[name]},
-                                          {name: semantic(before)}, rollback=True)
-                continue
-            if describe(staged) != observed[name]:
-                raise ValueError('Concurrent replacement preserved in private recovery file')
-            if actual['kind'] != 'directory' and not retain_config:
-                remove_resource(staged)
-                staging.rmdir()
+            recover_copied_publication(state, runtime, {name: observed[name]},
+                                      {name: semantic(before)}, rollback=True)
         if config_recovery is not None:
             verify_config_recovery(runtime, plan, recovery_metadata, rollback=True)
         if any(semantic(describe(runtime / name)) != semantic(before) for name, before in plan['before'].items()):

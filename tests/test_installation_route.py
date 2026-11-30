@@ -1465,6 +1465,9 @@ raise SystemExit(module.main())
             return hashlib.sha256(path.read_bytes()).hexdigest()
 
         bindings = json.loads(self.bindings.read_text())
+        session_root = self.home / 'dev/session-evidence/sessions'
+        session_root.mkdir(parents=True)
+        bindings['value_0006'] = str(session_root)
         bindings['reviewed_machine_policy'] = {name: live[name] for name in ('mcp_servers', 'projects')}
         self.bindings.write_text(json.dumps(bindings))
         proof = {
@@ -1597,6 +1600,29 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         finally:
             parked_lock.rename(lock)
         self.assertFalse(self.state.exists())
+        config = self.runtime / 'config.toml'
+        registered = config.read_bytes()
+        revoked = tomllib.loads(registered.decode())
+        plugin = 'unified-computer-use@openai-bundled'
+        revoked['plugins'][plugin]['enabled'] = False
+        config.write_text(GEN.toml_document(revoked))
+        successor = self.home / 'installation/reviewed-revocation'
+        upgrade = ('prepare', '--home', self.home, '--state-dir', successor, '--bindings', self.bindings,
+                   '--braid-bin', self.fixture.bin / 'braid', '--mode', 'rehearsal', '--source-revision', old_revision)
+        self.assertNotEqual(self.run_cli(*upgrade).returncode, 0)
+        self.assertFalse(successor.exists())
+        review = self.success(self.run_cli('prepare-desktop-review', '--state-dir', adopted_state,
+                                          '--plan-digest', digest))['review_sha256']
+        upgrade_plan = self.success(self.run_cli(*upgrade, '--previous-desktop-review-sha256', review))['plan_digest']
+        upgrade_options = ('--state-dir', successor, '--plan-digest', upgrade_plan)
+        self.success(self.run_cli('apply', *upgrade_options))
+        self.success(self.run_cli('check', *upgrade_options))
+        current_state = tomllib.loads(config.read_text())
+        for table in ('mcp_servers', 'projects', 'plugins'):
+            self.assertEqual(current_state[table], revoked[table])
+        self.success(self.run_cli('rollback', *upgrade_options))
+        self.assertFalse(tomllib.loads(config.read_text())['plugins'][plugin]['enabled'])
+        config.write_bytes(registered)
         compact = self.source_root / 'codex/instructions/compact-prompt.md'
         with compact.open('a') as stream:
             stream.write('\nReviewed fixture instruction update.\n')
@@ -1670,6 +1696,24 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn('Select an installation state outside every native-only project', refused.stdout)
         self.assertFalse(overlapping.exists())
+        regular_binding = self.bindings.read_bytes()
+        overlap_config = tomllib.loads(previous_config.decode())
+        native_session_project = str(session_root.parent)
+        overlap_config['projects'][native_session_project] = {'trust_level': 'trusted'}
+        config.write_text(GEN.toml_document(overlap_config))
+        overlap_bindings = json.loads(regular_binding)
+        overlap_bindings['reviewed_machine_policy']['projects'] = overlap_config['projects']
+        self.bindings.write_text(json.dumps(overlap_bindings))
+        trust_proof.write_text(json.dumps(trust | {'source_revision': old_revision,
+            'observed_config_sha256': sha(config), 'bindings_sha256': sha(self.bindings),
+            'additional_projects': [native_session_project]}))
+        refused = self.run_cli(*args[:4], trust_only_state, *args[5:-1], old_revision)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Bound session-evidence root overlaps a native-only project', refused.stdout)
+        self.assertFalse(trust_only_state.exists())
+        config.write_text(GEN.toml_document(new_config))
+        self.bindings.write_bytes(regular_binding)
+        trust_proof.write_text(json.dumps(trust | {'source_revision': old_revision}))
         self.success(self.run_cli(*args[:4], trust_only_state, *args[5:-1], old_revision))
         self.assertNotIn('Reviewed fixture instruction update.', (
             trust_only_state / 'payload/codex/instructions/compact-prompt.md').read_text())
@@ -3987,6 +4031,66 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             sys.modules.pop('migration_scope', None)
             self.assertEqual(installer.apply(self.state, digest)['status'], 'applied')
         synced.assert_called_once_with(self.state)
+
+    def test_unsynced_config_slot_is_diagnostic_only(self):
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        target = self.runtime / 'config.toml'
+        original = installer.describe(target)
+        sync = installer.sync_installation_directory
+        failed_slots = []
+
+        def fail_slot_sync(path):
+            if path.name.startswith('.config.toml.recovery-'):
+                failed_slots.extend(path.iterdir())
+                raise OSError('synthetic config slot sync failure')
+            sync(path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=fail_slot_sync),
+              self.assertRaisesRegex(ValueError, 'retained generation remains at')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        self.assertEqual(installer.describe(target), original)
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes()), {'status': 'failed', 'after': {}})
+        self.assertEqual(len(failed_slots), 1)
+        failed_slots[0].unlink()  # Rehearse the unsynced staging name being lost.
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('check', digest))
+
+    def test_regular_config_rollback_retries_parent_sync(self):
+        target = self.runtime / 'config.toml'
+        original = target.read_bytes()
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        installer = self.import_installer(self.payload)
+        journal = self.state / 'rollback-copy-publication.json'
+        sync = installer.sync_installation_directory
+        fail = True
+        synced = set()
+
+        def sync_after_exchange(path):
+            if journal.is_file() and json.loads(journal.read_bytes())['name'] == target.name:
+                if fail and path.name.startswith('.restore-'):
+                    self.assertEqual(target.read_bytes(), original)
+                    raise OSError('synthetic regular-file rollback sync failure')
+                synced.add(path)
+            sync(path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=sync_after_exchange)):
+            sys.modules.pop('migration_scope', None)
+            with self.assertRaisesRegex(OSError, 'regular-file rollback sync failure'):
+                installer.restore(self.state, digest)
+            staging = Path(json.loads(journal.read_bytes())['staging'])
+            self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'restoring')
+            fail = False
+            self.assertEqual(installer.restore(self.state, digest)['status'], 'rolled_back')
+            self.assertTrue({staging, self.runtime} <= synced)
+        self.assertFalse(journal.exists())
+        self.assertEqual(target.read_bytes(), original)
 
     def test_live_and_retained_snapshots_remain_current_through_final_readback(self):
         digest = self.success(self.prepare())['plan_digest']
