@@ -115,6 +115,14 @@ def save(path, value):
         Path(name).unlink(missing_ok=True)
 
 
+def sync_installation_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def read_json(path):
     return json.loads(SCOPE.read_regular(path, 2 * 1024 * 1024), object_pairs_hook=SCOPE.unique)
 
@@ -2062,7 +2070,9 @@ def apply(state, digest):
         recover_rename_permissions(state, runtime)
         result = load_result(state, plan)
         if result['status'] == 'applied':
-            return check(state, digest)
+            checked = check(state, digest)
+            sync_installation_directory(state)
+            return checked
         if result['status'] not in {'prepared', 'applying', 'failed'}:
             raise ValueError('Prepare a new plan after restoration')
         descriptor_path = ROOT / 'codex/.previous-desktop-review.json'
@@ -2150,8 +2160,11 @@ def apply(state, digest):
 
             if original != merged.encode():
                 def record_exchange_slot(path):
+                    sync_installation_directory(path.parent)
+                    sync_installation_directory(target.parent)
                     save(state / 'result.json', dict(applying_result,
                         retained_generation_path=str(path)))
+                    sync_installation_directory(state)
 
                 try:
                     expected_identity = (tuple(config_before[key] for key in
@@ -2164,6 +2177,9 @@ def apply(state, digest):
                     raise
             elif resuming_exchange:
                 verify_retained(retained_generation, 'config.toml', 'configuration')
+            if retained_generation is not None:
+                sync_installation_directory(retained_generation.parent)
+                sync_installation_directory(target.parent)
             for row in admission.expected_map(deployed=True)['codex_projection']:
                 if row.get('strategy') == 'copy-managed':
                     publish_copy(state, row, plan['expected'][row['name']], plan['before'][row['name']], repair)
@@ -2187,6 +2203,7 @@ def apply(state, digest):
             if retained_generation is not None:
                 applied_result['retained_generation_path'] = str(retained_generation)
             save(state / 'result.json', applied_result)
+            sync_installation_directory(state)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             failed_result = {'status': 'failed', 'after': {}}
             if retained_generation is not None:

@@ -3505,6 +3505,41 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         finally:
             os.close(writer)
 
+    def test_config_exchange_stops_if_journal_cannot_be_synced(self):
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        target = self.runtime / 'config.toml'
+        before, original = target.lstat(), target.read_bytes()
+        sync_directory = installer.sync_installation_directory
+
+        def fail_receipt_sync(path):
+            if path == self.state:
+                journal = json.loads((self.state / 'result.json').read_bytes())
+                self.assertEqual(journal['status'], 'applying')
+                self.assertTrue(Path(journal['retained_generation_path']).is_file())
+                raise OSError('synthetic state directory sync failure')
+            sync_directory(path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=fail_receipt_sync),
+              self.assertRaisesRegex(ValueError, 'retained generation remains at')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        self.assertEqual(target.read_bytes(), original)
+        self.assertEqual(target.lstat().st_ino, before.st_ino)
+        failed = json.loads((self.state / 'result.json').read_bytes())
+        self.assertEqual(failed['status'], 'failed')
+        self.assertTrue(Path(failed['retained_generation_path']).is_file())
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('check', digest))
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', wraps=sync_directory) as synced):
+            sys.modules.pop('migration_scope', None)
+            self.assertEqual(installer.apply(self.state, digest)['status'], 'applied')
+        synced.assert_called_once_with(self.state)
+
     def test_live_and_retained_snapshots_remain_current_through_final_readback(self):
         digest = self.success(self.prepare())['plan_digest']
         installer = self.import_installer(self.payload)
