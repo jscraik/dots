@@ -563,6 +563,7 @@ def verify_helper_rollback(home, mode, pins, reference, helper_targets, config):
     if result['status'] != 'rolled_back':
         raise ValueError('Helper retry needs a completed rollback')
     runtime = home / '.codex'
+    native_only = set(read_json(payload / MACHINE_POLICY).get('native_only_projects', []))
     for name, restored in result['after'].items():
         if Path(name).name != name or name in {'.', '..'}:
             raise ValueError('Invalid target in the pinned rollback receipt')
@@ -593,6 +594,24 @@ def verify_helper_rollback(home, mode, pins, reference, helper_targets, config):
             if (not path.is_absolute() or '..' in path.parts or path.as_posix() != key
                     or live_projects[key] not in ({'trust_level': 'trusted'}, {'trust_level': 'untrusted'})):
                 raise ValueError('Invalid project trust record added after helper rollback')
+            if live_projects[key] == {'trust_level': 'trusted'}:
+                native_only.add(key)
+    return native_only
+
+
+def verify_preserved_aikido(config, home, toolchain, *, helper_state=None):
+    servers = config.get('mcp_servers', {})
+    aikido = servers.get('aikido') if isinstance(servers, dict) else None
+    command = aikido.get('command') if isinstance(aikido, dict) else None
+    if not isinstance(command, str) or not Path(command).is_absolute():
+        return
+    path = Path(command).resolve()
+    if helper_state is not None and path != helper_state / 'payload/codex/scripts/aikido-mcp.sh':
+        return
+    if not path.is_relative_to(home) or path.parts[-4:] != ('payload', 'codex', 'scripts', 'aikido-mcp.sh'):
+        return
+    if read_json(path.with_name('.hook-toolchain.json')) != toolchain:
+        raise ValueError('Preserved helper Aikido launcher requires its selected hook toolchain')
 
 
 def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
@@ -651,10 +670,11 @@ def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
         if (hashlib.sha256(raw).hexdigest() != pins['config_sha256']
                 or (runtime / 'config.toml').lstat().st_dev != devices['observed']):
             raise ValueError('Pinned live configuration changed')
+    native_only = []
     if backed_up_reference is None and 'rollback' in pins:
         helper_targets = targets | {'scripts': plan['pairs']['scripts']['new'],
                                     '.dots-package.json': plan['pairs']['reference']['new']}
-        verify_helper_rollback(home, mode, pins, reference, helper_targets, raw)
+        native_only = verify_helper_rollback(home, mode, pins, reference, helper_targets, raw)
     for name, leaf in (('scripts', 'scripts'), ('reference', '.dots-package.json')):
         pair = plan['pairs'][name]
         if (set(pair) != {'new', 'old'}
@@ -682,15 +702,7 @@ def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
     if os.path.lexists(runtime / 'AGENTS.override.md'):
         raise ValueError('Global instruction override needs review before adoption')
     observed = tomllib.loads(raw.decode())
-    servers = observed.get('mcp_servers', {})
-    aikido = servers.get('aikido') if isinstance(servers, dict) else None
-    command = aikido.get('command') if isinstance(aikido, dict) else None
-    script_dir = state / 'payload/codex/scripts'
-    if (isinstance(command, str) and Path(command).is_absolute()
-            and Path(command).resolve() == script_dir / 'aikido-mcp.sh'):
-        binding = read_json(script_dir / '.hook-toolchain.json')
-        if binding != hook_toolchain_snapshot():
-            raise ValueError('Preserved helper Aikido launcher requires its selected hook toolchain')
+    verify_preserved_aikido(observed, home, hook_toolchain_snapshot(), helper_state=state)
     notifier = observed.get('notify')
     retired = (type(notifier) is list and len(notifier) == 2
                and all(type(part) is str for part in notifier)
@@ -700,7 +712,7 @@ def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
         raise ValueError('Notifier needs an explicitly reviewed retirement or separate preservation route')
     if 'state' in observed.get('hooks', {}):
         raise ValueError('Helper adoption requires separate native hook consent evidence')
-    return observed
+    return observed, native_only
 
 
 LOCAL_PACKAGE_BINDINGS = {
@@ -791,7 +803,8 @@ def relocate_package_bindings(bindings, home, payload):
         bindings[key] = str(payload / 'codex' / name)
 
 
-def selected_machine_policy(generated, template, observed, previous, approved, project_review=None):
+def selected_machine_policy(generated, template, observed, previous, approved,
+                            project_review=None, native_only=()):
     compat = module('local_installation_policy', ROOT / 'codex/scripts/desktop_compatibility.py')
     upstream = {key: hashlib.sha256(json.dumps(template[key], sort_keys=True).encode()).hexdigest()
                 for key in LOCAL_POLICY_TABLES}
@@ -813,6 +826,8 @@ def selected_machine_policy(generated, template, observed, previous, approved, p
             if row['path'] == ['mcp_servers', 'node_repl']:
                 expected['mcp_servers']['node_repl'] = row['after']['value']
     policy.pop('project_review', None)
+    if native_only:
+        policy['native_only_projects'] = sorted(native_only)
     if project_review is not None:
         additions = project_review['additional_projects']
         expected['projects'].update({name: {'trust_level': 'trusted'} for name in additions})
@@ -1084,8 +1099,9 @@ def normalized_desktop_update(original, canonical):
 
 def reviewed_project_config(home, state, reference, proof):
     pins = {'reference_sha256', 'plan_sha256', 'observed_config_sha256', 'bindings_sha256'}
-    if (type(proof) is not dict or set(proof) != pins | {'baseline_config', 'additional_projects'}
+    if (type(proof) is not dict or set(proof) != pins | {'baseline_config', 'additional_projects', 'source_revision'}
             or any(type(proof[key]) is not str or not re.fullmatch('[0-9a-f]{64}', proof[key]) for key in pins)
+            or not git_object_id(proof['source_revision'])
             or type(proof['baseline_config']) is not str
             or hashlib.sha256(reference).hexdigest() != proof['reference_sha256']):
         raise ValueError('Invalid reviewed project trust proof or changed package reference')
@@ -1642,10 +1658,13 @@ def assemble(args, *, policy_update=False):
     project_review = read_json(project_path) if project_path is not None else None
     if project_path is not None and project_review is None:
         raise ValueError('Reviewed project trust evidence must be a JSON object')
-    observed = None
+    if project_review is not None and (not isinstance(project_review, dict)
+            or project_review.get('source_revision') != args.source_revision):
+        raise ValueError('Reviewed project trust must pin the exact source revision')
+    observed, native_only = None, []
     if adoption is not None:
         with installation_lock(home):
-            observed = checked_helper_overlay(home, args.mode, adoption)
+            observed, native_only = checked_helper_overlay(home, args.mode, adoption)
     elif policy_update:
         if args.previous_desktop_review_sha256:
             raise ValueError('Policy transition cannot also select an ordinary Desktop review')
@@ -1670,6 +1689,8 @@ def assemble(args, *, policy_update=False):
         raise ValueError('Reviewed instruction update requires the pinned full machine installation')
     if local_policy and policy_update:
         raise ValueError('Installation-local MCP and trust changes need separate review')
+    if local_policy:
+        verify_preserved_aikido(local_policy[1], home, toolchain)
     source = source_candidate(ROOT, args.source_revision)
     files = source['files']
     state.mkdir(mode=0o700, parents=True)
@@ -1720,7 +1741,8 @@ def assemble(args, *, policy_update=False):
     if adoption is not None or local_policy:
         template = read_json(payload / 'codex/templates/policy-bundle.json')['config']
         generated['config'], machine = selected_machine_policy(
-            generated['config'], template, observed, local_policy, approved_machine_policy, project_review)
+            generated['config'], template, observed, local_policy, approved_machine_policy,
+            project_review, native_only)
         if required_predecessor is not None:
             machine['instruction_update'] = True
         else:
@@ -2048,6 +2070,8 @@ def apply(state, digest):
             if (ROOT / MACHINE_POLICY).exists():
                 project_review = read_json(ROOT / MACHINE_POLICY).get('project_review')
                 if project_review is not None:
+                    if read_json(state / 'origin.json')['revision'] != project_review['source_revision']:
+                        raise ValueError('Reviewed project trust source differs from its prepared revision')
                     verify_previous(Path(plan['home']), project_review=project_review)
         else:
             validate_rollback_predecessor(state, plan)
@@ -2540,7 +2564,7 @@ def repair_usage_directory(args):
 
 
 INSTRUCTION_PROMPTS = (
-    ('developer_instructions',), ('project_doc_max_bytes',),
+    ('developer_instructions',), ('project_doc_max_bytes',), ('project_doc_fallback_filenames',),
     ('desktop', 'git-commit-instructions'), ('desktop', 'git-pr-instructions'),
     ('desktop', 'git-pr-watch-instructions'),
 )
@@ -2660,25 +2684,26 @@ def verify_instruction_prompts(canonical, observed, compat):
 def prepare_instruction_update(args):
     home = SCOPE.target_home(args.home, args.mode)
     source_candidate(ROOT, args.source_revision)
-    old, state = instruction_predecessor(home, args.source_revision)
-    if not instruction_delta(ROOT, old, args.source_revision):
-        verified = verify_previous(home, previous_desktop_descriptor(home, args.previous_desktop_review_sha256))
-        if verified is None or Path(json.loads(verified, object_pairs_hook=SCOPE.unique)['state_dir']) != state:
-            raise ValueError('Previous installation reference changed during instruction verification')
-        compat = module('unchanged_instruction_gate', ROOT / 'codex/scripts/desktop_compatibility.py')
-        runtime = home / '.codex'
-        if os.path.lexists(runtime / 'AGENTS.override.md'):
-            raise ValueError('Global instruction override needs review')
-        before = tomllib.loads(SCOPE.read_regular(state / 'payload/codex/config.toml').decode())
-        current = tomllib.loads(SCOPE.read_regular(runtime / 'config.toml').decode())
-        verify_instruction_prompts(before, current, compat)
-        return {'schema_version': 1, 'status': 'unchanged', 'source_revision': args.source_revision}
-    raw = SCOPE.read_regular(state / 'plan.json')
-    args.instruction_state = state
-    args.instruction_predecessor = {
-        'reference_sha256': hashlib.sha256(SCOPE.read_regular(home / '.codex/.dots-package.json')).hexdigest(),
-        'plan_sha256': hashlib.sha256(raw).hexdigest(),
-    }
+    with installation_lock(home):
+        old, state = instruction_predecessor(home, args.source_revision)
+        if not instruction_delta(ROOT, old, args.source_revision):
+            verified = verify_previous(home, previous_desktop_descriptor(home, args.previous_desktop_review_sha256))
+            if verified is None or Path(json.loads(verified, object_pairs_hook=SCOPE.unique)['state_dir']) != state:
+                raise ValueError('Previous installation reference changed during instruction verification')
+            compat = module('unchanged_instruction_gate', ROOT / 'codex/scripts/desktop_compatibility.py')
+            runtime = home / '.codex'
+            if os.path.lexists(runtime / 'AGENTS.override.md'):
+                raise ValueError('Global instruction override needs review')
+            before = tomllib.loads(SCOPE.read_regular(state / 'payload/codex/config.toml').decode())
+            current = tomllib.loads(SCOPE.read_regular(runtime / 'config.toml').decode())
+            verify_instruction_prompts(before, current, compat)
+            return {'schema_version': 1, 'status': 'unchanged', 'source_revision': args.source_revision}
+        raw = SCOPE.read_regular(state / 'plan.json')
+        args.instruction_state = state
+        args.instruction_predecessor = {
+            'reference_sha256': hashlib.sha256(SCOPE.read_regular(home / '.codex/.dots-package.json')).hexdigest(),
+            'plan_sha256': hashlib.sha256(raw).hexdigest(),
+        }
     return assemble(args)
 
 

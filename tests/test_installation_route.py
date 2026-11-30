@@ -1383,18 +1383,28 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         adopted_state, adopted_payload = self.state, self.payload
         self.state = self.home / 'installation/three'
         self.payload = self.state / 'payload'
-        compact = self.source_root / 'codex/instructions/compact-prompt.md'
-        with compact.open('a') as stream:
-            stream.write('\nReviewed fixture instruction update.\n')
         def git(*args):
             return subprocess.check_output(['git', '-C', str(self.source_root), *args],
                                            env=self.env, text=True, timeout=15).strip()
 
+        old_revision = git('rev-parse', 'HEAD')
+        git('remote', 'add', 'origin', 'https://github.com/jscraik/dots.git')
+        git('update-ref', 'refs/remotes/origin/main', old_revision)
+        unchanged = ('prepare-instruction-update', '--home', self.home, '--state-dir', self.state,
+                     '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+                     '--mode', 'rehearsal', '--source-revision', old_revision)
+        with installer.installation_lock(self.home):
+            refused = self.run_cli(*unchanged)
+            self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(self.success(self.run_cli(*unchanged))['status'], 'unchanged')
+        self.assertFalse(self.state.exists())
+        compact = self.source_root / 'codex/instructions/compact-prompt.md'
+        with compact.open('a') as stream:
+            stream.write('\nReviewed fixture instruction update.\n')
         git('add', 'codex/instructions/compact-prompt.md')
         git('-c', 'user.name=Dots Test', '-c', 'user.email=dots-test@example.invalid',
             'commit', '-qm', 'reviewed fixture instructions')
         revision = git('rev-parse', 'HEAD')
-        git('remote', 'add', 'origin', 'https://github.com/jscraik/dots.git')
         git('update-ref', 'refs/remotes/origin/main', revision)
         update = self.success(self.run_cli('prepare-instruction-update', '--home', self.home,
             '--state-dir', self.state, '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
@@ -1426,10 +1436,15 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         trust = {'reference_sha256': sha(self.runtime / '.dots-package.json'), 'plan_sha256': digest,
                  'baseline_config': previous_config.decode(),
                  'observed_config_sha256': sha(config), 'bindings_sha256': sha(self.bindings),
-                 'additional_projects': [str(project)]}
+                 'additional_projects': [str(project)], 'source_revision': revision}
         args = ('prepare', '--home', self.home, '--state-dir', self.state,
                 '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
                 '--mode', 'rehearsal', '--reviewed-project-trust', trust_proof, '--source-revision', revision)
+        trust_proof.write_text(json.dumps(trust | {'source_revision': old_revision}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Reviewed project trust must pin the exact source revision', refused.stdout)
+        self.assertFalse(self.state.exists())
         trust_proof.write_text(json.dumps(trust | {'additional_projects': [str(self.home / 'dev/example')]}))
         refused = self.run_cli(*args)
         self.assertNotEqual(refused.returncode, 0)
@@ -1534,7 +1549,29 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         self.success(self.operation('apply', retry))
         self.success(self.operation('check', retry))
         self.assertEqual(tomllib.loads(config.read_text())['projects'], after_rollback['projects'])
+        retry_scope = self.import_installer(self.payload).SCOPE
+        with mock.patch.object(retry_scope, 'ROOT', self.payload):
+            context = json.loads((self.payload / 'codex/.deployment.json').read_text())
+            self.assertNotIn(added_project, retry_scope.helper_project_roots(after_rollback, context))
+        binding = original_state / 'payload/codex/scripts/.hook-toolchain.json'
+        self.assertTrue(binding.is_file())
+        installer.verify_preserved_aikido(after_rollback, self.home, json.loads(binding.read_bytes()))
+        with self.assertRaisesRegex(ValueError, 'Preserved helper Aikido launcher requires'):
+            installer.verify_preserved_aikido(after_rollback, self.home, moved_toolchain)
         self.success(self.operation('rollback', retry))
+        self.assert_restored_snapshot(retry_baseline)
+
+        retry_receipt = {'state_dir': str(self.state), 'plan_sha256': retry,
+                         'result_sha256': sha(self.state / 'result.json')}
+        pins.write_text(json.dumps(retry_proof | {'rollback': retry_receipt}))
+        self.state = self.home / 'installation/second-retry'
+        self.payload = self.state / 'payload'
+        repeat_args = (*args[:4], self.state, *args[5:])
+        repeated = self.success(self.run_cli(*repeat_args))['plan_digest']
+        repeat_policy = json.loads((self.payload / 'codex/.machine-policy.json').read_text())
+        self.assertEqual(repeat_policy['native_only_projects'], [str(added_project)])
+        self.success(self.operation('apply', repeated))
+        self.success(self.operation('rollback', repeated))
         self.assert_restored_snapshot(retry_baseline)
 
     def test_cutover_repeat_and_exact_managed_rollback(self):

@@ -1,5 +1,7 @@
 """Runtime project trust admits event directories, never helper resources."""
+import hashlib
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -70,23 +72,38 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         self.data['package_digest'] = 'test'
         trusted = self.home / 'Trusted project'
         workspace = self.home / 'Workspace root'
+        native_only = self.home / 'Native-only project'
+        payload = self.home / 'installation/payload'
+        machine_policy = payload / 'codex/.machine-policy.json'
+        machine_policy.parent.mkdir(parents=True)
+        raw = json.dumps({'native_only_projects': [str(native_only)]}).encode()
+        machine_policy.write_bytes(raw)
+        machine_policy.chmod(0o400)
+        self.data['files'] = [{'path': 'codex/.machine-policy.json',
+                               'sha256': hashlib.sha256(raw).hexdigest()}]
         policy = {
             'projects': {str(self.project): {'trust_level': 'untrusted'},
                          str(trusted): {'trust_level': 'trusted'},
-                         str(workspace): {'trust_level': 'untrusted'}},
+                         str(workspace): {'trust_level': 'untrusted'},
+                         str(native_only): {'trust_level': 'trusted'}},
             'default_permissions': 'fixture',
             'permissions': {'fixture': {'workspace_roots': {str(workspace): True}}},
         }
-        with mock.patch.object(self.scope, '_read_policy', return_value=policy), mock.patch.object(
-                self.scope, 'native_temp_roots', return_value=[]):
+        with (mock.patch.object(self.scope, 'ROOT', payload),
+              mock.patch.object(self.scope, '_read_policy', return_value=policy),
+              mock.patch.object(self.scope, 'native_temp_roots', return_value=[])):
             for output in (False, True):
                 with self.subTest(output=output):
                     self.assertEqual(self.scope.require_path(trusted, data=self.data, output=output), trusted)
-                    with self.assertRaisesRegex(ValueError, 'leaves the deployment policy scope'):
-                        self.scope.require_path(self.project, data=self.data, output=output)
+                    for excluded in (self.project, native_only):
+                        with self.assertRaisesRegex(ValueError, 'leaves the deployment policy scope'):
+                            self.scope.require_path(excluded, data=self.data, output=output)
             self.assertEqual(self.scope.require_path(workspace, data=self.data), workspace)
             with self.assertRaisesRegex(ValueError, 'leaves the deployment policy scope'):
                 self.scope.require_path(workspace, data=self.data, output=True)
+            self.data['files'][0]['sha256'] = '0' * 64
+            with self.assertRaisesRegex(ValueError, 'Deployment machine policy changed'):
+                self.scope.require_path(trusted, data=self.data)
 
     def test_unsafe_directory_and_broad_trust_rejected(self):
         self.project.chmod(0o777)

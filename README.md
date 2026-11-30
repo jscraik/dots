@@ -533,7 +533,9 @@ For an installation-local policy created by helper adoption, use source
 `prepare --reviewed-project-trust PROOF` to reconcile only additive native
 project trust. Supply the usual prepare inputs and a private JSON proof naming
 `reference_sha256`, `plan_sha256`, `observed_config_sha256`,
-`bindings_sha256`, `baseline_config` and `additional_projects`.
+`bindings_sha256`, `baseline_config`, `additional_projects` and `source_revision`.
+Pin `source_revision` to the exact reviewed commit passed as `--source-revision`.
+If the candidate source also changes, explicitly review that tree before pinning it.
 `baseline_config` is the exact previously applied config bound to the
 predecessor plan. Review the new project paths explicitly and add precisely
 those paths to the private `reviewed_machine_policy.projects` table. Existing

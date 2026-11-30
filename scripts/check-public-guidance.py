@@ -212,7 +212,7 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
             errors.append(f"Installed instruction differs from canonical source: {name}")
 
     observed = tomllib.loads(read_runtime_file(runtime / "config.toml").decode("utf-8"))
-    for key in ("developer_instructions", "project_doc_max_bytes"):
+    for key in ("developer_instructions", "project_doc_max_bytes", "project_doc_fallback_filenames"):
         value = observed.get(key)
         if type(value) is not type(canonical[key]) or value != canonical[key]:
             errors.append(f"Installed instruction setting differs from canonical source: {key}")
