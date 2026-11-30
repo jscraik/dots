@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 
@@ -54,6 +55,27 @@ class WorkerReadinessTests(unittest.TestCase):
         (self.checkout / '.gitignore').unlink()
         with self.assertRaisesRegex(ValueError, 'Git ignore rule'):
             self.scope.repository_receipt(self.checkout, self.parent / 'fallback')
+
+    def test_launcher_forwards_guarded_create_receipt_check_without_scope(self):
+        tools = self.parent / 'tools'
+        with mock.patch.dict(sys.modules, {
+            'deployment_scope': self.scope,
+            'validate_hook_toolchain': SimpleNamespace(runtime_resolve=lambda: tools),
+        }):
+            launcher = load('worker_entry', 'worker-readiness-entry.py')
+        args = ['pr-readiness.py', '--phase', 'create', '--repo-root', str(self.checkout),
+                '--check-receipt', '--json', '--expected-repo', 'example/sdk',
+                '--expected-base', 'main', '--expected-head', 'worker/fix']
+        with (
+            mock.patch.object(sys, 'argv', args),
+            mock.patch.dict(os.environ, clear=True),
+            mock.patch.object(os, 'execve') as execve,
+        ):
+            launcher.main()
+        command = execve.call_args.args[1]
+        self.assertNotIn('--scope-file', command)
+        self.assertEqual(command[command.index('--repo-root') + 1], str(self.checkout))
+        self.assertEqual(command[command.index('--check-receipt') + 1:], args[7:])
 
     def test_rejects_wrong_checkout_receipt_alias_and_origin(self):
         with self.assertRaisesRegex(ValueError, 'bound checkout'):

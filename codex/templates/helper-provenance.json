@@ -757,7 +757,7 @@
         "Report a supersession close on a head outside the receipt using the mutation response or readback.",
         "Use the provider workflow run ID to group reruns and keep checks without a workflow run separate."
       ],
-      "candidate_sha256": "fa02a8a55e4adf24e1bacfba2da9ffe5cfc9fcdf60c74ae883aaa57c0b734dc1"
+      "candidate_sha256": "beb6e01a28502c823141a4027eb0fa9ae01837c9894d6b48a80a60ec47aad928"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
@@ -870,7 +870,7 @@
         "Isolate the fsmonitor test from inherited Git repository overrides and verify the monitor can run.",
         "Cover shared, distinct and absent workflow run identities in the readiness gate."
       ],
-      "candidate_sha256": "6b78bb101276c4d154e74ac878155a4775133d5c1cf5d1ebbd06f83f44b933f9"
+      "candidate_sha256": "25c7b1da24430b18d1c6a5e4a6b6a6ec848165ca24d83481e7797b138246c927"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",

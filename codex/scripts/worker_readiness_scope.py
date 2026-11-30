@@ -34,6 +34,10 @@ def context():
     return binding
 
 
+def readiness_repository():
+    return context()['repository']
+
+
 def require_environment():
     context()
     forbidden = ('GH_HOST', 'GH_REPO', 'GH_CONFIG_DIR', 'XDG_CONFIG_HOME',
@@ -47,12 +51,12 @@ def require_environment():
 def require_readiness_mode(args):
     from validate_hook_toolchain import runtime_resolve
 
-    if (args.phase != 'create' or args.base != 'main' or not args.scope_file
+    if (args.phase != 'create' or args.base != 'main'
             or args.write_receipt == args.check_receipt or args.review_waiver_file
             or args.export_review_clearance or args.apply_lifecycle
-            or args.lifecycle_head or args.replacement_pr or args.expected_repo
-            or args.expected_base or args.expected_head or args.expected_thread_id
-            or args.expected_pr):
+            or args.lifecycle_head or args.replacement_pr or args.expected_thread_id
+            or args.expected_pr or (args.write_receipt and (not args.scope_file
+                or args.expected_repo or args.expected_base or args.expected_head))):
         raise ValueError('Worker readiness requires the SDK PR-create operation')
     tools = runtime_resolve()
     if (Path(sys.executable).resolve() != (tools / 'python3').resolve()

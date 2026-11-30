@@ -2449,6 +2449,33 @@ class PrReadinessTests(unittest.TestCase):
         )
         self.assertEqual(command.call_args.args[0], ["gh", "api", "repos/o/r/pulls/7/reviews", "--hostname", "github.com", "--paginate", "--slurp"])
 
+    def test_worker_pr_lookup_uses_bound_repository_and_ignores_cli_default(self) -> None:
+        response = {
+            "number": 7, "html_url": "https://github.com/owner/sdk/pull/7",
+            "head": {"ref": "42", "repo": {"full_name": "owner/sdk"}},
+            "base": {"repo": {"full_name": "owner/sdk"}},
+        }
+
+        def hosted_response(argv, *_args, **_kwargs):
+            self.assertEqual(argv[:7], ["gh", "api", "--hostname", "github.com", "--method", "GET",
+                                        "repos/owner/sdk/pulls"])
+            self.assertIn("head=owner:42", argv)
+            return MODULE.subprocess.CompletedProcess(argv, 0, json.dumps([response]), "")
+
+        with (
+            patch.object(MODULE._scope, "readiness_repository", return_value="owner/sdk"),
+            patch.object(MODULE, "git", return_value="42"),
+            patch.object(MODULE, "run_command", side_effect=hosted_response),
+            patch.object(MODULE, "repository_slug", side_effect=AssertionError("CLI default used")),
+        ):
+            pr, error = MODULE.gh_pr(Path.cwd())
+            self.assertIsNone(error)
+            self.assertEqual(pr, {"number": 7, "url": response["html_url"]})
+            response["head"]["repo"]["full_name"] = "fork/sdk"
+            pr, error = MODULE.gh_pr(Path.cwd())
+            self.assertIsNone(pr)
+            self.assertIn("outside the bound branch or repository", error)
+
     def test_review_inventory_rejects_failed_or_malformed_pages(self) -> None:
         for raw, code in (("[]", 0), ("{}", 0), ('[[null]]', 0), ('[[{}]]', 0),
                           ('[[{"user":{"login":"bot"},"body":5}]]', 0), ('[[]]', 1), ("partial", 1)):

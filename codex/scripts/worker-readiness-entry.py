@@ -13,8 +13,7 @@ from deployment_scope import (  # noqa: E402
 )
 
 
-def check_installation():
-    checkout = Path.cwd()
+def check_installation(checkout):
     require_environment()
     tools = runtime_resolve()
     os.environ['PATH'] = f'{tools}:/usr/bin:/bin'
@@ -27,13 +26,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     if sys.argv[1:] == ['--check-installation']:
         try:
-            check_installation()
+            check_installation(Path.cwd())
         except (OSError, ValueError, KeyError) as error:
             parser.error(str(error))
         print('Worker readiness checkout, receipt path and protected tools admitted')
         return
     parser.add_argument('--phase', required=True, choices=('create',))
-    parser.add_argument('--scope-file', required=True)
+    parser.add_argument('--repo-root', type=Path, default=Path.cwd())
+    parser.add_argument('--scope-file')
+    parser.add_argument('--expected-repo')
+    parser.add_argument('--expected-base')
+    parser.add_argument('--expected-head')
     parser.add_argument('--receipt')
     parser.add_argument('--base', choices=('main',))
     modes = parser.add_mutually_exclusive_group(required=True)
@@ -43,7 +46,7 @@ def main():
     args = parser.parse_args()
 
     try:
-        checkout, tools = check_installation()
+        checkout, tools = check_installation(args.repo_root.absolute())
         if args.receipt:
             require_repository_path(checkout, args.receipt, output=True)
     except (OSError, ValueError, KeyError) as error:
@@ -52,11 +55,12 @@ def main():
                    'GIT_TERMINAL_PROMPT': '0'}
     gate = Path(__file__).resolve().with_name('pr-readiness.py')
     command = [str(tools / 'python3'), '-I', '-S', '-B', str(gate), '--repo-root',
-               str(checkout), '--phase', 'create', '--base', 'main',
-               '--scope-file', args.scope_file, '--json']
+               str(checkout), '--phase', 'create', '--base', 'main', '--json']
     command += ['--write-receipt' if args.write_receipt else '--check-receipt']
-    if args.receipt is not None:
-        command += ['--receipt', args.receipt]
+    for option in ('scope_file', 'receipt', 'expected_repo', 'expected_base', 'expected_head'):
+        value = getattr(args, option)
+        if value is not None:
+            command.extend(['--' + option.replace('_', '-'), value])
     os.execve(command[0], command, environment)
 
 

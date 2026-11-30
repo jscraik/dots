@@ -224,6 +224,12 @@ def require_readiness_mode(args):
         admission(args)
 
 
+def readiness_repository():
+    module = deployment_module()
+    binding = getattr(module, 'readiness_repository', None)
+    return binding() if binding is not None else None
+
+
 def policy_source_root(fallback):
     """Resolve read-only policy resources without relying on a directory symlink."""
     deployed = deployment_module()

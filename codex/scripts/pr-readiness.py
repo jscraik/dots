@@ -417,10 +417,54 @@ def dirty_lane(root: Path) -> dict[str, Any]:
     return lane("pass", "worktree is clean", paths=[])
 
 
+def worker_branch_pr(root: Path, repository: str) -> tuple[dict[str, Any] | None, str | None]:
+    branch = git(root, "branch", "--show-current")
+    if not branch:
+        return None, "worker readiness requires a named branch"
+    owner = repository.split("/", 1)[0]
+    result = run_command([
+        "gh", "api", "--hostname", "github.com", "--method", "GET", f"repos/{repository}/pulls",
+        "-f", f"head={owner}:{branch}", "-f", "state=all", "-F", "per_page=1",
+    ], root, check=False)
+    if result.returncode:
+        return None, "worker readiness could not query the bound GitHub repository"
+    try:
+        pulls = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None, "worker readiness received an invalid branch PR response"
+    if not isinstance(pulls, list) or len(pulls) > 1:
+        return None, "worker readiness received an invalid branch PR response"
+    if not pulls:
+        return None, None
+    pull = pulls[0]
+    if not isinstance(pull, dict) or type(pull.get("number")) is not int or pull["number"] < 1:
+        return None, "worker readiness received an invalid branch PR identity"
+    url = f"https://github.com/{repository}/pull/{pull['number']}"
+    try:
+        matches = (pull["html_url"].casefold() == url.casefold()
+                   and pull["head"]["ref"] == branch
+                   and pull["head"]["repo"]["full_name"].casefold() == repository.casefold()
+                   and pull["base"]["repo"]["full_name"].casefold() == repository.casefold())
+    except (KeyError, TypeError, AttributeError):
+        matches = False
+    if not matches:
+        return None, "worker readiness received a PR outside the bound branch or repository"
+    return {"number": pull["number"], "url": pull["html_url"]}, None
+
+
 def gh_pr(root: Path, *, for_export: bool = False, number: int | None = None) -> tuple[dict[str, Any] | None, str | None]:
     fields = "number,url,state,author,headRefName,headRefOid,baseRefName,baseRefOid,isDraft,reviewDecision,reviews,statusCheckRollup"
-    target = [] if number is None else [str(number)]
-    result = run_command(["gh", "pr", "view", *target, "--json", fields], root, check=False)
+    bound_repository = _scope.readiness_repository()
+    command = ["gh", "pr", "view"]
+    if bound_repository:
+        if number is None:
+            return worker_branch_pr(root, bound_repository)
+        command.extend(["--repo", f"github.com/{bound_repository}", "--json", fields, "--", str(number)])
+    else:
+        if number is not None:
+            command.append(str(number))
+        command.extend(["--json", fields])
+    result = run_command(command, root, check=False)
     if result.returncode != 0:
         text = (result.stderr or result.stdout).strip().lower()
         if "no pull requests found" in text or "could not resolve to a pull request" in text:
@@ -430,7 +474,7 @@ def gh_pr(root: Path, *, for_export: bool = False, number: int | None = None) ->
         pr = json.loads(result.stdout)
         if not isinstance(pr, dict) or type(pr.get("number")) is not int or pr["number"] <= 0:
             return None, "hosted PR identity is malformed"
-        slug, error = repository_slug(root)
+        slug, error = (bound_repository, None) if bound_repository else repository_slug(root)
         if error or not slug:
             return None, error or "repository unavailable for complete review query"
         # The summary view is not proof of complete historical review coverage.
@@ -4650,7 +4694,8 @@ def validate_receipt(path: Path, args: argparse.Namespace) -> tuple[dict[str, An
     for field, actual, expected in checks:
         if actual != expected:
             return {}, f"receipt is stale for {field}: expected {expected}, got {actual}"
-    slug, slug_error = repository_slug(root)
+    bound_repository = _scope.readiness_repository()
+    slug, slug_error = (bound_repository, None) if bound_repository else repository_slug(root)
     if slug_error or not slug:
         return {}, slug_error or "repository slug unavailable while validating receipt target"
     if args.phase in {"review_inspection", "update"} and args.expected_pr is None:
