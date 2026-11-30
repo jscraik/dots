@@ -270,7 +270,10 @@ class PublicGuidanceTests(unittest.TestCase):
             self.assertIn("PASS: managed instruction file contents", result.stdout)
             write_config(canonical["desktop"]["git-pr-instructions"],
                          compact_path=Path("instructions/compact-prompt.md"))
-            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [])
+            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
+                "Installed compact prompt does not select the active package",
+            ])
+            write_config(canonical["desktop"]["git-pr-instructions"])
             write_config(canonical["desktop"]["git-pr-instructions"], inline='compact_prompt = "stale"\n')
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
                 "Installed inline compact prompt shadows the active package",

@@ -1258,6 +1258,22 @@ raise SystemExit(module.main())
         args = ('prepare', '--home', self.home, '--state-dir', self.state,
                 '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
                 '--mode', 'rehearsal', '--helper-adoption', pins)
+        installer = self.import_installer(self.source_root)
+        with self.assertRaisesRegex(ValueError, 'reference disappeared'):
+            installer.installed_machine_policy(self.home / 'missing', verified_reference=b'preceding reference')
+        config = self.runtime / 'config.toml'
+        original = config.read_bytes()
+        observation = tomllib.loads(original.decode())
+        observation['mcp_servers']['aikido']['command'] = str(
+            original_state / 'payload/codex/scripts/aikido-mcp.sh')
+        config.write_text(GEN.toml_document(observation))
+        try:
+            moved_toolchain = {'schema_version': 1, 'payload_sha256': 'f' * 64}
+            with (mock.patch.object(installer, 'hook_toolchain_snapshot', return_value=moved_toolchain),
+                  self.assertRaisesRegex(ValueError, 'Preserved helper Aikido launcher requires')):
+                installer.checked_helper_overlay(self.home, 'rehearsal', proof | {'config_sha256': sha(config)})
+        finally:
+            config.write_bytes(original)
         pins.write_text(json.dumps(proof | {'config_sha256': '0' * 64}))
         refused = self.run_cli(*args)
         self.assertNotEqual(refused.returncode, 0)

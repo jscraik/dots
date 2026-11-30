@@ -228,8 +228,7 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             device, inode, mode, content = previous
             recorded_file = (before['kind'] == 'file' and isinstance(content, bytes)
                              and hashlib.sha256(content).hexdigest() == before['sha256'])
-            recorded_link = before['kind'] == 'symlink' and isinstance(content, str) and content == before['link']
-            matches_before = ((recorded_file or recorded_link)
+            matches_before = (recorded_file
                               and device == before['device'] and inode == before['inode']
                               and stat.S_IMODE(mode) == before['mode']
                               and target.lstat().st_mtime_ns == before['mtime_ns'])

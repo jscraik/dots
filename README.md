@@ -409,8 +409,10 @@ projects table means an empty selection. Both tables must match the observed
 state, and the installer renders from the reviewed bindings. Exact Desktop
 Computer Use registration booleans and the bounded Desktop registration slots
 remain outside canonical validation and are carried through the existing
-Desktop readback. Helper adoption stops if persisted hook consent is present.
-Preserving that consent requires a separate reviewed migration. Sessions,
+Desktop readback. Helper adoption stops if persisted hook consent is present
+or the runtime `hooks.json` is a symlink. Preserving existing consent requires
+a separate reviewed migration. An Aikido registration that still selects the
+helper package launcher requires the same protected hook toolchain. Sessions,
 auth, and other retained stores stay in place.
 
 Review the sealed plan digest before `apply`, run `check` after apply, and use
@@ -444,7 +446,9 @@ python3 -B scripts/check-public-guidance.py --runtime-home "$HOME/.codex"
 
 This read-only check compares installed `AGENTS.md`, the instruction documents,
 the compact prompt selected in the active package, and instruction-related settings
-against the selected checkout's committed Git tree. Investigate any mismatch
+against the selected checkout's committed Git tree. The compact prompt path must
+be absolute so it resolves to the active package from any working directory.
+Investigate any mismatch
 before considering the deployment current.
 Use the reviewed installation sequence below and repeat the freshness check
 after the installer's readback. For an already open Codex thread, also verify the loaded configuration through the

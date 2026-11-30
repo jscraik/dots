@@ -682,6 +682,12 @@ def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
     if os.path.lexists(runtime / 'AGENTS.override.md'):
         raise ValueError('Global instruction override needs review before adoption')
     observed = tomllib.loads(raw.decode())
+    servers = observed.get('mcp_servers', {})
+    aikido = servers.get('aikido') if isinstance(servers, dict) else None
+    if isinstance(aikido, dict) and aikido.get('command') == str(state / 'payload/codex/scripts/aikido-mcp.sh'):
+        binding = read_json(state / 'payload/codex/scripts/.hook-toolchain.json')
+        if binding != hook_toolchain_snapshot():
+            raise ValueError('Preserved helper Aikido launcher requires its selected hook toolchain')
     notifier = observed.get('notify')
     retired = (type(notifier) is list and len(notifier) == 2
                and all(type(part) is str for part in notifier)
@@ -705,7 +711,9 @@ LOCAL_PACKAGE_BINDINGS = {
 
 def installed_machine_policy(home, *, verified_reference=None):
     reference = home / '.codex/.dots-package.json'
-    if not reference.exists():
+    if not os.path.lexists(reference):
+        if verified_reference is not None:
+            raise ValueError('Previous installation reference disappeared during preparation')
         return None
     raw = SCOPE.read_regular(reference)
     if verified_reference is not None and raw != verified_reference:
@@ -1739,7 +1747,10 @@ def finish_prepare(state):
         canonical = SCOPE.read_regular(ROOT / 'codex/config.toml').decode()
         old = context['before']['config.toml']
         runtime = home / '.codex'
-        original = SCOPE.read_regular(runtime / 'config.toml').decode() if old['kind'] == 'file' else canonical
+        original_bytes = SCOPE.read_regular(runtime / 'config.toml') if old['kind'] == 'file' else None
+        if original_bytes is not None and hashlib.sha256(original_bytes).hexdigest() != old['sha256']:
+            raise ValueError('Managed file changed before config merge: config.toml')
+        original = original_bytes.decode() if original_bytes is not None else canonical
         import tomllib
         parsed_original = tomllib.loads(original)
         desktop = module('desktop_preparation_guard', ROOT / 'codex/scripts/desktop_compatibility.py')
@@ -1777,7 +1788,7 @@ def finish_prepare(state):
                 raw = merged.encode() if name == 'config.toml' else SCOPE.read_regular(ROOT / row['source'])
                 after[name] = {'kind': 'file', 'sha256': hashlib.sha256(raw).hexdigest(), 'size': len(raw)}
             if before['kind'] == 'file':
-                raw = SCOPE.read_regular(runtime / name)
+                raw = original_bytes if name == 'config.toml' else SCOPE.read_regular(runtime / name)
                 if hashlib.sha256(raw).hexdigest() != before['sha256'] or describe(runtime / name) != before:
                     raise ValueError('Managed file changed during backup: ' + name)
                 write(backup / name, raw, before['mode'])
@@ -2537,7 +2548,9 @@ def selected_compact_prompt(value, package):
     if not isinstance(value, str) or not value.strip():
         return None
     expected = package / 'instructions/compact-prompt.md'
-    path = package / Path(value).expanduser()
+    path = Path(value)
+    if not path.is_absolute():
+        return None
     if path == expected:
         return path
     if str(path).casefold() == str(expected).casefold():

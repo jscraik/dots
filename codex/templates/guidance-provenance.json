@@ -622,7 +622,7 @@
       "path": "tests/test_public_controls.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "83897f565ff6c6a197a8dc098e6b578f56fb039b1fef845589312dc479fe4cf9",
+      "candidate_sha256": "508ee595b8f0034d52e20b72d73a153715868e63db0e3acd7d0b36ae2c3b69a1",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     }
   ]
