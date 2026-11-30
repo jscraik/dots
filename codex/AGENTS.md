@@ -77,9 +77,9 @@ verified target state. This file grants no installation or activation authority.
   `GLOSSARY.md`; Agents-MD for `AGENTS.md`; and Red Team's security policy
   workflow for `SECURITY.md`. If a named skill or workflow is unavailable,
   follow the repository's existing documentation and security policy, verify
-  links and commands, and state that the skill was unavailable. Tailor
-  `.gitignore` to the project's generated files, local configuration and
-  private data.
+  links and commands, and state which named skill or workflow was
+  unavailable. Tailor `.gitignore` to the project's generated files,
+  local configuration and private data.
 - Add `CODESTYLE.md` using the relevant [dots codestyle modules](instructions/codestyle/README.md)
   as guidance. Enforce a maximum of 40 lines per function and 600 lines per
   source file in new projects. Define the counting rules for the language and
