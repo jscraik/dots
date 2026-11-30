@@ -406,10 +406,10 @@ old `SkyComputerUseClient` notification command. The rollback backup retains
 the original config. Other notifier changes block this route. Supply `reviewed_machine_policy` in the pinned private bindings, with exact
 `mcp_servers` and `projects` tables approved for this machine. A missing live
 projects table means an empty selection. Both tables must match the observed
-state, and the installer renders from the reviewed bindings. Exact Desktop
-Computer Use registration booleans and the bounded Desktop registration slots
-remain outside canonical validation and are carried through the existing
-Desktop readback. Helper adoption stops if persisted hook consent is present
+state, and the installer renders from the reviewed bindings. The exact reviewed
+Desktop Computer Use tables retain their explicit enabled booleans and existing
+settings. These tables and the bounded Desktop registration slots remain outside
+canonical validation and are checked through Desktop readback. Helper adoption stops if persisted hook consent is present
 or the runtime `hooks.json` is a symlink. Preserving existing consent requires
 a separate reviewed migration. An Aikido registration that still selects the
 helper package launcher requires the same protected hook toolchain. Sessions,

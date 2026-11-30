@@ -842,8 +842,8 @@ def machine_desktop_review():
         compat.validate_desktop_change(key, row['after'])
         if key[0] == 'plugins' and key[1] in LOCAL_DESKTOP_PLUGINS:
             value = row['after']['value']
-            if type(value) is not dict or set(value) != {'enabled'} or type(value['enabled']) is not bool:
-                raise ValueError('Desktop-owned plugin registration must be an exact enabled boolean')
+            if type(value) is not dict or type(value.get('enabled')) is not bool:
+                raise ValueError('Desktop-owned plugin registration needs an explicit enabled boolean')
         rows[key] = dict(row, before=compat.get(canonical, key))
     return {'state_dir': str(ROOT.parent), 'changes': list(rows.values())}
 
