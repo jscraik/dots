@@ -230,8 +230,12 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
         errors.append("Installed inline compact prompt shadows the active package")
     if selected is None:
         errors.append("Installed compact prompt does not select the active package")
-    elif read_runtime_file(selected) != source["instructions/compact-prompt.md"]:
-        errors.append("Active package compact prompt differs from canonical source")
+    else:
+        canonical_prompt = package / "instructions/compact-prompt.md"
+        expected_prompt = source["instructions/compact-prompt.md"]
+        if (read_runtime_file(canonical_prompt) != expected_prompt
+                or selected != canonical_prompt and read_runtime_file(selected) != expected_prompt):
+            errors.append("Active package compact prompt differs from canonical source")
     desktop = observed.get("desktop", {})
     if not isinstance(desktop, dict):
         raise ValueError("Installed Desktop instruction configuration is malformed")

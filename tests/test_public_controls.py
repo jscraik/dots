@@ -286,6 +286,17 @@ class PublicGuidanceTests(unittest.TestCase):
                 "Active package compact prompt differs from canonical source",
             ])
             compact.write_bytes(compact_bytes)
+            case_variant = compact.with_name("Compact-Prompt.md")
+            if not case_variant.exists():
+                compact.rename(case_variant)
+                compact.symlink_to(case_variant)
+                write_config(canonical["desktop"]["git-pr-instructions"], compact_path=case_variant)
+                result = cli()
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout.strip(),
+                                 "Cannot verify installed instructions from the selected Codex directory")
+                compact.unlink()
+                case_variant.rename(compact)
             write_config(canonical["desktop"]["git-pr-instructions"], float(canonical["project_doc_max_bytes"]))
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
                 "Installed instruction setting differs from canonical source: project_doc_max_bytes",
