@@ -257,6 +257,8 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
                 continue
             filename = f"{name}.config.toml"
             installed = tomllib.loads(read_runtime_file(runtime / filename).decode("utf-8"))
+            if "profile" in installed:
+                errors.append(f"Installed standalone profile uses a retired selector: {filename}")
             if not isinstance(installed.get("desktop", {}), dict):
                 raise ValueError("Installed profile Desktop instruction configuration is malformed")
             for path in paths:

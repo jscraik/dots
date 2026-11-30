@@ -298,18 +298,18 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
         before = deployed.context()['before']['hooks.json']
         if backup_dir is None:
             raise ValueError('Installation hook publication requires its private backup directory')
-        if before['kind'] == 'file' and before['sha256'] != hashlib.sha256(data).hexdigest():
+        if before['kind'] == 'absent' or (
+                before['kind'] == 'file' and before['sha256'] != hashlib.sha256(data).hexdigest()):
             slot = backup_dir / 'hooks-generation.json'
-            if (not os.path.lexists(slot)
-                    and os.path.lexists(slot.with_name('hooks-generation-identity.json'))):
-                raise ValueError(f'Pinned hook recovery slot is missing: {slot}')
 
     previous = identity(target) if os.path.lexists(target) else None
     if previous and not target.is_symlink() and previous[4] == data:
         if slot is not None:
-            if not os.path.lexists(slot) or not prepared_hook(identity(slot), before):
+            parked = identity(slot) if os.path.lexists(slot) else None
+            if not prepared_hook(parked, before):
                 raise ValueError(f'Retained hook generation differs from preparation: {slot}')
-            if previous[:2] != hook_generation_pin(load_runtime_repair()._installer(), slot):
+            if (previous[:2] != hook_generation_pin(load_runtime_repair()._installer(), slot)
+                    or stat.S_IMODE(previous[2]) != 0o600):
                 raise ValueError(f'Live hook inode changed; displaced file preserved at {slot}')
             sync_hook_exchange(target, slot)
         elif not check:
@@ -321,6 +321,9 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
         raise ValueError("runtime hooks must be a regular file matching canonical bytes")
     if before is not None and not prepared_hook(previous, before):
         raise ValueError("runtime hooks changed after installation preparation")
+    if (slot is not None and not os.path.lexists(slot)
+            and os.path.lexists(slot.with_name('hooks-generation-identity.json'))):
+        raise ValueError(f'Pinned hook recovery slot is missing: {slot}')
     if target.resolve() == source.resolve() and not target.is_symlink():
         raise ValueError("runtime target must be separate from canonical source")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -360,8 +363,12 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
                 staged.unlink()
                 sync_directory(target.parent)
             else:
-                load_runtime_repair()._installer().rename_absent(staged, target)
+                (installer or load_runtime_repair()._installer()).rename_absent(staged, target)
+                exchanged = True
                 sync_hook_exchange(target, staged)
+            published = identity(target)
+            if published[:3] != prepared_slot[:3] or published[4] != data:
+                raise ValueError(f'Live hook generation changed after creation: {target}')
             return "created"
         if module is None:
             module = load_runtime_repair()

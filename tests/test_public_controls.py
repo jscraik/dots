@@ -290,7 +290,13 @@ class PublicGuidanceTests(unittest.TestCase):
                     self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
                         f"Installed instruction setting differs from canonical source: docs.config.toml ({key})",
                     ])
+            for selector in ("docs", ""):
+                docs.write_text(f"profile = {json.dumps(selector)}\n")
+                self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
+                    "Installed standalone profile uses a retired selector: docs.config.toml",
+                ])
             docs.write_text("")
+            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [])
             write_config(canonical["desktop"]["git-pr-instructions"],
                          inline='model_instructions_file = "unreviewed.md"\n')
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [

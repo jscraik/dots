@@ -122,7 +122,7 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         sync = hooks.sync_directory
 
         def fail_backup(path):
-            if path == backup:
+            if path == backup and target.exists():
                 raise OSError('synthetic hook backup directory sync failure')
             sync(path)
 
@@ -136,10 +136,18 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                 hooks.publish(source, target, backup_dir=backup)
             self.assertEqual(target.read_bytes(), source.read_bytes())
             self.assertEqual(target.stat().st_nlink, 1)
-            self.assertEqual(list(backup.iterdir()), [])
+            staged_pin = backup / 'hooks-generation-identity.json'
+            self.assertEqual(list(backup.iterdir()), [staged_pin])
+            self.assertEqual(json.loads(staged_pin.read_bytes()), list(hooks.identity(target)[:2]))
             with mock.patch.object(hooks, 'sync_directory', wraps=sync) as observed:
                 self.assertEqual(hooks.publish(source, target, backup_dir=backup), 'unchanged')
             self.assertEqual([call.args[0] for call in observed.call_args_list], [target.parent, backup])
+            foreign = self.root / 'foreign-hooks.json'
+            foreign.write_bytes(source.read_bytes())
+            foreign.chmod(0o600)
+            foreign.replace(target)
+            with self.assertRaisesRegex(ValueError, 'Live hook inode changed'):
+                hooks.publish(source, target, backup_dir=backup)
 
     def test_directory_copy_keeps_same_content_replacement_conflict(self):
         repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
@@ -680,6 +688,10 @@ class InstallationRouteTests(unittest.TestCase):
                 self.assertFalse(path.is_symlink())
                 self.assertEqual(path.stat().st_mode & 0o777, 0o700)
                 generations = list(path.iterdir())
+                if not generations:
+                    # A first publication journals a staged inode with no displaced file.
+                    result[path.name] = ('retained_generation', None, None)
+                    continue
                 self.assertEqual(len(generations), 1)
                 self.assertTrue(generations[0].name.startswith('generation-'))
                 self.assertFalse(generations[0].is_symlink())
@@ -4037,7 +4049,9 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
 
     def test_first_config_install_waits_for_durable_applying_receipt(self):
         config = self.runtime / 'config.toml'
+        hook = self.runtime / 'hooks.json'
         config.unlink()
+        hook.unlink()
         digest = self.success(self.prepare())['plan_digest']
         installer = self.import_installer(self.payload)
         sync = installer.sync_installation_directory
@@ -4059,8 +4073,13 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertFalse(config.exists())
         self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
         self.success(self.operation('apply', digest))
+        hook_inode = hook.stat().st_ino
+        publisher = self.state / 'publisher-backups'
+        self.assertEqual(json.loads((publisher / 'hooks-generation-identity.json').read_bytes())[1], hook_inode)
         self.success(self.operation('rollback', digest))
         self.assertFalse(config.exists())
+        self.assertFalse(hook.exists())
+        self.assertEqual((publisher / 'hooks-generation.json').stat().st_ino, hook_inode)
 
     def test_first_config_retry_rejects_foreign_canonical_inode(self):
         config = self.runtime / 'config.toml'
@@ -4107,7 +4126,9 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             self.assertEqual(installer.describe(config), live)
             self.assertEqual(json.loads((self.state / 'result.json').read_bytes()), failed)
 
-    def test_successor_rollback_restores_predecessor_hook_inode(self):
+    def test_successor_rollback_restores_predecessor_hook_and_config_inodes(self):
+        config = self.runtime / 'config.toml'
+        config.unlink()
         hook = self.runtime / 'hooks.json'
         hook.write_bytes(hook.read_bytes() + b'\n')
         original = hook.read_bytes()
@@ -4116,6 +4137,7 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         first = self.success(self.prepare())['plan_digest']
         self.success(self.operation('apply', first))
         first_bytes, first_inode = hook.read_bytes(), hook.stat().st_ino
+        first_config, first_config_inode = config.read_bytes(), config.stat().st_ino
         self.assertNotEqual(first_inode, original_inode)
         self.second_installation()
         with (self.fixture.bin / 'braid').open('ab') as stream:
@@ -4124,6 +4146,7 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.success(self.operation('apply', second))
         self.assertNotEqual(hook.read_bytes(), first_bytes)
         self.assertNotEqual(hook.stat().st_ino, first_inode)
+        self.assertNotEqual(config.stat().st_ino, first_config_inode)
         second_slot = self.state / 'publisher-backups/hooks-generation.json'
         parked_live = self.home / 'temporary-successor-hooks.json'
         hook.rename(parked_live)
@@ -4136,14 +4159,29 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             self.assertEqual(second_slot.stat().st_ino, first_inode)
         finally:
             parked_live.replace(hook)
+        parked_config = self.home / 'temporary-successor-config.toml'
+        config.rename(parked_config)
+        config.write_bytes(first_config)
+        config.chmod(0o600)
+        try:
+            snapshot = self.snapshot()
+            refused = self.packaged_operation('rollback', second)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('Predecessor config inode remains parked', refused.stdout)
+            self.assertEqual(self.snapshot(), snapshot)
+        finally:
+            parked_config.replace(config)
         self.success(self.operation('rollback', second))
         self.assertEqual(hook.read_bytes(), first_bytes)
         self.assertEqual(hook.stat().st_ino, first_inode)
+        self.assertEqual(config.read_bytes(), first_config)
+        self.assertEqual(config.stat().st_ino, first_config_inode)
         self.state, self.payload = first_state, first_payload
         self.success(self.operation('check', first))
         self.success(self.operation('rollback', first))
         self.assertEqual(hook.read_bytes(), original)
         self.assertEqual(hook.stat().st_ino, original_inode)
+        self.assertFalse(config.exists())
 
     def test_unsynced_config_slot_is_diagnostic_only(self):
         digest = self.success(self.prepare())['plan_digest']
@@ -4184,8 +4222,11 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         synced = set()
 
         def sync_after_exchange(path):
-            if journal.is_file() and json.loads(journal.read_bytes())['name'] == target.name:
-                if fail and path.name.startswith('.restore-'):
+            if journal.is_file():
+                record = json.loads(journal.read_bytes())
+                if record['name'] != target.name:
+                    return sync(path)
+                if fail and path == Path(record['staging']):
                     self.assertEqual(target.read_bytes(), original)
                     raise OSError('synthetic regular-file rollback sync failure')
                 synced.add(path)

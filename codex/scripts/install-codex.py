@@ -346,14 +346,18 @@ def renameable_directories(state, *paths):
             raise error
 
 
-def retire_created_target(target, state, expected, *, before_move=None):
+def retire_created_target(target, state, expected, *, before_move=None, recovery_slot=None):
     """Retain newly installed resources rather than recursively delete in place."""
     name = target.name
     original = copy_identity(target)
     if original is None or describe(target) != expected:
         raise ValueError('Target changed before retirement')
-    recovery = Path(tempfile.mkdtemp(prefix='.restore-created-', dir=state))
-    displaced = recovery / name
+    if recovery_slot is None:
+        recovery = Path(tempfile.mkdtemp(prefix='.restore-created-', dir=state))
+        displaced = recovery / name
+    else:
+        displaced = recovery_slot
+        recovery = displaced.parent
     if before_move is not None:
         before_move(displaced)
     record_copied_publication(state, recovery, name, original, None, rollback=True)
@@ -394,12 +398,15 @@ def copy_journal(state, rollback):
     return state / ('rollback-copy-publication.json' if rollback else 'copy-publication.json')
 
 
-def record_copied_publication(state, staging, name, original, replacement, *, rollback=False):
+def record_copied_publication(state, staging, name, original, replacement, *, rollback=False, config_slot=None):
     journal = copy_journal(state, rollback)
     if os.path.lexists(journal):
         raise ValueError('Recover the previous managed copy before continuing')
-    save(journal, {'name': name, 'staging': str(staging),
-                   'before_identity': original, 'staged_identity': replacement})
+    record = {'name': name, 'staging': str(staging),
+              'before_identity': original, 'staged_identity': replacement}
+    if config_slot is not None:
+        record['config_slot'] = config_slot
+    save(journal, record)
     sync_installation_directory(state)
 
 
@@ -409,7 +416,7 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
         return
     record = read_json(journal)
     fields = {'name', 'staging', 'before_identity', 'staged_identity'}
-    if (not isinstance(record, dict) or set(record) != fields
+    if (not isinstance(record, dict) or set(record) not in (fields, fields | {'config_slot'})
             or type(record['name']) is not str or type(record['staging']) is not str):
         raise ValueError('Invalid managed copy journal')
     name = record['name']
@@ -426,8 +433,16 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
         if expected[name]['kind'] not in allowed_kinds or type(expected[name].get('mode')) is not int:
             raise ValueError('Invalid managed copy replacement')
     hook_exchange = (rollback and name == 'hooks.json' and staging == state / 'publisher-backups'
-                     and before[name]['kind'] == expected[name]['kind'] == 'file')
-    if not hook_exchange and (staging.parent != state or not re.fullmatch(rf'\.{prefix}-[A-Za-z0-9_-]+', staging.name)):
+                     and before[name]['kind'] == 'file' and expected[name]['kind'] in {'file', 'absent'})
+    config_slot = record.get('config_slot')
+    if 'config_slot' in record:
+        if (not rollback or name != 'config.toml' or staging.parent != runtime
+                or not re.fullmatch(r'\.config\.toml\.recovery-[A-Za-z0-9_-]+', staging.name)
+                or type(config_slot) is not str or not re.fullmatch(r'generation-[A-Za-z0-9_-]+\.toml', config_slot)
+                or before[name]['kind'] != 'file' or expected[name]['kind'] != 'file'):
+            raise ValueError('Invalid config rollback recovery slot')
+    elif not hook_exchange and (
+            staging.parent != state or not re.fullmatch(rf'\.{prefix}-[A-Za-z0-9_-]+', staging.name)):
         raise ValueError('Invalid managed copy recovery path')
     original, replacement = record['before_identity'], record['staged_identity']
     for identity, required in ((original, has_original), (replacement, has_replacement)):
@@ -437,7 +452,7 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
             raise ValueError('Invalid managed copy generation')
     SCOPE.physical(staging)
     target = runtime / name
-    displaced = staging / ('hooks-generation.json' if hook_exchange else name)
+    displaced = staging / (config_slot or ('hooks-generation.json' if hook_exchange else name))
 
     def snapshot():
         observed = (copy_identity(target), copy_identity(displaced))
@@ -2107,6 +2122,9 @@ def validate_recovery_metadata(result, state, plan):
         if field not in result:
             continue
         raw = result[field]
+        if (field == 'rollback_retained_generation_path' and isinstance(raw, str)
+                and raw == result.get('retained_generation_path')):
+            continue  # Already validated against the forward slot boundary above.
         if not isinstance(raw, str):
             raise ValueError('Invalid retained generation path')
         path = Path(raw)
@@ -2301,7 +2319,7 @@ def apply(state, digest):
             if actual != before and not same(actual, plan['expected'][name]):
                 raise ValueError('Target changed after preparation; no repair attempted')
             verify_managed_backup(state, name, before)
-        verify_config_recovery(runtime, plan, result)
+        config_recovery = verify_config_recovery(runtime, plan, result)
         retained_generation = (Path(result['retained_generation_path'])
             if 'retained_generation_path' in result else None)
         staged_config_identity = result.get('staged_config_identity')
@@ -2324,11 +2342,8 @@ def apply(state, digest):
             target = runtime / 'config.toml'
             config_before = describe(target)
             initial_config = plan['before']['config.toml']
-            if initial_config['kind'] == 'absent' and config_before != initial_config and staged_config_identity is None:
-                raise ValueError('First runtime configuration has no staged generation receipt')
-            if (config_before != initial_config
-                    and not same(config_before, plan['expected']['config.toml'])):
-                raise ValueError('Runtime configuration changed after preparation')
+            if config_before != initial_config and (config_recovery is None or config_before != config_recovery[0]):
+                raise ValueError('Runtime configuration changed without a staged generation receipt')
             original = SCOPE.read_regular(target) if config_before['kind'] == 'file' else None
             if (original is not None and hashlib.sha256(original).hexdigest() != config_before['sha256']
                     or describe(target) != config_before):
@@ -2397,13 +2412,18 @@ def apply(state, digest):
             if exchanged_hooks:
                 verify_retained(state / 'publisher-backups/hooks-generation.json', 'hooks.json', 'hooks')
             observed.update({name: stable_file_record(runtime / name) for name in stable_names})
-            if exchanged_hooks:
+            if exchanged_hooks or previous_hooks['kind'] == 'absent':
                 hook_identity = read_json(state / 'publisher-backups/hooks-generation-identity.json')
-                if [observed['hooks.json'][key] for key in ('device', 'inode')] != hook_identity:
+                if ([observed['hooks.json'][key] for key in ('device', 'inode')] != hook_identity
+                        or observed['hooks.json']['mode'] != 0o600):
                     raise ValueError('Published runtime hook identity differs after exchange')
+            elif observed['hooks.json'] != previous_hooks:
+                raise ValueError('Unchanged runtime hook generation differs from preparation')
             if (retained_generation is not None or initial_config['kind'] == 'absent') and [
                     observed['config.toml'][key] for key in ('device', 'inode')] != staged_config_identity:
                 raise ValueError('Staged runtime configuration identity differs after exchange')
+            if staged_config_identity is None and observed['config.toml'] != initial_config:
+                raise ValueError('Unchanged runtime configuration generation differs from preparation')
             expected_mode = (initial_config['mode'] if same(initial_config, plan['expected']['config.toml'])
                              else 0o600)
             if observed['config.toml']['mode'] != expected_mode:
@@ -2476,15 +2496,20 @@ def verify_hook_recovery(state, runtime, plan):
     pin_path = slot.with_name('hooks-generation-identity.json')
     before = plan['before']['hooks.json']
     expected = plan['expected']['hooks.json']
-    live = describe(runtime / 'hooks.json')
-    if not os.path.lexists(slot):
+    live, parked = describe(runtime / 'hooks.json'), describe(slot)
+    pin = None
+    if os.path.lexists(pin_path):
+        pin = read_json(pin_path)
+        if type(pin) is not list or len(pin) != 2 or any(type(value) is not int or value < 0 for value in pin):
+            raise ValueError(f'Invalid staged hook identity at {pin_path}')
+    if parked['kind'] == 'absent' and before['kind'] != 'absent':
         required = before['kind'] == 'file' and not same(before, expected) and same(live, expected)
-        if os.path.lexists(pin_path) or required:
+        if pin is not None or required:
             raise ValueError(f'Pinned hook recovery slot is missing: {slot}')
         return None
-    pin = read_json(pin_path) if os.path.lexists(pin_path) else None
+    if before['kind'] == 'absent' and live == parked == before and pin is None:
+        return live, parked
     expected = dict(expected, mode=0o600)
-    parked = describe(slot)
 
     def is_staged(record):
         return same(record, expected) and [record.get('device'), record.get('inode')] == pin
@@ -2571,6 +2596,13 @@ def restore_selected(state, digest, review_digest=None):
             raise ValueError('Staged runtime configuration changed before restoration')
         if hook_recovery is not None and current['hooks.json'] != hook_recovery[0]:
             raise ValueError('Hook generation changed before restoration')
+        forward_config = recovery_metadata.get('retained_generation_path')
+        original_config = plan['before']['config.toml']
+        parked_predecessor = (forward_config is not None and original_config['kind'] == 'file' and not review
+                              and describe(Path(forward_config)) == original_config)
+        if (parked_predecessor and current['config.toml'] != original_config
+                and semantic(current['config.toml']) == semantic(original_config)):
+            raise ValueError(f'Predecessor config inode remains parked at {forward_config}')
         for name, before in plan['before'].items():
             if semantic(current[name]) != semantic(before) and semantic(current[name]) != semantic(observed[name]):
                 raise ValueError('Newer managed state detected; backup retained')
@@ -2591,7 +2623,10 @@ def restore_selected(state, digest, review_digest=None):
             if name == 'config.toml' and config_recovery is not None:
                 if verify_config_recovery(runtime, plan, result, rollback=True) != config_recovery:
                     raise ValueError('Staged runtime configuration changed during restoration')
+            reuse_config = name == 'config.toml' and parked_predecessor
             if semantic(actual) == semantic(before):
+                if reuse_config and actual != before:
+                    raise ValueError(f'Predecessor config inode remains parked at {forward_config}')
                 continue
             if actual != observed[name]:
                 raise ValueError('Target changed during restoration')
@@ -2601,6 +2636,9 @@ def restore_selected(state, digest, review_digest=None):
                         recovery_metadata['rollback_retained_generation_path'] = str(path)
                         save(result_path, {'status': 'restoring', 'after': observed, **recovery_metadata})
                     retire_created_target(target, state, observed[name], before_move=record_retired_config)
+                elif name == 'hooks.json' and hook_recovery is not None:
+                    retire_created_target(target, state, observed[name],
+                                          recovery_slot=state / 'publisher-backups/hooks-generation.json')
                 else:
                     retire_created_target(target, state, observed[name])
                 continue
@@ -2611,9 +2649,13 @@ def restore_selected(state, digest, review_digest=None):
                 if SCOPE.usage_directory_pair(Path(plan['home']), usage_repair) != 'original':
                     raise ValueError('Usage restoration readback failed')
                 continue
-            if name == 'hooks.json' and hook_recovery is not None and hook_recovery[1] == before:
+            reuse_hook = name == 'hooks.json' and hook_recovery is not None and hook_recovery[1] == before
+            if reuse_hook:
                 staging = state / 'publisher-backups'
                 staged = staging / 'hooks-generation.json'
+            elif reuse_config:
+                staged = Path(forward_config)
+                staging = staged.parent
             else:
                 staging = Path(tempfile.mkdtemp(prefix='.restore-', dir=state))
                 staged = staging / name
@@ -2637,9 +2679,14 @@ def restore_selected(state, digest, review_digest=None):
                 save(result_path, {'status': 'restoring', 'after': observed, **recovery_metadata})
             if copy_identity(target) != original or describe(target) != actual:
                 raise ValueError('Target changed before restoration exchange')
+            replacement = ([before['device'], before['inode']] if reuse_config or reuse_hook
+                           else copy_identity(staged))
             sync_installation_directory(staging)
-            record_copied_publication(state, staging, name, original, copy_identity(staged), rollback=True)
+            record_copied_publication(state, staging, name, original, replacement, rollback=True,
+                                      config_slot=staged.name if reuse_config else None)
             with renameable_directories(state, staged, target):
+                if (reuse_config or reuse_hook) and describe(staged) != before:
+                    raise ValueError(f'Parked predecessor changed before restoration: {staged}')
                 if name == 'config.toml' and config_recovery is not None:
                     if verify_config_recovery(runtime, plan, result, rollback=True) != config_recovery:
                         raise ValueError('Staged runtime configuration changed before exchange')
