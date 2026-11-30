@@ -234,6 +234,21 @@ def staged_hook(path, data):
     return snapshot
 
 
+def hook_generation_pin(installer, slot, snapshot=None):
+    path = slot.with_name('hooks-generation-identity.json')
+    if snapshot is not None and not os.path.lexists(path):
+        installer.save(path, list(snapshot[:2]))
+        sync_directory(path.parent)
+    recorded = installer.read_json(path)
+    if (type(recorded) is not list or len(recorded) != 2
+            or any(type(value) is not int or value < 0 for value in recorded)):
+        raise ValueError(f'Invalid staged hook identity at {path}')
+    expected = tuple(recorded)
+    if snapshot is not None and snapshot[:2] != expected:
+        raise ValueError(f'Staged hook generation differs; recovery slot remains at {slot}')
+    return expected
+
+
 def sync_directory(path):
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -285,12 +300,17 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             raise ValueError('Installation hook publication requires its private backup directory')
         if before['kind'] == 'file' and before['sha256'] != hashlib.sha256(data).hexdigest():
             slot = backup_dir / 'hooks-generation.json'
+            if (not os.path.lexists(slot)
+                    and os.path.lexists(slot.with_name('hooks-generation-identity.json'))):
+                raise ValueError(f'Pinned hook recovery slot is missing: {slot}')
 
     previous = identity(target) if os.path.lexists(target) else None
     if previous and not target.is_symlink() and previous[4] == data:
         if slot is not None:
             if not os.path.lexists(slot) or not prepared_hook(identity(slot), before):
                 raise ValueError(f'Retained hook generation differs from preparation: {slot}')
+            if previous[:2] != hook_generation_pin(load_runtime_repair()._installer(), slot):
+                raise ValueError(f'Live hook inode changed; displaced file preserved at {slot}')
             sync_hook_exchange(target, slot)
         elif not check:
             sync_directory(target.parent)
@@ -306,6 +326,7 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
     target.parent.mkdir(parents=True, exist_ok=True)
 
     module = load_runtime_repair() if slot is not None else None
+    installer = module._installer() if module is not None else None
     if slot is not None and os.path.lexists(slot):
         staged = slot
     else:
@@ -318,7 +339,7 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
                 handle.flush()
                 os.fsync(handle.fileno())
             if slot is not None:
-                module._installer().rename_absent(staged, slot)
+                installer.rename_absent(staged, slot)
                 staged = slot
         except BaseException:
             if staged != slot:
@@ -328,7 +349,9 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
     try:
         if slot is not None:
             sync_directory(backup_dir)
-        prepared_slot = staged_hook(staged, data) if slot is not None else None
+        prepared_slot = staged_hook(staged, data)
+        if slot is not None:
+            hook_generation_pin(installer, slot, prepared_slot)
         if source.read_bytes() != data or (previous is not None and identity(target) != previous):
             raise ValueError("hook files changed during publication")
         if previous is None:
@@ -342,12 +365,14 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             return "created"
         if module is None:
             module = load_runtime_repair()
-        if slot is not None and staged_hook(staged, data) != prepared_slot:
+        if staged_hook(staged, data) != prepared_slot:
             raise ValueError('Staged hook generation changed before exchange')
         module._exchange_paths(staged, target)
         exchanged = True
         sync_hook_exchange(target, staged)
-        if identity(staged) != previous or source.read_bytes() != data or target.is_symlink() or target.read_bytes() != data:
+        published = identity(target)
+        if (identity(staged) != previous or source.read_bytes() != data
+                or published[:3] != prepared_slot[:3] or published[4] != data):
             raise ValueError(f"concurrent hook change; displaced file preserved at {staged}")
         return f"published; previous file preserved at {staged}"
     finally:

@@ -149,7 +149,7 @@ def read_json(path):
     return json.loads(SCOPE.read_regular(path, 2 * 1024 * 1024), object_pairs_hook=SCOPE.unique)
 
 
-def describe(path):
+def describe(path, *, read_file=None):
     """Read only a managed leaf, never the contents behind an old link."""
     SCOPE.physical(path.parent)
     try:
@@ -167,7 +167,7 @@ def describe(path):
                'device': info.st_dev, 'mtime_ns': info.st_mtime_ns}
     if stat.S_ISLNK(info.st_mode):
         return details | {'kind': 'symlink', 'link': os.readlink(path)}
-    raw = SCOPE.read_regular(path)
+    raw = (read_file or SCOPE.read_regular)(path)
     return details | {'kind': 'file', 'sha256': hashlib.sha256(raw).hexdigest(), 'size': len(raw)}
 
 
@@ -922,15 +922,18 @@ def selected_machine_policy(generated, template, observed, previous, approved,
             raise ValueError('Reviewed source changed controls for preserved MCP or project trust policy')
         expected = {name: copy.deepcopy(old.get(name, {})) for name in LOCAL_POLICY_TABLES}
         desktop = {tuple(row['path']): row for row in policy['desktop']}
-        for row in desktop.values():
-            if row['path'] == ['mcp_servers', 'node_repl']:
-                expected['mcp_servers']['node_repl'] = row['after']['value']
         if desktop_review:
             for row in desktop_review['changes']:
                 path = tuple(row['path'])
-                if len(path) == 2 and path[0] == 'plugins' and path[1] in LOCAL_DESKTOP_PLUGINS:
+                if path in LOCAL_DESKTOP_PATHS:
                     desktop[path] = {'path': row['path'], 'after': row['after']}
             policy['desktop'] = list(desktop.values())
+        node_repl = desktop.get(('mcp_servers', 'node_repl'))
+        if node_repl:
+            if node_repl['after']['present']:
+                expected['mcp_servers']['node_repl'] = node_repl['after']['value']
+            else:
+                expected['mcp_servers'].pop('node_repl', None)
     policy.pop('project_review', None)
     if native_only:
         policy['native_only_projects'] = sorted(native_only)
@@ -1253,7 +1256,7 @@ def reviewed_project_config(home, state, reference, proof):
     return plan, result, {'sha256': proof['observed_config_sha256'], 'size': len(observed)}
 
 
-def verify_previous(home, descriptor=None, *, project_review=None):
+def verify_previous(home, descriptor=None, *, project_review=None, include_config=False):
     """Refuse automatic promotion of changed runtime bytes into an update."""
     reference = home / '.codex/.dots-package.json'
     if not os.path.lexists(reference):
@@ -1280,6 +1283,13 @@ def verify_previous(home, descriptor=None, *, project_review=None):
     if (plan.get('home') != str(home) or result.get('status') != 'applied'
             or set(result.get('after', {})) != set(plan.get('expected', {}))):
         raise ValueError('Previous installation is incomplete')
+    config_snapshot = None
+
+    def read_config(path):
+        nonlocal config_snapshot
+        config_snapshot = SCOPE.read_regular(path)
+        return config_snapshot
+
     for name, record in result['after'].items():
         if Path(name).name != name or name in {'.', '..'}:
             raise ValueError('Invalid previous managed path')
@@ -1289,9 +1299,12 @@ def verify_previous(home, descriptor=None, *, project_review=None):
         elif review and name == 'config.toml':
             expected = dict(record, sha256=hashlib.sha256(review['observed'].encode()).hexdigest(),
                             size=len(review['observed'].encode()))
-        if not same(record, plan['expected'][name]) or semantic(describe(home / '.codex' / name)) != semantic(expected):
+        path = home / '.codex' / name
+        actual = (describe(path, read_file=read_config) if name == 'config.toml' and include_config
+                  else describe(path))
+        if not same(record, plan['expected'][name]) or semantic(actual) != semantic(expected):
             raise ValueError('Runtime drift must be reviewed before update')
-    return reference_bytes
+    return (reference_bytes, config_snapshot) if include_config else reference_bytes
 
 
 def git_output(root, *arguments, text=True, stdin=None):
@@ -1806,6 +1819,8 @@ def assemble(args, *, policy_update=False):
     if required_predecessor is not None and (
             local_policy is None or local_policy[0]['predecessor'] != required_predecessor):
         raise ValueError('Reviewed instruction update requires the pinned full machine installation')
+    if project_review is not None and local_policy is None:
+        raise ValueError('Reviewed project trust requires an installation-local predecessor')
     if local_policy and policy_update:
         raise ValueError('Installation-local MCP and trust changes need separate review')
     if local_policy:
@@ -2364,11 +2379,21 @@ def apply(state, digest):
             if retained_generation is not None:
                 verify_retained(retained_generation, 'config.toml', 'configuration')
             previous_hooks = plan['before']['hooks.json']
-            if previous_hooks['kind'] == 'file' and not same(previous_hooks, plan['expected']['hooks.json']):
+            exchanged_hooks = previous_hooks['kind'] == 'file' and not same(previous_hooks, plan['expected']['hooks.json'])
+            if exchanged_hooks:
                 verify_retained(state / 'publisher-backups/hooks-generation.json', 'hooks.json', 'hooks')
             observed.update({name: stable_file_record(runtime / name) for name in stable_names})
+            if exchanged_hooks:
+                hook_identity = read_json(state / 'publisher-backups/hooks-generation-identity.json')
+                if [observed['hooks.json'][key] for key in ('device', 'inode')] != hook_identity:
+                    raise ValueError('Published runtime hook identity differs after exchange')
             if retained_generation is not None and [observed['config.toml'][key] for key in ('device', 'inode')] != staged_config_identity:
                 raise ValueError('Staged runtime configuration identity differs after exchange')
+            initial_config = plan['before']['config.toml']
+            expected_mode = (initial_config['mode'] if same(initial_config, plan['expected']['config.toml'])
+                             else 0o600)
+            if observed['config.toml']['mode'] != expected_mode:
+                raise ValueError('Published runtime configuration mode differs from the prepared mode')
             if any(not same(observed[name], expected) for name, expected in plan['expected'].items()):
                 raise ValueError('Managed readback failed')
             for path, generation in verified_generations.items():
@@ -2430,20 +2455,38 @@ def restore(state, digest, review_digest=None):
             sys.modules['migration_scope'] = previous_scope
 
 
+def verify_hook_recovery(state, runtime, plan):
+    slot = state / 'publisher-backups/hooks-generation.json'
+    pin_path = slot.with_name('hooks-generation-identity.json')
+    before = plan['before']['hooks.json']
+    expected = plan['expected']['hooks.json']
+    live = describe(runtime / 'hooks.json')
+    if not os.path.lexists(slot):
+        required = before['kind'] == 'file' and not same(before, expected) and same(live, expected)
+        if os.path.lexists(pin_path) or required:
+            raise ValueError(f'Pinned hook recovery slot is missing: {slot}')
+        return None
+    pin = read_json(pin_path) if os.path.lexists(pin_path) else None
+    expected = dict(expected, mode=0o600)
+    parked = describe(slot)
+
+    def is_staged(record):
+        return same(record, expected) and [record.get('device'), record.get('inode')] == pin
+
+    if live == before and (is_staged(parked) or pin is None and same(parked, expected)):
+        return live, parked
+    if parked == before and (is_staged(live) or semantic(live) == semantic(before)):
+        return live, parked
+    raise ValueError(f'Hook generation conflict preserved at {slot}')
+
+
 def restore_selected(state, digest, review_digest=None):
     plan = load_plan(state, digest)
     runtime = Path(plan['home']) / '.codex'
     with installation_lock(Path(plan['home'])):
         recover_rename_permissions(state, runtime)
         recover_copied_publication(state, runtime, plan['before'], plan['expected'])
-        hook_slot = state / 'publisher-backups/hooks-generation.json'
-        if os.path.lexists(hook_slot):
-            hook_before = plan['before']['hooks.json']
-            parked_hook = describe(hook_slot)
-            pending_hook = (describe(runtime / 'hooks.json') == hook_before
-                            and same(parked_hook, dict(plan['expected']['hooks.json'], mode=0o600)))
-            if parked_hook != hook_before and not pending_hook:
-                raise ValueError(f'Hook generation conflict preserved at {hook_slot}')
+        hook_recovery = verify_hook_recovery(state, runtime, plan)
         transition = policy_transition()
         usage_repair = transition.get('usage_directory_repair') if transition else None
         prepared_before = plan['before']
@@ -2507,6 +2550,8 @@ def restore_selected(state, digest, review_digest=None):
         current = {name: describe(runtime / name) for name in plan['before']}
         if config_recovery is not None and current['config.toml'] != config_recovery[0]:
             raise ValueError('Staged runtime configuration changed before restoration')
+        if hook_recovery is not None and current['hooks.json'] != hook_recovery[0]:
+            raise ValueError('Hook generation changed before restoration')
         for name, before in plan['before'].items():
             if semantic(current[name]) != semantic(before) and semantic(current[name]) != semantic(observed[name]):
                 raise ValueError('Newer managed state detected; backup retained')
@@ -2522,6 +2567,8 @@ def restore_selected(state, digest, review_digest=None):
             target = runtime / name
             original = copy_identity(target)
             actual = describe(target)
+            if name == 'hooks.json' and hook_recovery is not None and verify_hook_recovery(state, runtime, plan) != hook_recovery:
+                raise ValueError('Hook generation changed during restoration')
             if name == 'config.toml' and config_recovery is not None:
                 if verify_config_recovery(runtime, plan, result, rollback=True) != config_recovery:
                     raise ValueError('Staged runtime configuration changed during restoration')
@@ -2573,6 +2620,8 @@ def restore_selected(state, digest, review_digest=None):
                 if name == 'config.toml' and config_recovery is not None:
                     if verify_config_recovery(runtime, plan, result, rollback=True) != config_recovery:
                         raise ValueError('Staged runtime configuration changed before exchange')
+                if name == 'hooks.json' and hook_recovery is not None and verify_hook_recovery(state, runtime, plan) != hook_recovery:
+                    raise ValueError('Hook generation changed before restoration exchange')
                 repair._exchange_paths(staged, target)
             if name == 'config.toml' and config_recovery is not None:
                 verify_config_recovery(runtime, plan, recovery_metadata, rollback=True)
@@ -2580,6 +2629,8 @@ def restore_selected(state, digest, review_digest=None):
                                       {name: semantic(before)}, rollback=True)
         if config_recovery is not None:
             verify_config_recovery(runtime, plan, recovery_metadata, rollback=True)
+        if hook_recovery is not None:
+            verify_hook_recovery(state, runtime, plan)
         if any(semantic(describe(runtime / name)) != semantic(before) for name, before in plan['before'].items()):
             raise ValueError('Restoration readback failed')
         save(result_path, {'status': 'rolled_back', 'after': {
@@ -2958,16 +3009,19 @@ def prepare_instruction_update(args):
     with installation_lock(home, existing_only=True):
         old, state = instruction_predecessor(home, args.source_revision)
         if not instruction_delta(ROOT, old, args.source_revision):
-            verified = verify_previous(home, previous_desktop_descriptor(home, args.previous_desktop_review_sha256))
-            if verified is None or Path(json.loads(verified, object_pairs_hook=SCOPE.unique)['state_dir']) != state:
+            descriptor = previous_desktop_descriptor(home, args.previous_desktop_review_sha256)
+            verified = verify_previous(home, descriptor, include_config=True)
+            if verified is None:
+                raise ValueError('Previous installation reference changed during instruction verification')
+            reference, config_snapshot = verified
+            if Path(json.loads(reference, object_pairs_hook=SCOPE.unique)['state_dir']) != state or config_snapshot is None:
                 raise ValueError('Previous installation reference changed during instruction verification')
             compat = module('unchanged_instruction_gate', ROOT / 'codex/scripts/desktop_compatibility.py')
             runtime = home / '.codex'
             if os.path.lexists(runtime / 'AGENTS.override.md'):
                 raise ValueError('Global instruction override needs review')
             before = tomllib.loads(SCOPE.read_regular(state / 'payload/codex/config.toml').decode())
-            current = tomllib.loads(SCOPE.read_regular(runtime / 'config.toml').decode())
-            verify_instruction_prompts(before, current, compat)
+            verify_instruction_prompts(before, tomllib.loads(config_snapshot.decode()), compat)
             return {'schema_version': 1, 'status': 'unchanged', 'source_revision': args.source_revision}
         raw = SCOPE.read_regular(state / 'plan.json')
         args.instruction_state = state

@@ -1441,6 +1441,7 @@ raise SystemExit(module.main())
         live['mcp_servers']['node_repl'] = {'command': str(self.home / 'app/node'), 'enabled': False}
         live['mcp_servers']['fixture-local'] = dict(live['mcp_servers']['context7'])
         live['plugins']['unified-computer-use@openai-bundled'] = {'enabled': True}
+        live['plugins']['codex-app-tools@openai-bundled'] = {'enabled': True}
         live['plugins']['computer-use@openai-bundled'] = {
             'enabled': False, 'settings': {'fixture_disabled_preference': True},
         }
@@ -1605,6 +1606,7 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         revoked = tomllib.loads(registered.decode())
         plugin = 'unified-computer-use@openai-bundled'
         revoked['plugins'][plugin]['enabled'] = False
+        revoked['plugins']['codex-app-tools@openai-bundled']['enabled'] = False
         config.write_text(GEN.toml_document(revoked))
         successor = self.home / 'installation/reviewed-revocation'
         upgrade = ('prepare', '--home', self.home, '--state-dir', successor, '--bindings', self.bindings,
@@ -4125,6 +4127,73 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         retained = Path(failed['retained_generation_path'])
         self.assertIn(b'# retained config saved during hook readback', retained.read_bytes())
         self.assertNotIn(b'# retained config saved during hook readback', config.read_bytes())
+
+    def test_final_readback_rejects_changed_config_mode(self):
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        config = self.runtime / 'config.toml'
+        project = installer.projector
+
+        def change_published_mode(*args, **kwargs):
+            project(*args, **kwargs)
+            config.chmod(0o644)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'projector', side_effect=change_published_mode),
+              self.assertRaisesRegex(ValueError, 'Published runtime configuration mode differs')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+        refused = self.packaged_operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+
+    def test_hook_retry_rejects_byte_identical_live_replacement(self):
+        hook = self.runtime / 'hooks.json'
+        hook.write_bytes(hook.read_bytes() + b'\n')
+        original = hook.read_bytes()
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        project = installer.projector
+
+        def replace_hook_after_publication(*args, **kwargs):
+            project(*args, **kwargs)
+            replacement = self.home / 'identical-hooks.json'
+            replacement.write_bytes(hook.read_bytes())
+            replacement.chmod(0o600)
+            replacement.replace(hook)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'projector', side_effect=replace_hook_after_publication),
+              self.assertRaisesRegex(ValueError, 'Published runtime hook identity differs')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        slot = self.state / 'publisher-backups/hooks-generation.json'
+        self.assertEqual(slot.read_bytes(), original)
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+        for action in ('apply', 'rollback'):
+            refused = self.packaged_operation(action, digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertEqual(slot.read_bytes(), original)
+        retained = slot.with_name('removed-slot-for-rehearsal.json')
+        slot.rename(retained)
+        try:
+            refused = self.packaged_operation('rollback', digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('Pinned hook recovery slot is missing', refused.stdout)
+            self.assertEqual(retained.read_bytes(), original)
+            pin = slot.with_name('hooks-generation-identity.json')
+            parked_pin = pin.with_name('removed-pin-for-rehearsal.json')
+            pin.rename(parked_pin)
+            try:
+                refused = self.packaged_operation('rollback', digest)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('Pinned hook recovery slot is missing', refused.stdout)
+            finally:
+                parked_pin.rename(pin)
+        finally:
+            retained.rename(slot)
 
     def test_hook_exchange_journal_preserves_conflict_on_retry(self):
         hook = self.runtime / 'hooks.json'
