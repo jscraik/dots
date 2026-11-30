@@ -524,7 +524,7 @@
       "deferred_context_pointers": [
         "../scripts/build-log-summary.md"
       ],
-      "candidate_sha256": "12aaf1eb868e612b87ba7816e323f208d154a1bce40ae8d777b90d90c6aa91bd",
+      "candidate_sha256": "efaf2562cbc7af47cae62b47143309a09323524a8a941d3135cb2dfd828ec1c9",
       "transformation": "State installation authority separately from each machine's verified active or rollback state."
     },
     {
