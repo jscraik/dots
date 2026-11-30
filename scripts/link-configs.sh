@@ -707,7 +707,7 @@ run_projection_entry() {
       fi
       ;;
     copy-runtime)
-      if [[ "$MODE" == "check" ]]; then
+      if [[ "$MODE" == "check" || ( -n "$DEPLOYMENT_STATE" && -n "${DOTS_INSTALLATION_LOCK_FD:-}" ) ]]; then
         check_projection_runtime_copy "$name" "$source_abs" "$target_abs" "$optional"
       else
         repair_projection_runtime_copy "$name" "$source_abs" "$target_abs" "$optional"

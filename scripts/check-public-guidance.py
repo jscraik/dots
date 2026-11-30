@@ -1,8 +1,14 @@
 """Check the public instruction provenance, scopes and local CommonMark pointers."""
 
+import argparse
 import hashlib
+import importlib.util
 import json
+import os
 import re
+import stat
+import subprocess
+import tomllib
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -116,11 +122,124 @@ def check_tree(root: Path) -> list[str]:
     return errors
 
 
+def reviewed_instructions(root: Path, installer) -> tuple[dict[str, bytes], dict]:
+    """Read the same immutable source bytes that the normal installer packages."""
+    commit = installer.git_output(root, "rev-parse", "--verify", "HEAD^{commit}").strip()
+    if not installer.git_object_id(commit):
+        raise ValueError("Invalid source commit")
+    config_name = "codex/templates/policy-bundle.json"
+    inventory = installer.git_output(
+        root, "ls-tree", "-rz", "--full-tree", commit, "--",
+        "codex/AGENTS.md", "codex/instructions", config_name, text=False,
+    )
+    rows = []
+    for entry in inventory.split(b"\0"):
+        if not entry:
+            continue
+        metadata, name = entry.split(b"\t", 1)
+        mode, kind, oid = metadata.decode("ascii").split(" ")
+        path = name.decode("utf-8")
+        if (mode not in {"100644", "100755"} or kind != "blob"
+                or not installer.git_object_id(oid) or len(oid) != len(commit)
+                or not path.isprintable() or any(part in {"", ".", ".."} for part in path.split("/"))):
+            raise ValueError("Invalid reviewed instruction inventory")
+        rows.append({"path": path, "git_object": oid})
+    contents = {row["path"]: blob for row, blob in zip(rows, installer.source_blobs(root, rows))}
+    if "codex/AGENTS.md" not in contents:
+        raise ValueError("Reviewed AGENTS.md is missing")
+    config = json.loads(contents.pop(config_name))["config"]
+    return {name.removeprefix("codex/"): data for name, data in contents.items()}, config
+
+
+def read_runtime_file(path: Path) -> bytes:
+    """Read an owned file without following symlinks in any path component."""
+    limit = 16 * 1024 * 1024
+    directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in path.parts[1:-1]:
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as stream:
+            before = os.fstat(fd)
+            if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
+                    or before.st_uid != os.getuid() or before.st_mode & 0o022
+                    or before.st_size > limit):
+                raise ValueError("Installed input must be an owned unshared regular file")
+            data = stream.read(limit + 1)
+            after = os.fstat(fd)
+            if (len(data) > limit or
+                    (before.st_size, before.st_mtime_ns, before.st_ctime_ns) !=
+                    (after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
+                raise ValueError("Installed input changed while reading")
+            return data
+    finally:
+        os.close(directory)
+
+
+def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
+    """Compare managed files and prompt settings without displaying runtime content."""
+    spec = importlib.util.spec_from_file_location(
+        "guidance_installer", root / "codex/scripts/install-codex.py"
+    )
+    installer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(installer)
+    scope = installer.SCOPE
+    runtime = scope.physical(runtime.absolute())
+    source, canonical = reviewed_instructions(root, installer)
+    directories = runtime / "instructions"
+    scope.physical(directories)
+    if not directories.is_dir():
+        raise ValueError("Installed instruction directory is missing")
+
+    errors = []
+    override = runtime / "AGENTS.override.md"
+    if override.is_symlink() or override.exists():
+        errors.append("Installed AGENTS.override.md can override the canonical instructions")
+    unexpected = 0
+    for path in directories.rglob("*"):
+        scope.physical(path)
+        if not path.is_dir() and path.relative_to(runtime).as_posix() not in source:
+            unexpected += 1
+    if unexpected:
+        errors.append(f"Unexpected entries in the installed instruction directory: {unexpected}")
+    for name, expected in sorted(source.items()):
+        path = scope.physical(runtime / name)
+        if not path.exists():
+            errors.append(f"Missing installed instruction: {name}")
+        elif read_runtime_file(path) != expected:
+            errors.append(f"Installed instruction differs from canonical source: {name}")
+
+    observed = tomllib.loads(read_runtime_file(runtime / "config.toml").decode("utf-8"))
+    for key in ("developer_instructions", "project_doc_max_bytes"):
+        value = observed.get(key)
+        if type(value) is not type(canonical[key]) or value != canonical[key]:
+            errors.append(f"Installed instruction setting differs from canonical source: {key}")
+    desktop = observed.get("desktop", {})
+    if not isinstance(desktop, dict):
+        raise ValueError("Installed Desktop instruction configuration is malformed")
+    for key in ("git-commit-instructions", "git-pr-instructions", "git-pr-watch-instructions"):
+        if canonical["desktop"][key] != desktop.get(key):
+            errors.append(f"Installed instruction differs from canonical source: desktop.{key}")
+    return errors
+
+
 if __name__ == "__main__":
-    failures = check_tree(ROOT)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime-home", type=Path, help="check a deployed Codex directory against HEAD instead of auditing source guidance")
+    args = parser.parse_args()
+    if args.runtime_home is None:
+        failures = check_tree(ROOT)
+    else:
+        try:
+            failures = check_runtime_instructions(ROOT, args.runtime_home.expanduser())
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            failures = ["Cannot verify installed instructions from the selected Codex directory"]
     if failures:
         print("\n".join(failures))
         raise SystemExit(1)
-    print(
-        "PASS: public instruction provenance, scope safeguards and local Context Pointers"
-    )
+    if args.runtime_home is None:
+        print("PASS: public instruction provenance, scope safeguards and local Context Pointers")
+    else:
+        print("PASS: managed instruction file contents and prompt settings match checkout HEAD")

@@ -389,6 +389,58 @@ need owner-write permission; an inode-bound journal is flushed before that chang
 and recovers the original modes after interruption. Recovery refuses replaced or
 ambiguous inodes rather than changing an unrelated directory.
 
+### Adopt a completed helper overlay
+
+Use the reviewed source entrypoint and the ordinary `prepare` arguments with
+`--helper-adoption PRIVATE_PINS_JSON`. Select the exact SHA-256 of the active
+`helper-plan.json`, `helper-result.json`, live `config.toml`, and private
+bindings file as `plan_sha256`, `result_sha256`, `config_sha256`, and
+`bindings_sha256`. Supply the reviewed filesystem mapping as
+`"devices": {"recorded": OLD_DEVICE, "observed": CURRENT_DEVICE}`. Use the same
+device on both sides when it has not changed. A device remap must preserve the
+recorded inode, mode, timestamp, and content evidence for active and parked
+helper resources. The old full installation is not assumed recoverable.
+
+Set `retire_legacy_notifier` to `true` only for a reviewed retirement of the
+old `SkyComputerUseClient` notification command. The rollback backup retains
+the original config. Other notifier changes block this route. The current MCP
+and project trust tables become private installation policy. Exact Desktop
+Computer Use registration booleans and the bounded Desktop registration slots
+remain outside canonical validation and are carried through the existing
+Desktop readback. The installer requires the native review route if the live
+config has any persisted hook consent. Sessions, auth, and other retained
+stores stay in place.
+
+Review the sealed plan digest before `apply`, run `check` after apply, and use
+that same digest for `rollback`. Rollback restores the pre-cutover files and
+reference by content and mode. It does not repair historical helper inode
+receipts. Verify the loaded Codex configuration and the configured MCP
+inventory separately on the target machine.
+
+After a full installation is verified, `prepare-instruction-update` is the
+entrypoint for a reviewed instruction-only update. Pass the ordinary prepare
+arguments using the clean checkout at the exact `origin/main` commit. The
+source gate checks the complete diff, and the installer compares the rendered
+policy, profiles and Braid identity with the previously sealed release. Mixed
+policy changes require a separately reviewed full installation. A successful
+preparation still needs `apply`, `check`, and instruction freshness readback.
+An unchanged result requires no writes. Report a nonzero result as a blocked
+deployment and retain any state needed to diagnose or recover it.
+
+After every change to canonical Codex instructions, run the freshness check
+from a checkout of the reviewed revision against the target runtime:
+
+```sh
+python3 -B scripts/check-public-guidance.py --runtime-home "$HOME/.codex"
+```
+
+This read-only check compares installed `AGENTS.md`, the instruction documents,
+and instruction-related settings against the selected checkout's committed
+Git tree. Investigate any mismatch before considering the deployment current.
+Use the reviewed installation sequence below and repeat the freshness check
+after the installer's readback. For an already open Codex thread, also verify the loaded configuration through the
+app server where applicable.
+
 Updates use the same `prepare`, `apply`, `check` and `rollback` commands with a fresh
 state directory and bindings rendered for that package. Preparation refuses managed
 runtime drift; review intentional edits before updating rather than overwriting or

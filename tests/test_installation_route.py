@@ -1165,6 +1165,195 @@ raise SystemExit(module.main())
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(config.read_bytes(), observed)
 
+    def helper_overlay_fixture(self):
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        installer = self.import_installer(self.source_root)
+        package = installer.read_json(self.payload / 'codex/.deployment.json')
+        runtime = self.runtime
+
+        def record(path):
+            description = installer.describe(path)
+            info = path.lstat() if description['kind'] != 'absent' else None
+            identity = [info.st_dev, info.st_ino, info.st_mode & 0o7777] if info else None
+            return {'description': description, 'identity': identity}
+
+        parked = self.state / '.copy-helper'
+        parked.mkdir()
+        (parked / 'reference').write_text('previous fixture marker')
+        shutil.copytree(runtime / 'scripts', parked / 'scripts')
+        capsule = self.state / 'recovery/source'
+        capsule.mkdir(parents=True)
+        (capsule / 'fixture.py').write_text('# pinned fixture capsule\n')
+        (capsule / 'fixture.py').chmod(0o400)
+        capsule.chmod(0o500)
+        observed_device = (runtime / '.dots-package.json').lstat().st_dev
+        recorded_device = observed_device + 1
+
+        def recorded(path):
+            result = record(path)
+            if result['identity']:
+                result['identity'][0] = recorded_device
+            if 'device' in result['description']:
+                result['description']['device'] = recorded_device
+            return result
+
+        proof = {
+            'schema_version': 'dots-helper-update/v1', 'mode': 'rehearsal',
+            'home': str(self.home), 'state_dir': str(self.state),
+            'package_sha256': package['package_digest'],
+            'marker_sha256': hashlib.sha256((self.payload / 'codex/.deployment.json').read_bytes()).hexdigest(),
+            'capsule_files': installer.SCOPE.fingerprint(capsule),
+            'retained': package['retained'],
+            'other_targets': {name: recorded(runtime / name) for name in package['before']
+                              if name not in {'.dots-package.json', 'scripts'}},
+            'pairs': {
+                name: {'old': recorded(parked / name), 'new': recorded(runtime / leaf)}
+                for name, leaf in (('scripts', 'scripts'), ('reference', '.dots-package.json'))
+            },
+        }
+        installer.write(self.state / 'helper-plan.json', json.dumps(proof).encode(), 0o400)
+        installer.save(self.state / 'helper-result.json', {
+            'schema_version': proof['schema_version'], 'status': 'helper_updated',
+            'full_runtime_acceptance': False, 'policy_drift': 'not_accepted',
+            'normal_installation_lifecycle': 'blocked_helper_overlay',
+        })
+        (self.state / 'plan.json').rename(self.state / 'initial-plan-fixture.json')
+        config = runtime / 'config.toml'
+        live = tomllib.loads(config.read_text())
+        live['mcp_servers']['node_repl'] = {'command': str(self.home / 'app/node'), 'enabled': False}
+        live['mcp_servers']['fixture-local'] = dict(live['mcp_servers']['context7'])
+        live['plugins']['unified-computer-use@openai-bundled'] = {'enabled': True}
+        live['notify'] = ['/fixture/SkyComputerUseClient', 'synthetic-event']
+        live['projects'] = {str(self.home / 'dev/example'): {'trust_level': 'trusted'}}
+        config.write_text(GEN.toml_document(live))
+        sessions = runtime / 'sessions'
+        sessions.mkdir(exist_ok=True)
+        (sessions / 'fixture.jsonl').write_text('synthetic session')
+        return proof, live
+
+    def test_helper_adoption_preserves_policy_through_interruption_update_and_rollback(self):
+        evidence, live = self.helper_overlay_fixture()
+        original_state = self.state
+        baseline = self.snapshot()
+        self.second_installation()
+        pins = self.home / 'helper-adoption.json'
+        device = evidence['pairs']['reference']['new']['identity'][0]
+        def sha(path):
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+
+        proof = {
+            'devices': {'recorded': device, 'observed': (self.runtime / '.dots-package.json').lstat().st_dev},
+            'retire_legacy_notifier': True,
+            'bindings_sha256': sha(self.bindings),
+            'plan_sha256': sha(original_state / 'helper-plan.json'),
+            'result_sha256': sha(original_state / 'helper-result.json'),
+            'config_sha256': sha(self.runtime / 'config.toml'),
+        }
+        args = ('prepare', '--home', self.home, '--state-dir', self.state,
+                '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+                '--mode', 'rehearsal', '--helper-adoption', pins)
+        pins.write_text(json.dumps(proof | {'config_sha256': '0' * 64}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Pinned live configuration changed', refused.stdout)
+        self.assertFalse(self.state.exists())
+        self.assertEqual(self.snapshot(), baseline)
+        pins.write_text(json.dumps(proof | {'retire_legacy_notifier': False}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Notifier needs an explicitly reviewed retirement', refused.stdout)
+        config = self.runtime / 'config.toml'
+        original = config.read_bytes()
+        hook_state = tomllib.loads(original.decode())
+        hook_state.setdefault('hooks', {})['state'] = {}
+        config.write_text(GEN.toml_document(hook_state))
+        pins.write_text(json.dumps(proof | {'config_sha256': sha(config)}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('separate native hook consent evidence', refused.stdout)
+        config.write_bytes(original)
+        pins.write_text(json.dumps(proof))
+        digest = self.success(self.run_cli(*args))['plan_digest']
+        self.assertEqual(self.snapshot(), baseline)
+        self.assertEqual((self.state / 'backups/.dots-package.json').read_bytes(),
+                         baseline['.dots-package.json'][1])
+        backup = self.state / 'backups/config.toml'
+        backup.write_text('damaged rollback backup')
+        refused = self.operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(self.snapshot(), baseline)
+        self.assertIn('Managed rollback backup changed: config.toml',
+                      (self.state / 'diagnostic.json').read_text())
+        backup.write_bytes(baseline['config.toml'][1])
+        interruption = """
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+import os, sys
+spec = spec_from_file_location('interrupted_installer', Path(sys.argv[1]))
+module = module_from_spec(spec)
+spec.loader.exec_module(module)
+module.publish_copy = lambda *args, **kwargs: os._exit(87)
+module.apply(Path(sys.argv[2]), sys.argv[3])
+"""
+        stopped = subprocess.run([sys.executable, '-B', '-c', interruption,
+            str(self.payload / 'codex/scripts/install-codex.py'), str(self.state), digest],
+            cwd=self.payload, env=self.installed_env(), capture_output=True, text=True, timeout=90)
+        self.assertEqual(stopped.returncode, 87, stopped.stdout + stopped.stderr)
+        receipt = json.loads((self.state / 'result.json').read_text())
+        self.assertEqual(receipt['status'], 'applying')
+        self.assertNotEqual((self.runtime / 'config.toml').read_bytes(), baseline['config.toml'][1])
+        override = self.runtime / 'AGENTS.override.md'
+        override.write_text('concurrent instruction override')
+        refused = self.operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(override.read_text(), 'concurrent instruction override')
+        override.unlink()
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('check', digest))
+        actual = tomllib.loads((self.runtime / 'config.toml').read_text())
+        for table in ('mcp_servers', 'projects'):
+            self.assertEqual(actual[table], live[table])
+        self.assertNotIn('state', actual.get('hooks', {}))
+        self.assertNotIn('notify', actual)
+        self.assertTrue(actual['plugins']['unified-computer-use@openai-bundled']['enabled'])
+        self.assertEqual((self.runtime / 'sessions/fixture.jsonl').read_text(), 'synthetic session')
+        self.assertEqual((self.runtime / 'auth.json').read_bytes(), baseline['auth.json'][1])
+
+        adopted_state, adopted_payload = self.state, self.payload
+        self.state = self.home / 'installation/three'
+        self.payload = self.state / 'payload'
+        compact = self.source_root / 'codex/instructions/compact-prompt.md'
+        with compact.open('a') as stream:
+            stream.write('\nReviewed fixture instruction update.\n')
+        def git(*args):
+            return subprocess.check_output(['git', '-C', str(self.source_root), *args],
+                                           env=self.env, text=True, timeout=15).strip()
+
+        git('add', 'codex/instructions/compact-prompt.md')
+        git('-c', 'user.name=Dots Test', '-c', 'user.email=dots-test@example.invalid',
+            'commit', '-qm', 'reviewed fixture instructions')
+        revision = git('rev-parse', 'HEAD')
+        git('remote', 'add', 'origin', 'https://github.com/jscraik/dots.git')
+        git('update-ref', 'refs/remotes/origin/main', revision)
+        update = self.success(self.run_cli('prepare-instruction-update', '--home', self.home,
+            '--state-dir', self.state, '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+            '--mode', 'rehearsal', '--source-revision', revision))['plan_digest']
+        self.success(self.operation('apply', update))
+        current = tomllib.loads((self.runtime / 'config.toml').read_text())
+        self.assertEqual(current['mcp_servers'], live['mcp_servers'])
+        self.assertEqual(current['projects'], live['projects'])
+        self.assertIn('Reviewed fixture instruction update.',
+                      (self.runtime / 'instructions/compact-prompt.md').read_text())
+        self.success(self.operation('check', update))
+        self.success(self.operation('rollback', update))
+        self.state, self.payload = adopted_state, adopted_payload
+        self.success(self.packaged_operation('rollback', digest))
+        self.success(self.packaged_operation('rollback', digest))
+        self.assert_restored_snapshot(baseline)
+        self.assertEqual((self.runtime / 'sessions/fixture.jsonl').read_text(), 'synthetic session')
+
     def test_cutover_repeat_and_exact_managed_rollback(self):
         config = self.runtime / 'config.toml'
         original = config.read_text().replace('model_verbosity = "medium"', 'model_verbosity = "high"', 1)

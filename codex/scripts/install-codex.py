@@ -484,6 +484,279 @@ def rebase_reviewed_hook_keys(text, review):
                                  'after': {'present': True, 'value': rebased}}])
 
 
+HELPER_ADOPTION = 'codex/.helper-adoption.json'
+MACHINE_POLICY = 'codex/.machine-policy.json'
+HELPER_SCHEMA = 'dots-helper-update/v1'
+LOCAL_POLICY_TABLES = ('mcp_servers', 'projects')
+LOCAL_DESKTOP_PLUGINS = {'computer-use@openai-bundled', 'unified-computer-use@openai-bundled'}
+LOCAL_DESKTOP_PATHS = (
+    ('mcp_servers', 'node_repl'), ('desktop', 'codex-micro-layout'),
+    ('plugins', 'computer-history@openai-bundled'), ('plugins', 'codex-app-tools@openai-bundled'),
+    *(('plugins', plugin) for plugin in sorted(LOCAL_DESKTOP_PLUGINS)),
+)
+
+
+def sealed_state(state, home, *, package_digest=None, marker_digest=None):
+    """Authenticate an existing data package using current code only."""
+    if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
+        raise ValueError('Installation state leaves its private boundary')
+    payload = state / 'payload'
+    raw = SCOPE.read_regular(payload / 'codex/.deployment.json')
+    marker = json.loads(raw, object_pairs_hook=SCOPE.unique)
+    files = SCOPE.fingerprint(payload)
+    if (marker_digest is not None and hashlib.sha256(raw).hexdigest() != marker_digest
+            or package_digest is not None and marker['package_digest'] != package_digest
+            or marker['home'] != str(home) or marker['state_dir'] != str(state)
+            or files != marker['files'] or SCOPE.identity(files) != marker['package_digest']
+            or payload.stat().st_mode & 0o222 or any(row['mode'] & 0o222 for row in files)
+            or any(row['mode'] & 0o222 for row in SCOPE.directory_modes(payload))):
+        raise ValueError('Existing installation package changed or is not sealed')
+    return marker
+
+
+
+def helper_record_matches(path, expected, devices):
+    description = describe(path)
+    identity = None
+    if description['kind'] != 'absent':
+        info = path.lstat()
+        identity = [info.st_dev, info.st_ino, stat.S_IMODE(info.st_mode)]
+    old = expected['description']
+    old_identity = expected['identity']
+    if old_identity is not None:
+        if old_identity[0] != devices['recorded']:
+            return False
+        old_identity = [devices['observed'], *old_identity[1:]]
+    if 'device' in old:
+        if old['device'] != devices['recorded']:
+            return False
+        old = dict(old, device=devices['observed'])
+    return identity == old_identity and description == old
+
+
+def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
+    keys = {'plan_sha256', 'result_sha256', 'config_sha256', 'bindings_sha256'}
+    if (type(pins) is not dict or set(pins) != keys | {'devices', 'retire_legacy_notifier'}
+            or any(type(pins[key]) is not str or not re.fullmatch('[0-9a-f]{64}', pins[key])
+                   for key in keys)):
+        raise ValueError('Helper adoption requires four exact SHA-256 pins')
+    devices = pins['devices']
+    if (type(devices) is not dict or set(devices) != {'recorded', 'observed'}
+            or any(type(value) is not int or value <= 0 for value in devices.values())):
+        raise ValueError('Helper adoption requires the reviewed device identities')
+    runtime = home / '.codex'
+    reference = (SCOPE.read_regular(runtime / '.dots-package.json')
+                 if backed_up_reference is None else backed_up_reference)
+    selected = json.loads(reference, object_pairs_hook=SCOPE.unique)
+    if (type(selected) is not dict or set(selected) != {'schema_version', 'state_dir'}
+            or type(selected['schema_version']) is not int or selected['schema_version'] != 1):
+        raise ValueError('Invalid helper package reference')
+    state = SCOPE.physical(Path(selected['state_dir']))
+    if state == home or not state.is_relative_to(home) or state.is_relative_to(runtime):
+        raise ValueError('Helper state leaves its private boundary')
+    evidence = {}
+    for kind in ('plan', 'result'):
+        raw = SCOPE.read_regular(state / f'helper-{kind}.json')
+        if hashlib.sha256(raw).hexdigest() != pins[kind + '_sha256']:
+            raise ValueError('Pinned helper evidence changed')
+        evidence[kind] = json.loads(raw, object_pairs_hook=SCOPE.unique)
+    plan = evidence['plan']
+    if (plan['schema_version'] != HELPER_SCHEMA or plan['mode'] != mode
+            or plan['home'] != str(home) or plan['state_dir'] != str(state)
+            or os.path.lexists(state / 'rename-modes.json')
+            or (state / 'helper-plan.json').stat().st_mode & 0o222
+            or evidence['result'] != {'schema_version': HELPER_SCHEMA, 'status': 'helper_updated',
+                'normal_installation_lifecycle': 'blocked_helper_overlay',
+                'full_runtime_acceptance': False, 'policy_drift': 'not_accepted'}):
+        raise ValueError('A completed helper overlay is required')
+    marker = sealed_state(state, home, package_digest=plan['package_sha256'], marker_digest=plan['marker_sha256'])
+    if marker['mode'] != mode or reference != SCOPE.read_regular(state / 'payload/codex/.runtime-source.json'):
+        raise ValueError('Helper runtime reference differs from its sealed package')
+    capsule = state / 'recovery/source'
+    inventory = SCOPE.fingerprint(capsule)
+    if (not inventory or inventory != plan['capsule_files']
+            or capsule.stat().st_mode & 0o222 or any(row['mode'] & 0o222 for row in inventory)
+            or any(row['mode'] & 0o222 for row in SCOPE.directory_modes(capsule))):
+        raise ValueError('Helper recovery capsule changed or is not sealed')
+    if set(plan['pairs']) != {'scripts', 'reference'}:
+        raise ValueError('Invalid helper publication inventory')
+    targets = plan['other_targets']
+    if set(targets) != set(marker['before']) - {'scripts', '.dots-package.json'}:
+        raise ValueError('Helper managed inventory differs from its sealed package')
+    for name, leaf in (('scripts', 'scripts'), ('reference', '.dots-package.json')):
+        pair = plan['pairs'][name]
+        if (set(pair) != {'new', 'old'}
+                or (backed_up_reference is None and not helper_record_matches(runtime / leaf, pair['new'], devices))
+                or not helper_record_matches(state / '.copy-helper' / name, pair['old'], devices)):
+            raise ValueError('Helper publication or parked original changed: ' + name)
+    for name, record in targets.items():
+        if Path(name).name != name or name in {'.', '..'}:
+            raise ValueError('Invalid helper managed target')
+        if (backed_up_reference is None and name != 'config.toml'
+                and not helper_record_matches(runtime / name, record, devices)):
+            raise ValueError('Helper managed target changed: ' + name)
+    if marker['retained'] != plan['retained']:
+        raise ValueError('Helper retained inventory differs from its sealed package')
+    for name, record in marker['retained'].items():
+        if name not in {'automations', 'usage-data', 'browser', 'pets'}:
+            raise ValueError('Invalid retained helper target')
+        path = runtime / name
+        current = ({'type': 'symlink', 'target': os.readlink(path)} if path.is_symlink() else
+                   {'type': 'directory' if path.is_dir() else 'absent' if not path.exists() else 'conflict'})
+        if current != record:
+            raise ValueError('Retained resource changed: ' + name)
+    if backed_up_reference is not None:
+        return None
+    if os.path.lexists(runtime / 'AGENTS.override.md'):
+        raise ValueError('Global instruction override needs review before adoption')
+    raw = SCOPE.read_regular(runtime / 'config.toml')
+    if (hashlib.sha256(raw).hexdigest() != pins['config_sha256']
+            or (runtime / 'config.toml').lstat().st_dev != devices['observed']):
+        raise ValueError('Pinned live configuration changed')
+    observed = tomllib.loads(raw.decode())
+    notifier = observed.get('notify')
+    retired = (type(notifier) is list and len(notifier) == 2
+               and all(type(part) is str for part in notifier)
+               and Path(notifier[0]).is_absolute() and Path(notifier[0]).name == 'SkyComputerUseClient')
+    if (type(pins['retire_legacy_notifier']) is not bool or pins['retire_legacy_notifier'] != retired
+            or 'notify' in observed and not retired):
+        raise ValueError('Notifier needs an explicitly reviewed retirement or separate preservation route')
+    if 'state' in observed.get('hooks', {}):
+        raise ValueError('Helper adoption requires separate native hook consent evidence')
+    return observed
+
+
+LOCAL_PACKAGE_BINDINGS = {
+    'value_0002': 'instructions/compact-prompt.md',
+    'value_0070': 'scripts/aikido-mcp.sh',
+    'value_0134': 'model-catalogs/oss-local-qwen35.json',
+    'value_0137': 'model-catalogs/oss-security-h4rithd-coder.json',
+    'value_0142': 'model-catalogs/oss-inspect-gemma4-12b-mlx.json',
+}
+
+
+def installed_machine_policy(home):
+    reference = home / '.codex/.dots-package.json'
+    if not reference.exists():
+        return None
+    raw = SCOPE.read_regular(reference)
+    state = SCOPE.physical(Path(json.loads(raw, object_pairs_hook=SCOPE.unique)['state_dir']))
+    path = state / 'payload' / MACHINE_POLICY
+    if not path.exists():
+        return None
+    plan_raw = SCOPE.read_regular(state / 'plan.json')
+    previous = json.loads(plan_raw, object_pairs_hook=SCOPE.unique)
+    sealed_state(state, home, package_digest=previous['package_digest'])
+    predecessor = {'reference_sha256': hashlib.sha256(raw).hexdigest(),
+                   'plan_sha256': hashlib.sha256(plan_raw).hexdigest()}
+    policy = read_json(path) | {'predecessor': predecessor}
+    return policy, tomllib.loads(SCOPE.read_regular(state / 'payload/codex/config.toml').decode())
+
+
+def verify_machine_predecessor(home, context, *, backed_up_reference=None):
+    path = ROOT / MACHINE_POLICY
+    if not path.exists():
+        return
+    predecessor = read_json(path)['predecessor']
+    if predecessor is None:
+        if not (ROOT / HELPER_ADOPTION).exists():
+            raise ValueError('Installation-local policy lacks a predecessor')
+        return
+    reference = (SCOPE.read_regular(home / '.codex/.dots-package.json')
+                 if backed_up_reference is None else backed_up_reference)
+    if (hashlib.sha256(reference).hexdigest() != predecessor['reference_sha256']
+            or context['before']['.dots-package.json']['sha256'] != predecessor['reference_sha256']):
+        raise ValueError('Installation-local policy predecessor reference changed')
+    state = SCOPE.physical(Path(json.loads(reference, object_pairs_hook=SCOPE.unique)['state_dir']))
+    if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
+        raise ValueError('Installation-local policy predecessor leaves its private boundary')
+    raw = SCOPE.read_regular(state / 'plan.json')
+    if hashlib.sha256(raw).hexdigest() != predecessor['plan_sha256']:
+        raise ValueError('Installation-local policy predecessor plan changed')
+    sealed_state(state, home, package_digest=json.loads(raw, object_pairs_hook=SCOPE.unique)['package_digest'])
+
+
+def verify_managed_backup(state, name, before):
+    if before['kind'] == 'file' or before['kind'] == 'directory' and 'files' in before:
+        if semantic(describe(state / 'backups' / name)) != semantic(before):
+            raise ValueError('Managed rollback backup changed: ' + name)
+
+
+def validate_rollback_predecessor(state, plan):
+    if not (ROOT / MACHINE_POLICY).exists():
+        return
+    raw = SCOPE.read_regular(state / 'backups/.dots-package.json')
+    if hashlib.sha256(raw).hexdigest() != plan['before']['.dots-package.json']['sha256']:
+        raise ValueError('Installation-local predecessor reference backup changed')
+    home = Path(plan['home'])
+    context = SCOPE.context()
+    if (ROOT / HELPER_ADOPTION).exists():
+        checked_helper_overlay(home, context['mode'], read_json(ROOT / HELPER_ADOPTION),
+                               backed_up_reference=raw)
+    else:
+        verify_machine_predecessor(home, context, backed_up_reference=raw)
+
+
+def relocate_package_bindings(bindings, home, payload):
+    for key, name in LOCAL_PACKAGE_BINDINGS.items():
+        current = Path(bindings[key])
+        suffix = Path('payload/codex') / name
+        if (not current.is_relative_to(home) or '..' in current.parts
+                or current.parts[-len(suffix.parts):] != suffix.parts
+                or not (payload / 'codex' / name).is_file()):
+            raise ValueError('Reviewed package resource binding differs: ' + key)
+        bindings[key] = str(payload / 'codex' / name)
+
+
+def selected_machine_policy(generated, template, observed, previous):
+    compat = module('local_installation_policy', ROOT / 'codex/scripts/desktop_compatibility.py')
+    upstream = {key: hashlib.sha256(json.dumps(template[key], sort_keys=True).encode()).hexdigest()
+                for key in LOCAL_POLICY_TABLES}
+    if observed is not None:
+        desktop = []
+        for path in LOCAL_DESKTOP_PATHS:
+            value = compat.get(observed, path)
+            if value['present']:
+                compat.validate_desktop_change(path, value)
+                desktop.append({'path': list(path), 'after': value})
+        policy = {'schema_version': 1, 'upstream': upstream, 'desktop': desktop, 'predecessor': None}
+        selected = {name: copy.deepcopy(observed[name]) for name in LOCAL_POLICY_TABLES}
+        selected['mcp_servers'].pop('node_repl', None)
+    else:
+        policy, old = previous
+        if policy['upstream'] != upstream:
+            raise ValueError('Reviewed source changed controls for preserved MCP or project trust policy')
+        selected = {name: old[name] for name in LOCAL_POLICY_TABLES}
+    changes = [{'path': [key], 'after': {'present': True, 'value': value}}
+               for key, value in selected.items()]
+    return compat.overlay(generated, changes), policy
+
+
+def machine_desktop_review():
+    path = ROOT / MACHINE_POLICY
+    if not path.exists():
+        return None
+    policy = read_json(path)
+    if (type(policy) is not dict or set(policy) != {'schema_version', 'upstream', 'desktop', 'predecessor'}
+            or type(policy['schema_version']) is not int or policy['schema_version'] != 1
+            or type(policy['desktop']) is not list):
+        raise ValueError('Invalid installation-local policy')
+    compat = module('local_desktop_validation', ROOT / 'codex/scripts/desktop_compatibility.py')
+    canonical = tomllib.loads(SCOPE.read_regular(ROOT / 'codex/config.toml').decode())
+    rows = {}
+    for row in policy['desktop']:
+        key = tuple(row['path'])
+        if set(row) != {'path', 'after'} or key not in LOCAL_DESKTOP_PATHS or key in rows:
+            raise ValueError('Unexpected preserved Desktop setting')
+        compat.validate_desktop_change(key, row['after'])
+        if key[0] == 'plugins' and key[1] in LOCAL_DESKTOP_PLUGINS:
+            value = row['after']['value']
+            if type(value) is not dict or set(value) != {'enabled'} or type(value['enabled']) is not bool:
+                raise ValueError('Desktop-owned plugin registration must be an exact enabled boolean')
+        rows[key] = dict(row, before=compat.get(canonical, key))
+    return {'state_dir': str(ROOT.parent), 'changes': list(rows.values())}
+
+
 def effective_previous_review():
     review = packaged_previous_review()
     if review:
@@ -538,7 +811,16 @@ def effective_previous_review():
         review = dict(review, changes=list(changes.values()))
     if review and policy_transition():
         review = dict(review, changes=[row for row in review['changes'] if tuple(row['path']) not in THEME_PATHS | TRANSITION_PRESERVED_PATHS | {('desktop', 'autoArchiveAfterDays')}])
-    return review
+    local = machine_desktop_review()
+    if local and review:
+        changes = {tuple(row['path']): row for row in review['changes']}
+        for row in local['changes']:
+            path = tuple(row['path'])
+            if path in changes and changes[path]['after'] != row['after']:
+                raise ValueError('Desktop review differs from preserved installation-local policy')
+            changes[path] = row
+        return dict(review, changes=list(changes.values()))
+    return review or local
 
 
 def reviewed_plugin_validation_text(text, review):
@@ -1183,7 +1465,15 @@ def assemble(args, *, policy_update=False):
         raise ValueError('An existing Codex home and a fresh installation state are required')
     previous_descriptor = None
     transition = None
-    if policy_update:
+    adoption_path = getattr(args, 'helper_adoption', None)
+    adoption = read_json(adoption_path) if adoption_path is not None else None
+    if adoption_path is not None and adoption is None:
+        raise ValueError('Helper adoption evidence must be a JSON object')
+    observed = None
+    if adoption is not None:
+        with installation_lock(home):
+            observed = checked_helper_overlay(home, args.mode, adoption)
+    elif policy_update:
         if args.previous_desktop_review_sha256:
             raise ValueError('Policy transition cannot also select an ordinary Desktop review')
         generator = module('transition_generator', ROOT / 'scripts/generate-codex-policy.py')
@@ -1200,8 +1490,15 @@ def assemble(args, *, policy_update=False):
         previous_descriptor = {'state_dir': str(previous), 'home': str(home),
             'plan_digest': hashlib.sha256(SCOPE.read_regular(previous / 'plan.json')).hexdigest(),
             'review_sha256': args.previous_desktop_review_sha256}
-    if not transition:
+    if not transition and adoption is None:
         verify_previous(home, previous_descriptor)
+    local_policy = installed_machine_policy(home) if adoption is None else None
+    required_predecessor = getattr(args, 'instruction_predecessor', None)
+    if required_predecessor is not None and (
+            local_policy is None or local_policy[0]['predecessor'] != required_predecessor):
+        raise ValueError('Reviewed instruction update requires the pinned full machine installation')
+    if local_policy and policy_update:
+        raise ValueError('Installation-local MCP and trust changes need separate review')
     source = source_candidate(ROOT, args.source_revision)
     files = source['files']
     state.mkdir(mode=0o700, parents=True)
@@ -1220,6 +1517,10 @@ def assemble(args, *, policy_update=False):
         write(payload / 'codex/.policy-transition.json', json.dumps(transition, sort_keys=True).encode())
     generator = module('installation_generator', payload / 'scripts/generate-codex-policy.py')
     binding_bytes = SCOPE.read_regular(args.bindings)
+    if adoption is not None:
+        if hashlib.sha256(binding_bytes).hexdigest() != adoption['bindings_sha256']:
+            raise ValueError('Helper adoption bindings changed')
+        write(payload / HELPER_ADOPTION, json.dumps(adoption, sort_keys=True).encode())
     effective_bindings = json.loads(binding_bytes, object_pairs_hook=SCOPE.unique)
     # Seatbelt rejects symlink components in writable roots. Bind the existing
     # evidence directory's physical target; keep its user-facing alias intact.
@@ -1230,6 +1531,8 @@ def assemble(args, *, policy_update=False):
     # in both preflight and payload; resolving them here changes pinned policy.
     if not policy_update:
         effective_bindings['value_0007'] = str(usage_root.resolve())
+    if adoption is not None or local_policy:
+        relocate_package_bindings(effective_bindings, home, payload)
     effective_path = state / 'effective-bindings.json'
     write(effective_path, json.dumps(effective_bindings).encode())
     generated = generator.render(effective_path)
@@ -1238,6 +1541,13 @@ def assemble(args, *, policy_update=False):
     if transition and hashlib.sha256(binding_bytes).hexdigest() != transition['bindings_sha256']:
         raise ValueError('Private policy binding identity changed after transition review')
     session_root = json.loads(binding_bytes, object_pairs_hook=SCOPE.unique)['value_0006']
+    if adoption is not None or local_policy:
+        template = read_json(payload / 'codex/templates/policy-bundle.json')['config']
+        generated['config'], machine = selected_machine_policy(
+            generated['config'], template, observed, local_policy)
+        write(payload / MACHINE_POLICY, json.dumps(machine, sort_keys=True).encode())
+    if required_predecessor is not None:
+        verify_instruction_policy(generated, args.instruction_state, payload)
     for name, text in generated.items():
         filename = 'config.toml' if name == 'config' else name + '.config.toml'
         write(payload / 'codex' / filename, text.encode())
@@ -1251,6 +1561,11 @@ def assemble(args, *, policy_update=False):
         write(target, text.encode())
     write(payload / 'codex/requirements.toml', requirements.encode())
     braid = store_braid(payload, home, args.braid_bin)
+    if required_predecessor is not None:
+        prior_payload = args.instruction_state / 'payload'
+        if (packaged_braid(prior_payload).parent.name != packaged_braid(payload).parent.name
+                or read_json(prior_payload / 'codex/scripts/.hook-toolchain.json') != toolchain):
+            raise ValueError('Reviewed instruction update cannot replace the packaged Braid or protected toolchain')
     manifest = (payload / 'codex/templates/hooks.json').read_text().replace(
         '@BRAID_COMMAND@', shlex.quote(str(braid)))
     write(payload / 'codex/hooks/hooks.json', manifest.encode())
@@ -1310,8 +1625,11 @@ def finish_prepare(state):
         transition = policy_transition()
         if transition:
             validate_policy_transition(home, transition, SCOPE.read_regular(ROOT / 'codex/config.toml').decode())
+        elif (ROOT / HELPER_ADOPTION).exists():
+            checked_helper_overlay(home, context['mode'], read_json(ROOT / HELPER_ADOPTION))
         else:
             verify_previous(home, descriptor)
+        verify_machine_predecessor(home, context)
         admission.preflight(ROOT / 'codex/projection-map.json')
         canonical = SCOPE.read_regular(ROOT / 'codex/config.toml').decode()
         old = context['before']['config.toml']
@@ -1320,7 +1638,17 @@ def finish_prepare(state):
         import tomllib
         parsed_original = tomllib.loads(original)
         desktop = module('desktop_preparation_guard', ROOT / 'codex/scripts/desktop_compatibility.py')
-        if desktop.requires_preservation(parsed_original) and not descriptor:
+        admission_view = copy.deepcopy(parsed_original)
+        if (ROOT / HELPER_ADOPTION).exists() and read_json(ROOT / HELPER_ADOPTION)['retire_legacy_notifier']:
+            admission_view.pop('notify')
+        local_review = machine_desktop_review()
+        if local_review:
+            for row in local_review['changes']:
+                path = tuple(row['path'])
+                if not desktop.equal(desktop.get(admission_view, path), row['after']):
+                    raise ValueError('Preserved Desktop state changed before preparation')
+                desktop.put(admission_view, path, {'present': False})
+        if desktop.requires_preservation(admission_view) and not descriptor:
             raise ValueError('Desktop registration needs preservation review before preparation')
         merged = update_desktop_text(canonical, original)
         after = {}
@@ -1342,7 +1670,10 @@ def finish_prepare(state):
                 raw = merged.encode() if name == 'config.toml' else SCOPE.read_regular(ROOT / row['source'])
                 after[name] = {'kind': 'file', 'sha256': hashlib.sha256(raw).hexdigest(), 'size': len(raw)}
             if before['kind'] == 'file':
-                write(backup / name, SCOPE.read_regular(runtime / name), before['mode'])
+                raw = SCOPE.read_regular(runtime / name)
+                if hashlib.sha256(raw).hexdigest() != before['sha256'] or describe(runtime / name) != before:
+                    raise ValueError('Managed file changed during backup: ' + name)
+                write(backup / name, raw, before['mode'])
             elif before['kind'] == 'directory' and 'files' in before:
                 copy_resource(runtime / name, backup / name)
                 if describe(backup / name) != before:
@@ -1504,6 +1835,15 @@ def apply(state, digest):
             raise ValueError('Prepare a new plan after restoration')
         descriptor_path = ROOT / 'codex/.previous-desktop-review.json'
         transition = policy_transition()
+        if (ROOT / MACHINE_POLICY).exists() and os.path.lexists(runtime / 'AGENTS.override.md'):
+            raise ValueError('Global instruction override needs review before applying')
+        if result['status'] == 'prepared':
+            context = SCOPE.context()
+            if (ROOT / HELPER_ADOPTION).exists():
+                checked_helper_overlay(Path(plan['home']), context['mode'], read_json(ROOT / HELPER_ADOPTION))
+            verify_machine_predecessor(Path(plan['home']), context)
+        else:
+            validate_rollback_predecessor(state, plan)
         if transition:
             validate_policy_transition(Path(plan['home']), transition,
                 SCOPE.read_regular(ROOT / 'codex/config.toml').decode(),
@@ -1518,6 +1858,7 @@ def apply(state, digest):
             # Already-correct partial results are no-ops in the existing projector.
             if actual != before and not same(actual, plan['expected'][name]):
                 raise ValueError('Target changed after preparation; no repair attempted')
+            verify_managed_backup(state, name, before)
         retained_generation = (Path(result['retained_generation_path'])
             if 'retained_generation_path' in result else None)
         applying_result = {'status': 'applying', 'after': {}}
@@ -1531,13 +1872,19 @@ def apply(state, digest):
             canonical = admission.preflight(ROOT / 'codex/projection-map.json')
             repair = module('installation_repair', ROOT / 'codex/scripts/repair-runtime-config-drift.py')
             target = runtime / 'config.toml'
-            original = SCOPE.read_regular(target) if target.exists() else None
-            error = None
+            config_before = describe(target)
+            if (config_before != plan['before']['config.toml']
+                    and not same(config_before, plan['expected']['config.toml'])):
+                raise ValueError('Runtime configuration changed after preparation')
+            original = SCOPE.read_regular(target) if config_before['kind'] == 'file' else None
+            if (original is not None and hashlib.sha256(original).hexdigest() != config_before['sha256']
+                    or describe(target) != config_before):
+                raise ValueError('Runtime configuration changed before publication')
             merged = update_desktop_text(canonical.decode(),
                 canonical.decode() if original is None else original.decode())
             if merged is None or not same({'kind': 'file', 'sha256': hashlib.sha256(
                     merged.encode()).hexdigest(), 'size': len(merged.encode())}, plan['expected']['config.toml']):
-                raise ValueError('Prepared canonical policy or Desktop state changed: ' + str(error))
+                raise ValueError('Prepared canonical policy or Desktop state changed')
             repair._validate_canonical_snapshot(canonical.decode())
             validation_text, _ = normalized_desktop_update(merged, canonical.decode())
             repair._validate_runtime_snapshot(validation_text)
@@ -1630,6 +1977,7 @@ def restore_selected(state, digest, review_digest=None):
             SCOPE.usage_directory_pair(Path(plan['home']), usage_repair)
             plan = dict(plan, before=dict(plan['before'], **{'usage-data': usage_repair['old_link']}))
         result = load_result(state, plan)
+        validate_rollback_predecessor(state, plan)
         review = reviewed_desktop(state, digest, plan, review_digest)
         result_path = state / 'result.json'
         if review:
@@ -1674,6 +2022,9 @@ def restore_selected(state, digest, review_digest=None):
         for name, before in plan['before'].items():
             if semantic(current[name]) != semantic(before) and semantic(current[name]) != semantic(observed[name]):
                 raise ValueError('Newer managed state detected; backup retained')
+        for name, before in plan['before'].items():
+            if semantic(current[name]) != semantic(before) and not (review and name == 'config.toml'):
+                verify_managed_backup(state, name, before)
         observed = current  # Bind exchanges to this verified generation, including prior rollback copies.
         save(result_path, {'status': 'restoring', 'after': observed, **recovery_metadata})
         repair = module('restoration_exchange', ROOT / 'codex/scripts/repair-runtime-config-drift.py')
@@ -1792,6 +2143,7 @@ def verified_public_payload(state, *, formatting_review=False):
         generated.add('codex/.previous-desktop-review.json')
     if (payload / 'codex/.policy-transition.json').exists():
         generated.add('codex/.policy-transition.json')
+    generated.update(name for name in (HELPER_ADOPTION, MACHINE_POLICY) if (payload / name).exists())
     generated.update('codex/' + name + '.config.toml' for name in (
         'docs', 'oss-local', 'oss-local-code', 'oss-local-fallback', 'oss-security', 'oss-cloud', 'oss-inspect'))
     generated.update('codex/rules/' + name for name in (
@@ -1978,8 +2330,118 @@ def repair_usage_directory(args):
         return {'schema_version': 1, 'status': status, 'proof': str(proof_path)}
 
 
+INSTRUCTION_PROMPTS = (
+    ('developer_instructions',), ('project_doc_max_bytes',),
+    ('desktop', 'git-commit-instructions'), ('desktop', 'git-pr-instructions'),
+    ('desktop', 'git-pr-watch-instructions'),
+)
+GUIDANCE_METADATA = {
+    'codex/templates/guidance-provenance.json', 'codex/templates/reconciliation-provenance.json',
+}
+
+
+def instruction_delta(root, old, new):
+    """Admit only guidance changes across the entire installed-to-reviewed delta."""
+    changed = set(git_output(root, 'diff', '--name-only', '-z', '--no-renames', old, new,
+                             '--').split('\0')) - {''}
+    template = 'codex/templates/policy-bundle.json'
+    documents = {path for path in changed
+                 if path == 'codex/AGENTS.md' or path.startswith('codex/instructions/') and path.endswith('.md')}
+    if changed - documents - GUIDANCE_METADATA - {template}:
+        raise ValueError('Reviewed revision also changes files outside canonical instructions')
+    prompts_changed = False
+    if template in changed:
+        before, after = (json.loads(git_output(root, 'show', revision + ':' + template),
+                                    object_pairs_hook=SCOPE.unique) for revision in (old, new))
+        compat = module('instruction_prompt_delta', root / 'codex/scripts/desktop_compatibility.py')
+        for path in INSTRUCTION_PROMPTS:
+            prior = compat.get(before['config'], path)
+            current = compat.get(after['config'], path)
+            if not compat.equal(prior, current):
+                if not prior['present'] or not current['present'] or type(prior['value']) is not type(current['value']):
+                    raise ValueError('Reviewed instruction prompt changed its type or shape')
+                prompts_changed = True
+                compat.put(after['config'], path, prior)
+        if not compat.equal(before, after):
+            raise ValueError('Reviewed revision also changes configuration outside canonical instructions')
+    return bool(documents or prompts_changed)
+
+
+def instruction_predecessor(home, revision):
+    reference = home / '.codex/.dots-package.json'
+    state = SCOPE.physical(Path(read_json(reference)['state_dir']))
+    if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
+        raise ValueError('Instruction update predecessor leaves its private boundary')
+    plan = read_json(state / 'plan.json')
+    sealed_state(state, home, package_digest=plan['package_digest'])
+    origin = read_json(state / 'origin.json')
+    files = read_json(state / 'payload/codex/.public-source.json')
+    old = origin['revision']
+    if not git_object_id(old) or files != origin['files']:
+        raise ValueError('Installed source origin does not match the sealed package')
+    records = git_output(ROOT, 'ls-tree', '-rz', '--full-tree', old, text=False).split(b'\0')
+    expected = sorted(
+        f"{'100755' if row['mode'] == 0o755 else '100644'} blob {row['git_object']}\t{row['path']}".encode()
+        for row in files)
+    if sorted(record for record in records if record) != expected:
+        raise ValueError('Installed commit differs from its sealed source inventory')
+    if git_output(ROOT, 'rev-parse', '--verify', 'refs/remotes/origin/main').strip() != revision:
+        raise ValueError('Instruction update requires the exact reviewed origin/main tip')
+    if git_output(ROOT, 'remote', 'get-url', 'origin').strip() not in {
+            'https://github.com/jscraik/dots.git', 'git@github.com:jscraik/dots.git'}:
+        raise ValueError('Instruction update origin must be the canonical Dots repository')
+    return old, state
+
+
+
+def verify_instruction_policy(generated, previous, payload):
+    """Block changed private bindings outside the guidance delta."""
+    compat = module('installed_instruction_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
+    previous_payload = previous / 'payload'
+    portable = {str(root / 'codex' / path): path
+                for root in (previous_payload, payload) for path in LOCAL_PACKAGE_BINDINGS.values()}
+
+    def comparable(value):
+        if type(value) is str:
+            return portable.get(value, value)
+        if type(value) is list:
+            return [comparable(item) for item in value]
+        if type(value) is dict:
+            return {key: comparable(item) for key, item in value.items()}
+        return value
+
+    for name, text in generated.items():
+        filename = 'config.toml' if name == 'config' else name + '.config.toml'
+        old = comparable(tomllib.loads(SCOPE.read_regular(previous_payload / 'codex' / filename).decode()))
+        new = comparable(tomllib.loads(text))
+        if name == 'config':
+            for path in INSTRUCTION_PROMPTS:
+                compat.put(new, path, compat.get(old, path))
+        if not compat.equal(old, new):
+            raise ValueError('Rendered policy changed beyond reviewed instruction settings')
+
+
+def prepare_instruction_update(args):
+    home = SCOPE.target_home(args.home, args.mode)
+    source_candidate(ROOT, args.source_revision)
+    old, state = instruction_predecessor(home, args.source_revision)
+    if not instruction_delta(ROOT, old, args.source_revision):
+        verify_previous(home)
+        return {'schema_version': 1, 'status': 'unchanged', 'source_revision': args.source_revision}
+    raw = SCOPE.read_regular(state / 'plan.json')
+    args.instruction_state = state
+    args.instruction_predecessor = {
+        'reference_sha256': hashlib.sha256(SCOPE.read_regular(home / '.codex/.dots-package.json')).hexdigest(),
+        'plan_sha256': hashlib.sha256(raw).hexdigest(),
+    }
+    return assemble(args)
+
+
 def dispatch(args):
-    if args.previous_desktop_review_sha256 and args.operation != 'prepare':
+    if args.helper_adoption and (args.operation != 'prepare' or args.previous_desktop_review_sha256
+                                 or (ROOT / 'codex/.deployment.json').exists()):
+        raise ValueError('Helper adoption is valid only for source preparation')
+    if args.previous_desktop_review_sha256 and args.operation not in {'prepare', 'prepare-instruction-update'}:
         raise ValueError('Previous Desktop review is valid only for preparation')
     state = SCOPE.physical(args.state_dir)
     if args.operation == 'rollback' and args.desktop_review_sha256:
@@ -2023,6 +2485,11 @@ def dispatch(args):
         raise ValueError('Policy transition inputs are valid only for prepare-policy-update')
     if args.usage_directory_repair:
         raise ValueError('Usage repair proof is valid only for prepare-policy-update')
+    if args.operation == 'prepare-instruction-update':
+        if ((ROOT / 'codex/.deployment.json').exists()
+                or not all((args.home, args.mode, args.bindings, args.braid_bin, args.source_revision))):
+            raise ValueError('Instruction updates require the reviewed source and explicit installation inputs')
+        return prepare_instruction_update(args)
     if args.operation in {'prepare-formatting-review', 'prepare-presentation-review'}:
         if (ROOT / 'codex/.deployment.json').exists():
             raise ValueError('Formatting recovery requires the reviewed source entrypoint')
@@ -2081,11 +2548,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=('prepare', 'apply', 'check', 'rollback', 'check-copy',
                                             'prepare-desktop-review', 'prepare-formatting-review',
-                                            'prepare-presentation-review', 'prepare-policy-update',
+                                            'prepare-presentation-review', 'prepare-policy-update', 'prepare-instruction-update',
                                             'repair-usage-directory', 'restore-usage-directory'))
     parser.add_argument('--state-dir', type=Path, required=True)
     parser.add_argument('--home', type=Path)
     parser.add_argument('--bindings', type=Path)
+    parser.add_argument('--helper-adoption', type=Path)
     parser.add_argument('--braid-bin', type=Path)
     parser.add_argument('--mode', choices=('rehearsal', 'machine'))
     parser.add_argument('--source-revision')

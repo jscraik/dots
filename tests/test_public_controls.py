@@ -219,6 +219,55 @@ class PublicGuidanceTests(unittest.TestCase):
             any(row.get("deferred_context_pointers") for row in provenance["files"])
         )
 
+    def test_runtime_instruction_comparison_checks_layout_and_desktop_prompts(self):
+        with tempfile.TemporaryDirectory(dir=Path("/tmp").resolve()) as location:
+            runtime = Path(location)
+            source = ROOT / "codex"
+            shutil.copyfile(source / "AGENTS.md", runtime / "AGENTS.md")
+            shutil.copytree(source / "instructions", runtime / "instructions")
+            canonical = json.loads((source / "templates/policy-bundle.json").read_text())["config"]
+
+            def write_config(pr_prompt, limit=canonical["project_doc_max_bytes"]):
+                desktop = canonical["desktop"]
+                (runtime / "config.toml").write_text(
+                    f"developer_instructions = {json.dumps(canonical['developer_instructions'])}\n"
+                    f"project_doc_max_bytes = {limit}\n"
+                    "[desktop]\n"
+                    f"git-commit-instructions = {json.dumps(desktop['git-commit-instructions'])}\n"
+                    f"git-pr-watch-instructions = {json.dumps(desktop['git-pr-watch-instructions'])}\n"
+                    f"git-pr-instructions = {json.dumps(pr_prompt)}\n"
+                )
+
+            write_config(canonical["desktop"]["git-pr-instructions"])
+            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [])
+            write_config(canonical["desktop"]["git-pr-instructions"], float(canonical["project_doc_max_bytes"]))
+            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
+                "Installed instruction setting differs from canonical source: project_doc_max_bytes",
+            ])
+            (runtime / "AGENTS.md").write_text("older instructions\n")
+            (runtime / "instructions/PULL_REQUEST_TEMPLATE.md").unlink()
+            write_config("older prompt")
+            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
+                "Installed instruction differs from canonical source: AGENTS.md",
+                "Missing installed instruction: instructions/PULL_REQUEST_TEMPLATE.md",
+                "Installed instruction differs from canonical source: desktop.git-pr-instructions",
+            ])
+            override = runtime / "AGENTS.override.md"
+            extra = runtime / "instructions/private-name.txt"
+            override.write_text("local instructions")
+            extra.write_text("untracked instructions")
+            errors = GUIDANCE.check_runtime_instructions(ROOT, runtime)
+            self.assertIn("Installed AGENTS.override.md can override the canonical instructions", errors)
+            self.assertIn("Unexpected entries in the installed instruction directory: 1", errors)
+            self.assertNotIn("private-name.txt", " ".join(errors))
+            (runtime / "AGENTS.md").unlink()
+            (runtime / "AGENTS.md").hardlink_to(override)
+            with self.assertRaisesRegex(ValueError, "unshared regular file"):
+                GUIDANCE.check_runtime_instructions(ROOT, runtime)
+            (runtime / "instructions/alias.md").symlink_to(source / "AGENTS.md")
+            with self.assertRaisesRegex(ValueError, "symlinks"):
+                GUIDANCE.check_runtime_instructions(ROOT, runtime)
+
     def test_provenance_and_pointer_regressions_fail(self):
         with tempfile.TemporaryDirectory(dir=Path("/tmp").resolve()) as location:
             root = Path(location)

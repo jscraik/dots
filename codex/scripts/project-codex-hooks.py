@@ -220,6 +220,19 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
         return "unchanged"
     if check:
         raise ValueError("runtime hooks must be a regular file matching canonical bytes")
+    if deployed is not None and os.environ.get('DOTS_INSTALLATION_LOCK_FD'):
+        before = deployed.context()['before']['hooks.json']
+        if previous is None:
+            matches_before = before['kind'] == 'absent'
+        else:
+            device, inode, mode, content = previous
+            matches_before = (before['kind'] == 'file' and isinstance(content, bytes)
+                              and device == before['device'] and inode == before['inode']
+                              and stat.S_IMODE(mode) == before['mode']
+                              and target.lstat().st_mtime_ns == before['mtime_ns']
+                              and hashlib.sha256(content).hexdigest() == before['sha256'])
+        if not matches_before:
+            raise ValueError("runtime hooks changed after installation preparation")
     if target.resolve() == source.resolve() and not target.is_symlink():
         raise ValueError("runtime target must be separate from canonical source")
     target.parent.mkdir(parents=True, exist_ok=True)
