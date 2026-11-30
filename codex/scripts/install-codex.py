@@ -364,15 +364,6 @@ def retire_created_target(target, state, expected, *, before_move=None):
     return displaced
 
 
-def install_absent(staged, target):
-    """Publish without replacing a concurrently created destination."""
-    if staged.is_file():
-        os.link(staged, target, follow_symlinks=False)
-        staged.unlink()
-        return
-    rename_absent(staged, target)
-
-
 def rename_absent(staged, target):
     """Atomically move a staged path without replacing the destination."""
     libc = ctypes.CDLL(None, use_errno=True)
@@ -391,77 +382,88 @@ def rename_absent(staged, target):
         raise OSError(number, os.strerror(number), target)
 
 
-def recover_copied_file(state, runtime, before, expected):
+def copy_identity(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    return [info.st_dev, info.st_ino]
+
+
+def recover_copied_publication(state, runtime, before, expected):
     journal = state / 'copy-publication.json'
     if not os.path.lexists(journal):
         return
     record = read_json(journal)
-    if (not isinstance(record, dict) or set(record) != {'name', 'staging'}
+    fields = {'name', 'staging', 'before_identity', 'staged_identity'}
+    if (not isinstance(record, dict) or set(record) != fields
             or type(record['name']) is not str or type(record['staging']) is not str):
         raise ValueError('Invalid managed copy journal')
     name = record['name']
     staging = Path(record['staging'])
     if (Path(name).name != name or name not in before or name not in expected
-            or expected[name]['kind'] != 'file' or type(expected[name].get('mode')) is not int
-            or before[name]['kind'] not in {'file', 'symlink'}
+            or expected[name]['kind'] not in {'file', 'directory'}
+            or type(expected[name].get('mode')) is not int
             or staging.parent != state or not re.fullmatch(r'\.copy-[A-Za-z0-9_-]+', staging.name)):
         raise ValueError('Invalid managed copy recovery path')
+    original, replacement = record['before_identity'], record['staged_identity']
+    has_original = before[name]['kind'] != 'absent'
+    identities = (original, replacement) if has_original else (replacement,)
+    if (original is not None) != has_original or any(
+            not isinstance(value, list) or len(value) != 2
+            or any(type(number) is not int or number < 0 for number in value) for value in identities):
+        raise ValueError('Invalid managed copy generation')
     SCOPE.physical(staging)
     target, displaced = runtime / name, staging / name
-    current, parked = describe(target), describe(displaced)
-    awaiting_exchange = current == before[name] and same(parked, expected[name])
-    exchanged = same(current, expected[name]) and parked == before[name]
+
+    def snapshot():
+        observed = (copy_identity(target), copy_identity(displaced))
+        return observed, describe(target), describe(displaced)
+
     sync_installation_directory(staging)
     sync_installation_directory(runtime)
     sync_installation_directory(state)
-    # A process holding the old descriptor can still write during the syncs.
-    # Keep the private staging directory even after verified journal removal.
-    if (not (awaiting_exchange or exchanged)
-            or describe(target) != current or describe(displaced) != parked):
+    observed, current, parked = snapshot()
+    awaiting_exchange = (observed == (original, replacement)
+                         and current == before[name] and same(parked, expected[name]))
+    exchanged = (observed == (replacement, original)
+                 and same(current, expected[name]) and parked == before[name])
+    # Open writers can change a parked file or tree during or after verification.
+    # Keep private staging even after verified journal removal.
+    if not (awaiting_exchange or exchanged) or snapshot() != (observed, current, parked):
         raise ValueError(f'Managed copy conflict preserved in {staging}')
     journal.unlink()
     sync_installation_directory(state)
 
 
 def publish_copy(state, row, expected, prepared_before, repair):
-    target = Path(SCOPE.context()['home']) / '.codex' / row['name']
+    name = row['name']
+    target = Path(SCOPE.context()['home']) / '.codex' / name
+    original = copy_identity(target)
     before = describe(target)
     if same(before, expected):
         return
     if before != prepared_before:
         raise ValueError('Managed target changed after preparation')
     staging = Path(tempfile.mkdtemp(prefix='.copy-', dir=state))
-    staged = staging / row['name']
+    staged = staging / name
     copy_resource(ROOT / row['source'], staged)
-    if not same(describe(staged), expected) or describe(target) != before:
+    replacement = copy_identity(staged)
+    if (not same(describe(staged), expected) or describe(target) != before
+            or copy_identity(target) != original):
         raise ValueError('Managed copy changed before publication')
-    if before['kind'] in {'file', 'symlink'} and expected['kind'] == 'file':
-        journal = state / 'copy-publication.json'
-        if os.path.lexists(journal):
-            raise ValueError('Recover the previous managed copy before continuing')
-        save(journal, {'name': row['name'], 'staging': str(staging)})
-        sync_installation_directory(state)
-        repair._exchange_paths(staged, target)
-        recover_copied_file(state, target.parent, {row['name']: before}, {row['name']: expected})
-        return
-    if before['kind'] == 'absent':
-        with renameable_directories(state, staged, target):
-            install_absent(staged, target)
-    else:
-        with renameable_directories(state, staged, target):
-            repair._exchange_paths(staged, target)
-    if before['kind'] != 'directory' and expected['kind'] != 'directory':
-        sync_installation_directory(staging)
-        sync_installation_directory(target.parent)
+    journal = state / 'copy-publication.json'
+    if os.path.lexists(journal):
+        raise ValueError('Recover the previous managed copy before continuing')
+    save(journal, {'name': name, 'staging': str(staging),
+                   'before_identity': original, 'staged_identity': replacement})
     sync_installation_directory(state)
-    if before['kind'] != 'absent':
-        if describe(staged) != before:
-            raise ValueError('Concurrent replacement retained in private recovery directory')
-        if before['kind'] == 'directory':
-            return  # Retain the displaced tree as private recovery material.
-        remove_resource(staged)
-        sync_installation_directory(staging)
-    staging.rmdir()
+    with renameable_directories(state, staged, target):
+        if before['kind'] == 'absent':
+            rename_absent(staged, target)
+        else:
+            repair._exchange_paths(staged, target)
+    recover_copied_publication(state, target.parent, {name: before}, {name: expected})
 
 
 def check_copy(name):
@@ -2152,7 +2154,7 @@ def apply(state, digest):
     runtime = Path(plan['home']) / '.codex'
     with installation_lock(Path(plan['home'])) as fd:
         recover_rename_permissions(state, runtime)
-        recover_copied_file(state, runtime, plan['before'], plan['expected'])
+        recover_copied_publication(state, runtime, plan['before'], plan['expected'])
         result = load_result(state, plan)
         if result['status'] == 'applied':
             checked = check(state, digest)
@@ -2347,7 +2349,7 @@ def restore_selected(state, digest, review_digest=None):
     runtime = Path(plan['home']) / '.codex'
     with installation_lock(Path(plan['home'])):
         recover_rename_permissions(state, runtime)
-        recover_copied_file(state, runtime, plan['before'], plan['expected'])
+        recover_copied_publication(state, runtime, plan['before'], plan['expected'])
         transition = policy_transition()
         usage_repair = transition.get('usage_directory_repair') if transition else None
         prepared_before = plan['before']

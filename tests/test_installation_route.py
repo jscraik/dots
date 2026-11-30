@@ -141,9 +141,80 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                 self.assertEqual(hooks.publish(source, target, backup_dir=backup), 'unchanged')
             self.assertEqual([call.args[0] for call in observed.call_args_list], [target.parent, backup])
 
+    def test_directory_copy_keeps_same_content_replacement_conflict(self):
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        home = self.root
+        target = home / '.codex/instructions'
+        source = home / 'package/instructions'
+        state = home / 'state'
+        target.mkdir(parents=True)
+        source.mkdir(parents=True)
+        state.mkdir()
+        (target / 'note').write_bytes(b'previous')
+        (source / 'note').write_bytes(b'reviewed')
+        foreign = shutil.copytree(target, home / 'foreign')
+        old_inode, foreign_inode = target.stat().st_ino, foreign.stat().st_ino
+        before = self.installer.describe(target)
+        expected = self.installer.semantic(self.installer.describe(source))
+        exchange = repair._exchange_paths
+
+        def exchange_after_replacement(staged, live):
+            self.assertEqual(live, target)
+            target.rename(home / 'original-parked-by-writer')
+            foreign.rename(target)
+            exchange(staged, live)
+
+        row = {'name': target.name, 'source': 'instructions'}
+        with (mock.patch.object(self.installer.SCOPE, 'context', return_value={'home': str(home)}),
+              mock.patch.object(self.installer, 'ROOT', source.parent),
+              mock.patch.object(repair, '_exchange_paths', side_effect=exchange_after_replacement),
+              self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved')):
+            self.installer.publish_copy(state, row, expected, before, repair)
+        journal = state / 'copy-publication.json'
+        parked = Path(json.loads(journal.read_bytes())['staging']) / target.name
+        self.assertFalse((state / 'rename-modes.json').exists())
+        self.assertEqual(self.installer.describe(parked), before)
+        self.assertEqual(parked.stat().st_ino, foreign_inode)
+        self.assertEqual((home / 'original-parked-by-writer').stat().st_ino, old_inode)
+        self.assertEqual((target / 'note').read_bytes(), b'reviewed')
+        with self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved'):
+            self.installer.recover_copied_publication(state, target.parent,
+                                                      {target.name: before}, {target.name: expected})
+        self.assertTrue(journal.is_file())
+
+    def test_reused_hook_slot_must_sync_before_exchange(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source, target = self.root / 'source.json', self.root / '.codex/hooks.json'
+        source.write_bytes(b'canonical')
+        target.parent.mkdir()
+        target.write_bytes(b'previous')
+        target.chmod(0o600)
+        state = self.root / 'state'
+        backup = state / 'publisher-backups'
+        backup.mkdir(parents=True)
+        slot = backup / 'hooks-generation.json'
+        before = self.installer.describe(target)
+        context = {'home': str(self.root), 'state_dir': str(state), 'before': {target.name: before}}
+        actual_repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        repair = SimpleNamespace(_installer=lambda: self.installer, _exchange_paths=actual_repair._exchange_paths)
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=SimpleNamespace(context=lambda: context)),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=repair),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.dict(os.environ, {'DOTS_INSTALLATION_LOCK_FD': '9'})):
+            for _ in range(2):
+                with (mock.patch.object(hooks, 'sync_directory', side_effect=OSError('hook slot sync failed')),
+                      self.assertRaisesRegex(OSError, 'hook slot sync failed')):
+                    hooks.publish(source, target, backup_dir=backup)
+                self.assertEqual(self.installer.describe(target), before)
+                self.assertEqual(slot.read_bytes(), source.read_bytes())
+            hooks.publish(source, target, backup_dir=backup)
+        self.assertEqual(target.read_bytes(), source.read_bytes())
+        self.assertEqual(self.installer.describe(slot), before)
+
     def load_disposable_publisher(self, script):
         source = self.root / 'scripts'
-        source.mkdir()
+        source.mkdir(exist_ok=True)
         for name in {script, 'migration_scope.py', 'desktop_compatibility.py'}:
             shutil.copyfile(ROOT / 'codex/scripts' / name, source / name)
         scope = self.installer.module('fixture_publication_scope', source / 'migration_scope.py')
@@ -3571,7 +3642,7 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         digest = self.success(self.prepare())['plan_digest']
         installer = self.import_installer(self.payload)
         original_sync, original_save = installer.sync_installation_directory, installer.save
-        original_load, original_install, original_unlink = installer.module, installer.install_absent, Path.unlink
+        original_load, original_install, original_unlink = installer.module, installer.rename_absent, Path.unlink
         synced, instruction_exchange = [], []
         fail_parent_sync = True
         original_seal = installer.seal_copy_directory
@@ -3624,7 +3695,7 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
               mock.patch.object(Path, 'unlink', autospec=True, side_effect=verify_journal_removal),
               mock.patch.object(installer, 'save', side_effect=check_sync_order),
               mock.patch.object(installer, 'module', side_effect=record_exchange),
-              mock.patch.object(installer, 'install_absent',
+              mock.patch.object(installer, 'rename_absent',
                                 side_effect=lambda src, dst: record_publication(original_install, src, dst))):
             sys.modules.pop('migration_scope', None)
             with self.assertRaisesRegex(ValueError, 'staging parent sync failure'):

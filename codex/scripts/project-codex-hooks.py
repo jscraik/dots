@@ -319,13 +319,14 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             if slot is not None:
                 module._installer().rename_absent(staged, slot)
                 staged = slot
-                sync_directory(backup_dir)
         except BaseException:
             if staged != slot:
                 staged.unlink(missing_ok=True)
             raise
     exchanged = False
     try:
+        if slot is not None:
+            sync_directory(backup_dir)
         prepared_slot = staged_hook(staged, data) if slot is not None else None
         if source.read_bytes() != data or (previous is not None and identity(target) != previous):
             raise ValueError("hook files changed during publication")
