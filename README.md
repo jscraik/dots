@@ -429,9 +429,12 @@ the configured MCP inventory separately on the target machine.
 After a full installation with installation-local machine policy is verified,
 `prepare-instruction-update` is the entrypoint for a reviewed instruction-only
 update. Pass the ordinary prepare
-arguments using the clean checkout at the exact `origin/main` commit. The
-source gate checks the complete diff, and the installer compares the rendered
-policy, profiles and Braid identity with the previously sealed release. Mixed
+arguments using the clean checkout at the exact `origin/main` commit. When
+the source changes instructions, supply private bindings with the same reviewed
+`mcp_servers` and `projects` tables as the sealed predecessor under
+`reviewed_machine_policy`. Reuse the reviewed bindings from that installation.
+Live edits require separate review. The source gate checks the complete diff,
+and the installer compares the rendered policy, profiles and Braid identity with the previously sealed release. Mixed
 policy changes require a separately reviewed full installation. A successful
 preparation still needs `apply`, `check`, and instruction freshness readback.
 An unchanged result requires no writes. Report a nonzero result as a blocked

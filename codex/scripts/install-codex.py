@@ -1739,10 +1739,12 @@ def finish_prepare(state):
         descriptor_path = ROOT / 'codex/.previous-desktop-review.json'
         descriptor = read_json(descriptor_path) if descriptor_path.exists() else None
         transition = policy_transition()
+        adoption_path = ROOT / HELPER_ADOPTION
+        adoption = read_json(adoption_path) if adoption_path.exists() else None
         if transition:
             validate_policy_transition(home, transition, SCOPE.read_regular(ROOT / 'codex/config.toml').decode())
-        elif (ROOT / HELPER_ADOPTION).exists():
-            checked_helper_overlay(home, context['mode'], read_json(ROOT / HELPER_ADOPTION))
+        elif adoption is not None:
+            checked_helper_overlay(home, context['mode'], adoption)
         else:
             verify_previous(home, descriptor)
         verify_machine_predecessor(home, context)
@@ -1753,12 +1755,14 @@ def finish_prepare(state):
         original_bytes = SCOPE.read_regular(runtime / 'config.toml') if old['kind'] == 'file' else None
         if original_bytes is not None and hashlib.sha256(original_bytes).hexdigest() != old['sha256']:
             raise ValueError('Managed file changed before config merge: config.toml')
+        if adoption is not None and (original_bytes is None or old['sha256'] != adoption['config_sha256']):
+            raise ValueError('Prepared helper config differs from the adoption pin')
         original = original_bytes.decode() if original_bytes is not None else canonical
         import tomllib
         parsed_original = tomllib.loads(original)
         desktop = module('desktop_preparation_guard', ROOT / 'codex/scripts/desktop_compatibility.py')
         admission_view = copy.deepcopy(parsed_original)
-        if (ROOT / HELPER_ADOPTION).exists() and read_json(ROOT / HELPER_ADOPTION)['retire_legacy_notifier']:
+        if adoption is not None and adoption['retire_legacy_notifier']:
             admission_view.pop('notify')
         local_review = machine_desktop_review()
         if local_review:
