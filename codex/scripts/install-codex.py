@@ -2131,15 +2131,22 @@ def apply(state, digest):
             verify_hook_toolchain(plan)
             resuming_exchange = original == merged.encode() and retained_generation is not None
 
-            def verify_retained():
-                before = plan['before']['config.toml']
-                actual = describe(retained_generation)
-                generation, content = repair._repair_file_snapshot(retained_generation)
+            verified_generations = {}
+
+            def stable_file_record(path):
+                actual = describe(path)
+                generation, content = repair._repair_file_snapshot(path)
                 device, inode, mode, size, mtime, _ = generation
                 pinned = {'kind': 'file', 'device': device, 'inode': inode, 'mode': stat.S_IMODE(mode),
                           'size': size, 'mtime_ns': mtime, 'sha256': hashlib.sha256(content).hexdigest()}
-                if actual != before or pinned != before:
-                    raise ValueError('Retained runtime configuration differs from the prepared generation')
+                if actual != pinned:
+                    raise ValueError('Runtime file generation changed during readback')
+                verified_generations[path] = generation
+                return pinned
+
+            def verify_retained(path, name, label):
+                if stable_file_record(path) != plan['before'][name]:
+                    raise ValueError(f'Retained runtime {label} differs from the prepared generation')
 
             if original != merged.encode():
                 def record_exchange_slot(path):
@@ -2156,16 +2163,26 @@ def apply(state, digest):
                     retained_generation = exc.recovery_path
                     raise
             elif resuming_exchange:
-                verify_retained()
+                verify_retained(retained_generation, 'config.toml', 'configuration')
             for row in admission.expected_map(deployed=True)['codex_projection']:
                 if row.get('strategy') == 'copy-managed':
                     publish_copy(state, row, plan['expected'][row['name']], plan['before'][row['name']], repair)
             projector(state, '--repair', lock_fd=fd)
-            observed = {name: describe(runtime / name) for name in plan['expected']}
+            stable_names = ('config.toml', 'hooks.json')
+            observed = {name: describe(runtime / name) for name in plan['expected'] if name not in stable_names}
+            if retained_generation is not None:
+                verify_retained(retained_generation, 'config.toml', 'configuration')
+            previous_hooks = plan['before']['hooks.json']
+            if previous_hooks['kind'] == 'file' and not same(previous_hooks, plan['expected']['hooks.json']):
+                verify_retained(state / 'publisher-backups/hooks-generation.json', 'hooks.json', 'hooks')
+            observed.update({name: stable_file_record(runtime / name) for name in stable_names})
             if any(not same(observed[name], expected) for name, expected in plan['expected'].items()):
                 raise ValueError('Managed readback failed')
-            if resuming_exchange:
-                verify_retained()
+            for path, generation in verified_generations.items():
+                info = path.lstat()
+                if (info.st_dev, info.st_ino, info.st_mode, info.st_size,
+                        info.st_mtime_ns, info.st_ctime_ns) != generation:
+                    raise ValueError('Runtime file changed after verified readback: ' + path.name)
             applied_result = {'status': 'applied', 'after': observed}
             if retained_generation is not None:
                 applied_result['retained_generation_path'] = str(retained_generation)

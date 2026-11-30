@@ -72,7 +72,8 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         self.data['package_digest'] = 'test'
         trusted = self.home / 'Trusted project'
         workspace = self.home / 'Workspace root'
-        native_only = self.home / 'Native-only project'
+        native_only = trusted / 'Native-only project'
+        native_only.mkdir(parents=True)
         payload = self.home / 'installation/payload'
         machine_policy = payload / 'codex/.machine-policy.json'
         machine_policy.parent.mkdir(parents=True)
@@ -95,9 +96,14 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
             for output in (False, True):
                 with self.subTest(output=output):
                     self.assertEqual(self.scope.require_path(trusted, data=self.data, output=output), trusted)
-                    for excluded in (self.project, native_only):
+                    for excluded in (self.project, native_only, native_only / 'child.md'):
                         with self.assertRaisesRegex(ValueError, 'leaves the deployment policy scope'):
                             self.scope.require_path(excluded, data=self.data, output=output)
+                    alternate_case = trusted / native_only.name.lower()
+                    if alternate_case.exists():
+                        self.assertEqual(alternate_case.stat().st_ino, native_only.stat().st_ino)
+                        with self.assertRaisesRegex(ValueError, 'native-only project'):
+                            self.scope.require_path(alternate_case / 'new.txt', data=self.data, output=output)
             self.assertEqual(self.scope.require_path(workspace, data=self.data), workspace)
             with self.assertRaisesRegex(ValueError, 'leaves the deployment policy scope'):
                 self.scope.require_path(workspace, data=self.data, output=True)

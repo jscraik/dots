@@ -192,10 +192,67 @@ def identity(path: Path) -> tuple:
     if stat.S_ISLNK(entry.st_mode):
         content = os.readlink(path)
     elif stat.S_ISREG(entry.st_mode):
-        content = path.read_bytes()
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as handle:
+            if os.fstat(fd) != entry:
+                raise ValueError("Hook generation changed before inspection")
+            content = handle.read()
+            after = os.fstat(fd)
+            if (after.st_dev, after.st_ino, after.st_mode, after.st_size, after.st_mtime_ns, after.st_ctime_ns) != (
+                    entry.st_dev, entry.st_ino, entry.st_mode, entry.st_size, entry.st_mtime_ns, entry.st_ctime_ns):
+                raise ValueError("Hook generation changed during inspection")
     else:
         raise ValueError(f"refusing non-file runtime target: {path}")
+    named = path.lstat()
+    if (named.st_dev, named.st_ino, named.st_mode, named.st_mtime_ns, named.st_ctime_ns) != (
+            entry.st_dev, entry.st_ino, entry.st_mode, entry.st_mtime_ns, entry.st_ctime_ns):
+        raise ValueError("Hook generation changed during inspection")
     return (entry.st_dev, entry.st_ino, entry.st_mode, entry.st_mtime_ns, content)
+
+
+def prepared_hook(snapshot, before):
+    if snapshot is None:
+        return before['kind'] == 'absent'
+    device, inode, mode, mtime, content = snapshot
+    return (before['kind'] == 'file' and isinstance(content, bytes)
+            and hashlib.sha256(content).hexdigest() == before['sha256']
+            and device == before['device'] and inode == before['inode']
+            and stat.S_IMODE(mode) == before['mode'] and mtime == before['mtime_ns'])
+
+
+def staged_hook(path, data):
+    entry = path.lstat()
+    if (not stat.S_ISREG(entry.st_mode) or stat.S_IMODE(entry.st_mode) != 0o600
+            or entry.st_uid != os.getuid() or entry.st_nlink != 1):
+        raise ValueError(f'Unsafe staged hook generation: {path}')
+    snapshot = identity(path)
+    after = path.lstat()
+    if (snapshot[4] != data or (after.st_dev, after.st_ino, after.st_ctime_ns) != (
+            entry.st_dev, entry.st_ino, entry.st_ctime_ns)):
+        raise ValueError(f'Staged hook generation changed: {path}')
+    return snapshot
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def sync_hook_exchange(target, slot):
+    sync_directory(target.parent)
+    sync_directory(slot.parent)
+
+
+def load_runtime_repair():
+    path = Path(__file__).with_name("repair-runtime-config-drift.py")
+    spec = importlib.util.spec_from_file_location("runtime_repair", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | None = None) -> str:
@@ -215,58 +272,75 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             target = Path(physical) / target.relative_to(alias)
     if target.parent.resolve() != target.parent.absolute():
         raise ValueError("runtime parent must not contain symlinks")
-    previous = identity(target) if target.exists() or target.is_symlink() else None
-    if previous and not target.is_symlink() and previous[4] == data:
-        return "unchanged"
-    if check:
-        raise ValueError("runtime hooks must be a regular file matching canonical bytes")
-    if deployed is not None and os.environ.get('DOTS_INSTALLATION_LOCK_FD'):
-        before = deployed.context()['before']['hooks.json']
-        if previous is None:
-            matches_before = before['kind'] == 'absent'
-        else:
-            device, inode, mode, mtime, content = previous
-            recorded_file = (before['kind'] == 'file' and isinstance(content, bytes)
-                             and hashlib.sha256(content).hexdigest() == before['sha256'])
-            matches_before = (recorded_file
-                              and device == before['device'] and inode == before['inode']
-                              and stat.S_IMODE(mode) == before['mode']
-                              and mtime == before['mtime_ns'])
-        if not matches_before:
-            raise ValueError("runtime hooks changed after installation preparation")
-    if target.resolve() == source.resolve() and not target.is_symlink():
-        raise ValueError("runtime target must be separate from canonical source")
-    target.parent.mkdir(parents=True, exist_ok=True)
     if backup_dir is not None:
         if deployed is None or backup_dir != Path(deployed.context()['state_dir']) / 'publisher-backups':
             raise ValueError('Hook backup directory must belong to this installation')
         require_policy_path(backup_dir)
-    fd, name = tempfile.mkstemp(prefix=".hooks-backup-", dir=target.parent if backup_dir is None else backup_dir)
-    staged = Path(name)
+    before, slot = None, None
+    if deployed is not None and not check and os.environ.get('DOTS_INSTALLATION_LOCK_FD'):
+        before = deployed.context()['before']['hooks.json']
+        if backup_dir is None:
+            raise ValueError('Installation hook publication requires its private backup directory')
+        if before['kind'] == 'file' and before['sha256'] != hashlib.sha256(data).hexdigest():
+            slot = backup_dir / 'hooks-generation.json'
+
+    previous = identity(target) if os.path.lexists(target) else None
+    if previous and not target.is_symlink() and previous[4] == data:
+        if slot is not None:
+            if not os.path.lexists(slot) or not prepared_hook(identity(slot), before):
+                raise ValueError(f'Retained hook generation differs from preparation: {slot}')
+            sync_hook_exchange(target, slot)
+        return "unchanged"
+    if check:
+        raise ValueError("runtime hooks must be a regular file matching canonical bytes")
+    if before is not None and not prepared_hook(previous, before):
+        raise ValueError("runtime hooks changed after installation preparation")
+    if target.resolve() == source.resolve() and not target.is_symlink():
+        raise ValueError("runtime target must be separate from canonical source")
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    module = load_runtime_repair() if slot is not None else None
+    if slot is not None and os.path.lexists(slot):
+        staged = slot
+    else:
+        fd, name = tempfile.mkstemp(prefix=".hooks-backup-", dir=target.parent if backup_dir is None else backup_dir)
+        staged = Path(name)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                os.fchmod(fd, 0o600)
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            if slot is not None:
+                module._installer().rename_absent(staged, slot)
+                staged = slot
+                sync_directory(backup_dir)
+        except BaseException:
+            if staged != slot:
+                staged.unlink(missing_ok=True)
+            raise
     exchanged = False
     try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
+        prepared_slot = staged_hook(staged, data) if slot is not None else None
         if source.read_bytes() != data or (previous is not None and identity(target) != previous):
             raise ValueError("hook files changed during publication")
         if previous is None:
             os.link(staged, target, follow_symlinks=False)
             staged.unlink()
             return "created"
-        module_path = Path(__file__).with_name("repair-runtime-config-drift.py")
-        spec = importlib.util.spec_from_file_location("runtime_repair", module_path)
-        assert spec and spec.loader
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        if module is None:
+            module = load_runtime_repair()
+        if slot is not None and staged_hook(staged, data) != prepared_slot:
+            raise ValueError('Staged hook generation changed before exchange')
         module._exchange_paths(staged, target)
         exchanged = True
+        if slot is not None:
+            sync_hook_exchange(target, slot)
         if identity(staged) != previous or source.read_bytes() != data or target.is_symlink() or target.read_bytes() != data:
             raise ValueError(f"concurrent hook change; displaced file preserved at {staged}")
         return f"published; previous file preserved at {staged}"
     finally:
-        if not exchanged:
+        if not exchanged and staged != slot:
             staged.unlink(missing_ok=True)
 
 

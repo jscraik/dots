@@ -216,6 +216,8 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
                 errors.append(f"Installed instruction differs from canonical source: {name}")
 
         observed = tomllib.loads(read_runtime_file(runtime / "config.toml").decode("utf-8"))
+        if "profiles" in observed:
+            errors.append("Installed legacy embedded profiles are outside the managed policy")
         compat = installer.module("guidance_profile_comparison", root / "codex/scripts/desktop_compatibility.py")
         model_overrides = ("instructions", "model_instructions_file")
         for key in ("developer_instructions", "project_doc_max_bytes", "project_doc_fallback_filenames",

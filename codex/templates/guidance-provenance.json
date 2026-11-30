@@ -616,13 +616,13 @@
       "path": "scripts/check-public-guidance.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "835824cf6cb5e73e463daba3f12c6f654a4572bd6ea1b52a7da2128a12b4c3c5"
+      "candidate_sha256": "703a4e37ac55a605c50bc18a96ee65eafc0b0955c4ba6c3947fec6fdb4dfe569"
     },
     {
       "path": "tests/test_public_controls.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "783fe1fb7d8a28e5cec1e9a1caf538be30139cbb8749499d53bd3e5df375746e",
+      "candidate_sha256": "76ffa4bf1658e9675b83428aa837f5a67de37d168cf72c35959cb5b465825bbf",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     }
   ]

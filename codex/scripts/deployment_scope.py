@@ -456,12 +456,42 @@ def _native_only_projects(digest):
     return frozenset(projects)
 
 
-def helper_project_roots(policy, data):
+def native_only_roots(data):
     # Bind the exclusion to the same sealed inventory that admitted the policy.
     digest = next((row['sha256'] for row in data.get('files', ())
                    if row['path'] == 'codex/.machine-policy.json'), None)
-    excluded = _native_only_projects(digest) if digest is not None else ()
-    return (root for root in trusted_project_roots(policy) if str(root) not in excluded)
+    return tuple(map(Path, _native_only_projects(digest))) if digest is not None else ()
+
+
+def native_only_path(path, resolved, data):
+    roots = native_only_roots(data)
+    if any(_within(path, root) or _within(resolved, root.resolve()) for root in roots):
+        return True
+    if not roots:
+        return False
+    # Alternate case and native aliases can name the same filesystem directory.
+    # Check existing ancestors as an output may not have been created yet.
+    identities = set()
+    for root in roots:
+        try:
+            info = root.stat()
+        except FileNotFoundError:
+            continue
+        identities.add((info.st_dev, info.st_ino))
+    for ancestor in (resolved, *resolved.parents):
+        try:
+            info = ancestor.stat()
+        except FileNotFoundError:
+            continue
+        if (info.st_dev, info.st_ino) in identities:
+            return True
+    return False
+
+
+def helper_project_roots(policy, data):
+    excluded = native_only_roots(data)
+    return (root for root in trusted_project_roots(policy)
+            if not any(_within(root, path) for path in excluded))
 
 
 def resource_roots(data):
@@ -530,7 +560,9 @@ def _require_managed_event_directory(value, *, data):
     policy = _read_policy(data['package_digest'])
     trusted = [root for root in helper_project_roots(policy, data)
                if root != home and not _within(root, home / '.codex')]
-    if not any(_within(repository, root) and _within(repository.resolve(), root.resolve()) for root in trusted):
+    resolved_repository = repository.resolve()
+    if (native_only_path(repository, resolved_repository, data)
+            or not any(_within(repository, root) and _within(resolved_repository, root.resolve()) for root in trusted)):
         raise ValueError('Managed worktree source is not a trusted project')
     source_ancestors = []
     current = repository
@@ -736,6 +768,8 @@ def require_path(value, *, output=False, data=None, _root_resolver=None):
     roots = resource_roots(data) if _root_resolver is None else []
     resolve_root = Path.resolve if _root_resolver is None else _root_resolver
     resolved_path = path.resolve()
+    if native_only_path(path, resolved_path, data):
+        raise ValueError('Resource leaves the deployment policy scope: native-only project')
     exact = {home, home / '.codex', home / '.cache', home / '.config', home / '.local/share'}
     exact.update(home / '.codex' / name for name in ('config.toml', 'hooks.json', 'AGENTS.md', 'automations', '.dots-package.json',
         'docs.config.toml', 'oss-local.config.toml', 'oss-local-code.config.toml',

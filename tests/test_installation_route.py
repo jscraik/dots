@@ -1488,7 +1488,7 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
 
         config = self.runtime / 'config.toml'
         previous_config = config.read_bytes()
-        project = self.home / 'dev/native-only'
+        project = self.home / 'dev/example/native-only'
         project.mkdir()
         new_config = tomllib.loads(previous_config.decode())
         new_config['projects'][str(project)] = {'trust_level': 'trusted'}
@@ -3504,6 +3504,82 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             self.assertNotIn(b'# late held native writer', config.read_bytes())
         finally:
             os.close(writer)
+
+    def test_live_and_retained_snapshots_remain_current_through_final_readback(self):
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        load = installer.module
+        config = self.runtime / 'config.toml'
+        hook = self.runtime / 'hooks.json'
+
+        with config.open('ab') as writer:
+            def inject_writer(name, path):
+                loaded = load(name, path)
+                if name == 'installation_repair':
+                    snapshot = loaded._repair_file_snapshot
+
+                    def save_during_hook_readback(target):
+                        if target == hook:
+                            writer.write(b'\n# retained config saved during hook readback\n')
+                            writer.flush()
+                        return snapshot(target)
+
+                    loaded._repair_file_snapshot = save_during_hook_readback
+                return loaded
+
+            with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+                  mock.patch.dict(sys.modules),
+                  mock.patch.object(installer, 'module', side_effect=inject_writer),
+                  self.assertRaisesRegex(ValueError, 'Runtime file changed after verified readback')):
+                sys.modules.pop('migration_scope', None)
+                installer.apply(self.state, digest)
+        failed = json.loads((self.state / 'result.json').read_bytes())
+        self.assertEqual(failed['status'], 'failed')
+        retained = Path(failed['retained_generation_path'])
+        self.assertIn(b'# retained config saved during hook readback', retained.read_bytes())
+        self.assertNotIn(b'# retained config saved during hook readback', config.read_bytes())
+
+    def test_hook_exchange_journal_preserves_conflict_on_retry(self):
+        hook = self.runtime / 'hooks.json'
+        hook.write_bytes(hook.read_bytes() + b'\n')
+        old_hook = hook.read_bytes()
+        old_mode = hook.lstat().st_mode & 0o7777
+        digest = self.success(self.prepare())['plan_digest']
+        slot = self.state / 'publisher-backups/hooks-generation.json'
+        staged = (self.payload / 'codex/hooks/hooks.json').read_bytes()
+        slot.write_bytes(staged)
+        slot.chmod(0o400)
+        refused = self.packaged_operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(hook.read_bytes(), old_hook)
+        self.assertEqual(slot.read_bytes(), staged)
+        self.assertEqual(slot.lstat().st_mode & 0o7777, 0o400)
+        slot.chmod(0o600)
+        installer = self.import_installer(self.payload)
+        project = installer.projector
+
+        def change_retained_hook(*args, **kwargs):
+            project(*args, **kwargs)
+            self.assertEqual(slot.read_bytes(), old_hook)
+            slot.chmod(0o400)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'projector', side_effect=change_retained_hook),
+              self.assertRaisesRegex(ValueError, 'Retained runtime hooks differ')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        result_file = self.state / 'result.json'
+        self.assertEqual(json.loads(result_file.read_bytes())['status'], 'failed')
+        refused = self.packaged_operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(json.loads(result_file.read_bytes())['status'], 'failed')
+        self.assertEqual(slot.read_bytes(), old_hook)
+        self.assertEqual(slot.lstat().st_mode & 0o7777, 0o400)
+        slot.chmod(old_mode)
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('check', digest))
+        self.assertEqual(slot.read_bytes(), old_hook)
 
     def test_retry_rejects_changed_retained_configuration(self):
         self.check_failed_apply_generation_retry(internal_failure=True, changed_retained=True)

@@ -294,6 +294,11 @@ class PublicGuidanceTests(unittest.TestCase):
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
                 "Installed instruction setting differs from canonical source: model_instructions_file",
             ])
+            write_config(canonical["desktop"]["git-pr-instructions"],
+                         inline='[profiles.stale]\ndeveloper_instructions = "local override"\n')
+            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
+                "Installed legacy embedded profiles are outside the managed policy",
+            ])
             write_config(canonical["desktop"]["git-pr-instructions"])
             with lock_path.open("rb") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
