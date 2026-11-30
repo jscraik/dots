@@ -2548,6 +2548,21 @@ class PrReadinessTests(unittest.TestCase):
         self.assertNotIn("cursor=cursor-100", first_command)
         self.assertIn("cursor=cursor-100", second_command)
 
+    def test_review_threads_only_records_resolved_reply_nodes_on_the_exact_head(self):
+        head = 'a' * 40
+        nodes = [
+            {'id': f'thread-{index}', 'isResolved': resolved,
+             'comments': {'nodes': [{'id': f'reply-{index}', 'commit': {'oid': sha}}]}}
+            for index, (resolved, sha) in enumerate(((True, head), (False, head), (True, 'b' * 40)))
+        ]
+        result = subprocess.CompletedProcess([], 0, self._review_thread_page(nodes, has_next_page=False, end_cursor=None), '')
+        with (patch.object(MODULE, 'repository_slug', return_value=('owner/repo', None)),
+              patch.object(MODULE, 'run_command', return_value=result)):
+            evidence, error = MODULE.review_threads(Path.cwd(), 7, head)
+        self.assertIsNone(error)
+        self.assertEqual(evidence['resolved_thread_reply_nodes'], ['reply-0'])
+        self.assertEqual(evidence['unresolved_thread_ids'], ['thread-1'])
+
     def test_review_threads_stops_after_exactly_one_full_page(self) -> None:
         response = self._review_thread_page(
             [
@@ -3515,6 +3530,71 @@ class PrReadinessTests(unittest.TestCase):
                 if accepted:
                     self.assertEqual(inventory[0]['head_sha'], head)
                 self.assertIn(f'repos/o/r/commits/{head}/statuses?per_page=100', command.call_args.args[0])
+
+    def test_app_bound_circleci_status_requires_both_hosted_records(self):
+        head = 'a' * 40
+        created = '2026-11-22T17:00:00Z'
+        node_id = 'SC_fixture'
+        status = {'id': 1, 'node_id': node_id, 'context': 'ci/circleci: tests', 'state': 'success',
+                  'created_at': created, 'creator': {'id': 127350680, 'node_id': 'BOT_kgDOB5c3mA',
+                  'login': 'circleci-app[bot]', 'type': 'Bot',
+                  'html_url': 'https://github.com/apps/circleci-app'}}
+        node = {'__typename': 'StatusContext', 'id': node_id, 'context': status['context'],
+                'state': 'SUCCESS', 'createdAt': created, 'isRequired': True,
+                'creator': {'id': 'BOT_kgDOB5c3mA', 'login': 'circleci-app', 'databaseId': 127350680},
+                'commit': {'oid': head, 'repository': {'nameWithOwner': 'o/r'}}}
+        requirement = {'context': status['context'], 'app_id': 302869}
+        for label, rest, graph, host, accepted, malformed in (
+            ('matching', status, node, 'github.com', True, False),
+            ('optional', status, node | {'isRequired': False}, 'github.com', False, False),
+            ('missing eligibility', status, node | {'isRequired': None}, 'github.com', False, True),
+            ('missing publisher', status | {'creator': None}, None, 'github.com', False, False),
+            ('enterprise host', status, None, 'github.example.test', False, False),
+            ('other publisher', status, node | {'creator': node['creator'] | {'databaseId': 1}},
+             'github.com', False, True),
+            ('other state', status, node | {'state': 'FAILURE'}, 'github.com', False, True),
+            ('other node', status, node | {'id': 'SC_other'}, 'github.com', False, True),
+            ('other head', status, node | {'commit': node['commit'] | {'oid': 'b' * 40}},
+             'github.com', False, True),
+            ('other repository', status, node | {'commit': node['commit'] | {'repository': {'nameWithOwner': 'o/fork'}}},
+             'github.com', False, True),
+        ):
+            with self.subTest(label=label):
+                payloads = [[{'check_runs': []}], [[rest]]]
+                if graph is not None:
+                    payloads.append({'data': {'nodes': [graph]}})
+                with patch.object(MODULE, 'run_command', side_effect=[
+                    subprocess.CompletedProcess([], 0, json.dumps(payload), '') for payload in payloads
+                ]) as command:
+                    inventory, error = MODULE._current_check_inventory(Path.cwd(), 'o/r', head, host, pr_number=7)
+                self.assertEqual(command.call_count, len(payloads))
+                self.assertEqual(error is not None, malformed)
+                if malformed:
+                    self.assertEqual(inventory, [])
+                    continue
+                self.assertEqual(MODULE._check_matches_requirement(inventory[0], requirement, head, 7), accepted)
+                self.assertFalse(MODULE._check_matches_requirement(inventory[0], requirement, head, 8))
+                self.assertFalse(MODULE._check_matches_requirement(
+                    inventory[0], requirement | {'app_id': 18001}, head, 7,
+                ))
+
+    def test_unverified_circleci_success_cannot_clear_required_failure_or_pending(self):
+        head = 'a' * 40
+        context = 'ci/circleci: tests'
+        requirement = {'context': context, 'app_id': 302869}
+        unbound = {'context': context, 'app_id': None}
+        trusted = {'__typename': 'StatusContext', 'id': 1, 'context': context,
+                   'app': {'id': 302869, 'slug': 'circleci-app'},
+                   'createdAt': '2026-11-22T17:00:00Z'}
+        unverified = {'__typename': 'StatusContext', 'id': 2, 'context': context, 'state': 'success',
+                      'createdAt': '2026-11-22T17:01:00Z'}
+        optional = unverified | {'app': trusted['app'], 'isRequired': False, 'required_for_pr': None}
+        for state, expected in (('failure', 'fail'), ('pending', 'blocked')):
+            for later in (unverified, optional):
+                for required in ([requirement], [requirement, unbound]):
+                    with self.subTest(state=state, later=later, required=required):
+                        pr = required_check_pr([trusted | {'state': state}, later], head, required=required)
+                        self.assertEqual(MODULE.checks_lane(pr, head)['status'], expected)
 
     def test_required_check_policy_never_infers_empty_from_missing_fields(self) -> None:
         for protection in (None, {}, {'required_status_checks': {}},
@@ -5509,6 +5589,119 @@ class TesslReviewTests(unittest.TestCase):
         self.assertFalse(MODULE._bot_review_is_acceptable({**skip, 'state': 'COMMENTED', 'commit_id': head}, head))
         finding = {**skip, 'body': body + '\nP1: Fix unsafe input.'}
         self.assertIn('CodeRabbit', MODULE.outstanding_bot_concerns([], [], [finding], head))
+
+    def test_current_tessl_incremental_approval_requires_native_output_and_retains_old_concerns(self):
+        head = 'a' * 40
+        run = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+        reviewer = {'id': 325629464, 'login': 'tessl-reviewer[bot]', 'type': 'Bot'}
+        body = MODULE.TESSL_INCREMENTAL_ZERO_FINDING_TEMPLATE.format(run=run, addressed=1)
+        review = {'user': reviewer, 'id': 100, 'state': 'APPROVED', 'commit_id': head,
+                  'body': body, 'submittedAt': '2026-11-22T17:00:00Z'}
+        output = {'title': 'Tessl Reviewer approved', 'summary': 'Review 100 is available on this pull request.',
+                  'text': None, 'annotations_count': 0}
+        check = {'name': 'Tessl Reviewer', 'id': 42, 'head_sha': head,
+                 'app': {'id': 4850038, 'slug': 'tessl-reviewer'}, 'status': 'completed',
+                 'conclusion': 'success', 'details_url': 'https://tessl.io/go/code-review-runs/' + run,
+                 'output': output}
+        pr = {'headRefOid': head, 'tessl_check_runs': [check]}
+        joined = MODULE._join_tessl_review_check(review, pr)
+        self.assertTrue(MODULE._tessl_review_is_acceptable(joined, head))
+        self.assertFalse(MODULE._tessl_review_is_acceptable(review, head))
+        next_head = 'c' * 40
+        dismissed = review | {'state': 'DISMISSED'}
+        history = {'headRefOid': next_head, 'tessl_historical_check_runs': {head: [check]}}
+        historical = MODULE._join_tessl_review_check(dismissed, history)
+        self.assertEqual(MODULE.outstanding_bot_concerns([historical], [], [], next_head), [])
+        self.assertFalse(MODULE._tessl_review_is_acceptable(historical, next_head))
+        self.assertEqual(MODULE.outstanding_bot_concerns([dismissed], [], [], next_head), ['Tessl Reviewer'])
+        for changed in (body + '\nP1: Fix unsafe input.', body.replace('1 addressed', '1 declined'),
+                        body.replace('findings-total=0', 'findings-total=1')):
+            self.assertFalse(MODULE._tessl_review_is_acceptable(joined | {'body': changed}, head))
+        wrong_output = output | {'summary': 'Review 101 is available on this pull request.'}
+        mismatched = MODULE._join_tessl_review_check(review, pr | {'tessl_check_runs': [check | {'output': wrong_output}]})
+        self.assertFalse(MODULE._tessl_review_is_acceptable(mismatched, head))
+        old = {'user': reviewer, 'body': 'An earlier finding still needs evidence.',
+               'commit_id': 'b' * 40, 'state': 'CHANGES_REQUESTED', 'submittedAt': '2026-11-22T16:00:00Z'}
+        self.assertEqual(MODULE.outstanding_bot_concerns([old, joined], [], [], head), ['Tessl Reviewer'])
+
+    def test_tessl_historical_advisory_requires_exact_native_approval_and_resolved_reply(self):
+        head = 'a' * 40
+        old = 'b' * 40
+        run = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+        reviewer = {'id': 325629464, 'login': 'tessl-reviewer[bot]', 'type': 'Bot'}
+        first = '2026-11-22T17:00:00Z'
+        approved = '2026-11-22T17:01:00Z'
+        resolved = '2026-11-22T17:01:03Z'
+        title = 'Clean up temporary registration'
+        finding = 'crf-aaaaaaaaaaaaaaaa'
+        notice = MODULE.TESSL_AI_NOTICE
+        narrative = ('1 optional suggestion. Nothing blocking.\n\n'
+                     'The temporary registration can outlive preparation.\n\n'
+                     '| Severity | Requires changes | Advisory |\n'
+                     '| --- | ---: | ---: |\n'
+                     '| Minor | 0 | 1 |\n\n'
+                     '#### Advisory (1)\n\n'
+                     f'- **Minor · Advisory in Standard mode** · {title}\n  `script.sh:3`')
+        historical_body = MODULE.TESSL_ZERO_FINDING_REVIEW_TEMPLATE.format(run=run, narrative=narrative)
+        earlier = {'id': 1, 'user': reviewer, 'state': 'DISMISSED', 'commit_id': old, 'submitted_at': first,
+                   'body': historical_body.replace('findings-total=0', 'findings-total=1'),
+                   'tessl_check_output_verified': True}
+        approval = {'id': 2, 'user': reviewer, 'state': 'APPROVED', 'commit_id': head, 'submitted_at': approved,
+                    'body': MODULE.TESSL_INCREMENTAL_ZERO_FINDING_TEMPLATE.format(run=run, addressed=1),
+                    'tessl_check_output_verified': True, 'tessl_check_verified': True}
+        reply_review = {'id': 3, 'user': reviewer, 'state': 'COMMENTED', 'commit_id': head,
+                        'submitted_at': resolved, 'body': ''}
+        review_comments = {'user': reviewer, 'commit_id': head, 'original_commit_id': old}
+        original = review_comments | {
+            'id': 4, 'pull_request_review_id': 1, 'path': 'script.sh', 'original_line': 3,
+            'created_at': first, 'updated_at': first,
+            'body': f'**Minor · Advisory in Standard mode · {title}**\n\n'
+                    'Remove registration on cleanup.\n\n<sub>Correctness</sub>\n\n'
+                    '<!-- tessl-code-review:lenses:v1 refs=review-correctness -->\n'
+                    f'<!-- tessl-code-review:finding:v1 id={finding} -->\n\n{notice}',
+        }
+        reply = review_comments | {
+            'id': 5, 'node_id': 'reply-node', 'pull_request_review_id': 3, 'in_reply_to_id': 4,
+            'created_at': resolved, 'updated_at': resolved,
+            'body': 'Addressed in the current revision. Cleanup removes the temporary registration.\n\n'
+                    f'<!-- tessl-code-review:reconciliation:v1 id={finding} category=addressed -->\n\n{notice}',
+        }
+        pr = {'headRefOid': head, 'review_inventory_hostname': 'github.com'}
+        threads = {'resolved_thread_reply_nodes': ['reply-node']}
+        reviews = [earlier, approval, reply_review]
+        comments = [original, reply]
+        self.assertEqual(MODULE._reconciled_tessl_advisory(pr, reviews, comments, threads, head), ({1, 3}, {4, 5}))
+        self.assertEqual(MODULE._reconciled_tessl_advisory(
+            pr | {'review_inventory_hostname': 'github.example.test'}, reviews, comments, threads, head,
+        ), (set(), set()))
+        for name, changed_reviews, changed_comments, changed_threads in (
+            ('unresolved thread', reviews, comments, {}),
+            ('missing historical check', [earlier | {'tessl_check_output_verified': False}, *reviews[1:]], comments, threads),
+            ('missing historical timestamp', [earlier | {'submitted_at': None}, *reviews[1:]], comments, threads),
+            ('malformed approval timestamp', [earlier, approval | {'submitted_at': 'invalid'}, reply_review], comments, threads),
+            ('extra advisory paragraph', reviews, [
+                original | {'body': original['body'].replace('<sub>', 'P1: Separate concern.\n\n<sub>')}, reply,
+            ], threads),
+            ('missing current check', [earlier, approval | {'tessl_check_verified': False}, reply_review], comments, threads),
+            ('unplaced advisory', [earlier | {'body': earlier['body'].replace('unplaced=0', 'unplaced=1')}, *reviews[1:]],
+             comments, threads),
+            ('another historical comment', reviews, [*comments, original | {'id': 6}], threads),
+            ('mismatched anchor', reviews, [original | {'original_line': 40}, reply], threads),
+            ('edited original concern', reviews, [original | {
+                'updated_at': '2026-11-22T18:00:00Z',
+                'body': original['body'].replace('Remove registration on cleanup.', 'A different regression remains.'),
+            }, reply], threads),
+            ('malformed original timestamp', reviews, [original | {'created_at': 'invalid'}, reply], threads),
+            ('forged reply', reviews, [original, reply | {'user': reviewer | {'id': 1}}], threads),
+            ('unrelated reply', reviews, [original, reply | {'in_reply_to_id': 50}], threads),
+            ('stale reply', reviews, [original, reply | {'commit_id': old}], threads),
+            ('edited reply', reviews, [original, reply | {'updated_at': '2026-11-22T18:00:00Z'}], threads),
+            ('extra reply text', reviews, [original, reply | {'body': reply['body'] + '\nNew concern.'}], threads),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(MODULE._reconciled_tessl_advisory(
+                    pr, changed_reviews, changed_comments, changed_threads, head,
+                ), (set(), set()))
 
     def test_review_lane_accepts_tessl_without_waiving_quorum_or_later_findings(self):
         head = 'a' * 40

@@ -460,7 +460,12 @@ def gh_pr(root: Path, *, for_export: bool = False, number: int | None = None) ->
                 if (
                     not sha or not SHA_RE.fullmatch(sha) or sha == pr.get("headRefOid") or sha in history
                     or review.get("state") not in {"APPROVED", "DISMISSED"}
-                    or _tessl_review_narrative({**review, "state": "APPROVED"}) != TESSL_PROJECT_PREFLIGHT_NARRATIVE
+                    or (
+                        _tessl_review_narrative({**review, "state": "APPROVED"}) not in {
+                            TESSL_PROJECT_PREFLIGHT_NARRATIVE, TESSL_INCREMENTAL_CLEAN_NARRATIVE,
+                        }
+                        and _tessl_single_advisory(review) is None
+                    )
                 ):
                     continue
                 prior_checks, error = tessl_check_inventory(root, slug, sha, hostname)
@@ -472,6 +477,7 @@ def gh_pr(root: Path, *, for_export: bool = False, number: int | None = None) ->
             **pr,
             "requiredCheckPolicy": policy,
             "reviews": reviews,
+            "review_inventory_hostname": hostname,
             "requiredCheckEvidence": check_evidence,
             "requiredCheckPolicyError": policy_error,
         }, None
@@ -575,7 +581,9 @@ def _parse_review_thread_page(
     return nodes, has_next_page, end_cursor if isinstance(end_cursor, str) else None, None
 
 
-def review_threads(root: Path, number: int, head_sha: str) -> tuple[dict[str, Any], str | None]:
+def review_threads(
+    root: Path, number: int, head_sha: str, *, hostname: str | None = None,
+) -> tuple[dict[str, Any], str | None]:
     slug, error = repository_slug(root)
     if error or not slug:
         return {}, error or "repository slug unavailable for review-thread query"
@@ -585,7 +593,10 @@ def review_threads(root: Path, number: int, head_sha: str) -> tuple[dict[str, An
         pullRequest(number:$number) {
           reviewThreads(first:100, after:$cursor) {
             pageInfo { hasNextPage endCursor }
-            nodes { id isResolved comments(last:1) { nodes { commit { oid } } } }
+            nodes {
+              id isResolved
+              comments(last:1) { nodes { id commit { oid } } }
+            }
           }
         }
       }
@@ -596,12 +607,14 @@ def review_threads(root: Path, number: int, head_sha: str) -> tuple[dict[str, An
     fetched_threads = 0
     unresolved = 0
     unresolved_thread_ids: list[str] = []
+    resolved_thread_reply_nodes: list[str] = []
     while True:
         pages += 1
         command = [
             "gh",
             "api",
             "graphql",
+            *(["--hostname", hostname] if hostname is not None else []),
             "-f",
             f"query={query}",
             "-f",
@@ -620,6 +633,15 @@ def review_threads(root: Path, number: int, head_sha: str) -> tuple[dict[str, An
         nodes, has_next_page, end_cursor, error = _parse_review_thread_page(result.stdout, pages)
         if error:
             return {}, error
+        for node in nodes:
+            comments = node.get("comments")
+            tail = comments.get("nodes") if isinstance(comments, dict) else None
+            if node["isResolved"] and isinstance(tail, list) and len(tail) == 1 and isinstance(tail[0], dict):
+                commit = tail[0].get("commit")
+                reply_node = tail[0].get("id")
+                if (isinstance(commit, dict) and commit.get("oid") == head_sha
+                        and isinstance(reply_node, str) and 0 < len(reply_node) <= 256):
+                    resolved_thread_reply_nodes.append(reply_node)
         fetched_threads += len(nodes)
         unresolved += sum(1 for node in nodes if node["isResolved"] is False)
         unresolved_thread_ids.extend(
@@ -638,6 +660,10 @@ def review_threads(root: Path, number: int, head_sha: str) -> tuple[dict[str, An
     return {
         "unresolved_threads": unresolved,
         "unresolved_thread_ids": sorted(set(unresolved_thread_ids)),
+        "resolved_thread_reply_nodes": sorted(
+            resolved_thread_reply_nodes
+            if len(set(resolved_thread_reply_nodes)) == len(resolved_thread_reply_nodes) else []
+        ),
         "truncated": False,
         "head_sha": head_sha,
         "pages": pages,
@@ -853,6 +879,87 @@ def _required_check_policy(
         return {}, f"required-check policy inventory malformed: {exc}"
 
 
+CIRCLECI_STATUS_APP_ID = 302869
+CIRCLECI_STATUS_BOT_ID = 127350680
+CIRCLECI_STATUS_BOT_NODE = "BOT_kgDOB5c3mA"
+
+
+def _circleci_status_node(status: dict[str, Any], hostname: str) -> str | None:
+    """Recognize the GitHub.com App's commit-status publisher."""
+    creator = status.get("creator")
+    node = status.get("node_id")
+    if (hostname == "github.com" and isinstance(node, str) and 0 < len(node) <= 256
+            and isinstance(creator, dict)
+            and creator.get("type") == "Bot"
+            and type(creator.get("id")) is int
+            and creator["id"] == CIRCLECI_STATUS_BOT_ID
+            and creator.get("node_id") == CIRCLECI_STATUS_BOT_NODE
+            and creator.get("login") == "circleci-app[bot]"
+            and creator.get("html_url") == "https://github.com/apps/circleci-app"):
+        return node
+    return None
+
+
+def _enrich_circleci_statuses(
+    root: Path, slug: str, head_sha: str, hostname: str,
+    statuses: list[dict[str, Any]], *, pr_number: int,
+) -> str | None:
+    """Bind REST publisher evidence to exact GraphQL status nodes and PR policy."""
+    if not statuses:
+        return None
+    malformed = "current-head CircleCI status identity inventory malformed or unstable"
+    by_node = {status["node_id"]: status for status in statuses}
+    if len(by_node) != len(statuses) or type(pr_number) is not int or pr_number <= 0:
+        return malformed
+
+    query = (
+        "query($ids:[ID!]!,$pr:Int!){nodes(ids:$ids){__typename ... on StatusContext{"
+        "id context state createdAt isRequired(pullRequestNumber:$pr) "
+        "creator{login ... on Bot{id databaseId}} commit{oid repository{nameWithOwner}}}}}"
+    )
+    for start in range(0, len(statuses), 100):
+        selected = statuses[start:start + 100]
+        expected = {status["node_id"] for status in selected}
+        command = ["gh", "api", "graphql", "--hostname", hostname, "-f", "query=" + query,
+                   "-F", f"pr={pr_number}"]
+        for status in selected:
+            command.extend(["-f", "ids[]=" + status["node_id"]])
+        result = run_command(command, root, check=False)
+        if result.returncode:
+            return "current-head CircleCI status identity inventory unavailable"
+        try:
+            payload = json.loads(result.stdout)
+            if "errors" in payload:
+                return malformed
+            nodes = payload["data"]["nodes"]
+            if not isinstance(nodes, list) or len(nodes) != len(selected):
+                return malformed
+            for node in nodes:
+                identity = node["id"]
+                expected.remove(identity)
+                status = by_node[identity]
+                creator = node["creator"]
+                commit = node["commit"]
+                required = node["isRequired"]
+                if (node["__typename"] != "StatusContext"
+                        or node["context"] != status["context"]
+                        or node["state"].lower() != status["state"].lower()
+                        or node["createdAt"] != status["createdAt"]
+                        or type(required) is not bool
+                        or commit["oid"] != head_sha
+                        or commit["repository"]["nameWithOwner"].casefold() != slug.casefold()
+                        or creator["login"] != "circleci-app"
+                        or creator["id"] != CIRCLECI_STATUS_BOT_NODE
+                        or type(creator["databaseId"]) is not int
+                        or creator["databaseId"] != CIRCLECI_STATUS_BOT_ID):
+                    return malformed
+                status.update(app={"id": CIRCLECI_STATUS_APP_ID, "slug": "circleci-app"},
+                              isRequired=required, required_for_pr=pr_number if required else None)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return malformed
+    return None
+
+
 def _current_check_inventory(
     root: Path,
     slug: str,
@@ -942,6 +1049,7 @@ def _current_check_inventory(
                     "app": {"id": app["id"], "slug": app.get("slug")},
                 }
             )
+        circleci_statuses = []
         for status in (status for page in status_pages for status in page):
             if (
                 type(status.get("id")) is not int
@@ -954,16 +1062,24 @@ def _current_check_inventory(
                 or not status["created_at"]
             ):
                 raise ValueError("status-context identity or lifecycle is malformed")
-            evidence.append(
-                {
-                    "__typename": "StatusContext",
-                    "id": status["id"],
-                    "context": status["context"],
-                    "head_sha": head_sha,
-                    "state": status["state"],
-                    "createdAt": status["created_at"],
-                }
-            )
+            record = {
+                "__typename": "StatusContext",
+                "id": status["id"],
+                "context": status["context"],
+                "head_sha": head_sha,
+                "state": status["state"],
+                "createdAt": status["created_at"],
+            }
+            evidence.append(record)
+            node = _circleci_status_node(status, hostname)
+            if node is not None:
+                record["node_id"] = node
+                circleci_statuses.append(record)
+        publisher_error = _enrich_circleci_statuses(
+            root, slug, head_sha, hostname, circleci_statuses, pr_number=pr_number,
+        )
+        if publisher_error:
+            return [], publisher_error
         return _enrich_check_workflows(root, slug, head_sha, hostname, evidence, pr_number=pr_number)
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         return [], f"current-head check inventory malformed: {exc}"
@@ -1105,14 +1221,16 @@ def _check_app_identity(item: dict[str, Any]) -> str:
 def _check_identity(item: dict[str, Any], index: int, *, attempt_order: bool) -> tuple[str, ...]:
     """Return a safe dedupe key for one GitHub status/check entry.
 
-    Status contexts are keyed by context name. For the authenticated inventory,
-    a check name and App identify a rerun only within a shared workflow run.
+    Required status attempts retain their authenticated App identity. A check
+    name and App identify a rerun only within a shared workflow run.
     """
     typename = str(item.get("__typename") or "")
     context = str(item.get("context") or "")
     name = str(item.get("name") or context or item.get("workflowName") or "unnamed check")
     if typename == "StatusContext" or context:
-        return ("status", context or name)
+        app = _check_app_identity(item) if attempt_order else ""
+        eligible_pr = str(item.get("required_for_pr") or "") if app else ""
+        return ("status", context or name, app, eligible_pr)
     workflow = str(item.get("workflowName") or "")
     app = _check_app_identity(item)
     if typename == "CheckRun":
@@ -1251,16 +1369,20 @@ def _check_matches_requirement(
     context = item.get("context") or item.get("name")
     if context != requirement["context"]:
         return False
-    if item.get('__typename') == 'CheckRun' and (
-            item.get('isRequired') is not True or type(pr_number) is not int or type(item.get('required_for_pr')) is not int
-            or item['required_for_pr'] != pr_number):
-        return False
     required_app = requirement["app_id"]
+    kind = item.get("__typename")
+    app = item.get("app")
+    circleci_status = (kind == "StatusContext" and required_app == CIRCLECI_STATUS_APP_ID
+                       and isinstance(app, dict) and app.get("slug") == "circleci-app")
+    if (kind == "CheckRun" or circleci_status) and (
+            item.get("isRequired") is not True or type(pr_number) is not int
+            or type(item.get("required_for_pr")) is not int
+            or item["required_for_pr"] != pr_number):
+        return False
     if required_app is None:
         return True
-    app = item.get("app")
     return (
-        item.get("__typename") == "CheckRun"
+        (kind == "CheckRun" or circleci_status)
         and isinstance(app, dict)
         and type(app.get("id")) is int
         and app["id"] == required_app
@@ -1284,6 +1406,8 @@ def checks_lane(pr: dict[str, Any], head_sha: str) -> dict[str, Any]:
             "required-check evidence requires an exact PR head",
             "current-head check-run inventory unavailable",
             "current-head status-context inventory unavailable",
+            "current-head CircleCI status identity inventory unavailable",
+            "current-head CircleCI status identity inventory malformed or unstable",
             "current-head check inventory has duplicate node identities",
             "required-check workflow identity inventory unavailable",
             "required-check workflow identity inventory malformed or unstable",
@@ -2785,13 +2909,44 @@ Mention `@tessl-reviewer` to run another review.
 <!-- tessl-code-review:ai-notice:v1 This review was generated by an AI system. Validate and verify its claims before taking action. -->"""
 
 
+TESSL_INCREMENTAL_CLEAN_NARRATIVE = "No findings to surface."
+
+
+TESSL_INCREMENTAL_ZERO_FINDING_TEMPLATE = """## Tessl Reviewer
+
+### Changes approved
+
+No findings to surface.
+
+**Earlier findings:** {addressed} addressed
+
+<details>
+<summary>About this review</summary>
+
+These findings are AI-generated and not authoritative. Check each one against the code before acting on it. See the [guidance](https://docs.tessl.io/tutorials/setting-up-agentic-code-review#route-reviews-with-yaml) on working with this review.
+</details>
+
+Mention `@tessl-reviewer` to run another review.
+
+<!-- tessl-code-review:run:v1 -->
+<!-- tessl-code-review:workflow-run:v1 id={run} -->
+<!-- tessl-code-review:result:v1 approved=true findings-total=0 findings-unplaced=0 -->
+
+<!-- tessl-code-review:ai-notice:v1 This review was generated by an AI system. Validate and verify its claims before taking action. -->"""
+
+
+def _tessl_bot_entry(entry: dict[str, Any]) -> bool:
+    user = entry.get("user")
+    return (
+        isinstance(user, dict) and user.get("login") == "tessl-reviewer[bot]"
+        and user.get("type") == "Bot" and type(user.get("id")) is int and user["id"] == 325629464
+        and type(entry.get("id")) is int and entry["id"] > 0
+    )
+
+
 def _tessl_review_narrative(review: dict[str, Any]) -> str | None:
     """Recognise the authenticated, complete zero-finding review envelope."""
-    user = review.get("user")
-    if (not isinstance(user, dict) or user.get("login") != "tessl-reviewer[bot]"
-        or user.get("type") != "Bot" or type(user.get("id")) is not int or user["id"] != 325629464
-        or type(review.get("id")) is not int or review["id"] <= 0
-        or review.get("state") != "APPROVED"):
+    if not _tessl_bot_entry(review) or review.get("state") != "APPROVED":
         return None
     body = _review_body(review)
     run = re.findall(r"<!-- tessl-code-review:workflow-run:v1 id=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}) -->", body)
@@ -2799,13 +2954,17 @@ def _tessl_review_narrative(review: dict[str, Any]) -> str | None:
         for narrative in (TESSL_MISSING_DESCRIPTION_NARRATIVE, TESSL_PROJECT_PREFLIGHT_NARRATIVE):
             if body == TESSL_ZERO_FINDING_REVIEW_TEMPLATE.format(run=run[0], narrative=narrative):
                 return narrative
+        addressed = re.findall(r"^\*\*Earlier findings:\*\* ([1-9][0-9]{0,5}) addressed$", body, re.MULTILINE)
+        if (len(addressed) == 1 and body == TESSL_INCREMENTAL_ZERO_FINDING_TEMPLATE.format(
+                addressed=addressed[0], run=run[0])):
+            return TESSL_INCREMENTAL_CLEAN_NARRATIVE
     return None
 
 
 def _tessl_review_is_clean(review: dict[str, Any]) -> bool:
     narrative = _tessl_review_narrative(review)
     return (narrative == TESSL_MISSING_DESCRIPTION_NARRATIVE
-            or (narrative == TESSL_PROJECT_PREFLIGHT_NARRATIVE
+            or (narrative in {TESSL_PROJECT_PREFLIGHT_NARRATIVE, TESSL_INCREMENTAL_CLEAN_NARRATIVE}
                 and review.get("tessl_check_output_verified") is True))
 
 
@@ -2822,6 +2981,9 @@ def _tessl_historical_clean_review(review: dict[str, Any]) -> bool:
     """
     if review.get("state") not in {"APPROVED", "DISMISSED"}:
         return False
+    approved = {**review, "state": "APPROVED"}
+    if _tessl_review_is_clean(approved):
+        return True
     body = _review_body(review)
     observed = (
         "The change adds a documentation-only name-mismatch recovery example covering rejection, "
@@ -2887,6 +3049,117 @@ def _join_tessl_review_check(review: dict[str, Any], pr: dict[str, Any]) -> dict
     return {**review, "tessl_check_verified": is_current and verified,
             "tessl_check_output_verified": output_verified,
             "incremental_completion": True}
+
+
+TESSL_RUN_ID_PATTERN = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+TESSL_FINDING_ID_PATTERN = r"crf-[0-9a-f]{16}"
+TESSL_AI_NOTICE = "<!-- tessl-code-review:ai-notice:v1 This review was generated by an AI system. Validate and verify its claims before taking action. -->"
+
+
+def _tessl_single_advisory(review: dict[str, Any]) -> tuple[str, str] | None:
+    """Read the complete published format for one placed minor advisory."""
+    if not _tessl_bot_entry(review) or review.get("state") not in {"APPROVED", "DISMISSED"}:
+        return None
+    template = TESSL_ZERO_FINDING_REVIEW_TEMPLATE.format(run="RUN_UUID", narrative="ADVISORY")
+    template = template.replace("findings-total=0", "findings-total=1")
+    narrative = (
+        r"1 optional suggestion\. Nothing blocking\.\n\n"
+        r"[^<>\n]+\n\n"
+        r"\| Severity \| Requires changes \| Advisory \|\n"
+        r"\| --- \:?[ ]*\| ---: \| ---: \|\n"
+        r"\| Minor \| 0 \| 1 \|\n\n"
+        r"#### Advisory \(1\)\n\n"
+        r"- \*\*Minor · Advisory in Standard mode\*\* · ([^<>\n]+)\n  `([^`<>\n]+)`"
+    )
+    pattern = re.escape(template).replace("RUN_UUID", TESSL_RUN_ID_PATTERN).replace("ADVISORY", narrative)
+    match = re.fullmatch(pattern, _review_body(review))
+    return (match[1], match[2]) if match else None
+
+
+def _tessl_placed_finding(comment: dict[str, Any], title: str) -> str | None:
+    if not _tessl_bot_entry(comment) or comment.get("in_reply_to_id") is not None:
+        return None
+    match = re.fullmatch(
+        re.escape(f"**Minor · Advisory in Standard mode · {title}**")
+        + r"\n\n[^<>\n]+\n\n<sub>[^<>\n]+</sub>\n\n"
+          r"<!-- tessl-code-review:lenses:v1 refs=[A-Za-z0-9%.,_-]+ -->\n"
+          rf"<!-- tessl-code-review:finding:v1 id=({TESSL_FINDING_ID_PATTERN}) -->\n\n"
+        + re.escape(TESSL_AI_NOTICE),
+        _review_body(comment),
+    )
+    return match[1] if match else None
+
+
+def _tessl_addressed_reply(comment: dict[str, Any], finding: str) -> bool:
+    return _tessl_bot_entry(comment) and re.fullmatch(
+        r"Addressed in the current revision\. [^<>\n]+\n\n"
+        + re.escape(f"<!-- tessl-code-review:reconciliation:v1 id={finding} category=addressed -->")
+        + r"\n\n" + re.escape(TESSL_AI_NOTICE),
+        _review_body(comment),
+    ) is not None
+
+
+def _reconciled_tessl_advisory(
+    pr: dict[str, Any], reviews: list[dict[str, Any]], comments: list[dict[str, Any]],
+    threads: dict[str, Any], head_sha: str,
+) -> tuple[set[int], set[int]]:
+    """Reconcile only one fully placed advisory matched by a current native approval and closed reply."""
+    matched_approvals = [
+        review for review in reviews
+        if _tessl_review_is_acceptable(review, head_sha)
+        and re.fullmatch(
+            re.escape(TESSL_INCREMENTAL_ZERO_FINDING_TEMPLATE.format(run="RUN_UUID", addressed=1))
+            .replace("RUN_UUID", TESSL_RUN_ID_PATTERN), _review_body(review),
+        )
+    ]
+    historical = [
+        (review, advisory) for review in reviews
+        if (sha := _review_sha(review)) and SHA_RE.fullmatch(sha) and sha != head_sha
+        and review.get("tessl_check_output_verified") is True
+        and (advisory := _tessl_single_advisory(review)) is not None
+    ]
+    if (pr.get("review_inventory_hostname") != "github.com" or pr.get("headRefOid") != head_sha
+            or len(matched_approvals) != 1 or len(historical) != 1):
+        return set(), set()
+    approval = matched_approvals[0]
+    prior, (title, file_line) = historical[0]
+    original_comments = [comment for comment in comments if comment.get("pull_request_review_id") == prior["id"]]
+    if len(original_comments) != 1:
+        return set(), set()
+    original = original_comments[0]
+    finding = _tessl_placed_finding(original, title)
+    if (finding is None or original.get("original_commit_id") != _review_sha(prior)
+            or type(original.get("original_line")) is not int
+            or file_line != f"{original.get('path')}:{original.get('original_line')}"):
+        return set(), set()
+    latest_resolved_nodes = threads.get("resolved_thread_reply_nodes", [])
+    replies = [
+        entry for entry in comments if entry.get("in_reply_to_id") == original["id"]
+        and _tessl_addressed_reply(entry, finding)
+    ]
+    if len(replies) != 1:
+        return set(), set()
+    reply = replies[0]
+    prior_time = _codex_event_time(prior.get("submitted_at"))
+    original_time = _codex_event_time(original.get("created_at"))
+    approval_time = _codex_event_time(approval.get("submitted_at"))
+    reply_time = _codex_event_time(reply.get("created_at"))
+    if (reply.get("node_id") not in latest_resolved_nodes or _review_sha(reply) != head_sha
+            or reply.get("original_commit_id") != _review_sha(prior)
+            or not (prior_time and original_time and approval_time and reply_time
+                    and prior_time <= original_time < approval_time <= reply_time)
+            or original.get("created_at") != original.get("updated_at")
+            or reply.get("created_at") != reply.get("updated_at")):
+        return set(), set()
+    reply_review_id = reply.get("pull_request_review_id")
+    reply_reviews = [entry for entry in reviews if entry.get("id") == reply_review_id]
+    if (len(reply_reviews) != 1 or not _tessl_bot_entry(reply_reviews[0])
+            or _review_sha(reply_reviews[0]) != head_sha or reply_reviews[0].get("state") != "COMMENTED"
+            or _review_body(reply_reviews[0]) != ""
+            or _codex_event_time(reply_reviews[0].get("submitted_at")) != reply_time
+            or sum(entry.get("pull_request_review_id") == reply_review_id for entry in comments) != 1):
+        return set(), set()
+    return {prior["id"], reply_review_id}, {original["id"], reply["id"]}
 
 
 def _bot_review_is_acceptable(review: dict[str, Any], head_sha: str) -> bool:
@@ -2987,15 +3260,19 @@ def current_head_bot_reviews(reviews: list[Any], head_sha: str) -> dict[str, dic
     return latest
 
 
-def review_comments(root: Path, number: int) -> tuple[list[dict[str, Any]], str | None]:
-    return _paginated_comments(root, f"pulls/{number}/comments", "review-comment")
+def review_comments(
+    root: Path, number: int, *, hostname: str | None = None,
+) -> tuple[list[dict[str, Any]], str | None]:
+    return _paginated_comments(root, f"pulls/{number}/comments", "review-comment", hostname=hostname)
 
 
-def _paginated_comments(root: Path, path: str, label: str) -> tuple[list[dict[str, Any]], str | None]:
+def _paginated_comments(
+    root: Path, path: str, label: str, *, hostname: str | None = None,
+) -> tuple[list[dict[str, Any]], str | None]:
     slug, error = repository_slug(root)
     if error or not slug:
         return [], error or f"repository slug unavailable for {label} query"
-    return review_inventory_collection(root, f"repos/{slug}/{path}")
+    return review_inventory_collection(root, f"repos/{slug}/{path}", hostname)
 
 
 def review_repository_host(pr: dict[str, Any], slug: str) -> tuple[str | None, str | None]:
@@ -3924,7 +4201,9 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
                 current_approvals.append(login)
         elif not review_sha:
             unknown_commit += 1
-    threads, error = review_threads(root, int(pr["number"]), head_sha)
+    review_host = pr.get("review_inventory_hostname")
+    host_args = {"hostname": review_host} if review_host is not None else {}
+    threads, error = review_threads(root, int(pr["number"]), head_sha, **host_args)
     if error:
         return lane("blocked", error, head_sha=head_sha, current_head_approvals=current_approvals)
     if threads.get("truncated"):
@@ -3955,11 +4234,9 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
             return lane("fail", "hosted PR review decision is not APPROVED", head_sha=head_sha, current_head_approvals=current_approvals, unresolved_threads=0)
         approval_mode = "human_approval"
 
-    bot_reviews = current_head_bot_reviews(reviews, head_sha)
-    comments, comment_error = review_comments(root, int(pr["number"]))
+    comments, comment_error = review_comments(root, int(pr["number"]), **host_args)
     if comment_error:
         return lane("blocked", comment_error, head_sha=head_sha, current_head_approvals=current_approvals, current_head_bot_reviews={}, required_bot_reviewers=REQUIRED_BOT_REVIEWERS, unresolved_threads=0)
-    bot_comments = current_head_bot_comments(comments, head_sha)
     issue_entries, issue_error = issue_comments(root, int(pr["number"]))
     if issue_error:
         return lane("blocked", issue_error, head_sha=head_sha, current_head_approvals=current_approvals, current_head_bot_reviews={}, required_bot_reviewers=REQUIRED_BOT_REVIEWERS, unresolved_threads=0)
@@ -4000,9 +4277,11 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
 
     reviews = [_join_tessl_review_check(review, pr)
                if _review_login(review) == "tessl-reviewer" else review for review in reviews]
-    bot_reviews = {login: (_join_tessl_review_check(review, pr)
-                          if login == "tessl-reviewer" else review)
-                   for login, review in bot_reviews.items()}
+    reconciled_reviews, reconciled_comments = _reconciled_tessl_advisory(pr, reviews, comments, threads, head_sha)
+    reviews = [review for review in reviews if review.get("id") not in reconciled_reviews]
+    comments = [comment for comment in comments if comment.get("id") not in reconciled_comments]
+    bot_reviews = current_head_bot_reviews(reviews, head_sha)
+    bot_comments = current_head_bot_comments(comments, head_sha)
     diagnostics: dict[str, list[str]] = {}
     concerns = outstanding_bot_concerns(reviews, comments, issue_entries, head_sha, diagnostics=diagnostics)
     bot_evidence: dict[str, dict[str, Any]] = {}
