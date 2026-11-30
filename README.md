@@ -529,6 +529,19 @@ only `trust_level = "trusted"`. The exact runtime comparison still rejects
 unselected project registrations and any change to existing trust. With no list,
 all generated policy remains byte-for-byte unchanged.
 
+For an installation-local policy created by helper adoption, use source
+`prepare --reviewed-project-trust PROOF` to reconcile only additive native
+project trust. Supply the usual prepare inputs and a private JSON proof naming
+`reference_sha256`, `plan_sha256`, `observed_config_sha256`,
+`bindings_sha256`, `baseline_config` and `additional_projects`.
+`baseline_config` is the exact previously applied config bound to the
+predecessor plan. Review the new project paths explicitly and add precisely
+those paths to the private `reviewed_machine_policy.projects` table. Existing
+MCP, project and other settings must match the applied baseline. The new
+trusted projects keep their native trust without widening helper I/O.
+Use the ordinary digest-bound apply, check and rollback sequence. Rollback
+restores the observed config, including the approved native additions.
+
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:ace8d96a672cc207d19a867e439c04f7cd4abd5c316da51599d1997225313da1 -->

@@ -55,7 +55,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New local prepare/apply/check/rollback procedure reusing existing validators and publishers.; Add fixed packaged-context admission; retain default disposable admission and original checks. Apply inode-journalled temporary rename modes on Linux as well as macOS. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Qualify atomic absent-file repair publication, exact published Desktop proposal names, and installation locking across proposal inspection and config publication; verify inherited descriptors against the fixed lock inode without releasing parent ownership.",
-      "candidate_sha256": "d5c11b8bd1773ff6e076b419443a00778961946afc7d3d0e5bc54845e1afda66"
+      "candidate_sha256": "41939cfa76d1e3fd488be5a3972c15dd91a09a698f9451eec582c0166c64f402"
     }
   ],
   "fixture_kind": "full-policy-v1",

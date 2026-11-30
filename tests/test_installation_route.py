@@ -1409,6 +1409,59 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
                       (self.runtime / 'instructions/compact-prompt.md').read_text())
         self.success(self.operation('check', update))
         self.success(self.operation('rollback', update))
+
+        config = self.runtime / 'config.toml'
+        previous_config = config.read_bytes()
+        project = self.home / 'dev/native-only'
+        project.mkdir()
+        new_config = tomllib.loads(previous_config.decode())
+        new_config['projects'][str(project)] = {'trust_level': 'trusted'}
+        config.write_text(GEN.toml_document(new_config))
+        prior_bindings = self.bindings.read_bytes()
+        bindings['reviewed_machine_policy']['projects'] = new_config['projects']
+        self.bindings.write_text(json.dumps(bindings))
+        self.state = self.home / 'installation/project-rebaseline'
+        self.payload = self.state / 'payload'
+        trust_proof = self.home / 'project-trust.json'
+        trust = {'reference_sha256': sha(self.runtime / '.dots-package.json'), 'plan_sha256': digest,
+                 'baseline_config': previous_config.decode(),
+                 'observed_config_sha256': sha(config), 'bindings_sha256': sha(self.bindings),
+                 'additional_projects': [str(project)]}
+        args = ('prepare', '--home', self.home, '--state-dir', self.state,
+                '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+                '--mode', 'rehearsal', '--reviewed-project-trust', trust_proof, '--source-revision', revision)
+        trust_proof.write_text(json.dumps(trust | {'additional_projects': [str(self.home / 'dev/example')]}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('cannot replace an existing entry', refused.stdout)
+        self.assertFalse(self.state.exists())
+        drifted = new_config | {'model': 'unreviewed-replacement'}
+        config.write_text(GEN.toml_document(drifted))
+        trust_proof.write_text(json.dumps(trust | {'observed_config_sha256': sha(config)}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('exceed the reviewed project additions', refused.stdout)
+        self.assertFalse(self.state.exists())
+        config.write_text(GEN.toml_document(new_config))
+        trust_proof.write_text(json.dumps(trust))
+        rebaseline = self.success(self.run_cli(*args))['plan_digest']
+        before_rebaseline = self.snapshot()
+        stopped = subprocess.run([sys.executable, '-B', '-c', interruption,
+            str(self.payload / 'codex/scripts/install-codex.py'), str(self.state), rebaseline],
+            cwd=self.payload, env=self.installed_env(), capture_output=True, text=True, timeout=90)
+        self.assertEqual(stopped.returncode, 87, stopped.stdout + stopped.stderr)
+        self.success(self.operation('apply', rebaseline))
+        self.success(self.operation('apply', rebaseline))
+        self.success(self.operation('check', rebaseline))
+        self.assertEqual(tomllib.loads(config.read_text())['projects'], new_config['projects'])
+        deploy_scope = self.import_installer(self.payload).SCOPE
+        with mock.patch.object(deploy_scope, 'ROOT', self.payload):
+            self.assertNotIn(project, deploy_scope.helper_project_roots(new_config))
+        self.success(self.operation('rollback', rebaseline))
+        self.assert_restored_snapshot(before_rebaseline)
+        config.write_bytes(previous_config)
+        self.bindings.write_bytes(prior_bindings)
+
         self.state, self.payload = adopted_state, adopted_payload
         self.success(self.packaged_operation('rollback', digest))
         original_receipt = (adopted_state / 'result.json').read_bytes()

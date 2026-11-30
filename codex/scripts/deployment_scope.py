@@ -444,6 +444,14 @@ def trusted_project_roots(policy):
             yield root
 
 
+def helper_project_roots(policy):
+    # Native project trust may be preserved without expanding helper I/O.
+    machine_policy = ROOT / 'codex/.machine-policy.json'
+    excluded = (json.loads(read_regular(machine_policy, 2 * 1024 * 1024), object_pairs_hook=unique)
+                .get('native_only_projects', []) if machine_policy.exists() else [])
+    return (root for root in trusted_project_roots(policy) if str(root) not in excluded)
+
+
 def resource_roots(data):
     home = Path(data['home'])
     policy = _read_policy(data['package_digest'])
@@ -453,7 +461,7 @@ def resource_roots(data):
              home / '.codex/.tmp', home / '.codex/usage-data', home / '.codex/agents',
              home / '.codex/sessions']
     roots.extend(native_temp_roots(data, policy))
-    for value in (*settings.get('workspace_roots', {}), *trusted_project_roots(policy)):
+    for value in (*settings.get('workspace_roots', {}), *helper_project_roots(policy)):
         candidate = Path(value)
         if candidate.is_absolute() and candidate != Path('/') and '..' not in candidate.parts:
             if data['mode'] == 'rehearsal' and not candidate.is_relative_to(home):
@@ -728,7 +736,7 @@ def require_path(value, *, output=False, data=None, _root_resolver=None):
         policy = _read_policy(data['package_digest'])
         runtime_outputs = [home / 'tmp', *native_temp_roots(data, policy), *[home / '.codex' / name
             for name in ('state', 'reports', '.tmp', 'usage-data')]]
-        projects = [root for root in trusted_project_roots(policy) if root != home]
+        projects = [root for root in helper_project_roots(policy) if root != home]
         roots = runtime_outputs + projects
         # A broad project entry must not turn local app/session/auth stores into
         # report destinations. Only these named runtime outputs are writable.

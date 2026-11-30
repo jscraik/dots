@@ -791,7 +791,7 @@ def relocate_package_bindings(bindings, home, payload):
         bindings[key] = str(payload / 'codex' / name)
 
 
-def selected_machine_policy(generated, template, observed, previous, approved):
+def selected_machine_policy(generated, template, observed, previous, approved, project_review=None):
     compat = module('local_installation_policy', ROOT / 'codex/scripts/desktop_compatibility.py')
     upstream = {key: hashlib.sha256(json.dumps(template[key], sort_keys=True).encode()).hexdigest()
                 for key in LOCAL_POLICY_TABLES}
@@ -812,6 +812,12 @@ def selected_machine_policy(generated, template, observed, previous, approved):
         for row in policy['desktop']:
             if row['path'] == ['mcp_servers', 'node_repl']:
                 expected['mcp_servers']['node_repl'] = row['after']['value']
+    policy.pop('project_review', None)
+    if project_review is not None:
+        additions = project_review['additional_projects']
+        expected['projects'].update({name: {'trust_level': 'trusted'} for name in additions})
+        policy['native_only_projects'] = sorted(set(policy.get('native_only_projects', [])) | set(additions))
+        policy['project_review'] = project_review
     if (type(approved) is not dict or set(approved) != set(LOCAL_POLICY_TABLES)
             or any(type(value) is not dict for value in approved.values())
             or not compat.equal(expected, approved)):
@@ -828,7 +834,7 @@ def machine_desktop_review():
     if not path.exists():
         return None
     policy = read_json(path)
-    if (type(policy) is not dict or set(policy) - {'instruction_update'} != {'schema_version', 'upstream', 'desktop', 'predecessor'}
+    if (type(policy) is not dict or set(policy) - {'instruction_update', 'project_review', 'native_only_projects'} != {'schema_version', 'upstream', 'desktop', 'predecessor'}
             or type(policy['schema_version']) is not int or policy['schema_version'] != 1
             or type(policy['desktop']) is not list):
         raise ValueError('Invalid installation-local policy')
@@ -1076,11 +1082,49 @@ def normalized_desktop_update(original, canonical):
     return normalized, changes
 
 
-def verify_previous(home, descriptor=None):
+def reviewed_project_config(home, state, reference, proof):
+    pins = {'reference_sha256', 'plan_sha256', 'observed_config_sha256', 'bindings_sha256'}
+    if (type(proof) is not dict or set(proof) != pins | {'baseline_config', 'additional_projects'}
+            or any(type(proof[key]) is not str or not re.fullmatch('[0-9a-f]{64}', proof[key]) for key in pins)
+            or type(proof['baseline_config']) is not str
+            or hashlib.sha256(reference).hexdigest() != proof['reference_sha256']):
+        raise ValueError('Invalid reviewed project trust proof or changed package reference')
+    additions = proof['additional_projects']
+    if (type(additions) is not list or not additions or any(type(name) is not str for name in additions)
+            or len(additions) != len(set(additions))):
+        raise ValueError('Reviewed project additions must be explicit and unique')
+    for name in additions:
+        path = SCOPE.physical(Path(name))
+        if not path.is_relative_to(home) or path == home or path.is_relative_to(home / '.codex'):
+            raise ValueError('Reviewed project trust leaves the allowed home workspace')
+    package = state / 'payload'
+    marker = sealed_state(state, home)
+    if not (package / MACHINE_POLICY).is_file():
+        raise ValueError('Reviewed project trust requires an installation-local predecessor')
+    plan = load_plan(state, proof['plan_sha256'], verified_context=marker, package_root=package)
+    result = load_result(state, plan)
+    baseline = proof['baseline_config'].encode()
+    if hashlib.sha256(baseline).hexdigest() != plan['expected']['config.toml']['sha256']:
+        raise ValueError('Reviewed project trust baseline differs from the sealed predecessor')
+    observed = SCOPE.read_regular(home / '.codex/config.toml', 2 * 1024 * 1024)
+    if hashlib.sha256(observed).hexdigest() != proof['observed_config_sha256']:
+        raise ValueError('Reviewed project trust config changed')
+    expected = tomllib.loads(baseline.decode())
+    projects = expected.setdefault('projects', {})
+    if not isinstance(projects, dict) or any(name in projects for name in additions):
+        raise ValueError('Reviewed project trust cannot replace an existing entry')
+    projects.update({name: {'trust_level': 'trusted'} for name in additions})
+    compat = module('reviewed_project_comparison', ROOT / 'codex/scripts/desktop_compatibility.py')
+    if not compat.equal(expected, tomllib.loads(observed.decode())):
+        raise ValueError('Runtime changes exceed the reviewed project additions')
+    return plan, result, {'sha256': proof['observed_config_sha256'], 'size': len(observed)}
+
+
+def verify_previous(home, descriptor=None, *, project_review=None):
     """Refuse automatic promotion of changed runtime bytes into an update."""
     reference = home / '.codex/.dots-package.json'
     if not os.path.lexists(reference):
-        if descriptor:
+        if descriptor or project_review is not None:
             raise ValueError('Previous installation reference disappeared')
         return
     reference_bytes = SCOPE.read_regular(reference)
@@ -1093,9 +1137,11 @@ def verify_previous(home, descriptor=None):
         if descriptor['state_dir'] != str(previous):
             raise ValueError('Previous installation reference changed')
         review, plan, result = load_previous_review(descriptor, home)
-    if not previous.is_relative_to(home) or previous.is_relative_to(home / '.codex'):
+    if previous == home or not previous.is_relative_to(home) or previous.is_relative_to(home / '.codex'):
         raise ValueError('Previous installation state leaves its private boundary')
-    if not descriptor:
+    if project_review is not None:
+        plan, result, reviewed_config = reviewed_project_config(home, previous, reference_bytes, project_review)
+    elif not descriptor:
         plan = read_json(previous / 'plan.json')
         result = read_json(previous / 'result.json')
     if (plan.get('home') != str(home) or result.get('status') != 'applied'
@@ -1105,7 +1151,9 @@ def verify_previous(home, descriptor=None):
         if Path(name).name != name or name in {'.', '..'}:
             raise ValueError('Invalid previous managed path')
         expected = record
-        if review and name == 'config.toml':
+        if project_review is not None and name == 'config.toml':
+            expected = record | reviewed_config
+        elif review and name == 'config.toml':
             expected = dict(record, sha256=hashlib.sha256(review['observed'].encode()).hexdigest(),
                             size=len(review['observed'].encode()))
         if not same(record, plan['expected'][name]) or semantic(describe(home / '.codex' / name)) != semantic(expected):
@@ -1581,6 +1629,10 @@ def assemble(args, *, policy_update=False):
     adoption = read_json(adoption_path) if adoption_path is not None else None
     if adoption_path is not None and adoption is None:
         raise ValueError('Helper adoption evidence must be a JSON object')
+    project_path = getattr(args, 'reviewed_project_trust', None)
+    project_review = read_json(project_path) if project_path is not None else None
+    if project_path is not None and project_review is None:
+        raise ValueError('Reviewed project trust evidence must be a JSON object')
     observed = None
     if adoption is not None:
         with installation_lock(home):
@@ -1600,7 +1652,7 @@ def assemble(args, *, policy_update=False):
         previous_descriptor = previous_desktop_descriptor(home, args.previous_desktop_review_sha256)
     verified_reference = None
     if not transition and adoption is None:
-        verified_reference = verify_previous(home, previous_descriptor)
+        verified_reference = verify_previous(home, previous_descriptor, project_review=project_review)
     local_policy = (installed_machine_policy(home, verified_reference=verified_reference)
                     if adoption is None else None)
     required_predecessor = getattr(args, 'instruction_predecessor', None)
@@ -1631,6 +1683,8 @@ def assemble(args, *, policy_update=False):
         if hashlib.sha256(binding_bytes).hexdigest() != adoption['bindings_sha256']:
             raise ValueError('Helper adoption bindings changed')
         write(payload / HELPER_ADOPTION, json.dumps(adoption, sort_keys=True).encode())
+    if project_review is not None and hashlib.sha256(binding_bytes).hexdigest() != project_review['bindings_sha256']:
+        raise ValueError('Reviewed project trust bindings changed')
     effective_bindings = json.loads(binding_bytes, object_pairs_hook=SCOPE.unique)
     approved_machine_policy = effective_bindings.pop('reviewed_machine_policy', None)
     if approved_machine_policy is not None and adoption is None and not local_policy:
@@ -1657,7 +1711,7 @@ def assemble(args, *, policy_update=False):
     if adoption is not None or local_policy:
         template = read_json(payload / 'codex/templates/policy-bundle.json')['config']
         generated['config'], machine = selected_machine_policy(
-            generated['config'], template, observed, local_policy, approved_machine_policy)
+            generated['config'], template, observed, local_policy, approved_machine_policy, project_review)
         if required_predecessor is not None:
             machine['instruction_update'] = True
         else:
@@ -1747,7 +1801,11 @@ def finish_prepare(state):
         elif adoption is not None:
             checked_helper_overlay(home, context['mode'], adoption)
         else:
-            verify_previous(home, descriptor)
+            project_review = (read_json(ROOT / MACHINE_POLICY).get('project_review')
+                              if (ROOT / MACHINE_POLICY).exists() else None)
+            verify_previous(home, descriptor, project_review=project_review)
+            if project_review is not None and context['before']['config.toml'].get('sha256') != project_review['observed_config_sha256']:
+                raise ValueError('Prepared config differs from the reviewed project trust snapshot')
         verify_machine_predecessor(home, context)
         admission.preflight(ROOT / 'codex/projection-map.json')
         canonical = SCOPE.read_regular(ROOT / 'codex/config.toml').decode()
@@ -1971,6 +2029,10 @@ def apply(state, digest):
             if (ROOT / HELPER_ADOPTION).exists():
                 checked_helper_overlay(Path(plan['home']), context['mode'], read_json(ROOT / HELPER_ADOPTION))
             verify_machine_predecessor(Path(plan['home']), context)
+            if (ROOT / MACHINE_POLICY).exists():
+                project_review = read_json(ROOT / MACHINE_POLICY).get('project_review')
+                if project_review is not None:
+                    verify_previous(Path(plan['home']), project_review=project_review)
         else:
             validate_rollback_predecessor(state, plan)
         if transition:
@@ -2602,6 +2664,10 @@ def prepare_instruction_update(args):
 
 
 def dispatch(args):
+    if getattr(args, 'reviewed_project_trust', None) and (
+            args.operation != 'prepare' or getattr(args, 'helper_adoption', None)
+            or args.previous_desktop_review_sha256 or (ROOT / 'codex/.deployment.json').exists()):
+        raise ValueError('Reviewed project trust requires standalone source preparation')
     if getattr(args, 'helper_adoption', None) and (
             args.operation != 'prepare' or args.previous_desktop_review_sha256
             or (ROOT / 'codex/.deployment.json').exists()):
@@ -2719,6 +2785,7 @@ def main():
     parser.add_argument('--home', type=Path)
     parser.add_argument('--bindings', type=Path)
     parser.add_argument('--helper-adoption', type=Path)
+    parser.add_argument('--reviewed-project-trust', type=Path)
     parser.add_argument('--braid-bin', type=Path)
     parser.add_argument('--mode', choices=('rehearsal', 'machine'))
     parser.add_argument('--source-revision')
