@@ -3602,7 +3602,86 @@ except ValueError:
         self.assertEqual(self.success(self.operation('check', digest))['retained_generation_path'], str(retained))
         self.assertEqual(retained.read_bytes(), original)
 
-    def check_interrupted_apply_generation(self, after_exchange):
+    def check_config_exchange_dispute(self, changed_generation):
+        config = self.runtime / 'config.toml'
+        original = config.read_bytes()
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        original_load = installer.module
+
+        def inject_native_save(name, path):
+            loaded = original_load(name, path)
+            if name != 'installation_repair':
+                return loaded
+            exchange = loaded._exchange_paths
+            snapshot = loaded._repair_file_snapshot
+
+            def replace_same_content(target):
+                replacement = self.home / 'identical-config.toml'
+                replacement.write_bytes(target.read_bytes())
+                replacement.chmod(0o600)
+                replacement.replace(target)
+
+            def exchange_during_native_save(staged, target):
+                if target == config and changed_generation == 'original':
+                    with target.open('ab') as writer:
+                        writer.write(b'\n# concurrent original config save\n')
+                exchange(staged, target)
+                if target == config and changed_generation == 'live':
+                    replace_same_content(target)
+
+            replaced_staging = False
+
+            def substitute_after_snapshot(path):
+                nonlocal replaced_staging
+                recorded = snapshot(path)
+                if changed_generation == 'staged' and not replaced_staging and path.name.startswith('generation-'):
+                    replace_same_content(path)
+                    replaced_staging = True
+                return recorded
+
+            loaded._exchange_paths = exchange_during_native_save
+            loaded._repair_file_snapshot = substitute_after_snapshot
+            return loaded
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'module', side_effect=inject_native_save),
+              self.assertRaisesRegex(ValueError, 'retained generation remains at')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        failed = json.loads((self.state / 'result.json').read_bytes())
+        self.assertEqual(failed['status'], 'failed')
+        retained = Path(failed['retained_generation_path'])
+        config_before_retry = config.read_bytes()
+        if changed_generation != 'original':
+            self.assertNotEqual(failed['staged_config_identity'][1], config.stat().st_ino)
+            self.assertEqual(retained.read_bytes(), original)
+            message = 'Staged runtime configuration identity differs'
+        else:
+            self.assertEqual(failed['staged_config_identity'][1], config.stat().st_ino)
+            self.assertIn(b'# concurrent original config save', retained.read_bytes())
+            message = 'Retained runtime configuration differs'
+        retained_bytes = retained.read_bytes()
+        for action in ('apply', 'rollback'):
+            refused = self.packaged_operation(action, digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn(message, refused.stdout)
+            self.assertIn(str(retained), refused.stdout)
+            self.assertEqual(config.read_bytes(), config_before_retry)
+            self.assertEqual(retained.read_bytes(), retained_bytes)
+            self.assertEqual(json.loads((self.state / 'result.json').read_bytes()), failed)
+
+    def test_config_retry_rejects_same_content_replacement_inode(self):
+        self.check_config_exchange_dispute('live')
+
+    def test_config_rollback_rejects_disputed_displaced_original(self):
+        self.check_config_exchange_dispute('original')
+
+    def test_config_retry_rejects_replaced_staging_after_publication_snapshot(self):
+        self.check_config_exchange_dispute('staged')
+
+    def check_interrupted_apply_generation(self, after_exchange, *, action='apply'):
         config = self.runtime / 'config.toml'
         original = config.read_bytes()
         digest = self.success(self.prepare())['plan_digest']
@@ -3640,8 +3719,14 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
                 self.assertEqual(slot.read_bytes(), original)
             else:
                 self.assertEqual(config.read_bytes(), original)
-            retried = self.success(self.operation('apply', digest))
+            retried = self.success(self.operation(action, digest))
             retained = Path(retried['retained_generation_path'])
+            if action == 'rollback':
+                self.assertEqual(retried['status'], 'rolled_back')
+                self.assertEqual(retained, slot)
+                self.assertEqual(config.read_bytes(), original)
+                self.assertTrue(slot.is_file())
+                return
             if after_exchange:
                 self.assertEqual(retained, slot)
             self.assertEqual(retained.read_bytes(), original)
@@ -3993,6 +4078,12 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
 
     def test_interruption_after_exchange_keeps_recoverable_slot(self):
         self.check_interrupted_apply_generation(after_exchange=True)
+
+    def test_config_rollback_recovers_undisputed_pre_exchange_interruption(self):
+        self.check_interrupted_apply_generation(after_exchange=False, action='rollback')
+
+    def test_config_rollback_recovers_undisputed_post_exchange_interruption(self):
+        self.check_interrupted_apply_generation(after_exchange=True, action='rollback')
 
     def test_failed_apply_keeps_generation_across_successful_retry(self):
         self.check_failed_apply_generation_retry(internal_failure=False)

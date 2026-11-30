@@ -2077,6 +2077,11 @@ def validate_recovery_metadata(result, state, plan):
                 or not re.fullmatch(directory_pattern, path.parent.name)
                 or not re.fullmatch(file_pattern, path.name)):
             raise ValueError('Invalid retained generation path')
+    staged = result.get('staged_config_identity')
+    if 'staged_config_identity' in result and ('retained_generation_path' not in result
+            or not isinstance(staged, list) or len(staged) != 2
+            or any(type(value) is not int or value < 0 for value in staged)):
+        raise ValueError('Invalid staged configuration identity')
 
 
 def load_result(state, plan, *, expected_digest=None):
@@ -2085,7 +2090,7 @@ def load_result(state, plan, *, expected_digest=None):
         raise ValueError('Rollback result digest mismatch')
     result = json.loads(raw, object_pairs_hook=SCOPE.unique)
     fields = {'status', 'after'}
-    optional = {'retained_generation_path', 'rollback_retained_generation_path'}
+    optional = {'retained_generation_path', 'rollback_retained_generation_path', 'staged_config_identity'}
     if (not isinstance(result, dict) or not fields <= set(result) or set(result) - fields - optional
             or not isinstance(result['after'], dict)
             or result['status'] not in {'prepared', 'applying', 'failed', 'applied', 'restoring', 'rolled_back'}):
@@ -2178,6 +2183,34 @@ def reviewed_desktop(state, digest, plan, review_digest):
                        state=state, plan_digest=digest, plan=plan)
 
 
+def verify_config_recovery(runtime, plan, result, *, rollback=False):
+    retained = result.get('retained_generation_path')
+    if retained is None:
+        return
+    slot = Path(retained)
+    staged = result.get('staged_config_identity')
+    before = plan['before']['config.toml']
+    expected = dict(plan['expected']['config.toml'], mode=0o600)
+    live = describe(runtime / 'config.toml')
+    parked = describe(slot)
+
+    def is_staged(record):
+        return (staged is not None and [record.get('device'), record.get('inode')] == staged
+                and same(record, expected))
+
+    if live == before and is_staged(parked):
+        return live, parked
+    if is_staged(live) and parked == before:
+        return live, parked
+    restored_slot = result.get('rollback_retained_generation_path')
+    if (rollback and restored_slot and semantic(live) == semantic(before) and parked == before
+            and is_staged(describe(Path(restored_slot)))):
+        return live, parked
+    if same(live, expected) and parked != before:
+        raise ValueError(f'Retained runtime configuration differs from the prepared generation: {slot}')
+    raise ValueError(f'Staged runtime configuration identity differs; retained generation remains at {slot}')
+
+
 def apply(state, digest):
     plan = load_plan(state, digest)
     verify_hook_toolchain(plan)
@@ -2226,12 +2259,18 @@ def apply(state, digest):
             if actual != before and not same(actual, plan['expected'][name]):
                 raise ValueError('Target changed after preparation; no repair attempted')
             verify_managed_backup(state, name, before)
+        verify_config_recovery(runtime, plan, result)
         retained_generation = (Path(result['retained_generation_path'])
             if 'retained_generation_path' in result else None)
+        staged_config_identity = result.get('staged_config_identity')
         applying_result = {'status': 'applying', 'after': {}}
-        if retained_generation is not None:
-            applying_result['retained_generation_path'] = str(retained_generation)
-        save(state / 'result.json', applying_result)
+
+        def config_recovery_metadata():
+            return ({'retained_generation_path': str(retained_generation),
+                     'staged_config_identity': staged_config_identity}
+                    if retained_generation is not None else {})
+
+        save(state / 'result.json', applying_result | config_recovery_metadata())
         try:
             # A migration changes canonical resource paths; it is not a
             # selective drift repair. Reuse its validated atomic publisher.
@@ -2276,22 +2315,19 @@ def apply(state, digest):
                     raise ValueError(f'Retained runtime {label} differs from the prepared generation')
 
             if original != merged.encode():
-                def record_exchange_slot(path):
+                def record_exchange_slot(path, identity):
+                    nonlocal retained_generation, staged_config_identity
+                    retained_generation, staged_config_identity = path, list(identity)
                     sync_installation_directory(path.parent)
                     sync_installation_directory(target.parent)
-                    save(state / 'result.json', dict(applying_result,
-                        retained_generation_path=str(path)))
+                    save(state / 'result.json', applying_result | config_recovery_metadata())
                     sync_installation_directory(state)
 
-                try:
-                    expected_identity = (tuple(config_before[key] for key in
-                        ('device', 'inode', 'mode', 'mtime_ns')) if original is not None else None)
-                    retained_generation = repair._write_repair(target, merged, expected=original,
-                        expected_identity=expected_identity, unchanged=((ROOT / 'codex/config.toml', canonical),),
-                        before_exchange=record_exchange_slot)
-                except repair.RepairPublicationError as exc:
-                    retained_generation = exc.recovery_path
-                    raise
+                expected_identity = (tuple(config_before[key] for key in
+                    ('device', 'inode', 'mode', 'mtime_ns')) if original is not None else None)
+                retained_generation = repair._write_repair(target, merged, expected=original,
+                    expected_identity=expected_identity, unchanged=((ROOT / 'codex/config.toml', canonical),),
+                    record_staged_identity=record_exchange_slot)
             elif resuming_exchange:
                 verify_retained(retained_generation, 'config.toml', 'configuration')
             if retained_generation is not None:
@@ -2310,6 +2346,8 @@ def apply(state, digest):
             if previous_hooks['kind'] == 'file' and not same(previous_hooks, plan['expected']['hooks.json']):
                 verify_retained(state / 'publisher-backups/hooks-generation.json', 'hooks.json', 'hooks')
             observed.update({name: stable_file_record(runtime / name) for name in stable_names})
+            if retained_generation is not None and [observed['config.toml'][key] for key in ('device', 'inode')] != staged_config_identity:
+                raise ValueError('Staged runtime configuration identity differs after exchange')
             if any(not same(observed[name], expected) for name, expected in plan['expected'].items()):
                 raise ValueError('Managed readback failed')
             for path, generation in verified_generations.items():
@@ -2317,15 +2355,11 @@ def apply(state, digest):
                 if (info.st_dev, info.st_ino, info.st_mode, info.st_size,
                         info.st_mtime_ns, info.st_ctime_ns) != generation:
                     raise ValueError('Runtime file changed after verified readback: ' + path.name)
-            applied_result = {'status': 'applied', 'after': observed}
-            if retained_generation is not None:
-                applied_result['retained_generation_path'] = str(retained_generation)
+            applied_result = {'status': 'applied', 'after': observed} | config_recovery_metadata()
             save(state / 'result.json', applied_result)
             sync_installation_directory(state)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            failed_result = {'status': 'failed', 'after': {}}
-            if retained_generation is not None:
-                failed_result['retained_generation_path'] = str(retained_generation)
+            failed_result = {'status': 'failed', 'after': {}} | config_recovery_metadata()
             save(state / 'result.json', failed_result)
             if retained_generation is not None:
                 raise ValueError(f'Installation failed; retained generation remains at {retained_generation}: {exc}') from exc
@@ -2396,6 +2430,10 @@ def restore_selected(state, digest, review_digest=None):
             SCOPE.usage_directory_pair(Path(plan['home']), usage_repair)
             plan = dict(plan, before=dict(plan['before'], **{'usage-data': usage_repair['old_link']}))
         result = load_result(state, plan)
+        config_recovery = None
+        if (result['status'] in {'applying', 'failed'} or
+                (result['status'] == 'restoring' and 'staged_config_identity' in result)):
+            config_recovery = verify_config_recovery(runtime, plan, result, rollback=True)
         validate_rollback_predecessor(state, plan)
         review = reviewed_desktop(state, digest, plan, review_digest)
         result_path = state / 'result.json'
@@ -2426,6 +2464,8 @@ def restore_selected(state, digest, review_digest=None):
                 {name: semantic(record) for name, record in plan['before'].items()}, rollback=True)
         recovery_metadata = {key: result[key] for key in (
             'retained_generation_path', 'rollback_retained_generation_path') if key in result}
+        if config_recovery is not None:
+            recovery_metadata['staged_config_identity'] = result['staged_config_identity']
         if result['status'] == 'prepared':
             observed = {name: describe(runtime / name) for name in plan['before']}
             if observed != prepared_before:
@@ -2443,6 +2483,8 @@ def restore_selected(state, digest, review_digest=None):
                    not same(record, plan['expected'][name]) for name, record in observed.items()):
                 raise ValueError('Interrupted targets changed; backup retained')
         current = {name: describe(runtime / name) for name in plan['before']}
+        if config_recovery is not None and current['config.toml'] != config_recovery[0]:
+            raise ValueError('Staged runtime configuration changed before restoration')
         for name, before in plan['before'].items():
             if semantic(current[name]) != semantic(before) and semantic(current[name]) != semantic(observed[name]):
                 raise ValueError('Newer managed state detected; backup retained')
@@ -2458,6 +2500,9 @@ def restore_selected(state, digest, review_digest=None):
             target = runtime / name
             original = copy_identity(target)
             actual = describe(target)
+            if name == 'config.toml' and config_recovery is not None:
+                if verify_config_recovery(runtime, plan, result, rollback=True) != config_recovery:
+                    raise ValueError('Staged runtime configuration changed during restoration')
             if semantic(actual) == semantic(before):
                 continue
             if actual != observed[name]:
@@ -2505,7 +2550,12 @@ def restore_selected(state, digest, review_digest=None):
                 sync_installation_directory(staging)
                 record_copied_publication(state, staging, name, original, copy_identity(staged), rollback=True)
             with renameable_directories(state, staged, target):
+                if name == 'config.toml' and config_recovery is not None:
+                    if verify_config_recovery(runtime, plan, result, rollback=True) != config_recovery:
+                        raise ValueError('Staged runtime configuration changed before exchange')
                 repair._exchange_paths(staged, target)
+            if name == 'config.toml' and config_recovery is not None:
+                verify_config_recovery(runtime, plan, recovery_metadata, rollback=True)
             if directory_exchange:
                 recover_copied_publication(state, runtime, {name: observed[name]},
                                           {name: semantic(before)}, rollback=True)
@@ -2515,6 +2565,8 @@ def restore_selected(state, digest, review_digest=None):
             if actual['kind'] != 'directory' and not retain_config:
                 remove_resource(staged)
                 staging.rmdir()
+        if config_recovery is not None:
+            verify_config_recovery(runtime, plan, recovery_metadata, rollback=True)
         if any(semantic(describe(runtime / name)) != semantic(before) for name, before in plan['before'].items()):
             raise ValueError('Restoration readback failed')
         save(result_path, {'status': 'rolled_back', 'after': {

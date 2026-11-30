@@ -1297,7 +1297,8 @@ class RepairPublicationError(OSError):
 def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None,
                   expected_identity: tuple[int, int, int, int] | None=None,
                   unchanged: tuple[tuple[Path, bytes], ...]=(),
-                  before_exchange: Callable[[Path], None] | None=None) -> Path | None:
+                  before_exchange: Callable[[Path], None] | None=None,
+                  record_staged_identity: Callable[[Path, tuple[int, int]], None] | None=None) -> Path | None:
     def require_expected(path):
         generation, content = _repair_file_snapshot(path)
         identity = (*generation[:2], stat.S_IMODE(generation[2]), generation[4])
@@ -1339,6 +1340,8 @@ def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None,
         retain_slot = True
         if before_exchange is not None:
             before_exchange(tmp_path)
+        if record_staged_identity is not None:
+            record_staged_identity(tmp_path, staged[0][:2])
         _exchange_paths(tmp_path, repair_path)
         require_expected(tmp_path)
         for guarded_path, guarded_bytes in unchanged:
