@@ -216,6 +216,19 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
         value = observed.get(key)
         if type(value) is not type(canonical[key]) or value != canonical[key]:
             errors.append(f"Installed instruction setting differs from canonical source: {key}")
+    reference = json.loads(read_runtime_file(runtime / ".dots-package.json"))
+    if (not isinstance(reference, dict) or set(reference) != {"schema_version", "state_dir"}
+            or type(reference["schema_version"]) is not int or reference["schema_version"] != 1
+            or not isinstance(reference["state_dir"], str)):
+        raise ValueError("Installed package reference is malformed")
+    state = scope.physical(Path(reference["state_dir"]))
+    if (state == runtime.parent or not state.is_relative_to(runtime.parent) or state.is_relative_to(runtime)):
+        raise ValueError("Installed package reference leaves its private boundary")
+    compact = state / "payload/codex/instructions/compact-prompt.md"
+    if observed.get("experimental_compact_prompt_file") != str(compact):
+        errors.append("Installed compact prompt does not select the active package")
+    elif read_runtime_file(compact) != source["instructions/compact-prompt.md"]:
+        errors.append("Active package compact prompt differs from canonical source")
     desktop = observed.get("desktop", {})
     if not isinstance(desktop, dict):
         raise ValueError("Installed Desktop instruction configuration is malformed")

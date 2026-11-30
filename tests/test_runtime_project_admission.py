@@ -66,6 +66,28 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.scope.require_path(self.project, data=self.data, output=True)
 
+    def test_sealed_project_access_requires_trust_or_explicit_workspace_read_scope(self):
+        self.data['package_digest'] = 'test'
+        trusted = self.home / 'Trusted project'
+        workspace = self.home / 'Workspace root'
+        policy = {
+            'projects': {str(self.project): {'trust_level': 'untrusted'},
+                         str(trusted): {'trust_level': 'trusted'},
+                         str(workspace): {'trust_level': 'untrusted'}},
+            'default_permissions': 'fixture',
+            'permissions': {'fixture': {'workspace_roots': {str(workspace): True}}},
+        }
+        with mock.patch.object(self.scope, '_read_policy', return_value=policy), mock.patch.object(
+                self.scope, 'native_temp_roots', return_value=[]):
+            for output in (False, True):
+                with self.subTest(output=output):
+                    self.assertEqual(self.scope.require_path(trusted, data=self.data, output=output), trusted)
+                    with self.assertRaisesRegex(ValueError, 'leaves the deployment policy scope'):
+                        self.scope.require_path(self.project, data=self.data, output=output)
+            self.assertEqual(self.scope.require_path(workspace, data=self.data), workspace)
+            with self.assertRaisesRegex(ValueError, 'leaves the deployment policy scope'):
+                self.scope.require_path(workspace, data=self.data, output=True)
+
     def test_unsafe_directory_and_broad_trust_rejected(self):
         self.project.chmod(0o777)
         with self.assertRaises(ValueError):

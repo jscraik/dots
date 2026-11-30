@@ -1756,6 +1756,8 @@ def finish_prepare(state):
         if desktop.requires_preservation(admission_view) and not descriptor:
             raise ValueError('Desktop registration needs preservation review before preparation')
         merged = update_desktop_text(canonical, original)
+        if local_review and read_json(ROOT / MACHINE_POLICY).get('instruction_update') is True:
+            verify_instruction_prompts(tomllib.loads(canonical), tomllib.loads(merged), desktop)
         after = {}
         backup = state / 'backups'
         backup.mkdir(mode=0o700)
@@ -2531,6 +2533,12 @@ def verify_instruction_policy(generated, previous, payload):
             raise ValueError('Rendered policy changed beyond reviewed instruction settings')
 
 
+def verify_instruction_prompts(canonical, observed, compat):
+    if any(not compat.equal(compat.get(canonical, path), compat.get(observed, path))
+           for path in INSTRUCTION_PROMPTS):
+        raise ValueError('Live instruction settings differ from reviewed source')
+
+
 def prepare_instruction_update(args):
     home = SCOPE.target_home(args.home, args.mode)
     source_candidate(ROOT, args.source_revision)
@@ -2545,9 +2553,7 @@ def prepare_instruction_update(args):
             raise ValueError('Global instruction override needs review')
         before = tomllib.loads(SCOPE.read_regular(state / 'payload/codex/config.toml').decode())
         current = tomllib.loads(SCOPE.read_regular(runtime / 'config.toml').decode())
-        if any(not compat.equal(compat.get(before, path), compat.get(current, path))
-               for path in INSTRUCTION_PROMPTS):
-            raise ValueError('Live instruction settings differ from reviewed source')
+        verify_instruction_prompts(before, current, compat)
         return {'schema_version': 1, 'status': 'unchanged', 'source_revision': args.source_revision}
     raw = SCOPE.read_regular(state / 'plan.json')
     args.instruction_state = state
@@ -2559,8 +2565,9 @@ def prepare_instruction_update(args):
 
 
 def dispatch(args):
-    if args.helper_adoption and (args.operation != 'prepare' or args.previous_desktop_review_sha256
-                                 or (ROOT / 'codex/.deployment.json').exists()):
+    if getattr(args, 'helper_adoption', None) and (
+            args.operation != 'prepare' or args.previous_desktop_review_sha256
+            or (ROOT / 'codex/.deployment.json').exists()):
         raise ValueError('Helper adoption is valid only for source preparation')
     if args.previous_desktop_review_sha256 and args.operation not in {'prepare', 'prepare-instruction-update'}:
         raise ValueError('Previous Desktop review is valid only for preparation')

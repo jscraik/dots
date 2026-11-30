@@ -1225,7 +1225,9 @@ raise SystemExit(module.main())
         live['mcp_servers']['fixture-local'] = dict(live['mcp_servers']['context7'])
         live['plugins']['unified-computer-use@openai-bundled'] = {'enabled': True}
         live['notify'] = ['/fixture/SkyComputerUseClient', 'synthetic-event']
-        live['projects'] = {str(self.home / 'dev/example'): {'trust_level': 'trusted'}}
+        project = self.home / 'dev/example'
+        project.mkdir(parents=True)
+        live['projects'] = {str(project): {'trust_level': 'trusted'}}
         config.write_text(GEN.toml_document(live))
         sessions = runtime / 'sessions'
         sessions.mkdir(exist_ok=True)
@@ -1381,8 +1383,9 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertIn('Config identity changed without new project trust records', refused.stdout)
         self.assertFalse(self.state.exists())
         after_rollback = tomllib.loads(config.read_text())
-        added_project = str(self.home / 'dev/new-trust')
-        after_rollback['projects'][added_project] = {'trust_level': 'trusted'}
+        added_project = self.home / 'dev/new-trust'
+        added_project.mkdir()
+        after_rollback['projects'][str(added_project)] = {'trust_level': 'trusted'}
         config.write_text(GEN.toml_document(after_rollback))
         bindings['reviewed_machine_policy']['projects'] = after_rollback['projects']
         self.bindings.write_text(json.dumps(bindings))

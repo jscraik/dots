@@ -221,7 +221,10 @@ class PublicGuidanceTests(unittest.TestCase):
 
     def test_runtime_instruction_comparison_checks_layout_and_desktop_prompts(self):
         with tempfile.TemporaryDirectory(dir=Path("/tmp").resolve()) as location:
-            runtime = Path(location)
+            home = Path(location)
+            runtime = home / ".codex"
+            state = home / "installation"
+            compact = state / "payload/codex/instructions/compact-prompt.md"
             source = ROOT / "codex"
             archive = subprocess.check_output(["git", "ls-tree", "-rz", "--name-only", "HEAD", "--",
                                               "codex/AGENTS.md", "codex/instructions"], cwd=ROOT)
@@ -233,11 +236,24 @@ class PublicGuidanceTests(unittest.TestCase):
             canonical = json.loads(subprocess.check_output(
                 ["git", "show", "HEAD:codex/templates/policy-bundle.json"], cwd=ROOT))["config"]
 
-            def write_config(pr_prompt, limit=canonical["project_doc_max_bytes"]):
+            compact.parent.mkdir(parents=True)
+            compact_bytes = (runtime / "instructions/compact-prompt.md").read_bytes()
+            compact.write_bytes(compact_bytes)
+            compact.chmod(0o400)
+            reference = runtime / ".dots-package.json"
+            reference.write_text(json.dumps({"schema_version": 1, "state_dir": str(state)}))
+            reference.chmod(0o600)
+
+            def cli():
+                return subprocess.run([sys.executable, "-B", str(ROOT / "scripts/check-public-guidance.py"),
+                                       "--runtime-home", str(runtime)], capture_output=True, text=True, timeout=30)
+
+            def write_config(pr_prompt, limit=canonical["project_doc_max_bytes"], compact_path=compact):
                 desktop = canonical["desktop"]
                 (runtime / "config.toml").write_text(
                     f"developer_instructions = {json.dumps(canonical['developer_instructions'])}\n"
                     f"project_doc_max_bytes = {limit}\n"
+                    f"experimental_compact_prompt_file = {json.dumps(str(compact_path))}\n"
                     "[desktop]\n"
                     f"git-commit-instructions = {json.dumps(desktop['git-commit-instructions'])}\n"
                     f"git-pr-watch-instructions = {json.dumps(desktop['git-pr-watch-instructions'])}\n"
@@ -247,6 +263,20 @@ class PublicGuidanceTests(unittest.TestCase):
 
             write_config(canonical["desktop"]["git-pr-instructions"])
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [])
+            result = cli()
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("PASS: managed instruction file contents", result.stdout)
+            write_config(canonical["desktop"]["git-pr-instructions"], compact_path=home / "old/compact-prompt.md")
+            result = cli()
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Installed compact prompt does not select the active package", result.stdout)
+            write_config(canonical["desktop"]["git-pr-instructions"])
+            compact.chmod(0o600)
+            compact.write_text("previous compact prompt")
+            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
+                "Active package compact prompt differs from canonical source",
+            ])
+            compact.write_bytes(compact_bytes)
             write_config(canonical["desktop"]["git-pr-instructions"], float(canonical["project_doc_max_bytes"]))
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
                 "Installed instruction setting differs from canonical source: project_doc_max_bytes",
@@ -271,6 +301,10 @@ class PublicGuidanceTests(unittest.TestCase):
             (runtime / "AGENTS.md").hardlink_to(override)
             with self.assertRaisesRegex(ValueError, "unshared regular file"):
                 GUIDANCE.check_runtime_instructions(ROOT, runtime)
+            result = cli()
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(result.stdout.strip(),
+                             "Cannot verify installed instructions from the selected Codex directory")
             (runtime / "instructions/alias.md").symlink_to(source / "AGENTS.md")
             with self.assertRaisesRegex(ValueError, "symlinks"):
                 GUIDANCE.check_runtime_instructions(ROOT, runtime)

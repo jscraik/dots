@@ -443,8 +443,8 @@ python3 -B scripts/check-public-guidance.py --runtime-home "$HOME/.codex"
 ```
 
 This read-only check compares installed `AGENTS.md`, the instruction documents,
-and instruction-related settings against the selected checkout's committed
-Git tree. Investigate any mismatch before considering the deployment current.
+the compact prompt selected in the active package, and instruction-related settings
+against the selected checkout's committed Git tree. Investigate any mismatch before considering the deployment current.
 Use the reviewed installation sequence below and repeat the freshness check
 after the installer's readback. For an already open Codex thread, also verify the loaded configuration through the
 app server where applicable.

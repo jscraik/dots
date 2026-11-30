@@ -436,6 +436,14 @@ def native_temp_roots(data, policy):
     return list(dict.fromkeys((path, resolved)))
 
 
+def trusted_project_roots(policy):
+    for value, settings in policy.get('projects', {}).items():
+        root = Path(value)
+        if (isinstance(settings, dict) and settings.get('trust_level') == 'trusted'
+                and root.is_absolute() and root != Path('/') and '..' not in root.parts):
+            yield root
+
+
 def resource_roots(data):
     home = Path(data['home'])
     policy = _read_policy(data['package_digest'])
@@ -445,7 +453,7 @@ def resource_roots(data):
              home / '.codex/.tmp', home / '.codex/usage-data', home / '.codex/agents',
              home / '.codex/sessions']
     roots.extend(native_temp_roots(data, policy))
-    for value in (*settings.get('workspace_roots', {}), *policy.get('projects', {})):
+    for value in (*settings.get('workspace_roots', {}), *trusted_project_roots(policy)):
         candidate = Path(value)
         if candidate.is_absolute() and candidate != Path('/') and '..' not in candidate.parts:
             if data['mode'] == 'rehearsal' and not candidate.is_relative_to(home):
@@ -500,13 +508,8 @@ def _require_managed_event_directory(value, *, data):
         raise ValueError('Managed worktree Git metadata is invalid')
     repository = gitdir.parent.parent.parent
     policy = _read_policy(data['package_digest'])
-    trusted = []
-    for value, settings in policy.get('projects', {}).items():
-        root = Path(value)
-        if (isinstance(settings, dict) and settings.get('trust_level') == 'trusted'
-                and root.is_absolute() and '..' not in root.parts
-                and root not in {home, Path('/')} and not _within(root, home / '.codex')):
-            trusted.append(root)
+    trusted = [root for root in trusted_project_roots(policy)
+               if root != home and not _within(root, home / '.codex')]
     if not any(_within(repository, root) and _within(repository.resolve(), root.resolve()) for root in trusted):
         raise ValueError('Managed worktree source is not a trusted project')
     source_ancestors = []
@@ -725,8 +728,7 @@ def require_path(value, *, output=False, data=None, _root_resolver=None):
         policy = _read_policy(data['package_digest'])
         runtime_outputs = [home / 'tmp', *native_temp_roots(data, policy), *[home / '.codex' / name
             for name in ('state', 'reports', '.tmp', 'usage-data')]]
-        projects = [Path(value) for value in policy.get('projects', {})
-                    if Path(value).is_absolute() and Path(value) not in {home, Path('/')}]
+        projects = [root for root in trusted_project_roots(policy) if root != home]
         roots = runtime_outputs + projects
         # A broad project entry must not turn local app/session/auth stores into
         # report destinations. Only these named runtime outputs are writable.
