@@ -2,7 +2,6 @@
 
 import argparse
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -10,12 +9,29 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from validate_hook_toolchain import runtime_resolve  # noqa: E402
 from deployment_scope import (  # noqa: E402
-    repository_identity, require_environment, require_repository_path,
+    repository_identity, repository_receipt, require_environment, require_repository_path,
 )
+
+
+def check_installation():
+    checkout = Path.cwd()
+    require_environment()
+    tools = runtime_resolve()
+    os.environ['PATH'] = f'{tools}:/usr/bin:/bin'
+    repository_identity(checkout)
+    repository_receipt(checkout, None)
+    return checkout, tools
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:] == ['--check-installation']:
+        try:
+            check_installation()
+        except (OSError, ValueError, KeyError) as error:
+            parser.error(str(error))
+        print('Worker readiness checkout, receipt path and protected tools admitted')
+        return
     parser.add_argument('--phase', required=True, choices=('create',))
     parser.add_argument('--scope-file', required=True)
     parser.add_argument('--receipt')
@@ -26,16 +42,11 @@ def main():
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args()
 
-    checkout = Path.cwd()
     try:
-        require_environment()
-        require_repository_path(checkout, checkout)
-        tools = runtime_resolve()
-        os.environ['PATH'] = f'{tools}:/usr/bin:/bin'
-        repository_identity(checkout)
+        checkout, tools = check_installation()
         if args.receipt:
             require_repository_path(checkout, args.receipt, output=True)
-    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+    except (OSError, ValueError, KeyError) as error:
         parser.error(str(error))
     environment = {**os.environ, 'PATH': f'{tools}:/usr/bin:/bin',
                    'GIT_TERMINAL_PROMPT': '0'}
