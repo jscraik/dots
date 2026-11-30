@@ -71,6 +71,31 @@ default. Publishing a copy there is a separate step. If a repository’s
 validator reads a template from its own Git tree, keep a tracked local copy and
 verify it against that validator before adopting the shared format.
 
+## Linux PR-create worker profile
+
+Use this profile on a disposable Linux x86_64 worker that opens pull requests
+from a single GitHub checkout. It uses the existing PR-create gate and the
+administrator-published Dots GitHub CLI and Python. It installs no desktop
+settings, hooks or credentials.
+
+First stage the reviewed Dots revision in a physical administrator-owned tree
+and provision the protected hook toolchain defined by the CI configuration. In that tree
+install the profile for the worker UID, physical checkout and GitHub repository:
+
+```sh
+sudo /usr/bin/python3 -I -B codex/scripts/install-worker-pr-create.py \
+  --worker-uid "$(id -u)" --checkout "$checkout" --repository "$github_repository"
+```
+
+The command prints the root-owned launcher. In the worker account, link it as
+`$HOME/.codex/scripts/pr-readiness.py` in the fresh worker's scripts directory.
+An existing conflicting launcher requires review. Create an owned, ignored
+`.tmp` directory in the checkout and put the scope file there. The standard
+`--phase create --scope-file ... --write-receipt` command uses the checkout's
+`.tmp/pr-readiness.v1.json`. The receipt still depends on the real hosted
+branch and PR facts. An out-of-scope checkout, origin, receipt or phase fails
+admission. Repeating an identical installation is safe.
+
 ## Verify locally
 
 ### Desktop restart compatibility candidate
