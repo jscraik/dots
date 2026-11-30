@@ -534,7 +534,7 @@ def helper_record_matches(path, expected, devices):
     return identity == old_identity and description == old
 
 
-def verify_helper_rollback(home, mode, pins, reference, helper_targets):
+def verify_helper_rollback(home, mode, pins, reference, helper_targets, config):
     """Authenticate the specific restoration of the same helper baseline."""
     proof = pins['rollback']
     if (type(proof) is not dict or set(proof) != {'state_dir', 'plan_sha256', 'result_sha256'}
@@ -567,6 +567,8 @@ def verify_helper_rollback(home, mode, pins, reference, helper_targets):
         if Path(name).name != name or name in {'.', '..'}:
             raise ValueError('Invalid target in the pinned rollback receipt')
         current = describe(runtime / name)
+        if name == 'config.toml' and current.get('sha256') != hashlib.sha256(config).hexdigest():
+            raise ValueError('Pinned live configuration changed during rollback verification')
         if current == restored:
             continue
         if (name != 'config.toml' or current['kind'] != 'file'
@@ -576,10 +578,7 @@ def verify_helper_rollback(home, mode, pins, reference, helper_targets):
         if hashlib.sha256(baseline).hexdigest() != plan['before'][name]['sha256']:
             raise ValueError('Pinned rollback configuration backup changed')
         old = tomllib.loads(baseline.decode())
-        raw = SCOPE.read_regular(runtime / name)
-        if hashlib.sha256(raw).hexdigest() != pins['config_sha256']:
-            raise ValueError('Pinned live configuration changed')
-        live = tomllib.loads(raw.decode())
+        live = tomllib.loads(config.decode())
         old_projects = old.pop('projects', {})
         live_projects = live.pop('projects', {})
         compat = module('retry_project_trust', ROOT / 'codex/scripts/desktop_compatibility.py')
@@ -646,10 +645,16 @@ def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
     if set(targets) != set(marker['before']) - {'scripts', '.dots-package.json'}:
         raise ValueError('Helper managed inventory differs from its sealed package')
     check_helper_inodes = backed_up_reference is None and 'rollback' not in pins
+    raw = None
+    if backed_up_reference is None:
+        raw = SCOPE.read_regular(runtime / 'config.toml')
+        if (hashlib.sha256(raw).hexdigest() != pins['config_sha256']
+                or (runtime / 'config.toml').lstat().st_dev != devices['observed']):
+            raise ValueError('Pinned live configuration changed')
     if backed_up_reference is None and 'rollback' in pins:
         helper_targets = targets | {'scripts': plan['pairs']['scripts']['new'],
                                     '.dots-package.json': plan['pairs']['reference']['new']}
-        verify_helper_rollback(home, mode, pins, reference, helper_targets)
+        verify_helper_rollback(home, mode, pins, reference, helper_targets, raw)
     for name, leaf in (('scripts', 'scripts'), ('reference', '.dots-package.json')):
         pair = plan['pairs'][name]
         if (set(pair) != {'new', 'old'}
@@ -676,10 +681,6 @@ def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
         return None
     if os.path.lexists(runtime / 'AGENTS.override.md'):
         raise ValueError('Global instruction override needs review before adoption')
-    raw = SCOPE.read_regular(runtime / 'config.toml')
-    if (hashlib.sha256(raw).hexdigest() != pins['config_sha256']
-            or (runtime / 'config.toml').lstat().st_dev != devices['observed']):
-        raise ValueError('Pinned live configuration changed')
     observed = tomllib.loads(raw.decode())
     notifier = observed.get('notify')
     retired = (type(notifier) is list and len(notifier) == 2
@@ -775,7 +776,7 @@ def relocate_package_bindings(bindings, home, payload):
         bindings[key] = str(payload / 'codex' / name)
 
 
-def selected_machine_policy(generated, template, observed, previous):
+def selected_machine_policy(generated, template, observed, previous, approved):
     compat = module('local_installation_policy', ROOT / 'codex/scripts/desktop_compatibility.py')
     upstream = {key: hashlib.sha256(json.dumps(template[key], sort_keys=True).encode()).hexdigest()
                 for key in LOCAL_POLICY_TABLES}
@@ -787,13 +788,21 @@ def selected_machine_policy(generated, template, observed, previous):
                 compat.validate_desktop_change(path, value)
                 desktop.append({'path': list(path), 'after': value})
         policy = {'schema_version': 1, 'upstream': upstream, 'desktop': desktop, 'predecessor': None}
-        selected = {name: copy.deepcopy(observed[name]) for name in LOCAL_POLICY_TABLES}
-        selected['mcp_servers'].pop('node_repl', None)
+        expected = {name: observed.get(name, {}) for name in LOCAL_POLICY_TABLES}
     else:
         policy, old = previous
         if policy['upstream'] != upstream:
             raise ValueError('Reviewed source changed controls for preserved MCP or project trust policy')
-        selected = {name: old[name] for name in LOCAL_POLICY_TABLES}
+        expected = {name: copy.deepcopy(old.get(name, {})) for name in LOCAL_POLICY_TABLES}
+        for row in policy['desktop']:
+            if row['path'] == ['mcp_servers', 'node_repl']:
+                expected['mcp_servers']['node_repl'] = row['after']['value']
+    if (type(approved) is not dict or set(approved) != set(LOCAL_POLICY_TABLES)
+            or any(type(value) is not dict for value in approved.values())
+            or not compat.equal(expected, approved)):
+        raise ValueError('Explicit reviewed machine policy must match the pinned MCP and project trust tables')
+    selected = copy.deepcopy(approved)
+    selected['mcp_servers'].pop('node_repl', None)
     changes = [{'path': [key], 'after': {'present': True, 'value': value}}
                for key, value in selected.items()]
     return compat.overlay(generated, changes), policy
@@ -1519,6 +1528,18 @@ def verify_hook_toolchain(plan):
         raise ValueError('Prepared hook toolchain changed or was not bound; prepare a new plan')
 
 
+def previous_desktop_descriptor(home, review_sha):
+    if not review_sha:
+        return None
+    reference = read_json(home / '.codex/.dots-package.json')
+    previous = SCOPE.physical(Path(reference['state_dir']))
+    if previous == home or not previous.is_relative_to(home) or previous.is_relative_to(home / '.codex'):
+        raise ValueError('Previous Desktop review leaves private state')
+    return {'state_dir': str(previous), 'home': str(home),
+            'plan_digest': hashlib.sha256(SCOPE.read_regular(previous / 'plan.json')).hexdigest(),
+            'review_sha256': review_sha}
+
+
 def assemble(args, *, policy_update=False):
     toolchain = hook_toolchain_snapshot()
     home = SCOPE.target_home(args.home, args.mode)
@@ -1552,11 +1573,7 @@ def assemble(args, *, policy_update=False):
             transition = build_policy_transition(args, home, preview, binding_bytes)
         previous_descriptor = transition['previous']['overlay']
     elif args.previous_desktop_review_sha256:
-        reference = read_json(home / '.codex/.dots-package.json')
-        previous = SCOPE.physical(Path(reference['state_dir']))
-        previous_descriptor = {'state_dir': str(previous), 'home': str(home),
-            'plan_digest': hashlib.sha256(SCOPE.read_regular(previous / 'plan.json')).hexdigest(),
-            'review_sha256': args.previous_desktop_review_sha256}
+        previous_descriptor = previous_desktop_descriptor(home, args.previous_desktop_review_sha256)
     if not transition and adoption is None:
         verify_previous(home, previous_descriptor)
     local_policy = installed_machine_policy(home) if adoption is None else None
@@ -1589,6 +1606,9 @@ def assemble(args, *, policy_update=False):
             raise ValueError('Helper adoption bindings changed')
         write(payload / HELPER_ADOPTION, json.dumps(adoption, sort_keys=True).encode())
     effective_bindings = json.loads(binding_bytes, object_pairs_hook=SCOPE.unique)
+    approved_machine_policy = effective_bindings.pop('reviewed_machine_policy', None)
+    if approved_machine_policy is not None and adoption is None and not local_policy:
+        raise ValueError('Reviewed machine policy requires helper adoption or an installation-local predecessor')
     # Seatbelt rejects symlink components in writable roots. Bind the existing
     # evidence directory's physical target; keep its user-facing alias intact.
     usage_root = Path(effective_bindings['value_0007'])
@@ -1611,7 +1631,7 @@ def assemble(args, *, policy_update=False):
     if adoption is not None or local_policy:
         template = read_json(payload / 'codex/templates/policy-bundle.json')['config']
         generated['config'], machine = selected_machine_policy(
-            generated['config'], template, observed, local_policy)
+            generated['config'], template, observed, local_policy, approved_machine_policy)
         write(payload / MACHINE_POLICY, json.dumps(machine, sort_keys=True).encode())
     if required_predecessor is not None:
         verify_instruction_policy(generated, args.instruction_state, payload)
@@ -2498,7 +2518,7 @@ def prepare_instruction_update(args):
     source_candidate(ROOT, args.source_revision)
     old, state = instruction_predecessor(home, args.source_revision)
     if not instruction_delta(ROOT, old, args.source_revision):
-        verify_previous(home)
+        verify_previous(home, previous_desktop_descriptor(home, args.previous_desktop_review_sha256))
         return {'schema_version': 1, 'status': 'unchanged', 'source_revision': args.source_revision}
     raw = SCOPE.read_regular(state / 'plan.json')
     args.instruction_state = state

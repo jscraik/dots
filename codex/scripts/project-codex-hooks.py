@@ -226,11 +226,13 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             matches_before = before['kind'] == 'absent'
         else:
             device, inode, mode, content = previous
-            matches_before = (before['kind'] == 'file' and isinstance(content, bytes)
+            recorded_file = (before['kind'] == 'file' and isinstance(content, bytes)
+                             and hashlib.sha256(content).hexdigest() == before['sha256'])
+            recorded_link = before['kind'] == 'symlink' and isinstance(content, str) and content == before['link']
+            matches_before = ((recorded_file or recorded_link)
                               and device == before['device'] and inode == before['inode']
                               and stat.S_IMODE(mode) == before['mode']
-                              and target.lstat().st_mtime_ns == before['mtime_ns']
-                              and hashlib.sha256(content).hexdigest() == before['sha256'])
+                              and target.lstat().st_mtime_ns == before['mtime_ns'])
         if not matches_before:
             raise ValueError("runtime hooks changed after installation preparation")
     if target.resolve() == source.resolve() and not target.is_symlink():

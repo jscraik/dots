@@ -1242,6 +1242,9 @@ raise SystemExit(module.main())
         def sha(path):
             return hashlib.sha256(path.read_bytes()).hexdigest()
 
+        bindings = json.loads(self.bindings.read_text())
+        bindings['reviewed_machine_policy'] = {name: live[name] for name in ('mcp_servers', 'projects')}
+        self.bindings.write_text(json.dumps(bindings))
         proof = {
             'devices': {'recorded': device, 'observed': (self.runtime / '.dots-package.json').lstat().st_dev},
             'retire_legacy_notifier': True,
@@ -1381,7 +1384,9 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         added_project = str(self.home / 'dev/new-trust')
         after_rollback['projects'][added_project] = {'trust_level': 'trusted'}
         config.write_text(GEN.toml_document(after_rollback))
-        retry_proof = proof | {'rollback': prior, 'config_sha256': sha(config)}
+        bindings['reviewed_machine_policy']['projects'] = after_rollback['projects']
+        self.bindings.write_text(json.dumps(bindings))
+        retry_proof = proof | {'rollback': prior, 'config_sha256': sha(config), 'bindings_sha256': sha(self.bindings)}
         pins.write_text(json.dumps(retry_proof))
         retry_baseline = self.snapshot()
         retry = self.success(self.run_cli(*args))['plan_digest']

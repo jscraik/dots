@@ -403,13 +403,15 @@ helper resources. The old full installation is not assumed recoverable.
 
 Set `retire_legacy_notifier` to `true` only for a reviewed retirement of the
 old `SkyComputerUseClient` notification command. The rollback backup retains
-the original config. Other notifier changes block this route. The current MCP
-and project trust tables become private installation policy. Exact Desktop
+the original config. Other notifier changes block this route. Supply `reviewed_machine_policy` in the pinned private bindings, with exact
+`mcp_servers` and `projects` tables approved for this machine. A missing live
+projects table means an empty selection. Both tables must match the observed
+state, and the installer renders from the reviewed bindings. Exact Desktop
 Computer Use registration booleans and the bounded Desktop registration slots
 remain outside canonical validation and are carried through the existing
-Desktop readback. The installer requires the native review route if the live
-config has any persisted hook consent. Sessions, auth, and other retained
-stores stay in place.
+Desktop readback. Helper adoption stops if persisted hook consent is present.
+Preserving that consent requires a separate reviewed migration. Sessions,
+auth, and other retained stores stay in place.
 
 Review the sealed plan digest before `apply`, run `check` after apply, and use
 that same digest for `rollback`. Rollback restores the pre-cutover files and
@@ -422,8 +424,9 @@ project trust allowed in the live config. Managed directory records attest
 their file inventories and modes. Verify the loaded Codex configuration and
 the configured MCP inventory separately on the target machine.
 
-After a full installation is verified, `prepare-instruction-update` is the
-entrypoint for a reviewed instruction-only update. Pass the ordinary prepare
+After a full installation with installation-local machine policy is verified,
+`prepare-instruction-update` is the entrypoint for a reviewed instruction-only
+update. Pass the ordinary prepare
 arguments using the clean checkout at the exact `origin/main` commit. The
 source gate checks the complete diff, and the installer compares the rendered
 policy, profiles and Braid identity with the previously sealed release. Mixed

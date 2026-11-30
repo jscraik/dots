@@ -223,9 +223,15 @@ class PublicGuidanceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=Path("/tmp").resolve()) as location:
             runtime = Path(location)
             source = ROOT / "codex"
-            shutil.copyfile(source / "AGENTS.md", runtime / "AGENTS.md")
-            shutil.copytree(source / "instructions", runtime / "instructions")
-            canonical = json.loads((source / "templates/policy-bundle.json").read_text())["config"]
+            archive = subprocess.check_output(["git", "ls-tree", "-rz", "--name-only", "HEAD", "--",
+                                              "codex/AGENTS.md", "codex/instructions"], cwd=ROOT)
+            for entry in filter(None, archive.decode().split("\0")):
+                target = runtime / entry.removeprefix("codex/")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(subprocess.check_output(["git", "show", f"HEAD:{entry}"], cwd=ROOT))
+                target.chmod(0o600)
+            canonical = json.loads(subprocess.check_output(
+                ["git", "show", "HEAD:codex/templates/policy-bundle.json"], cwd=ROOT))["config"]
 
             def write_config(pr_prompt, limit=canonical["project_doc_max_bytes"]):
                 desktop = canonical["desktop"]
@@ -237,6 +243,7 @@ class PublicGuidanceTests(unittest.TestCase):
                     f"git-pr-watch-instructions = {json.dumps(desktop['git-pr-watch-instructions'])}\n"
                     f"git-pr-instructions = {json.dumps(pr_prompt)}\n"
                 )
+                (runtime / "config.toml").chmod(0o600)
 
             write_config(canonical["desktop"]["git-pr-instructions"])
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [])
