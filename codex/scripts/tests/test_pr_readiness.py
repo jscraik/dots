@@ -3516,6 +3516,69 @@ class PrReadinessTests(unittest.TestCase):
                     self.assertEqual(inventory[0]['head_sha'], head)
                 self.assertIn(f'repos/o/r/commits/{head}/statuses?per_page=100', command.call_args.args[0])
 
+    def test_app_bound_circleci_status_requires_both_hosted_records(self):
+        head = 'a' * 40
+        created = '2026-11-22T17:00:00Z'
+        node_id = 'SC_fixture'
+        status = {'id': 1, 'node_id': node_id, 'context': 'ci/circleci: tests', 'state': 'success',
+                  'created_at': created, 'creator': {'id': 127350680, 'node_id': 'BOT_kgDOB5c3mA',
+                  'login': 'circleci-app[bot]', 'type': 'Bot',
+                  'html_url': 'https://github.com/apps/circleci-app'}}
+        node = {'__typename': 'StatusContext', 'id': node_id, 'context': status['context'],
+                'state': 'SUCCESS', 'createdAt': created, 'isRequired': True,
+                'creator': {'id': 'BOT_kgDOB5c3mA', 'login': 'circleci-app', 'databaseId': 127350680},
+                'commit': {'oid': head, 'repository': {'nameWithOwner': 'o/r'}}}
+        requirement = {'context': status['context'], 'app_id': 302869}
+        for label, rest, graph, host, accepted, malformed in (
+            ('matching', status, node, 'github.com', True, False),
+            ('optional', status, node | {'isRequired': False}, 'github.com', False, False),
+            ('missing eligibility', status, node | {'isRequired': None}, 'github.com', False, True),
+            ('missing publisher', status | {'creator': None}, None, 'github.com', False, False),
+            ('enterprise host', status, None, 'github.example.test', False, False),
+            ('other publisher', status, node | {'creator': node['creator'] | {'databaseId': 1}},
+             'github.com', False, True),
+            ('other state', status, node | {'state': 'FAILURE'}, 'github.com', False, True),
+            ('other node', status, node | {'id': 'SC_other'}, 'github.com', False, True),
+            ('other head', status, node | {'commit': node['commit'] | {'oid': 'b' * 40}},
+             'github.com', False, True),
+            ('other repository', status, node | {'commit': node['commit'] | {'repository': {'nameWithOwner': 'o/fork'}}},
+             'github.com', False, True),
+        ):
+            with self.subTest(label=label):
+                payloads = [[{'check_runs': []}], [[rest]]]
+                if graph is not None:
+                    payloads.append({'data': {'nodes': [graph]}})
+                with patch.object(MODULE, 'run_command', side_effect=[
+                    subprocess.CompletedProcess([], 0, json.dumps(payload), '') for payload in payloads
+                ]) as command:
+                    inventory, error = MODULE._current_check_inventory(Path.cwd(), 'o/r', head, host, pr_number=7)
+                self.assertEqual(command.call_count, len(payloads))
+                self.assertEqual(error is not None, malformed)
+                if malformed:
+                    self.assertEqual(inventory, [])
+                    continue
+                self.assertEqual(MODULE._check_matches_requirement(inventory[0], requirement, head, 7), accepted)
+                self.assertFalse(MODULE._check_matches_requirement(inventory[0], requirement, head, 8))
+                self.assertFalse(MODULE._check_matches_requirement(
+                    inventory[0], requirement | {'app_id': 18001}, head, 7,
+                ))
+
+    def test_unverified_circleci_success_cannot_clear_required_failure_or_pending(self):
+        head = 'a' * 40
+        context = 'ci/circleci: tests'
+        requirement = {'context': context, 'app_id': 302869}
+        trusted = {'__typename': 'StatusContext', 'id': 1, 'context': context,
+                   'app': {'id': 302869, 'slug': 'circleci-app'},
+                   'createdAt': '2026-11-22T17:00:00Z'}
+        unverified = {'__typename': 'StatusContext', 'id': 2, 'context': context, 'state': 'success',
+                      'createdAt': '2026-11-22T17:01:00Z'}
+        optional = unverified | {'app': trusted['app'], 'isRequired': False, 'required_for_pr': None}
+        for state, expected in (('failure', 'fail'), ('pending', 'blocked')):
+            for later in (unverified, optional):
+                with self.subTest(state=state, later=later):
+                    pr = required_check_pr([trusted | {'state': state}, later], head, required=[requirement])
+                    self.assertEqual(MODULE.checks_lane(pr, head)['status'], expected)
+
     def test_required_check_policy_never_infers_empty_from_missing_fields(self) -> None:
         for protection in (None, {}, {'required_status_checks': {}},
                            {'required_status_checks': {'contexts': []}}):
@@ -5509,6 +5572,33 @@ class TesslReviewTests(unittest.TestCase):
         self.assertFalse(MODULE._bot_review_is_acceptable({**skip, 'state': 'COMMENTED', 'commit_id': head}, head))
         finding = {**skip, 'body': body + '\nP1: Fix unsafe input.'}
         self.assertIn('CodeRabbit', MODULE.outstanding_bot_concerns([], [], [finding], head))
+
+    def test_current_tessl_incremental_approval_requires_native_output_and_retains_old_concerns(self):
+        head = 'a' * 40
+        run = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+        reviewer = {'id': 325629464, 'login': 'tessl-reviewer[bot]', 'type': 'Bot'}
+        body = MODULE.TESSL_INCREMENTAL_ZERO_FINDING_TEMPLATE.format(run=run, addressed=1)
+        review = {'user': reviewer, 'id': 100, 'state': 'APPROVED', 'commit_id': head,
+                  'body': body, 'submittedAt': '2026-11-22T17:00:00Z'}
+        output = {'title': 'Tessl Reviewer approved', 'summary': 'Review 100 is available on this pull request.',
+                  'text': None, 'annotations_count': 0}
+        check = {'name': 'Tessl Reviewer', 'id': 42, 'head_sha': head,
+                 'app': {'id': 4850038, 'slug': 'tessl-reviewer'}, 'status': 'completed',
+                 'conclusion': 'success', 'details_url': 'https://tessl.io/go/code-review-runs/' + run,
+                 'output': output}
+        pr = {'headRefOid': head, 'tessl_check_runs': [check]}
+        joined = MODULE._join_tessl_review_check(review, pr)
+        self.assertTrue(MODULE._tessl_review_is_acceptable(joined, head))
+        self.assertFalse(MODULE._tessl_review_is_acceptable(review, head))
+        for changed in (body + '\nP1: Fix unsafe input.', body.replace('1 addressed', '1 declined'),
+                        body.replace('findings-total=0', 'findings-total=1')):
+            self.assertFalse(MODULE._tessl_review_is_acceptable(joined | {'body': changed}, head))
+        wrong_output = output | {'summary': 'Review 101 is available on this pull request.'}
+        mismatched = MODULE._join_tessl_review_check(review, pr | {'tessl_check_runs': [check | {'output': wrong_output}]})
+        self.assertFalse(MODULE._tessl_review_is_acceptable(mismatched, head))
+        old = {'user': reviewer, 'body': 'An earlier finding still needs evidence.',
+               'commit_id': 'b' * 40, 'state': 'CHANGES_REQUESTED', 'submittedAt': '2026-11-22T16:00:00Z'}
+        self.assertEqual(MODULE.outstanding_bot_concerns([old, joined], [], [], head), ['Tessl Reviewer'])
 
     def test_review_lane_accepts_tessl_without_waiving_quorum_or_later_findings(self):
         head = 'a' * 40

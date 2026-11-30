@@ -853,6 +853,87 @@ def _required_check_policy(
         return {}, f"required-check policy inventory malformed: {exc}"
 
 
+CIRCLECI_STATUS_APP_ID = 302869
+CIRCLECI_STATUS_BOT_ID = 127350680
+CIRCLECI_STATUS_BOT_NODE = "BOT_kgDOB5c3mA"
+
+
+def _circleci_status_node(status: dict[str, Any], hostname: str) -> str | None:
+    """Recognize the GitHub.com App's commit-status publisher."""
+    creator = status.get("creator")
+    node = status.get("node_id")
+    if (hostname == "github.com" and isinstance(node, str) and 0 < len(node) <= 256
+            and isinstance(creator, dict)
+            and creator.get("type") == "Bot"
+            and type(creator.get("id")) is int
+            and creator["id"] == CIRCLECI_STATUS_BOT_ID
+            and creator.get("node_id") == CIRCLECI_STATUS_BOT_NODE
+            and creator.get("login") == "circleci-app[bot]"
+            and creator.get("html_url") == "https://github.com/apps/circleci-app"):
+        return node
+    return None
+
+
+def _enrich_circleci_statuses(
+    root: Path, slug: str, head_sha: str, hostname: str,
+    statuses: list[dict[str, Any]], *, pr_number: int,
+) -> str | None:
+    """Bind REST publisher evidence to exact GraphQL status nodes and PR policy."""
+    if not statuses:
+        return None
+    malformed = "current-head CircleCI status identity inventory malformed or unstable"
+    by_node = {status["node_id"]: status for status in statuses}
+    if len(by_node) != len(statuses) or type(pr_number) is not int or pr_number <= 0:
+        return malformed
+
+    query = (
+        "query($ids:[ID!]!,$pr:Int!){nodes(ids:$ids){__typename ... on StatusContext{"
+        "id context state createdAt isRequired(pullRequestNumber:$pr) "
+        "creator{login ... on Bot{id databaseId}} commit{oid repository{nameWithOwner}}}}}"
+    )
+    for start in range(0, len(statuses), 100):
+        selected = statuses[start:start + 100]
+        expected = {status["node_id"] for status in selected}
+        command = ["gh", "api", "graphql", "--hostname", hostname, "-f", "query=" + query,
+                   "-F", f"pr={pr_number}"]
+        for status in selected:
+            command.extend(["-f", "ids[]=" + status["node_id"]])
+        result = run_command(command, root, check=False)
+        if result.returncode:
+            return "current-head CircleCI status identity inventory unavailable"
+        try:
+            payload = json.loads(result.stdout)
+            if "errors" in payload:
+                return malformed
+            nodes = payload["data"]["nodes"]
+            if not isinstance(nodes, list) or len(nodes) != len(selected):
+                return malformed
+            for node in nodes:
+                identity = node["id"]
+                expected.remove(identity)
+                status = by_node[identity]
+                creator = node["creator"]
+                commit = node["commit"]
+                required = node["isRequired"]
+                if (node["__typename"] != "StatusContext"
+                        or node["context"] != status["context"]
+                        or node["state"].lower() != status["state"].lower()
+                        or node["createdAt"] != status["createdAt"]
+                        or type(required) is not bool
+                        or commit["oid"] != head_sha
+                        or commit["repository"]["nameWithOwner"].casefold() != slug.casefold()
+                        or creator["login"] != "circleci-app"
+                        or creator["id"] != CIRCLECI_STATUS_BOT_NODE
+                        or type(creator["databaseId"]) is not int
+                        or creator["databaseId"] != CIRCLECI_STATUS_BOT_ID):
+                    return malformed
+                status.update(app={"id": CIRCLECI_STATUS_APP_ID, "slug": "circleci-app"},
+                              isRequired=required, required_for_pr=pr_number if required else None)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return malformed
+    return None
+
+
 def _current_check_inventory(
     root: Path,
     slug: str,
@@ -942,6 +1023,7 @@ def _current_check_inventory(
                     "app": {"id": app["id"], "slug": app.get("slug")},
                 }
             )
+        circleci_statuses = []
         for status in (status for page in status_pages for status in page):
             if (
                 type(status.get("id")) is not int
@@ -954,16 +1036,24 @@ def _current_check_inventory(
                 or not status["created_at"]
             ):
                 raise ValueError("status-context identity or lifecycle is malformed")
-            evidence.append(
-                {
-                    "__typename": "StatusContext",
-                    "id": status["id"],
-                    "context": status["context"],
-                    "head_sha": head_sha,
-                    "state": status["state"],
-                    "createdAt": status["created_at"],
-                }
-            )
+            record = {
+                "__typename": "StatusContext",
+                "id": status["id"],
+                "context": status["context"],
+                "head_sha": head_sha,
+                "state": status["state"],
+                "createdAt": status["created_at"],
+            }
+            evidence.append(record)
+            node = _circleci_status_node(status, hostname)
+            if node is not None:
+                record["node_id"] = node
+                circleci_statuses.append(record)
+        publisher_error = _enrich_circleci_statuses(
+            root, slug, head_sha, hostname, circleci_statuses, pr_number=pr_number,
+        )
+        if publisher_error:
+            return [], publisher_error
         return _enrich_check_workflows(root, slug, head_sha, hostname, evidence, pr_number=pr_number)
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         return [], f"current-head check inventory malformed: {exc}"
@@ -1251,16 +1341,20 @@ def _check_matches_requirement(
     context = item.get("context") or item.get("name")
     if context != requirement["context"]:
         return False
-    if item.get('__typename') == 'CheckRun' and (
-            item.get('isRequired') is not True or type(pr_number) is not int or type(item.get('required_for_pr')) is not int
-            or item['required_for_pr'] != pr_number):
-        return False
     required_app = requirement["app_id"]
+    kind = item.get("__typename")
+    app = item.get("app")
+    circleci_status = (kind == "StatusContext" and required_app == CIRCLECI_STATUS_APP_ID
+                       and isinstance(app, dict) and app.get("slug") == "circleci-app")
+    if (kind == "CheckRun" or circleci_status) and (
+            item.get("isRequired") is not True or type(pr_number) is not int
+            or type(item.get("required_for_pr")) is not int
+            or item["required_for_pr"] != pr_number):
+        return False
     if required_app is None:
         return True
-    app = item.get("app")
     return (
-        item.get("__typename") == "CheckRun"
+        (kind == "CheckRun" or circleci_status)
         and isinstance(app, dict)
         and type(app.get("id")) is int
         and app["id"] == required_app
@@ -1284,6 +1378,8 @@ def checks_lane(pr: dict[str, Any], head_sha: str) -> dict[str, Any]:
             "required-check evidence requires an exact PR head",
             "current-head check-run inventory unavailable",
             "current-head status-context inventory unavailable",
+            "current-head CircleCI status identity inventory unavailable",
+            "current-head CircleCI status identity inventory malformed or unstable",
             "current-head check inventory has duplicate node identities",
             "required-check workflow identity inventory unavailable",
             "required-check workflow identity inventory malformed or unstable",
@@ -2785,6 +2881,29 @@ Mention `@tessl-reviewer` to run another review.
 <!-- tessl-code-review:ai-notice:v1 This review was generated by an AI system. Validate and verify its claims before taking action. -->"""
 
 
+TESSL_INCREMENTAL_ZERO_FINDING_TEMPLATE = """## Tessl Reviewer
+
+### Changes approved
+
+No findings to surface.
+
+**Earlier findings:** {addressed} addressed
+
+<details>
+<summary>About this review</summary>
+
+These findings are AI-generated and not authoritative. Check each one against the code before acting on it. See the [guidance](https://docs.tessl.io/tutorials/setting-up-agentic-code-review#route-reviews-with-yaml) on working with this review.
+</details>
+
+Mention `@tessl-reviewer` to run another review.
+
+<!-- tessl-code-review:run:v1 -->
+<!-- tessl-code-review:workflow-run:v1 id={run} -->
+<!-- tessl-code-review:result:v1 approved=true findings-total=0 findings-unplaced=0 -->
+
+<!-- tessl-code-review:ai-notice:v1 This review was generated by an AI system. Validate and verify its claims before taking action. -->"""
+
+
 def _tessl_review_narrative(review: dict[str, Any]) -> str | None:
     """Recognise the authenticated, complete zero-finding review envelope."""
     user = review.get("user")
@@ -2799,13 +2918,17 @@ def _tessl_review_narrative(review: dict[str, Any]) -> str | None:
         for narrative in (TESSL_MISSING_DESCRIPTION_NARRATIVE, TESSL_PROJECT_PREFLIGHT_NARRATIVE):
             if body == TESSL_ZERO_FINDING_REVIEW_TEMPLATE.format(run=run[0], narrative=narrative):
                 return narrative
+        addressed = re.findall(r"^\*\*Earlier findings:\*\* ([1-9][0-9]{0,5}) addressed$", body, re.MULTILINE)
+        if (len(addressed) == 1 and body == TESSL_INCREMENTAL_ZERO_FINDING_TEMPLATE.format(
+                addressed=addressed[0], run=run[0])):
+            return "No findings to surface."
     return None
 
 
 def _tessl_review_is_clean(review: dict[str, Any]) -> bool:
     narrative = _tessl_review_narrative(review)
     return (narrative == TESSL_MISSING_DESCRIPTION_NARRATIVE
-            or (narrative == TESSL_PROJECT_PREFLIGHT_NARRATIVE
+            or (narrative in {TESSL_PROJECT_PREFLIGHT_NARRATIVE, "No findings to surface."}
                 and review.get("tessl_check_output_verified") is True))
 
 
