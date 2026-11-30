@@ -703,12 +703,16 @@ LOCAL_PACKAGE_BINDINGS = {
 }
 
 
-def installed_machine_policy(home):
+def installed_machine_policy(home, *, verified_reference=None):
     reference = home / '.codex/.dots-package.json'
     if not reference.exists():
         return None
     raw = SCOPE.read_regular(reference)
+    if verified_reference is not None and raw != verified_reference:
+        raise ValueError('Previous installation reference changed during preparation')
     state = SCOPE.physical(Path(json.loads(raw, object_pairs_hook=SCOPE.unique)['state_dir']))
+    if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
+        raise ValueError('Installation-local policy state leaves its private boundary')
     path = state / 'payload' / MACHINE_POLICY
     if not path.exists():
         return None
@@ -813,7 +817,7 @@ def machine_desktop_review():
     if not path.exists():
         return None
     policy = read_json(path)
-    if (type(policy) is not dict or set(policy) != {'schema_version', 'upstream', 'desktop', 'predecessor'}
+    if (type(policy) is not dict or set(policy) - {'instruction_update'} != {'schema_version', 'upstream', 'desktop', 'predecessor'}
             or type(policy['schema_version']) is not int or policy['schema_version'] != 1
             or type(policy['desktop']) is not list):
         raise ValueError('Invalid installation-local policy')
@@ -888,6 +892,12 @@ def effective_previous_review():
     if review and policy_transition():
         review = dict(review, changes=[row for row in review['changes'] if tuple(row['path']) not in THEME_PATHS | TRANSITION_PRESERVED_PATHS | {('desktop', 'autoArchiveAfterDays')}])
     local = machine_desktop_review()
+    if review and local and read_json(ROOT / MACHINE_POLICY).get('instruction_update') is True:
+        compat = module('instruction_prompt_review', ROOT / 'codex/scripts/desktop_compatibility.py')
+        review = dict(review, changes=[
+            row for row in review['changes']
+            if not (tuple(row['path']) in INSTRUCTION_PROMPTS and compat.equal(row['before'], row['after']))])
+
     if local and review:
         changes = {tuple(row['path']): row for row in review['changes']}
         for row in local['changes']:
@@ -1061,7 +1071,8 @@ def verify_previous(home, descriptor=None):
         if descriptor:
             raise ValueError('Previous installation reference disappeared')
         return
-    data = read_json(reference)
+    reference_bytes = SCOPE.read_regular(reference)
+    data = json.loads(reference_bytes, object_pairs_hook=SCOPE.unique)
     if not isinstance(data, dict) or set(data) != {'schema_version', 'state_dir'} or data['schema_version'] != 1:
         raise ValueError('Invalid previous installation reference')
     previous = SCOPE.physical(Path(data['state_dir']))
@@ -1087,6 +1098,7 @@ def verify_previous(home, descriptor=None):
                             size=len(review['observed'].encode()))
         if not same(record, plan['expected'][name]) or semantic(describe(home / '.codex' / name)) != semantic(expected):
             raise ValueError('Runtime drift must be reviewed before update')
+    return reference_bytes
 
 
 def git_output(root, *arguments, text=True, stdin=None):
@@ -1574,9 +1586,11 @@ def assemble(args, *, policy_update=False):
         previous_descriptor = transition['previous']['overlay']
     elif args.previous_desktop_review_sha256:
         previous_descriptor = previous_desktop_descriptor(home, args.previous_desktop_review_sha256)
+    verified_reference = None
     if not transition and adoption is None:
-        verify_previous(home, previous_descriptor)
-    local_policy = installed_machine_policy(home) if adoption is None else None
+        verified_reference = verify_previous(home, previous_descriptor)
+    local_policy = (installed_machine_policy(home, verified_reference=verified_reference)
+                    if adoption is None else None)
     required_predecessor = getattr(args, 'instruction_predecessor', None)
     if required_predecessor is not None and (
             local_policy is None or local_policy[0]['predecessor'] != required_predecessor):
@@ -1632,6 +1646,10 @@ def assemble(args, *, policy_update=False):
         template = read_json(payload / 'codex/templates/policy-bundle.json')['config']
         generated['config'], machine = selected_machine_policy(
             generated['config'], template, observed, local_policy, approved_machine_policy)
+        if required_predecessor is not None:
+            machine['instruction_update'] = True
+        else:
+            machine.pop('instruction_update', None)
         write(payload / MACHINE_POLICY, json.dumps(machine, sort_keys=True).encode())
     if required_predecessor is not None:
         verify_instruction_policy(generated, args.instruction_state, payload)
@@ -2518,7 +2536,18 @@ def prepare_instruction_update(args):
     source_candidate(ROOT, args.source_revision)
     old, state = instruction_predecessor(home, args.source_revision)
     if not instruction_delta(ROOT, old, args.source_revision):
-        verify_previous(home, previous_desktop_descriptor(home, args.previous_desktop_review_sha256))
+        verified = verify_previous(home, previous_desktop_descriptor(home, args.previous_desktop_review_sha256))
+        if verified is None or Path(json.loads(verified, object_pairs_hook=SCOPE.unique)['state_dir']) != state:
+            raise ValueError('Previous installation reference changed during instruction verification')
+        compat = module('unchanged_instruction_gate', ROOT / 'codex/scripts/desktop_compatibility.py')
+        runtime = home / '.codex'
+        if os.path.lexists(runtime / 'AGENTS.override.md'):
+            raise ValueError('Global instruction override needs review')
+        before = tomllib.loads(SCOPE.read_regular(state / 'payload/codex/config.toml').decode())
+        current = tomllib.loads(SCOPE.read_regular(runtime / 'config.toml').decode())
+        if any(not compat.equal(compat.get(before, path), compat.get(current, path))
+               for path in INSTRUCTION_PROMPTS):
+            raise ValueError('Live instruction settings differ from reviewed source')
         return {'schema_version': 1, 'status': 'unchanged', 'source_revision': args.source_revision}
     raw = SCOPE.read_regular(state / 'plan.json')
     args.instruction_state = state
