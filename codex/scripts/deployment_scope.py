@@ -444,11 +444,23 @@ def trusted_project_roots(policy):
             yield root
 
 
-def helper_project_roots(policy):
-    # Native project trust may be preserved without expanding helper I/O.
-    machine_policy = ROOT / 'codex/.machine-policy.json'
-    excluded = (json.loads(read_regular(machine_policy, 2 * 1024 * 1024), object_pairs_hook=unique)
-                .get('native_only_projects', []) if machine_policy.exists() else [])
+@functools.lru_cache(maxsize=16)
+def _native_only_projects(digest):
+    raw = read_regular(ROOT / 'codex/.machine-policy.json', 2 * 1024 * 1024)
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError('Deployment machine policy changed')
+    projects = json.loads(raw, object_pairs_hook=unique).get('native_only_projects', [])
+    if (type(projects) is not list or any(type(name) is not str or str(Path(name)) != name
+            for name in projects)):
+        raise ValueError('Invalid native project boundary')
+    return frozenset(projects)
+
+
+def helper_project_roots(policy, data):
+    # Bind the exclusion to the same sealed inventory that admitted the policy.
+    digest = next((row['sha256'] for row in data.get('files', ())
+                   if row['path'] == 'codex/.machine-policy.json'), None)
+    excluded = _native_only_projects(digest) if digest is not None else ()
     return (root for root in trusted_project_roots(policy) if str(root) not in excluded)
 
 
@@ -461,7 +473,7 @@ def resource_roots(data):
              home / '.codex/.tmp', home / '.codex/usage-data', home / '.codex/agents',
              home / '.codex/sessions']
     roots.extend(native_temp_roots(data, policy))
-    for value in (*settings.get('workspace_roots', {}), *helper_project_roots(policy)):
+    for value in (*settings.get('workspace_roots', {}), *helper_project_roots(policy, data)):
         candidate = Path(value)
         if candidate.is_absolute() and candidate != Path('/') and '..' not in candidate.parts:
             if data['mode'] == 'rehearsal' and not candidate.is_relative_to(home):
@@ -516,7 +528,7 @@ def _require_managed_event_directory(value, *, data):
         raise ValueError('Managed worktree Git metadata is invalid')
     repository = gitdir.parent.parent.parent
     policy = _read_policy(data['package_digest'])
-    trusted = [root for root in trusted_project_roots(policy)
+    trusted = [root for root in helper_project_roots(policy, data)
                if root != home and not _within(root, home / '.codex')]
     if not any(_within(repository, root) and _within(repository.resolve(), root.resolve()) for root in trusted):
         raise ValueError('Managed worktree source is not a trusted project')
@@ -736,7 +748,7 @@ def require_path(value, *, output=False, data=None, _root_resolver=None):
         policy = _read_policy(data['package_digest'])
         runtime_outputs = [home / 'tmp', *native_temp_roots(data, policy), *[home / '.codex' / name
             for name in ('state', 'reports', '.tmp', 'usage-data')]]
-        projects = [root for root in helper_project_roots(policy) if root != home]
+        projects = [root for root in helper_project_roots(policy, data) if root != home]
         roots = runtime_outputs + projects
         # A broad project entry must not turn local app/session/auth stores into
         # report destinations. Only these named runtime outputs are writable.

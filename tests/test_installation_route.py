@@ -1455,8 +1455,22 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         self.success(self.operation('check', rebaseline))
         self.assertEqual(tomllib.loads(config.read_text())['projects'], new_config['projects'])
         deploy_scope = self.import_installer(self.payload).SCOPE
+        worktree = self.runtime / 'worktrees/native-only/project'
+        worktree.parent.mkdir(parents=True)
+        git('init', '-q', str(project))
+        git('-C', str(project), '-c', 'user.name=Dots Test', '-c', 'user.email=dots-test@example.invalid',
+            'commit', '--no-gpg-sign', '--allow-empty', '-qm', 'synthetic project')
+        git('-C', str(project), 'worktree', 'add', '--detach', '-q', str(worktree), 'HEAD')
+        (worktree / '.tmp').mkdir()
         with mock.patch.object(deploy_scope, 'ROOT', self.payload):
-            self.assertNotIn(project, deploy_scope.helper_project_roots(new_config))
+            context = json.loads((self.payload / 'codex/.deployment.json').read_text())
+            self.assertNotIn(project, deploy_scope.helper_project_roots(new_config, context))
+            for output in (False, True):
+                with self.subTest(output=output), self.assertRaisesRegex(ValueError, 'leaves the deployment'):
+                    deploy_scope.require_path(project, output=output, data=context)
+                resource = worktree / '.tmp/receipt.json' if output else worktree
+                with self.subTest(output=output), self.assertRaisesRegex(ValueError, 'not a trusted project'):
+                    deploy_scope.require_repository_path(worktree, resource, output=output, data=context)
         self.success(self.operation('rollback', rebaseline))
         self.assert_restored_snapshot(before_rebaseline)
         config.write_bytes(previous_config)

@@ -1095,8 +1095,9 @@ def reviewed_project_config(home, state, reference, proof):
         raise ValueError('Reviewed project additions must be explicit and unique')
     for name in additions:
         path = SCOPE.physical(Path(name))
-        if not path.is_relative_to(home) or path == home or path.is_relative_to(home / '.codex'):
-            raise ValueError('Reviewed project trust leaves the allowed home workspace')
+        if (str(path) != name or not path.is_dir() or not path.is_relative_to(home)
+                or path == home or path.is_relative_to(home / '.codex')):
+            raise ValueError('Reviewed project trust must name an existing canonical home workspace')
     package = state / 'payload'
     marker = sealed_state(state, home)
     if not (package / MACHINE_POLICY).is_file():
@@ -1719,6 +1720,12 @@ def assemble(args, *, policy_update=False):
         write(payload / MACHINE_POLICY, json.dumps(machine, sort_keys=True).encode())
     if required_predecessor is not None:
         verify_instruction_policy(generated, args.instruction_state, payload)
+    if project_review is not None:
+        previous = Path(json.loads(verified_reference, object_pairs_hook=SCOPE.unique)['state_dir'])
+        previous_marker = sealed_state(previous, home)
+        if session_root != previous_marker['session_evidence_root']:
+            raise ValueError('Reviewed project trust cannot change the session evidence root')
+        verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'])
     for name, text in generated.items():
         filename = 'config.toml' if name == 'config' else name + '.config.toml'
         write(payload / 'codex' / filename, text.encode())
@@ -1732,11 +1739,12 @@ def assemble(args, *, policy_update=False):
         write(target, text.encode())
     write(payload / 'codex/requirements.toml', requirements.encode())
     braid = store_braid(payload, home, args.braid_bin)
-    if required_predecessor is not None:
-        prior_payload = args.instruction_state / 'payload'
+    if required_predecessor is not None or project_review is not None:
+        prior_state = args.instruction_state if required_predecessor is not None else previous
+        prior_payload = prior_state / 'payload'
         if (packaged_braid(prior_payload).parent.name != packaged_braid(payload).parent.name
                 or read_json(prior_payload / 'codex/scripts/.hook-toolchain.json') != toolchain):
-            raise ValueError('Reviewed instruction update cannot replace the packaged Braid or protected toolchain')
+            raise ValueError('Reviewed update cannot replace the packaged Braid or protected toolchain')
     manifest = (payload / 'codex/templates/hooks.json').read_text().replace(
         '@BRAID_COMMAND@', shlex.quote(str(braid)))
     write(payload / 'codex/hooks/hooks.json', manifest.encode())
@@ -2587,7 +2595,7 @@ def instruction_predecessor(home, revision):
 
 
 
-def verify_instruction_policy(generated, previous, payload):
+def verify_instruction_policy(generated, previous, payload, *, project_additions=()):
     """Block changed private bindings outside the guidance delta."""
     compat = module('installed_instruction_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
     previous_payload = previous / 'payload'
@@ -2608,6 +2616,9 @@ def verify_instruction_policy(generated, previous, payload):
         old = comparable(tomllib.loads(SCOPE.read_regular(previous_payload / 'codex' / filename).decode()))
         new = comparable(tomllib.loads(text))
         if name == 'config':
+            if project_additions:
+                old.setdefault('projects', {}).update(
+                    {path: {'trust_level': 'trusted'} for path in project_additions})
             for path in INSTRUCTION_PROMPTS:
                 compat.put(new, path, compat.get(old, path))
         if not compat.equal(old, new):
