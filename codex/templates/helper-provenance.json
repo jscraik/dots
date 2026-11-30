@@ -756,9 +756,10 @@
         "Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository. Qualify separately authorised operation-bound lifecycle receipts with exact transitions, five-minute expiry, remote replacement ancestry, original PR/head coverage and post-state readback; these receipts prove no CI, review or merge clearance.",
         "Report a supersession close on a head outside the receipt using the mutation response or readback.",
         "Use the provider workflow run ID to group reruns and keep checks without a workflow run separate.",
-        "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns."
+        "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
+        "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "b460aeb19ff165243698798bfdf0b453da6ac30c8693ec3b233c2d7fe2e688f3"
+      "candidate_sha256": "717c624e5fe590b46e6725809e3a93d62ec8bdc595065d7ce40ce1a8358f025b"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
@@ -870,9 +871,10 @@
         "Exercise supersession close races and verify the blocked CLI result.",
         "Isolate the fsmonitor test from inherited Git repository overrides and verify the monitor can run.",
         "Cover shared, distinct and absent workflow run identities in the readiness gate.",
-        "Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance."
+        "Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance.",
+        "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence."
       ],
-      "candidate_sha256": "06c255d77b134f3a1b65fc37872246ab2b647779f753eb063e90a547bc831e5c"
+      "candidate_sha256": "9bfde621f0390b26c81937fd6eef8f9c5ac4d9b95842a4507e1470a041cd6964"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",
