@@ -4009,9 +4009,10 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         def fail_receipt_sync(path):
             if path == self.state:
                 journal = json.loads((self.state / 'result.json').read_bytes())
-                self.assertEqual(journal['status'], 'applying')
-                self.assertTrue(Path(journal['retained_generation_path']).is_file())
-                raise OSError('synthetic state directory sync failure')
+                if 'retained_generation_path' in journal:
+                    self.assertEqual(journal['status'], 'applying')
+                    self.assertTrue(Path(journal['retained_generation_path']).is_file())
+                    raise OSError('synthetic state directory sync failure')
             sync_directory(path)
 
         with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
@@ -4033,6 +4034,116 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             sys.modules.pop('migration_scope', None)
             self.assertEqual(installer.apply(self.state, digest)['status'], 'applied')
         synced.assert_called_once_with(self.state)
+
+    def test_first_config_install_waits_for_durable_applying_receipt(self):
+        config = self.runtime / 'config.toml'
+        config.unlink()
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        sync = installer.sync_installation_directory
+
+        def fail_applying_sync(path):
+            if path == self.state:
+                receipt = json.loads((self.state / 'result.json').read_bytes())
+                self.assertEqual(receipt['status'], 'applying')
+                self.assertFalse(config.exists())
+                raise OSError('synthetic initial applying receipt sync failure')
+            sync(path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=fail_applying_sync),
+              self.assertRaisesRegex(OSError, 'initial applying receipt sync failure')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        self.assertFalse(config.exists())
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('rollback', digest))
+        self.assertFalse(config.exists())
+
+    def test_first_config_retry_rejects_foreign_canonical_inode(self):
+        config = self.runtime / 'config.toml'
+        config.unlink()
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        original_load = installer.module
+
+        def load_with_racing_writer(name, path):
+            loaded = original_load(name, path)
+            if name == 'installation_repair':
+                original_installer = loaded._installer
+
+                def wrap_absent_rename():
+                    repaired = original_installer()
+                    rename = repaired.rename_absent
+
+                    def race(source, target):
+                        if target == config:
+                            config.write_bytes(source.read_bytes())
+                            config.chmod(0o600)
+                        rename(source, target)
+
+                    repaired.rename_absent = race
+                    return repaired
+                loaded._installer = wrap_absent_rename
+            return loaded
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'module', side_effect=load_with_racing_writer),
+              self.assertRaisesRegex(ValueError, 'retained generation remains at')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        failed = json.loads((self.state / 'result.json').read_bytes())
+        self.assertEqual(failed['status'], 'failed')
+        slot = Path(failed['retained_generation_path'])
+        live = installer.describe(config)
+        self.assertEqual(config.read_bytes(), slot.read_bytes())
+        self.assertNotEqual(live['inode'], failed['staged_config_identity'][1])
+        for action in ('apply', 'rollback'):
+            refused = self.packaged_operation(action, digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertEqual(installer.describe(config), live)
+            self.assertEqual(json.loads((self.state / 'result.json').read_bytes()), failed)
+
+    def test_successor_rollback_restores_predecessor_hook_inode(self):
+        hook = self.runtime / 'hooks.json'
+        hook.write_bytes(hook.read_bytes() + b'\n')
+        original = hook.read_bytes()
+        original_inode = hook.stat().st_ino
+        first_state, first_payload = self.state, self.payload
+        first = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', first))
+        first_bytes, first_inode = hook.read_bytes(), hook.stat().st_ino
+        self.assertNotEqual(first_inode, original_inode)
+        self.second_installation()
+        with (self.fixture.bin / 'braid').open('ab') as stream:
+            stream.write(b'\n# reviewed successor fixture adapter\n')
+        second = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', second))
+        self.assertNotEqual(hook.read_bytes(), first_bytes)
+        self.assertNotEqual(hook.stat().st_ino, first_inode)
+        second_slot = self.state / 'publisher-backups/hooks-generation.json'
+        parked_live = self.home / 'temporary-successor-hooks.json'
+        hook.rename(parked_live)
+        hook.write_bytes(first_bytes)
+        hook.chmod(0o600)
+        try:
+            refused = self.packaged_operation('rollback', second)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('Hook generation conflict preserved', refused.stdout)
+            self.assertEqual(second_slot.stat().st_ino, first_inode)
+        finally:
+            parked_live.replace(hook)
+        self.success(self.operation('rollback', second))
+        self.assertEqual(hook.read_bytes(), first_bytes)
+        self.assertEqual(hook.stat().st_ino, first_inode)
+        self.state, self.payload = first_state, first_payload
+        self.success(self.operation('check', first))
+        self.success(self.operation('rollback', first))
+        self.assertEqual(hook.read_bytes(), original)
+        self.assertEqual(hook.stat().st_ino, original_inode)
 
     def test_unsynced_config_slot_is_diagnostic_only(self):
         digest = self.success(self.prepare())['plan_digest']

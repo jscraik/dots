@@ -1332,7 +1332,12 @@ def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None,
             if guarded_path.is_symlink() or guarded_path.read_bytes() != guarded_bytes:
                 raise OSError('guarded file changed during reconciliation; retry from fresh state')
         if expected is None:
+            if record_staged_identity is not None:
+                retain_slot = True
+                record_staged_identity(tmp_path, staged[0][:2])
             _installer().rename_absent(tmp_path, repair_path)
+            if retain_slot:
+                return tmp_path
             recovery_dir.rmdir()
             return None
         # A signal may arrive after the syscall succeeds but before it returns.
