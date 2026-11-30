@@ -217,6 +217,13 @@ def require_policy_environment():
     return require_auth_free_environment() if module is None else module.require_environment()
 
 
+def require_readiness_mode(args):
+    module = deployment_module()
+    admission = getattr(module, 'require_readiness_mode', None)
+    if admission is not None:
+        admission(args)
+
+
 def policy_source_root(fallback):
     """Resolve read-only policy resources without relying on a directory symlink."""
     deployed = deployment_module()

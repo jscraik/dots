@@ -5008,6 +5008,7 @@ def main() -> int:
     args = parse_args()
     repository = args.repo_root or Path.cwd()
     try:
+        _scope.require_readiness_mode(args)
         repository = resolve_root(repository)
         _scope.require_policy_repository_path(repository, repository)
         repository_identity = _scope.policy_repository_identity(repository)

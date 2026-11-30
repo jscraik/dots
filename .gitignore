@@ -42,6 +42,11 @@
 !/codex/scripts/run-auth-backed.sh
 !/codex/scripts/aikido-mcp.sh
 !/codex/scripts/pr-readiness.py
+!/codex/scripts/install-worker-pr-create.py
+!/codex/scripts/worker-readiness-entry.py
+!/codex/scripts/worker-readiness-launcher.py
+!/codex/scripts/worker_readiness_scope.py
+!/tests/test_worker_readiness.py
 !/codex/scripts/pr_repair_ci.py
 !/codex/scripts/pr_repair_endorsement.py
 !/codex/scripts/pr_review_clearance.py

@@ -667,6 +667,15 @@ def write_repository_receipt(repository, value, raw, expected_identity=None):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(raw)
         return
+    def recheck():
+        require_repository_path(root, path, output=True, data=data)
+        if expected_identity is not None:
+            require_repository_identity(root, expected_identity)
+
+    _write_contained_receipt(path, raw, recheck)
+
+
+def _write_contained_receipt(path, raw, recheck):
     parent_identity = _event_directory_identity(path.parent)
     if parent_identity[2] != os.getuid() or parent_identity[3] & 0o022:
         raise ValueError('Readiness receipt parent is unsafe')
@@ -682,9 +691,7 @@ def write_repository_receipt(repository, value, raw, expected_identity=None):
             stream.write(raw)
             stream.flush()
             os.fsync(stream.fileno())
-        require_repository_path(root, path, output=True, data=data)
-        if expected_identity is not None:
-            require_repository_identity(root, expected_identity)
+        recheck()
         if _event_directory_identity(path.parent) != parent_identity:
             raise ValueError('Readiness receipt parent changed before publication')
         os.replace(temporary, path.name, src_dir_fd=descriptor, dst_dir_fd=descriptor)

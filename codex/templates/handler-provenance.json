@@ -297,7 +297,7 @@
         "Report a supersession close on a head outside the receipt using the mutation response or readback.",
         "Use the provider workflow run ID to group reruns and keep checks without a workflow run separate."
       ],
-      "candidate_sha256": "c5db6f76747c2f52e31d816cb2f4a6ffbf1bf19c7386673f8f34a3252d063006"
+      "candidate_sha256": "fa02a8a55e4adf24e1bacfba2da9ffe5cfc9fcdf60c74ae883aaa57c0b734dc1"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",
@@ -383,7 +383,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New fixed private-package identity and resource adapter; fixture defaults retained.; Add fixed packaged-context admission; retain default disposable admission and original checks. Classify only the two unused native app metadata fields separately in machine mode; retain resource/output and rehearsal checks. Attach fixed stage and field diagnostics to existing admission rejections without changing guards or exception behaviour. Extend only the machine-mode unused metadata set with CODEX_APP_RUNTIME_CLI_PATH and CODEX_MCP_NODE_PATH after names-only native-parent replay; retain direct resource/output checks, strict rehearsals and unknown-name denials. Admit only event working directories of verified managed Git worktrees linked to trusted project roots; retain all other resource and output checks. Reject session stores as event working directories while preserving transcript admission. Resolve machine-mode Aikido only from the versioned protected toolchain while retaining disposable rehearsal providers. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
-      "candidate_sha256": "ae2be6506e3f09a88c3ec0527733d5535cbd7d3bcaddd40a36818ee6c36e8fb4"
+      "candidate_sha256": "835694969f53b378379e7504f4e0686f6345d0dbc175227e4fe4b917e19e20b1"
     },
     {
       "path": "codex/scripts/aikido-mcp.sh",
