@@ -147,8 +147,8 @@ def reviewed_instructions(root: Path, installer) -> tuple[dict[str, bytes], dict
     contents = {row["path"]: blob for row, blob in zip(rows, installer.source_blobs(root, rows))}
     if "codex/AGENTS.md" not in contents:
         raise ValueError("Reviewed AGENTS.md is missing")
-    config = json.loads(contents.pop(config_name))["config"]
-    return {name.removeprefix("codex/"): data for name, data in contents.items()}, config
+    bundle = json.loads(contents.pop(config_name))
+    return {name.removeprefix("codex/"): data for name, data in contents.items()}, bundle
 
 
 def read_runtime_file(path: Path) -> bytes:
@@ -187,7 +187,8 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
     spec.loader.exec_module(installer)
     scope = installer.SCOPE
     runtime = scope.physical(runtime.absolute())
-    source, canonical = reviewed_instructions(root, installer)
+    source, bundle = reviewed_instructions(root, installer)
+    canonical = bundle['config']
     if runtime.name != ".codex" or not runtime.is_dir():
         raise ValueError("Installed Dots Codex directory is missing")
     with installer.installation_lock(runtime.parent, existing_only=True):
@@ -215,9 +216,11 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
                 errors.append(f"Installed instruction differs from canonical source: {name}")
 
         observed = tomllib.loads(read_runtime_file(runtime / "config.toml").decode("utf-8"))
-        for key in ("developer_instructions", "project_doc_max_bytes", "project_doc_fallback_filenames"):
-            value = observed.get(key)
-            if type(value) is not type(canonical[key]) or value != canonical[key]:
+        compat = installer.module("guidance_profile_comparison", root / "codex/scripts/desktop_compatibility.py")
+        model_overrides = ("instructions", "model_instructions_file")
+        for key in ("developer_instructions", "project_doc_max_bytes", "project_doc_fallback_filenames",
+                    *model_overrides):
+            if not compat.equal(compat.get(canonical, (key,)), compat.get(observed, (key,))):
                 errors.append(f"Installed instruction setting differs from canonical source: {key}")
         reference = json.loads(read_runtime_file(runtime / ".dots-package.json"))
         if (not isinstance(reference, dict) or set(reference) != {"schema_version", "state_dir"}
@@ -245,6 +248,18 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
         for key in ("git-commit-instructions", "git-pr-instructions", "git-pr-watch-instructions"):
             if canonical["desktop"][key] != desktop.get(key):
                 errors.append(f"Installed instruction differs from canonical source: desktop.{key}")
+        profile_overrides = (*model_overrides, "compact_prompt", "experimental_compact_prompt_file")
+        paths = (*installer.INSTRUCTION_PROMPTS, *((key,) for key in profile_overrides))
+        for name, profile in bundle.items():
+            if name == "config":
+                continue
+            filename = f"{name}.config.toml"
+            installed = tomllib.loads(read_runtime_file(runtime / filename).decode("utf-8"))
+            if not isinstance(installed.get("desktop", {}), dict):
+                raise ValueError("Installed profile Desktop instruction configuration is malformed")
+            for path in paths:
+                if not compat.equal(compat.get(profile, path), compat.get(installed, path)):
+                    errors.append(f"Installed instruction setting differs from canonical source: {filename} ({'.'.join(path)})")
         return errors
 
 

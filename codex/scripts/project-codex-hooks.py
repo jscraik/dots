@@ -195,7 +195,7 @@ def identity(path: Path) -> tuple:
         content = path.read_bytes()
     else:
         raise ValueError(f"refusing non-file runtime target: {path}")
-    return (entry.st_dev, entry.st_ino, entry.st_mode, content)
+    return (entry.st_dev, entry.st_ino, entry.st_mode, entry.st_mtime_ns, content)
 
 
 def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | None = None) -> str:
@@ -216,7 +216,7 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
     if target.parent.resolve() != target.parent.absolute():
         raise ValueError("runtime parent must not contain symlinks")
     previous = identity(target) if target.exists() or target.is_symlink() else None
-    if previous and not target.is_symlink() and previous[3] == data:
+    if previous and not target.is_symlink() and previous[4] == data:
         return "unchanged"
     if check:
         raise ValueError("runtime hooks must be a regular file matching canonical bytes")
@@ -225,13 +225,13 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
         if previous is None:
             matches_before = before['kind'] == 'absent'
         else:
-            device, inode, mode, content = previous
+            device, inode, mode, mtime, content = previous
             recorded_file = (before['kind'] == 'file' and isinstance(content, bytes)
                              and hashlib.sha256(content).hexdigest() == before['sha256'])
             matches_before = (recorded_file
                               and device == before['device'] and inode == before['inode']
                               and stat.S_IMODE(mode) == before['mode']
-                              and target.lstat().st_mtime_ns == before['mtime_ns'])
+                              and mtime == before['mtime_ns'])
         if not matches_before:
             raise ValueError("runtime hooks changed after installation preparation")
     if target.resolve() == source.resolve() and not target.is_symlink():

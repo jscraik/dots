@@ -1294,11 +1294,19 @@ class RepairPublicationError(OSError):
         super().__init__(f'repair verification failed; recovery file remains at {recovery_path}')
 
 
-def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None, unchanged: tuple[tuple[Path, bytes], ...]=(), before_exchange: Callable[[Path], None] | None=None) -> Path | None:
+def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None,
+                  expected_identity: tuple[int, int] | None=None,
+                  unchanged: tuple[tuple[Path, bytes], ...]=(),
+                  before_exchange: Callable[[Path], None] | None=None) -> Path | None:
+    def require_expected(path):
+        generation, content = _repair_file_snapshot(path)
+        if content != expected or expected_identity is not None and generation[:2] != expected_identity:
+            raise OSError('runtime config changed during reconciliation; retry from fresh state')
+
     if config_path.is_symlink():
         raise OSError(f'runtime config must be a regular file, not a symlink: {config_path}')
-    if expected is not None and _repair_file_snapshot(config_path)[1] != expected:
-        raise OSError('runtime config changed during reconciliation; retry from fresh state')
+    if expected is not None:
+        require_expected(config_path)
     repair_path = config_path
     recovery_dir = Path(tempfile.mkdtemp(prefix=f'.{repair_path.name}.recovery-', dir=repair_path.parent))
     try:
@@ -1316,8 +1324,8 @@ def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None, 
             handle.flush()
             os.fsync(handle.fileno())
         staged = _repair_file_snapshot(tmp_path)
-        if expected is not None and _repair_file_snapshot(repair_path)[1] != expected:
-            raise OSError('runtime config changed during reconciliation; retry from fresh state')
+        if expected is not None:
+            require_expected(repair_path)
         for guarded_path, guarded_bytes in unchanged:
             if guarded_path.is_symlink() or guarded_path.read_bytes() != guarded_bytes:
                 raise OSError('guarded file changed during reconciliation; retry from fresh state')
@@ -1331,9 +1339,7 @@ def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None, 
         if before_exchange is not None:
             before_exchange(tmp_path)
         _exchange_paths(tmp_path, repair_path)
-        displaced = _repair_file_snapshot(tmp_path)
-        if displaced[1] != expected:
-            raise OSError('runtime config changed during reconciliation; retry from fresh state')
+        require_expected(tmp_path)
         for guarded_path, guarded_bytes in unchanged:
             if guarded_path.is_symlink() or guarded_path.read_bytes() != guarded_bytes:
                 raise OSError(f'guarded file changed during reconciliation; retry from fresh state: {guarded_path}')

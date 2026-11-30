@@ -2137,8 +2137,10 @@ def apply(state, digest):
                         retained_generation_path=str(path)))
 
                 try:
+                    expected_identity = ((config_before['device'], config_before['inode'])
+                                         if original is not None else None)
                     retained_generation = repair._write_repair(target, merged, expected=original,
-                        unchanged=((ROOT / 'codex/config.toml', canonical),),
+                        expected_identity=expected_identity, unchanged=((ROOT / 'codex/config.toml', canonical),),
                         before_exchange=record_exchange_slot)
                 except repair.RepairPublicationError as exc:
                     retained_generation = exc.recovery_path

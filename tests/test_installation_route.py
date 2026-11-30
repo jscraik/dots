@@ -23,7 +23,7 @@ class DesktopProposalPublicationTests(unittest.TestCase):
     """Publication component checks do not need an installed toolchain."""
 
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
+        self.directory = tempfile.TemporaryDirectory(dir=Path('/tmp').resolve())
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         spec = importlib.util.spec_from_file_location('proposal_publication', ROOT / 'codex/scripts/install-codex.py')
@@ -78,6 +78,55 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             self.installer.publish_desktop_review(path, b'new proposal')
         self.assertEqual(path.read_bytes(), b'other reviewed proposal')
         self.assertEqual(list(self.root.iterdir()), [path])
+
+    def load_disposable_publisher(self, script):
+        source = self.root / 'scripts'
+        source.mkdir()
+        for name in {script, 'migration_scope.py', 'desktop_compatibility.py'}:
+            shutil.copyfile(ROOT / 'codex/scripts' / name, source / name)
+        scope = self.installer.module('fixture_publication_scope', source / 'migration_scope.py')
+        disposable = str(self.root.resolve())
+        with (mock.patch.dict(os.environ, {'HOME': disposable, 'DOTS_TEST_HOME': disposable}, clear=True),
+              mock.patch.dict(sys.modules, {'migration_scope': scope})):
+            return self.installer.module('fixture_publisher', source / script)
+
+    def test_config_publication_reports_same_content_replacement(self):
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        target = self.root / 'config.toml'
+        replacement = self.root / 'replacement.toml'
+        target.write_bytes(b'model = "old"\n')
+        replacement.write_bytes(target.read_bytes())
+        before = target.lstat()
+        foreign = replacement.lstat()
+
+        def replace_before_exchange(_):
+            replacement.replace(target)
+
+        with self.assertRaises(repair.RepairPublicationError) as caught:
+            repair._write_repair(target, 'model = "new"\n', expected=target.read_bytes(),
+                expected_identity=(before.st_dev, before.st_ino), before_exchange=replace_before_exchange)
+        displaced = caught.exception.recovery_path
+        self.assertEqual(displaced.lstat().st_ino, foreign.st_ino)
+        self.assertEqual(displaced.read_bytes(), b'model = "old"\n')
+
+    def test_hook_publication_rejects_a_timestamp_change(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        target.write_bytes(b'previous')
+        before = target.lstat()
+
+        def touch_target(_):
+            os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks.os, 'fsync', side_effect=touch_target),
+              self.assertRaisesRegex(ValueError, 'hook files changed during publication')):
+            hooks.publish(source, target)
+        self.assertEqual(target.read_bytes(), b'previous')
+        self.assertEqual(target.lstat().st_ino, before.st_ino)
 
 
 class InstallationRouteTests(unittest.TestCase):

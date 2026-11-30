@@ -234,8 +234,11 @@ class PublicGuidanceTests(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(subprocess.check_output(["git", "show", f"HEAD:{entry}"], cwd=ROOT))
                 target.chmod(0o600)
-            canonical = json.loads(subprocess.check_output(
-                ["git", "show", "HEAD:codex/templates/policy-bundle.json"], cwd=ROOT))["config"]
+            bundle = json.loads(subprocess.check_output(
+                ["git", "show", "HEAD:codex/templates/policy-bundle.json"], cwd=ROOT))
+            canonical = bundle["config"]
+            for name in bundle.keys() - {"config"}:
+                (runtime / f"{name}.config.toml").touch(mode=0o600)
 
             compact.parent.mkdir(parents=True)
             compact_bytes = (runtime / "instructions/compact-prompt.md").read_bytes()
@@ -278,6 +281,20 @@ class PublicGuidanceTests(unittest.TestCase):
             result = cli()
             self.assertEqual(result.returncode, 0)
             self.assertIn("PASS: managed instruction file contents", result.stdout)
+            docs = runtime / "docs.config.toml"
+            for key in ("compact_prompt", "model_instructions_file", "instructions"):
+                with self.subTest(profile_override=key):
+                    docs.write_text(f'{key} = "stale profile override"\n')
+                    self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
+                        f"Installed instruction setting differs from canonical source: docs.config.toml ({key})",
+                    ])
+            docs.write_text("")
+            write_config(canonical["desktop"]["git-pr-instructions"],
+                         inline='model_instructions_file = "unreviewed.md"\n')
+            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
+                "Installed instruction setting differs from canonical source: model_instructions_file",
+            ])
+            write_config(canonical["desktop"]["git-pr-instructions"])
             with lock_path.open("rb") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 result = cli()
