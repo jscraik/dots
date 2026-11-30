@@ -77,7 +77,7 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         payload = self.home / 'installation/payload'
         machine_policy = payload / 'codex/.machine-policy.json'
         machine_policy.parent.mkdir(parents=True)
-        raw = json.dumps({'native_only_projects': [str(native_only)]}).encode()
+        raw = json.dumps({'native_only_projects': [str(native_only) + '/']}).encode()
         machine_policy.write_bytes(raw)
         machine_policy.chmod(0o400)
         self.data['files'] = [{'path': 'codex/.machine-policy.json',

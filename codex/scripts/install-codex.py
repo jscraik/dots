@@ -353,14 +353,19 @@ def renameable_directories(state, *paths):
 
 def retire_created_target(target, state, expected, *, before_move=None):
     """Retain newly installed resources rather than recursively delete in place."""
+    name = target.name
+    original = copy_identity(target)
+    if original is None or describe(target) != expected:
+        raise ValueError('Target changed before retirement')
     recovery = Path(tempfile.mkdtemp(prefix='.restore-created-', dir=state))
-    displaced = recovery / target.name
+    displaced = recovery / name
     if before_move is not None:
         before_move(displaced)
+    record_copied_publication(state, recovery, name, original, None, rollback=True)
     with renameable_directories(state, target, displaced):
-        os.rename(target, displaced)
-    if describe(displaced) != expected:
-        raise ValueError('Concurrent replacement preserved in private recovery directory')
+        rename_absent(target, displaced)
+    recover_copied_publication(state, target.parent, {name: expected}, {name: {'kind': 'absent'}},
+                              rollback=True)
     return displaced
 
 
@@ -390,8 +395,21 @@ def copy_identity(path):
     return [info.st_dev, info.st_ino]
 
 
-def recover_copied_publication(state, runtime, before, expected):
-    journal = state / 'copy-publication.json'
+def copy_journal(state, rollback):
+    return state / ('rollback-copy-publication.json' if rollback else 'copy-publication.json')
+
+
+def record_copied_publication(state, staging, name, original, replacement, *, rollback=False):
+    journal = copy_journal(state, rollback)
+    if os.path.lexists(journal):
+        raise ValueError('Recover the previous managed copy before continuing')
+    save(journal, {'name': name, 'staging': str(staging),
+                   'before_identity': original, 'staged_identity': replacement})
+    sync_installation_directory(state)
+
+
+def recover_copied_publication(state, runtime, before, expected, *, rollback=False):
+    journal = copy_journal(state, rollback)
     if not os.path.lexists(journal):
         return
     record = read_json(journal)
@@ -401,18 +419,25 @@ def recover_copied_publication(state, runtime, before, expected):
         raise ValueError('Invalid managed copy journal')
     name = record['name']
     staging = Path(record['staging'])
-    if (Path(name).name != name or name not in before or name not in expected
-            or expected[name]['kind'] not in {'file', 'directory'}
-            or type(expected[name].get('mode')) is not int
-            or staging.parent != state or not re.fullmatch(r'\.copy-[A-Za-z0-9_-]+', staging.name)):
+    if Path(name).name != name or name not in before or name not in expected:
+        raise ValueError('Invalid managed copy recovery target')
+    has_original = before[name]['kind'] != 'absent'
+    has_replacement = expected[name]['kind'] != 'absent'
+    if rollback and not has_replacement:
+        prefix = 'restore-created'
+    else:
+        prefix = 'restore' if rollback else 'copy'
+        allowed_kinds = {'file', 'directory', 'symlink'} if rollback else {'file', 'directory'}
+        if expected[name]['kind'] not in allowed_kinds or type(expected[name].get('mode')) is not int:
+            raise ValueError('Invalid managed copy replacement')
+    if staging.parent != state or not re.fullmatch(rf'\.{prefix}-[A-Za-z0-9_-]+', staging.name):
         raise ValueError('Invalid managed copy recovery path')
     original, replacement = record['before_identity'], record['staged_identity']
-    has_original = before[name]['kind'] != 'absent'
-    identities = (original, replacement) if has_original else (replacement,)
-    if (original is not None) != has_original or any(
-            not isinstance(value, list) or len(value) != 2
-            or any(type(number) is not int or number < 0 for number in value) for value in identities):
-        raise ValueError('Invalid managed copy generation')
+    for identity, required in ((original, has_original), (replacement, has_replacement)):
+        if required != (identity is not None) or (required and (
+                not isinstance(identity, list) or len(identity) != 2
+                or any(type(number) is not int or number < 0 for number in identity))):
+            raise ValueError('Invalid managed copy generation')
     SCOPE.physical(staging)
     target, displaced = runtime / name, staging / name
 
@@ -452,12 +477,7 @@ def publish_copy(state, row, expected, prepared_before, repair):
     if (not same(describe(staged), expected) or describe(target) != before
             or copy_identity(target) != original):
         raise ValueError('Managed copy changed before publication')
-    journal = state / 'copy-publication.json'
-    if os.path.lexists(journal):
-        raise ValueError('Recover the previous managed copy before continuing')
-    save(journal, {'name': name, 'staging': str(staging),
-                   'before_identity': original, 'staged_identity': replacement})
-    sync_installation_directory(state)
+    record_copied_publication(state, staging, name, original, replacement)
     with renameable_directories(state, staged, target):
         if before['kind'] == 'absent':
             rename_absent(staged, target)
@@ -1788,6 +1808,16 @@ def assemble(args, *, policy_update=False):
         source_tree = project_review.get('reviewed_source_tree')
         if source_tree != source['tree'] and (source_tree is not None or files != previous_files):
             raise ValueError('Project trust requires the predecessor source or an explicitly reviewed replacement tree')
+    excluded = set(native_only)
+    if local_policy:
+        excluded.update(local_policy[0].get('native_only_projects', []))
+    if project_review is not None:
+        excluded.update(project_review['additional_projects'])
+    for name in excluded:
+        root = Path(name).resolve()
+        if (state.is_relative_to(root) or root.is_relative_to(state)
+                or root.exists() and any(parent.exists() and parent.samefile(root) for parent in state.parents)):
+            raise ValueError('Select an installation state outside every native-only project')
     state.mkdir(mode=0o700, parents=True)
     payload = state / 'payload'
     payload.mkdir(mode=0o700)
@@ -2350,6 +2380,14 @@ def restore_selected(state, digest, review_digest=None):
     with installation_lock(Path(plan['home'])):
         recover_rename_permissions(state, runtime)
         recover_copied_publication(state, runtime, plan['before'], plan['expected'])
+        hook_slot = state / 'publisher-backups/hooks-generation.json'
+        if os.path.lexists(hook_slot):
+            hook_before = plan['before']['hooks.json']
+            parked_hook = describe(hook_slot)
+            pending_hook = (describe(runtime / 'hooks.json') == hook_before
+                            and same(parked_hook, dict(plan['expected']['hooks.json'], mode=0o600)))
+            if parked_hook != hook_before and not pending_hook:
+                raise ValueError(f'Hook generation conflict preserved at {hook_slot}')
         transition = policy_transition()
         usage_repair = transition.get('usage_directory_repair') if transition else None
         prepared_before = plan['before']
@@ -2381,6 +2419,11 @@ def restore_selected(state, digest, review_digest=None):
                 result = load_desktop_result(result_path, plan)
             else:
                 result = {'status': 'applied', 'after': after}
+        if os.path.lexists(copy_journal(state, True)):
+            if result['status'] != 'restoring':
+                raise ValueError('Managed copy recovery needs the original rollback receipt')
+            recover_copied_publication(state, runtime, result['after'],
+                {name: semantic(record) for name, record in plan['before'].items()}, rollback=True)
         recovery_metadata = {key: result[key] for key in (
             'retained_generation_path', 'rollback_retained_generation_path') if key in result}
         if result['status'] == 'prepared':
@@ -2413,6 +2456,7 @@ def restore_selected(state, digest, review_digest=None):
         repair = module('restoration_exchange', ROOT / 'codex/scripts/repair-runtime-config-drift.py')
         for name, before in reversed(list(plan['before'].items())):
             target = runtime / name
+            original = copy_identity(target)
             actual = describe(target)
             if semantic(actual) == semantic(before):
                 continue
@@ -2454,8 +2498,18 @@ def restore_selected(state, digest, review_digest=None):
             if retain_config:
                 recovery_metadata['rollback_retained_generation_path'] = str(staged)
                 save(result_path, {'status': 'restoring', 'after': observed, **recovery_metadata})
+            directory_exchange = 'directory' in {actual['kind'], before['kind']}
+            if directory_exchange:
+                if copy_identity(target) != original or describe(target) != actual:
+                    raise ValueError('Target changed before directory restoration')
+                sync_installation_directory(staging)
+                record_copied_publication(state, staging, name, original, copy_identity(staged), rollback=True)
             with renameable_directories(state, staged, target):
                 repair._exchange_paths(staged, target)
+            if directory_exchange:
+                recover_copied_publication(state, runtime, {name: observed[name]},
+                                          {name: semantic(before)}, rollback=True)
+                continue
             if describe(staged) != observed[name]:
                 raise ValueError('Concurrent replacement preserved in private recovery file')
             if actual['kind'] != 'directory' and not retain_config:
@@ -2465,6 +2519,7 @@ def restore_selected(state, digest, review_digest=None):
             raise ValueError('Restoration readback failed')
         save(result_path, {'status': 'rolled_back', 'after': {
             name: describe(runtime / name) for name in plan['before']}, **recovery_metadata})
+        sync_installation_directory(state)
     return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}
 
 
@@ -2715,6 +2770,7 @@ def repair_usage_directory(args):
 
 INSTRUCTION_PROMPTS = (
     ('developer_instructions',), ('project_doc_max_bytes',), ('project_doc_fallback_filenames',),
+    ('project_root_markers',),
     ('desktop', 'git-commit-instructions'), ('desktop', 'git-pr-instructions'),
     ('desktop', 'git-pr-watch-instructions'),
 )
@@ -2923,6 +2979,16 @@ def dispatch(args):
     if (ROOT / 'codex/.deployment.json').exists():
         if args.operation == 'check-copy':
             return check_copy(args.name)
+        if args.operation == 'check-projector-lock':
+            context = SCOPE.context()
+            value = os.environ.get('DOTS_INSTALLATION_LOCK_FD', '')
+            if state != Path(context['state_dir']) or re.fullmatch(r'[0-9]+', value) is None:
+                raise ValueError('Invalid inherited installation lock')
+            try:
+                with installation_lock(Path(context['home']), inherited_fd=int(value), existing_only=True):
+                    return {'status': 'locked'}
+            except (OSError, ValueError) as exc:
+                raise ValueError('Invalid inherited installation lock') from exc
         if args.operation == 'prepare':
             return finish_prepare(state)
         if not args.plan_digest:
@@ -2971,7 +3037,7 @@ def dispatch(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=('prepare', 'apply', 'check', 'rollback', 'check-copy',
+    parser.add_argument('operation', choices=('prepare', 'apply', 'check', 'rollback', 'check-copy', 'check-projector-lock',
                                             'prepare-desktop-review', 'prepare-formatting-review',
                                             'prepare-presentation-review', 'prepare-policy-update', 'prepare-instruction-update',
                                             'repair-usage-directory', 'restore-usage-directory'))

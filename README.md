@@ -426,8 +426,9 @@ device on both sides when it has not changed. A device remap must preserve the
 recorded inode, mode, timestamp, and content evidence for active and parked
 helper resources. The old full installation is not assumed recoverable.
 
-Set `retire_legacy_notifier` to `true` only for a reviewed retirement of the
-old `SkyComputerUseClient` notification command. The rollback backup retains
+The pins file requires the boolean `retire_legacy_notifier`. Set it to
+`false` when `notify` is absent. Use `true` only for a reviewed retirement of
+the old `SkyComputerUseClient` notification command. The rollback backup retains
 the original config. Other notifier changes block this route. Supply `reviewed_machine_policy` in the pinned private bindings, with exact
 `mcp_servers` and `projects` tables approved for this machine. A missing live
 projects table means an empty selection. Both tables must match the observed

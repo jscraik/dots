@@ -253,12 +253,14 @@ class PublicGuidanceTests(unittest.TestCase):
                                        "--runtime-home", str(runtime)], capture_output=True, text=True, timeout=30)
 
             def write_config(pr_prompt, limit=canonical["project_doc_max_bytes"], compact_path=compact,
-                             inline="", fallback=canonical["project_doc_fallback_filenames"]):
+                             inline="", fallback=canonical["project_doc_fallback_filenames"],
+                             markers=canonical["project_root_markers"]):
                 desktop = canonical["desktop"]
                 (runtime / "config.toml").write_text(
                     f"developer_instructions = {json.dumps(canonical['developer_instructions'])}\n"
                     f"project_doc_max_bytes = {limit}\n"
                     f"project_doc_fallback_filenames = {json.dumps(fallback)}\n"
+                    f"project_root_markers = {json.dumps(markers)}\n"
                     f"experimental_compact_prompt_file = {json.dumps(str(compact_path))}\n"
                     f"{inline}"
                     "[desktop]\n"
@@ -345,6 +347,10 @@ class PublicGuidanceTests(unittest.TestCase):
                          fallback=list(reversed(canonical["project_doc_fallback_filenames"])))
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
                 "Installed instruction setting differs from canonical source: project_doc_fallback_filenames",
+            ])
+            write_config(canonical["desktop"]["git-pr-instructions"], markers=[])
+            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
+                "Installed instruction setting differs from canonical source: project_root_markers",
             ])
             (runtime / "AGENTS.md").write_text("older instructions\n")
             (runtime / "instructions/PULL_REQUEST_TEMPLATE.md").unlink()

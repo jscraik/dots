@@ -1665,6 +1665,11 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         trust_only_state = self.home / 'installation/project-trust-only'
         git('switch', '--detach', '-q', old_revision)
         trust_proof.write_text(json.dumps(trust | {'source_revision': old_revision}))
+        overlapping = project / 'private-install'
+        refused = self.run_cli(*args[:4], overlapping, *args[5:-1], old_revision)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Select an installation state outside every native-only project', refused.stdout)
+        self.assertFalse(overlapping.exists())
         self.success(self.run_cli(*args[:4], trust_only_state, *args[5:-1], old_revision))
         self.assertNotIn('Reviewed fixture instruction update.', (
             trust_only_state / 'payload/codex/instructions/compact-prompt.md').read_text())
@@ -1978,13 +1983,21 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         before = installer.describe(directory)
         recovery = self.home / 'tmp/recovery'
         recovery.mkdir()
-        rename = installer.os.rename
+        rename = installer.rename_absent
         def concurrent_write(source, destination):
             (source / 'new-local.json').write_text('must survive')
             rename(source, destination)
-        with mock.patch.object(installer.os, 'rename', side_effect=concurrent_write):
-            with self.assertRaisesRegex(ValueError, 'Concurrent replacement preserved'):
+        with mock.patch.object(installer, 'rename_absent', side_effect=concurrent_write):
+            with self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved'):
                 installer.retire_created_target(directory, recovery, before)
+        journal = recovery / 'rollback-copy-publication.json'
+        self.assertTrue(journal.is_file())
+        self.assertFalse(directory.exists())
+        with self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved'):
+            installer.recover_copied_publication(
+                recovery, directory.parent, {directory.name: before},
+                {directory.name: {'kind': 'absent'}}, rollback=True)
+        self.assertTrue(journal.is_file())
         held = list(recovery.glob('.restore-created-*/model-catalogs'))
         self.assertEqual(len(held), 1)
         self.assertEqual((held[0] / 'new-local.json').read_text(), 'must survive')
@@ -3802,6 +3815,59 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertEqual(target.read_bytes(), original)
         self.assertEqual(parked.read_bytes(), original)
 
+    def test_directory_rollback_preserves_changed_displaced_tree(self):
+        target = self.runtime / 'instructions'
+        self.assertTrue(target.is_symlink())
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        self.assertFalse(target.is_symlink())
+        installer = self.import_installer(self.payload)
+        journal = self.state / 'rollback-copy-publication.json'
+        sync = installer.sync_installation_directory
+
+        def interrupt_directory_rollback(path):
+            if (path.name.startswith('.restore-') and journal.is_file()
+                    and json.loads(journal.read_bytes())['name'] == target.name):
+                self.assertTrue(target.is_symlink())
+                raise OSError('synthetic rollback parent sync failure')
+            sync(path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=interrupt_directory_rollback),
+              self.assertRaisesRegex(OSError, 'rollback parent sync failure')):
+            sys.modules.pop('migration_scope', None)
+            installer.restore(self.state, digest)
+        parked = Path(json.loads(journal.read_bytes())['staging']) / target.name / 'compact-prompt.md'
+        original = parked.read_bytes()
+        mode = parked.stat().st_mode & 0o777
+        parked.chmod(mode | 0o200)
+        parked.write_bytes(original + b'\nA concurrent save.\n')
+        parked.chmod(mode)
+        refused = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Managed copy conflict preserved', refused.stdout)
+        self.assertIn('A concurrent save.', parked.read_text())
+        self.assertTrue(target.is_symlink())
+        self.assertTrue(journal.is_file())
+        parked.chmod(mode | 0o200)
+        parked.write_bytes(original)
+        parked.chmod(mode)
+        self.assertEqual(self.success(self.operation('rollback', digest))['status'], 'rolled_back')
+        self.assertFalse(journal.exists())
+
+    def test_packaged_projector_rejects_invalid_inherited_installation_lock(self):
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        before = self.snapshot()
+        rejected = subprocess.run(['/bin/bash', str(self.payload / 'scripts/link-configs.sh'),
+                                   '--repair', '--scope', 'codex'],
+                                  cwd=self.payload, env=self.installed_env() | {'DOTS_INSTALLATION_LOCK_FD': '999'},
+                                  text=True, capture_output=True, timeout=30, check=False)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('Invalid inherited installation lock', rejected.stdout + rejected.stderr)
+        self.assertEqual(self.snapshot(), before)
+
     def test_config_exchange_stops_if_journal_cannot_be_synced(self):
         digest = self.success(self.prepare())['plan_digest']
         installer = self.import_installer(self.payload)
@@ -3908,6 +3974,12 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertEqual(json.loads(result_file.read_bytes())['status'], 'failed')
         self.assertEqual(slot.read_bytes(), old_hook)
         self.assertEqual(slot.lstat().st_mode & 0o7777, 0o400)
+        live_hook = hook.read_bytes()
+        rollback = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(rollback.returncode, 0)
+        self.assertIn(f'Hook generation conflict preserved at {slot}', rollback.stdout)
+        self.assertEqual(hook.read_bytes(), live_hook)
+        self.assertEqual(slot.read_bytes(), old_hook)
         slot.chmod(old_mode)
         self.success(self.operation('apply', digest))
         self.success(self.operation('check', digest))

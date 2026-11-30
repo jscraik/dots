@@ -221,7 +221,7 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
         compat = installer.module("guidance_profile_comparison", root / "codex/scripts/desktop_compatibility.py")
         model_overrides = ("instructions", "model_instructions_file")
         for key in ("developer_instructions", "project_doc_max_bytes", "project_doc_fallback_filenames",
-                    *model_overrides):
+                    "project_root_markers", *model_overrides):
             if not compat.equal(compat.get(canonical, (key,)), compat.get(observed, (key,))):
                 errors.append(f"Installed instruction setting differs from canonical source: {key}")
         reference = json.loads(read_runtime_file(runtime / ".dots-package.json"))

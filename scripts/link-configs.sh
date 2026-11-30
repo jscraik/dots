@@ -47,6 +47,12 @@ DEPLOYMENT_STATE=""
 if [[ -f "$dots_package_root/codex/.deployment.json" ]]; then
   "$PROJECTOR_PYTHON" "$dots_package_root/codex/scripts/deployment_scope.py"
   DEPLOYMENT_STATE="$("$PROJECTOR_PYTHON" "$dots_package_root/codex/scripts/deployment_scope.py" --state-dir)"
+  if [[ -n "${DOTS_INSTALLATION_LOCK_FD+x}" ]] &&
+      ! "$PROJECTOR_PYTHON" "$dots_package_root/codex/scripts/install-codex.py" \
+        check-projector-lock --state-dir "$DEPLOYMENT_STATE" >/dev/null; then
+    printf 'FAIL  Invalid inherited installation lock\n' >&2
+    exit 78
+  fi
 else
 "$PROJECTOR_PYTHON" -I -S - "$HOME" <<'PYHOME'
 import os

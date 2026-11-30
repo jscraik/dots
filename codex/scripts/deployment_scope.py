@@ -450,10 +450,10 @@ def _native_only_projects(digest):
     if hashlib.sha256(raw).hexdigest() != digest:
         raise ValueError('Deployment machine policy changed')
     projects = json.loads(raw, object_pairs_hook=unique).get('native_only_projects', [])
-    if (type(projects) is not list or any(type(name) is not str or str(Path(name)) != name
-            for name in projects)):
+    if (type(projects) is not list or any(type(name) is not str or not Path(name).is_absolute()
+            or Path(name).parent == Path(name) or '..' in Path(name).parts for name in projects)):
         raise ValueError('Invalid native project boundary')
-    return frozenset(projects)
+    return frozenset(str(Path(name)) for name in projects)
 
 
 def native_only_roots(data):

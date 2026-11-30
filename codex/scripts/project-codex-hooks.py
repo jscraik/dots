@@ -244,7 +244,8 @@ def sync_directory(path):
 
 def sync_hook_exchange(target, slot):
     sync_directory(target.parent)
-    sync_directory(slot.parent)
+    if slot.parent != target.parent:
+        sync_directory(slot.parent)
 
 
 def load_runtime_repair():
@@ -345,8 +346,7 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             raise ValueError('Staged hook generation changed before exchange')
         module._exchange_paths(staged, target)
         exchanged = True
-        if slot is not None:
-            sync_hook_exchange(target, slot)
+        sync_hook_exchange(target, staged)
         if identity(staged) != previous or source.read_bytes() != data or target.is_symlink() or target.read_bytes() != data:
             raise ValueError(f"concurrent hook change; displaced file preserved at {staged}")
         return f"published; previous file preserved at {staged}"
