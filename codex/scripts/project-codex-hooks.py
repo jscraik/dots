@@ -188,24 +188,25 @@ def validated_bytes(source: Path) -> bytes:
 
 def identity(path: Path) -> tuple:
     """Snapshot the named inode without following a redirected runtime path."""
+    def generation(info):
+        return (info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid, info.st_nlink,
+                info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
     entry = path.lstat()
+    expected = generation(entry)
     if stat.S_ISLNK(entry.st_mode):
         content = os.readlink(path)
     elif stat.S_ISREG(entry.st_mode):
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as handle:
-            if os.fstat(fd) != entry:
+            if generation(os.fstat(fd)) != expected:
                 raise ValueError("Hook generation changed before inspection")
             content = handle.read()
-            after = os.fstat(fd)
-            if (after.st_dev, after.st_ino, after.st_mode, after.st_size, after.st_mtime_ns, after.st_ctime_ns) != (
-                    entry.st_dev, entry.st_ino, entry.st_mode, entry.st_size, entry.st_mtime_ns, entry.st_ctime_ns):
+            if generation(os.fstat(fd)) != expected:
                 raise ValueError("Hook generation changed during inspection")
     else:
         raise ValueError(f"refusing non-file runtime target: {path}")
-    named = path.lstat()
-    if (named.st_dev, named.st_ino, named.st_mode, named.st_mtime_ns, named.st_ctime_ns) != (
-            entry.st_dev, entry.st_ino, entry.st_mode, entry.st_mtime_ns, entry.st_ctime_ns):
+    if generation(path.lstat()) != expected:
         raise ValueError("Hook generation changed during inspection")
     return (entry.st_dev, entry.st_ino, entry.st_mode, entry.st_mtime_ns, content)
 
