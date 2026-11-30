@@ -71,12 +71,15 @@ verified target state. This file grants no installation or activation authority.
 ## Core defaults
 
 - For Jamie's new projects, create or update the root documentation set.
-  Use Technical Writer for the repository overview and `CONTRIBUTING.md`,
-  and Users Documentation for any end-user guidance in `README.md`. Use
-  Technical Writer and State Map for `ARCHITECTURE.md`, Glossary for
-  `GLOSSARY.md`, Agents-MD for `AGENTS.md`, and Red Team's security policy
-  workflow for `SECURITY.md`. Tailor `.gitignore` to the project's generated
-  files, local configuration and private data.
+  When available, use Technical Writer for the repository overview,
+  `CONTRIBUTING.md`, and `ARCHITECTURE.md`; Users Documentation for end-user
+  guidance in `README.md`; State Map for `ARCHITECTURE.md`; Glossary for
+  `GLOSSARY.md`; Agents-MD for `AGENTS.md`; and Red Team's security policy
+  workflow for `SECURITY.md`. If a named skill or workflow is unavailable,
+  follow the repository's existing documentation and security policy, verify
+  links and commands, and state that the skill was unavailable. Tailor
+  `.gitignore` to the project's generated files, local configuration and
+  private data.
 - Add `CODESTYLE.md` using the relevant [dots codestyle modules](instructions/codestyle/README.md)
   as guidance. Enforce a maximum of 40 lines per function and 600 lines per
   source file in new projects. Define the counting rules for the language and
