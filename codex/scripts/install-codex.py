@@ -1093,11 +1093,14 @@ def reviewed_project_config(home, state, reference, proof):
     if (type(additions) is not list or not additions or any(type(name) is not str for name in additions)
             or len(additions) != len(set(additions))):
         raise ValueError('Reviewed project additions must be explicit and unique')
+    private_runtime = home / '.codex'
+    workspace_paths = []
     for name in additions:
         path = SCOPE.physical(Path(name))
         if (str(path) != name or not path.is_dir() or not path.is_relative_to(home)
-                or path == home or path.is_relative_to(home / '.codex')):
+                or path.samefile(home) or any(part.samefile(private_runtime) for part in (path, *path.parents))):
             raise ValueError('Reviewed project trust must name an existing canonical home workspace')
+        workspace_paths.append(path)
     package = state / 'payload'
     marker = sealed_state(state, home)
     if not (package / MACHINE_POLICY).is_file():
@@ -1114,6 +1117,11 @@ def reviewed_project_config(home, state, reference, proof):
     projects = expected.setdefault('projects', {})
     if not isinstance(projects, dict) or any(name in projects for name in additions):
         raise ValueError('Reviewed project trust cannot replace an existing entry')
+    old_workspaces = [Path(name) for name in projects if Path(name).is_absolute() and Path(name).is_dir()]
+    for path in workspace_paths:
+        if any(path.samefile(existing) for existing in old_workspaces):
+            raise ValueError('Reviewed project trust cannot replace or alias an existing entry')
+        old_workspaces.append(path)
     projects.update({name: {'trust_level': 'trusted'} for name in additions})
     compat = module('reviewed_project_comparison', ROOT / 'codex/scripts/desktop_compatibility.py')
     if not compat.equal(expected, tomllib.loads(observed.decode())):
@@ -2599,31 +2607,31 @@ def verify_instruction_policy(generated, previous, payload, *, project_additions
     """Block changed private bindings outside the guidance delta."""
     compat = module('installed_instruction_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
     previous_payload = previous / 'payload'
-    portable = {str(root / 'codex' / path): path
-                for root in (previous_payload, payload) for path in LOCAL_PACKAGE_BINDINGS.values()}
-
-    def comparable(value):
-        if type(value) is str:
-            return portable.get(value, value)
-        if type(value) is list:
-            return [comparable(item) for item in value]
-        if type(value) is dict:
-            return {key: comparable(item) for key, item in value.items()}
-        return value
-
+    model_catalogs = {'oss-local': 'value_0134', 'oss-security': 'value_0137', 'oss-inspect': 'value_0142'}
     for name, text in generated.items():
         filename = 'config.toml' if name == 'config' else name + '.config.toml'
-        old = comparable(tomllib.loads(SCOPE.read_regular(previous_payload / 'codex' / filename).decode()))
-        new = comparable(tomllib.loads(text))
+        old = tomllib.loads(SCOPE.read_regular(previous_payload / 'codex' / filename).decode())
+        new = tomllib.loads(text)
+        relocations = {('mcp_servers', 'aikido', 'command'): 'value_0070'}
+        if name == 'config':
+            relocations[('experimental_compact_prompt_file',)] = 'value_0002'
+        if name in model_catalogs:
+            relocations[('model_catalog_json',)] = model_catalogs[name]
+        for path, binding in relocations.items():
+            relative = 'codex/' + LOCAL_PACKAGE_BINDINGS[binding]
+            before = {'present': True, 'value': str(previous_payload / relative)}
+            after = {'present': True, 'value': str(payload / relative)}
+            if compat.equal(compat.get(old, path), before) and compat.equal(compat.get(new, path), after):
+                compat.put(new, path, before)
         if name == 'config':
             if project_additions:
                 old.setdefault('projects', {}).update(
                     {path: {'trust_level': 'trusted'} for path in project_additions})
-            for path in INSTRUCTION_PROMPTS:
-                compat.put(new, path, compat.get(old, path))
+            else:
+                for path in INSTRUCTION_PROMPTS:
+                    compat.put(new, path, compat.get(old, path))
         if not compat.equal(old, new):
-            raise ValueError('Rendered policy changed beyond reviewed instruction settings')
-
+            raise ValueError('Rendered policy changed beyond reviewed settings')
 
 def selected_compact_prompt(value, package):
     if not isinstance(value, str) or not value.strip():

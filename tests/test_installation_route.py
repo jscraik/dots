@@ -1435,6 +1435,11 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn('cannot replace an existing entry', refused.stdout)
         self.assertFalse(self.state.exists())
+        trust_proof.write_text(json.dumps(trust | {'additional_projects': [str(project) + '/']}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('existing canonical home workspace', refused.stdout)
+        self.assertFalse(self.state.exists())
         drifted = new_config | {'model': 'unreviewed-replacement'}
         config.write_text(GEN.toml_document(drifted))
         trust_proof.write_text(json.dumps(trust | {'observed_config_sha256': sha(config)}))
@@ -1445,6 +1450,19 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         config.write_text(GEN.toml_document(new_config))
         trust_proof.write_text(json.dumps(trust))
         rebaseline = self.success(self.run_cli(*args))['plan_digest']
+        rendered = (self.payload / 'codex/config.toml').read_text()
+        unexpected_prompt = tomllib.loads(rendered)
+        unexpected_prompt['project_doc_max_bytes'] += 1
+        with self.assertRaisesRegex(ValueError, 'Rendered policy changed'):
+            installer.verify_instruction_policy({'config': GEN.toml_document(unexpected_prompt)},
+                adopted_state, self.payload, project_additions=[str(project)])
+        worktree = self.runtime / 'worktrees/native-only/project'
+        worktree.parent.mkdir(parents=True)
+        git('init', '-q', str(project))
+        git('-C', str(project), '-c', 'user.name=Dots Test', '-c', 'user.email=dots-test@example.invalid',
+            'commit', '--no-gpg-sign', '--allow-empty', '-qm', 'synthetic project')
+        git('-C', str(project), 'worktree', 'add', '--detach', '-q', str(worktree), 'HEAD')
+        (worktree / '.tmp').mkdir()
         before_rebaseline = self.snapshot()
         stopped = subprocess.run([sys.executable, '-B', '-c', interruption,
             str(self.payload / 'codex/scripts/install-codex.py'), str(self.state), rebaseline],
@@ -1455,13 +1473,6 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         self.success(self.operation('check', rebaseline))
         self.assertEqual(tomllib.loads(config.read_text())['projects'], new_config['projects'])
         deploy_scope = self.import_installer(self.payload).SCOPE
-        worktree = self.runtime / 'worktrees/native-only/project'
-        worktree.parent.mkdir(parents=True)
-        git('init', '-q', str(project))
-        git('-C', str(project), '-c', 'user.name=Dots Test', '-c', 'user.email=dots-test@example.invalid',
-            'commit', '--no-gpg-sign', '--allow-empty', '-qm', 'synthetic project')
-        git('-C', str(project), 'worktree', 'add', '--detach', '-q', str(worktree), 'HEAD')
-        (worktree / '.tmp').mkdir()
         with mock.patch.object(deploy_scope, 'ROOT', self.payload):
             context = json.loads((self.payload / 'codex/.deployment.json').read_text())
             self.assertNotIn(project, deploy_scope.helper_project_roots(new_config, context))
@@ -1473,6 +1484,9 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
                     deploy_scope.require_repository_path(worktree, resource, output=output, data=context)
         self.success(self.operation('rollback', rebaseline))
         self.assert_restored_snapshot(before_rebaseline)
+        git('-C', str(project), 'worktree', 'remove', '--force', str(worktree))
+        worktree.parent.rmdir()
+        worktree.parent.parent.rmdir()
         config.write_bytes(previous_config)
         self.bindings.write_bytes(prior_bindings)
 
