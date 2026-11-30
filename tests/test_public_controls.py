@@ -1,5 +1,6 @@
 """Prove command/managed constraints, instruction pointers and local-only state."""
 
+import fcntl
 import importlib.util
 import json
 import os
@@ -265,10 +266,23 @@ class PublicGuidanceTests(unittest.TestCase):
                 (runtime / "config.toml").chmod(0o600)
 
             write_config(canonical["desktop"]["git-pr-instructions"])
+            lock_path = home / ".local/state/dots/installation.lock"
+            self.assertEqual(cli().returncode, 1)
+            self.assertFalse(lock_path.parent.exists())
+            lock_path.parent.mkdir(parents=True)
+            os.mkfifo(lock_path, 0o600)
+            self.assertEqual(cli().returncode, 1)
+            lock_path.unlink()
+            lock_path.touch(mode=0o600)
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [])
             result = cli()
             self.assertEqual(result.returncode, 0)
             self.assertIn("PASS: managed instruction file contents", result.stdout)
+            with lock_path.open("rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                result = cli()
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Cannot verify installed instructions", result.stdout)
             write_config(canonical["desktop"]["git-pr-instructions"],
                          compact_path=Path("instructions/compact-prompt.md"))
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [

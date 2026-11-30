@@ -188,61 +188,64 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
     scope = installer.SCOPE
     runtime = scope.physical(runtime.absolute())
     source, canonical = reviewed_instructions(root, installer)
-    directories = runtime / "instructions"
-    scope.physical(directories)
-    if not directories.is_dir():
-        raise ValueError("Installed instruction directory is missing")
+    if runtime.name != ".codex" or not runtime.is_dir():
+        raise ValueError("Installed Dots Codex directory is missing")
+    with installer.installation_lock(runtime.parent, existing_only=True):
+        directories = runtime / "instructions"
+        scope.physical(directories)
+        if not directories.is_dir():
+            raise ValueError("Installed instruction directory is missing")
 
-    errors = []
-    override = runtime / "AGENTS.override.md"
-    if override.is_symlink() or override.exists():
-        errors.append("Installed AGENTS.override.md can override the canonical instructions")
-    unexpected = 0
-    for path in directories.rglob("*"):
-        scope.physical(path)
-        if not path.is_dir() and path.relative_to(runtime).as_posix() not in source:
-            unexpected += 1
-    if unexpected:
-        errors.append(f"Unexpected entries in the installed instruction directory: {unexpected}")
-    for name, expected in sorted(source.items()):
-        path = scope.physical(runtime / name)
-        if not path.exists():
-            errors.append(f"Missing installed instruction: {name}")
-        elif read_runtime_file(path) != expected:
-            errors.append(f"Installed instruction differs from canonical source: {name}")
+        errors = []
+        override = runtime / "AGENTS.override.md"
+        if override.is_symlink() or override.exists():
+            errors.append("Installed AGENTS.override.md can override the canonical instructions")
+        unexpected = 0
+        for path in directories.rglob("*"):
+            scope.physical(path)
+            if not path.is_dir() and path.relative_to(runtime).as_posix() not in source:
+                unexpected += 1
+        if unexpected:
+            errors.append(f"Unexpected entries in the installed instruction directory: {unexpected}")
+        for name, expected in sorted(source.items()):
+            path = scope.physical(runtime / name)
+            if not path.exists():
+                errors.append(f"Missing installed instruction: {name}")
+            elif read_runtime_file(path) != expected:
+                errors.append(f"Installed instruction differs from canonical source: {name}")
 
-    observed = tomllib.loads(read_runtime_file(runtime / "config.toml").decode("utf-8"))
-    for key in ("developer_instructions", "project_doc_max_bytes", "project_doc_fallback_filenames"):
-        value = observed.get(key)
-        if type(value) is not type(canonical[key]) or value != canonical[key]:
-            errors.append(f"Installed instruction setting differs from canonical source: {key}")
-    reference = json.loads(read_runtime_file(runtime / ".dots-package.json"))
-    if (not isinstance(reference, dict) or set(reference) != {"schema_version", "state_dir"}
-            or type(reference["schema_version"]) is not int or reference["schema_version"] != 1
-            or not isinstance(reference["state_dir"], str)):
-        raise ValueError("Installed package reference is malformed")
-    state = scope.physical(Path(reference["state_dir"]))
-    if (state == runtime.parent or not state.is_relative_to(runtime.parent) or state.is_relative_to(runtime)):
-        raise ValueError("Installed package reference leaves its private boundary")
-    package = state / "payload/codex"
-    selected = installer.selected_compact_prompt(observed.get("experimental_compact_prompt_file"), package)
-    if "compact_prompt" in observed:
-        errors.append("Installed inline compact prompt shadows the active package")
-    if selected is None:
-        errors.append("Installed compact prompt does not select the active package")
-    else:
-        canonical_prompt = package / "instructions/compact-prompt.md"
-        expected_prompt = source["instructions/compact-prompt.md"]
-        if (read_runtime_file(canonical_prompt) != expected_prompt
-                or selected != canonical_prompt and read_runtime_file(selected) != expected_prompt):
-            errors.append("Active package compact prompt differs from canonical source")
-    desktop = observed.get("desktop", {})
-    if not isinstance(desktop, dict):
-        raise ValueError("Installed Desktop instruction configuration is malformed")
-    for key in ("git-commit-instructions", "git-pr-instructions", "git-pr-watch-instructions"):
-        if canonical["desktop"][key] != desktop.get(key):
-            errors.append(f"Installed instruction differs from canonical source: desktop.{key}")
-    return errors
+        observed = tomllib.loads(read_runtime_file(runtime / "config.toml").decode("utf-8"))
+        for key in ("developer_instructions", "project_doc_max_bytes", "project_doc_fallback_filenames"):
+            value = observed.get(key)
+            if type(value) is not type(canonical[key]) or value != canonical[key]:
+                errors.append(f"Installed instruction setting differs from canonical source: {key}")
+        reference = json.loads(read_runtime_file(runtime / ".dots-package.json"))
+        if (not isinstance(reference, dict) or set(reference) != {"schema_version", "state_dir"}
+                or type(reference["schema_version"]) is not int or reference["schema_version"] != 1
+                or not isinstance(reference["state_dir"], str)):
+            raise ValueError("Installed package reference is malformed")
+        state = scope.physical(Path(reference["state_dir"]))
+        if (state == runtime.parent or not state.is_relative_to(runtime.parent) or state.is_relative_to(runtime)):
+            raise ValueError("Installed package reference leaves its private boundary")
+        package = state / "payload/codex"
+        selected = installer.selected_compact_prompt(observed.get("experimental_compact_prompt_file"), package)
+        if "compact_prompt" in observed:
+            errors.append("Installed inline compact prompt shadows the active package")
+        if selected is None:
+            errors.append("Installed compact prompt does not select the active package")
+        else:
+            canonical_prompt = package / "instructions/compact-prompt.md"
+            expected_prompt = source["instructions/compact-prompt.md"]
+            if (read_runtime_file(canonical_prompt) != expected_prompt
+                    or selected != canonical_prompt and read_runtime_file(selected) != expected_prompt):
+                errors.append("Active package compact prompt differs from canonical source")
+        desktop = observed.get("desktop", {})
+        if not isinstance(desktop, dict):
+            raise ValueError("Installed Desktop instruction configuration is malformed")
+        for key in ("git-commit-instructions", "git-pr-instructions", "git-pr-watch-instructions"):
+            if canonical["desktop"][key] != desktop.get(key):
+                errors.append(f"Installed instruction differs from canonical source: desktop.{key}")
+        return errors
 
 
 if __name__ == "__main__":

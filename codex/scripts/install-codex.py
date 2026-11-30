@@ -1099,9 +1099,11 @@ def normalized_desktop_update(original, canonical):
 
 def reviewed_project_config(home, state, reference, proof):
     pins = {'reference_sha256', 'plan_sha256', 'observed_config_sha256', 'bindings_sha256'}
-    if (type(proof) is not dict or set(proof) != pins | {'baseline_config', 'additional_projects', 'source_revision'}
+    if (type(proof) is not dict
+            or set(proof) - {'reviewed_source_tree'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
             or any(type(proof[key]) is not str or not re.fullmatch('[0-9a-f]{64}', proof[key]) for key in pins)
             or not git_object_id(proof['source_revision'])
+            or 'reviewed_source_tree' in proof and not git_object_id(proof['reviewed_source_tree'])
             or type(proof['baseline_config']) is not str
             or hashlib.sha256(reference).hexdigest() != proof['reference_sha256']):
         raise ValueError('Invalid reviewed project trust proof or changed package reference')
@@ -1558,12 +1560,14 @@ def clean_environment(home, payload, *, toolchain=None):
 
 
 @contextlib.contextmanager
-def installation_lock(home, *, inherited_fd=None):
+def installation_lock(home, *, inherited_fd=None, existing_only=False):
     directory = SCOPE.physical(home / '.local/state/dots')
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not existing_only:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = SCOPE.physical(directory / 'installation.lock')
     if inherited_fd is None:
-        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        flags = os.O_RDONLY | os.O_NONBLOCK if existing_only else os.O_RDWR | os.O_CREAT
+        fd = os.open(path, flags | os.O_NOFOLLOW, 0o600)
     else:
         if type(inherited_fd) is not int or inherited_fd < 3:
             raise ValueError('Invalid inherited installation lock')
@@ -1693,6 +1697,13 @@ def assemble(args, *, policy_update=False):
         verify_preserved_aikido(local_policy[1], home, toolchain)
     source = source_candidate(ROOT, args.source_revision)
     files = source['files']
+    if project_review is not None:
+        previous = Path(json.loads(verified_reference, object_pairs_hook=SCOPE.unique)['state_dir'])
+        previous_marker = sealed_state(previous, home)
+        previous_files = read_json(previous / 'payload/codex/.public-source.json')
+        source_tree = project_review.get('reviewed_source_tree')
+        if source_tree != source['tree'] and (source_tree is not None or files != previous_files):
+            raise ValueError('Project trust requires the predecessor source or an explicitly reviewed replacement tree')
     state.mkdir(mode=0o700, parents=True)
     payload = state / 'payload'
     payload.mkdir(mode=0o700)
@@ -1751,8 +1762,6 @@ def assemble(args, *, policy_update=False):
     if required_predecessor is not None:
         verify_instruction_policy(generated, args.instruction_state, payload)
     if project_review is not None:
-        previous = Path(json.loads(verified_reference, object_pairs_hook=SCOPE.unique)['state_dir'])
-        previous_marker = sealed_state(previous, home)
         if session_root != previous_marker['session_evidence_root']:
             raise ValueError('Reviewed project trust cannot change the session evidence root')
         verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'])
@@ -2070,7 +2079,9 @@ def apply(state, digest):
             if (ROOT / MACHINE_POLICY).exists():
                 project_review = read_json(ROOT / MACHINE_POLICY).get('project_review')
                 if project_review is not None:
-                    if read_json(state / 'origin.json')['revision'] != project_review['source_revision']:
+                    origin = read_json(state / 'origin.json')
+                    if (origin['revision'] != project_review['source_revision']
+                            or project_review.get('reviewed_source_tree', origin['tree']) != origin['tree']):
                         raise ValueError('Reviewed project trust source differs from its prepared revision')
                     verify_previous(Path(plan['home']), project_review=project_review)
         else:
