@@ -70,6 +70,23 @@ verified target state. This file grants no installation or activation authority.
 
 ## Core defaults
 
+- For Jamie's new projects, create or update the root documentation set.
+  Use Technical Writer for the repository overview and `CONTRIBUTING.md`,
+  and Users Documentation for any end-user guidance in `README.md`. Use
+  Technical Writer and State Map for `ARCHITECTURE.md`, Glossary for
+  `GLOSSARY.md`, Agents-MD for `AGENTS.md`, and Red Team's security policy
+  workflow for `SECURITY.md`. Tailor `.gitignore` to the project's generated
+  files, local configuration and private data.
+- Add `CODESTYLE.md` using the relevant [dots codestyle modules](instructions/codestyle/README.md)
+  as guidance. Enforce a maximum of 40 lines per function and 600 lines per
+  source file in new projects. Define the counting rules for the language and
+  share the executable check between local hooks and CI.
+- Use Vale for documentation, prek for pre-commit checks, and uv for Python
+  projects. Use the CI provider Jamie specifies for each project. If the
+  provider is missing, continue the local setup and ask before wiring CI.
+  Verify the files, relative links and applicable local commands. Report
+  planned behaviour as planned and hosted checks only when observed.
+
 - For saved build or CI log triage, use `build-log-summary <log>` or pipe a log
   into `build-log-summary -`. Diagnostic extraction is the default; model use
   requires explicit `--with-model`. Preserve the original build exit code;
