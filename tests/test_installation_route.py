@@ -133,6 +133,40 @@ class InstallationRouteTests(unittest.TestCase):
                         installer.update_desktop_text(canonical, observed.replace(plugin,
                             plugin.replace('enabled = true', 'enabled = false')))
 
+    def test_update_renderer_preserves_pinned_machine_computer_use_tables(self):
+        installer = self.import_installer(self.source_root)
+        scope = installer.module('renderer_test_scope', self.source_root / 'codex/scripts/migration_scope.py')
+        canonical = '[plugins."codex-app-tools@openai-bundled"]\nenabled = true\n'
+        (self.source_root / 'codex/config.toml').write_text(canonical)
+        plugins = {
+            'computer-use@openai-bundled': {'enabled': False, 'settings': {'apps': ['example']}},
+            'unified-computer-use@openai-bundled': {'enabled': True, 'settings': {'confirm': True}},
+        }
+        observed = GEN.toml_document({'plugins': tomllib.loads(canonical)['plugins'] | plugins})
+        policy = {'schema_version': 1, 'upstream': {}, 'predecessor': None, 'desktop': [
+            {'path': ['plugins', name], 'after': {'present': True, 'value': value}}
+            for name, value in plugins.items()
+        ]}
+        pin = self.source_root / installer.MACHINE_POLICY
+        with (mock.patch.dict(sys.modules, {'migration_scope': scope}),
+              mock.patch.dict(os.environ, self.fixture.env, clear=True)):
+            with self.assertRaisesRegex(ValueError, 'exact disabled consent marker'):
+                installer.update_desktop_text(canonical, observed)
+            pin.write_text(json.dumps(policy))
+            updated = installer.update_desktop_text(canonical, observed)
+            self.assertEqual(tomllib.loads(updated), tomllib.loads(observed))
+            with self.assertRaisesRegex(ValueError, 'Pinned Desktop plugin registration changed'):
+                installer.update_desktop_text(canonical, observed.replace('confirm = true', 'confirm = 1'))
+            policy['desktop'][0]['after']['value']['enabled'] = 0
+            pin.write_text(json.dumps(policy))
+            with self.assertRaisesRegex(ValueError, 'requires an explicit enabled boolean'):
+                installer.update_desktop_text(canonical, observed)
+            policy['desktop'][0]['after']['value']['enabled'] = False
+            policy['desktop'][0]['path'][1] = 'codex-app-tools@openai-bundled'
+            pin.write_text(json.dumps(policy))
+            with self.assertRaisesRegex(ValueError, 'App tools permits only an explicit enabled boolean'):
+                installer.update_desktop_text(canonical, observed)
+
     def test_standalone_live_usage_swap_refuses_before_any_state_change(self):
         installer = self.import_installer(ROOT)
         args = SimpleNamespace(mode='machine', operation='repair-usage-directory')

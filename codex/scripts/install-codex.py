@@ -842,8 +842,8 @@ def machine_desktop_review():
         compat.validate_desktop_change(key, row['after'])
         if key[0] == 'plugins' and key[1] in LOCAL_DESKTOP_PLUGINS:
             value = row['after']['value']
-            if type(value) is not dict or set(value) != {'enabled'} or type(value['enabled']) is not bool:
-                raise ValueError('Desktop-owned plugin registration must be an exact enabled boolean')
+            if type(value) is not dict or type(value.get('enabled')) is not bool:
+                raise ValueError('Desktop-owned plugin registration requires an explicit enabled boolean')
         rows[key] = dict(row, before=compat.get(canonical, key))
     return {'state_dir': str(ROOT.parent), 'changes': list(rows.values())}
 
@@ -910,10 +910,11 @@ def effective_previous_review():
             if not (tuple(row['path']) in INSTRUCTION_PROMPTS and compat.equal(row['before'], row['after']))])
 
     if local and review:
+        compat = module('merge_desktop_reviews', ROOT / 'codex/scripts/desktop_compatibility.py')
         changes = {tuple(row['path']): row for row in review['changes']}
         for row in local['changes']:
             path = tuple(row['path'])
-            if path in changes and changes[path]['after'] != row['after']:
+            if path in changes and not compat.equal(changes[path]['after'], row['after']):
                 raise ValueError('Desktop review differs from preserved installation-local policy')
             changes[path] = row
         return dict(review, changes=list(changes.values()))
@@ -929,7 +930,7 @@ def reviewed_plugin_validation_text(text, review):
     changes = []
     for row in review['changes']:
         path = tuple(row['path'])
-        if len(path) != 2 or path[0] != 'plugins' or path[1] not in compat.DESKTOP_OWNED_COMPUTER_USE_PLUGIN_IDS:
+        if len(path) != 2 or path[0] != 'plugins' or path[1] not in LOCAL_DESKTOP_PLUGINS:
             continue
         if not compat.equal(compat.get(parsed, path), row['after']):
             raise ValueError('Pinned Desktop plugin registration changed')
@@ -966,7 +967,7 @@ def update_desktop_text(canonical, original):
         parsed = tomllib.loads(canonical)
         for row in review['changes']:
             path = tuple(row['path'])
-            if path[:1] == ('plugins',) and path[1] in repair.DESKTOP_OWNED_PLUGIN_IDS:
+            if len(path) == 2 and path[0] == 'plugins' and path[1] in LOCAL_DESKTOP_PLUGINS:
                 continue
             if path[:2] == ('hooks', 'state') and len(path) >= 3:
                 previous = tomllib.loads(review['canonical'])
