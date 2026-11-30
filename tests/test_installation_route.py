@@ -79,6 +79,68 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b'other reviewed proposal')
         self.assertEqual(list(self.root.iterdir()), [path])
 
+    def test_preparation_syncs_payload_backups_and_state_ancestors(self):
+        home = self.root
+        state = home / 'new' / 'nested' / 'installation'
+        payload = state / 'payload'
+        deep = payload / 'codex' / 'instructions'
+        deep.mkdir(parents=True)
+        for name in ('backups', 'publisher-backups'):
+            (state / name).mkdir()
+        with mock.patch.object(self.installer, 'sync_installation_directory') as sync:
+            self.installer.sync_prepared_state(state, home)
+        self.assertEqual([call.args[0] for call in sync.call_args_list],
+                         [deep, deep.parent, payload, state / 'backups',
+                          state / 'publisher-backups', state, state.parent,
+                          state.parent.parent, home])
+
+    def test_created_hooks_retry_directory_sync(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes())):
+            with (mock.patch.object(hooks, 'sync_directory', side_effect=OSError('failed directory sync')),
+                  self.assertRaisesRegex(OSError, 'failed directory sync')):
+                hooks.publish(source, target)
+            self.assertEqual(target.read_bytes(), source.read_bytes())
+            with mock.patch.object(hooks, 'sync_directory', wraps=hooks.sync_directory) as sync:
+                self.assertEqual(hooks.publish(source, target), 'unchanged')
+            sync.assert_called_once_with(target.parent)
+
+    def test_deployed_created_hooks_retry_both_directory_syncs(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source, target = self.root / 'source.json', self.root / '.codex/hooks.json'
+        source.write_bytes(b'canonical')
+        state = self.root / 'state'
+        backup = state / 'publisher-backups'
+        backup.mkdir(parents=True)
+        context = {'home': str(self.root), 'state_dir': str(state),
+                   'before': {'hooks.json': {'kind': 'absent'}}}
+        repair = SimpleNamespace(_installer=lambda: self.installer)
+        sync = hooks.sync_directory
+
+        def fail_backup(path):
+            if path == backup:
+                raise OSError('synthetic hook backup directory sync failure')
+            sync(path)
+
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=SimpleNamespace(context=lambda: context)),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=repair),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.dict(os.environ, {'DOTS_INSTALLATION_LOCK_FD': '9'})):
+            with (mock.patch.object(hooks, 'sync_directory', side_effect=fail_backup),
+                  self.assertRaisesRegex(OSError, 'synthetic hook backup directory sync failure')):
+                hooks.publish(source, target, backup_dir=backup)
+            self.assertEqual(target.read_bytes(), source.read_bytes())
+            self.assertEqual(target.stat().st_nlink, 1)
+            self.assertEqual(list(backup.iterdir()), [])
+            with mock.patch.object(hooks, 'sync_directory', wraps=sync) as observed:
+                self.assertEqual(hooks.publish(source, target, backup_dir=backup), 'unchanged')
+            self.assertEqual([call.args[0] for call in observed.call_args_list], [target.parent, backup])
+
     def load_disposable_publisher(self, script):
         source = self.root / 'scripts'
         source.mkdir()
@@ -3591,27 +3653,28 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             sync(path)
             if exchanged:
                 synced_after_exchange.add(path)
+                if path == self.runtime:
+                    writer.write(foreign)
+                    writer.truncate()
+                    writer.flush()
+                    os.fsync(writer.fileno())
 
         def load_with_racing_writer(name, path):
             loaded = original_load(name, path)
             if name == 'installation_repair':
                 exchange = loaded._exchange_paths
 
-                def replace_before_exchange(staged, destination):
-                    if destination == target:
-                        replacement = self.home / 'config-copy-race.md'
-                        replacement.write_bytes(foreign)
-                        replacement.chmod(0o600)
-                        replacement.replace(target)
+                def observe_exchange(staged, destination):
                     nonlocal exchanged
                     exchange(staged, destination)
                     if destination == target:
                         exchanged = True
 
-                loaded._exchange_paths = replace_before_exchange
+                loaded._exchange_paths = observe_exchange
             return loaded
 
-        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+        with (target.open('r+b') as writer,
+              mock.patch.dict(os.environ, self.installed_env(), clear=True),
               mock.patch.dict(sys.modules),
               mock.patch.object(installer, 'module', side_effect=load_with_racing_writer),
               mock.patch.object(installer, 'sync_installation_directory', side_effect=track_sync),
@@ -3627,7 +3690,46 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertIn('Managed copy conflict preserved', refused.stdout)
         self.assertTrue(journal.is_file())
         self.assertEqual(parked.read_bytes(), foreign)
+        applied = target.read_bytes()
+        blocked_rollback = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(blocked_rollback.returncode, 0)
+        self.assertIn('Managed copy conflict preserved', blocked_rollback.stdout)
+        self.assertIn(str(parked.parent), blocked_rollback.stdout)
+        self.assertEqual(target.read_bytes(), applied)
+        self.assertEqual(parked.read_bytes(), foreign)
+        self.assertTrue(journal.is_file())
         self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+
+    def test_rollback_recovers_undisputed_copy_exchange(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        original = b'previous managed instructions\n'
+        target.write_bytes(original)
+        target.chmod(0o600)
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        journal = self.state / 'copy-publication.json'
+        sync = installer.sync_installation_directory
+
+        def interrupt_after_exchange(path):
+            if (path.name.startswith('.copy-') and journal.is_file()
+                    and json.loads(journal.read_bytes())['name'] == target.name):
+                self.assertNotEqual(target.read_bytes(), original)
+                raise OSError('synthetic interruption after managed copy exchange')
+            sync(path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=interrupt_after_exchange),
+              self.assertRaisesRegex((OSError, ValueError), 'interruption after managed copy exchange')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        parked = Path(json.loads(journal.read_bytes())['staging']) / target.name
+        self.assertEqual(parked.read_bytes(), original)
+        self.assertEqual(self.success(self.operation('rollback', digest))['status'], 'rolled_back')
+        self.assertFalse(journal.exists())
+        self.assertEqual(target.read_bytes(), original)
+        self.assertEqual(parked.read_bytes(), original)
 
     def test_config_exchange_stops_if_journal_cannot_be_synced(self):
         digest = self.success(self.prepare())['plan_digest']

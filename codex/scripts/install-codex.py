@@ -123,6 +123,19 @@ def sync_installation_directory(path):
         os.close(fd)
 
 
+def sync_prepared_state(state, home):
+    def cannot_walk(error):
+        raise error
+
+    for directory, _, _ in os.walk(state / 'payload', topdown=False, onerror=cannot_walk):
+        sync_installation_directory(Path(directory))
+    # copy_resource already seals nested backup trees and all files are synced on write.
+    for directory in (state / 'backups', state / 'publisher-backups', state):
+        sync_installation_directory(directory)
+    for parent in state.relative_to(home).parents:
+        sync_installation_directory(home / parent)
+
+
 def seal_copy_directory(path, mode):
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -394,14 +407,17 @@ def recover_copied_file(state, runtime, before, expected):
             or staging.parent != state or not re.fullmatch(r'\.copy-[A-Za-z0-9_-]+', staging.name)):
         raise ValueError('Invalid managed copy recovery path')
     SCOPE.physical(staging)
-    current = describe(runtime / name)
-    parked = describe(staging / name)
+    target, displaced = runtime / name, staging / name
+    current, parked = describe(target), describe(displaced)
     awaiting_exchange = current == before[name] and same(parked, expected[name])
     exchanged = same(current, expected[name]) and parked == before[name]
     sync_installation_directory(staging)
     sync_installation_directory(runtime)
     sync_installation_directory(state)
-    if not awaiting_exchange and not exchanged:
+    # A process holding the old descriptor can still write during the syncs.
+    # Keep the private staging directory even after verified journal removal.
+    if (not (awaiting_exchange or exchanged)
+            or describe(target) != current or describe(displaced) != parked):
         raise ValueError(f'Managed copy conflict preserved in {staging}')
     journal.unlink()
     sync_installation_directory(state)
@@ -1876,7 +1892,13 @@ def assemble(args, *, policy_update=False):
     write(payload / 'codex/scripts/.hook-toolchain.json', json.dumps(toolchain, sort_keys=True).encode())
     for path in payload.rglob('*'):
         if path.is_file():
-            path.chmod(0o500 if path.stat().st_mode & 0o111 else 0o400)
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                mode = os.fstat(fd).st_mode
+                os.fchmod(fd, 0o500 if mode & 0o111 else 0o400)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
     frozen = SCOPE.fingerprint(payload)
     marker = {'schema_version': 2, 'mode': args.mode, 'home': str(home), 'state_dir': str(state),
               'files': frozen, 'package_digest': SCOPE.identity(frozen), 'retained': retained,
@@ -1980,7 +2002,9 @@ def finish_prepare(state):
                 'before': context['before'], 'expected': after, 'hook_toolchain': toolchain}
         save(state / 'plan.json', plan)
         digest = hashlib.sha256(SCOPE.read_regular(state / 'plan.json')).hexdigest()
+        sync_prepared_state(state, home)
         save(state / 'result.json', {'status': 'prepared', 'after': {}})
+        sync_installation_directory(state)
     return {'schema_version': 1, 'status': 'prepared', 'plan_digest': digest, 'targets': len(after)}
 
 
@@ -2323,6 +2347,7 @@ def restore_selected(state, digest, review_digest=None):
     runtime = Path(plan['home']) / '.codex'
     with installation_lock(Path(plan['home'])):
         recover_rename_permissions(state, runtime)
+        recover_copied_file(state, runtime, plan['before'], plan['expected'])
         transition = policy_transition()
         usage_repair = transition.get('usage_directory_repair') if transition else None
         prepared_before = plan['before']

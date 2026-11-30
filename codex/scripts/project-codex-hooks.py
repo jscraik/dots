@@ -291,6 +291,10 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             if not os.path.lexists(slot) or not prepared_hook(identity(slot), before):
                 raise ValueError(f'Retained hook generation differs from preparation: {slot}')
             sync_hook_exchange(target, slot)
+        elif not check:
+            sync_directory(target.parent)
+            if backup_dir is not None and backup_dir != target.parent:
+                sync_directory(backup_dir)
         return "unchanged"
     if check:
         raise ValueError("runtime hooks must be a regular file matching canonical bytes")
@@ -326,8 +330,13 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
         if source.read_bytes() != data or (previous is not None and identity(target) != previous):
             raise ValueError("hook files changed during publication")
         if previous is None:
-            os.link(staged, target, follow_symlinks=False)
-            staged.unlink()
+            if backup_dir is None:
+                os.link(staged, target, follow_symlinks=False)
+                staged.unlink()
+                sync_directory(target.parent)
+            else:
+                load_runtime_repair()._installer().rename_absent(staged, target)
+                sync_hook_exchange(target, staged)
             return "created"
         if module is None:
             module = load_runtime_repair()
