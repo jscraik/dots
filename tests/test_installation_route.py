@@ -367,9 +367,9 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             repair._write_repair(target, 'model = "new"\n', expected=target.read_bytes(),
                 expected_identity=(before.st_dev, before.st_ino, before.st_mode & 0o7777, before.st_mtime_ns),
                 before_exchange=replace_before_exchange)
-        displaced = caught.exception.recovery_path
-        self.assertEqual(displaced.lstat().st_ino, foreign.st_ino)
-        self.assertEqual(displaced.read_bytes(), b'model = "old"\n')
+        self.assertEqual(target.lstat().st_ino, foreign.st_ino)
+        self.assertEqual(target.read_bytes(), b'model = "old"\n')
+        self.assertEqual(caught.exception.recovery_path.read_bytes(), b'model = "new"\n')
 
     def test_config_rollback_checks_displaced_generation_before_completion_and_on_retry(self):
         installer = self.installer
@@ -4286,6 +4286,16 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         save_through_open_inode(published)
         self.success(self.operation('rollback', digest))
         self.assertEqual(target.read_text(), 'prior instructions')
+        completed = (self.state / 'result.json').read_bytes()
+        save_through_open_inode(b'edit after completed rollback')
+        refused = self.operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Managed copy conflict preserved', (self.state / 'diagnostic.json').read_text())
+        self.assertEqual((self.state / 'result.json').read_bytes(), completed)
+        self.assertEqual(parked.read_bytes(), b'edit after completed rollback')
+        self.assertEqual(target.read_text(), 'prior instructions')
+        save_through_open_inode(published)
+        self.success(self.operation('rollback', digest))
 
     def test_directory_rollback_preserves_changed_displaced_tree(self):
         target = self.runtime / 'instructions'

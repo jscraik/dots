@@ -438,7 +438,7 @@ def record_copied_publication(state, staging, name, original, replacement, *, ro
 
 
 def recover_copied_publication(state, runtime, before, expected, *, rollback=False, completed_name=None,
-                               parked_only=False, generations=None):
+                               parked_only=False, generations=None, completed_rollback=False):
     journal = (copy_journal(state, rollback) if completed_name is None
                else completed_copy_journal(state, completed_name, rollback=rollback))
     if not os.path.lexists(journal):
@@ -487,7 +487,7 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
     if parked_only:
         if completed_name is None:
             raise ValueError('Displaced copy validation requires a completed journal')
-        if ((rollback and (copy_identity(target) != replacement
+        if ((rollback and not completed_rollback and (copy_identity(target) != replacement
                            or not same(describe(target), expected[name])
                            or copy_identity(target) != replacement))
                 or copy_identity(displaced) != original or not same(describe(displaced), before[name])
@@ -522,12 +522,12 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
     return observed[0], current
 
 
-def verify_parked_copies(state, runtime, plan, names, *, rollback=False):
+def verify_parked_copies(state, runtime, plan, names, *, rollback=False, completed_rollback=False):
     for name in names:
         original = plan['expected'][name] if rollback else plan['before'][name]
         replacement = semantic(plan['before'][name]) if rollback else plan['expected'][name]
         recover_copied_publication(state, runtime, {name: original}, {name: replacement},
-                                   rollback=rollback, completed_name=name, parked_only=True)
+                                   rollback=rollback, completed_name=name, parked_only=True, completed_rollback=completed_rollback)
 
 
 def verify_copy_generation(state, target, before, expected, *, prepared_identity=None, generations=None):
@@ -2713,9 +2713,11 @@ def restore_selected(state, digest, review_digest=None):
         partial_apply = result['status'] in {'applying', 'failed'}
         recovering_partial_copies = partial_apply or result.get('recovering_partial_copies', False)
         verified_copies = {}
+        if result['status'] == 'rolled_back':
+            verify_parked_copies(state, runtime, plan, copy_rows, rollback=True, completed_rollback=True)
         if result['status'] == 'restoring':
             verify_parked_copies(state, runtime, plan, plan['before'], rollback=True)
-        if not recovering_partial_copies and result['status'] in {'applied', 'restoring'}:
+        if result['status'] in {'applied', 'restoring'}:
             verify_parked_copies(state, runtime, plan, copy_rows)
         if partial_apply:
             verified_copies = {name: verify_copy_generation(

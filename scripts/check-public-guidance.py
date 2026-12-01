@@ -225,7 +225,8 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
         if "profiles" in observed:
             errors.append("Installed legacy embedded profiles are outside the managed policy")
         compat = installer.module("guidance_profile_comparison", root / "codex/scripts/desktop_compatibility.py")
-        model_overrides = ("instructions", "model_instructions_file")
+        model_overrides = ("instructions", "model_instructions_file", "include_permissions_instructions",
+                           "include_apps_instructions", "include_collaboration_mode_instructions")
         for key in ("developer_instructions", "project_doc_max_bytes", "project_doc_fallback_filenames",
                     "project_root_markers", *model_overrides):
             if not compat.equal(compat.get(canonical, (key,)), compat.get(observed, (key,))):

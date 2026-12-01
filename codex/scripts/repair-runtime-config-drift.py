@@ -1354,6 +1354,7 @@ def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None,
             record_staged_identity(tmp_path, staged[0][:2])
         if _repair_file_snapshot(tmp_path) != staged:
             raise OSError('staged config changed before exchange')
+        require_expected(repair_path)
         _exchange_paths(tmp_path, repair_path)
         require_expected(tmp_path)
         for guarded_path, guarded_bytes in unchanged:

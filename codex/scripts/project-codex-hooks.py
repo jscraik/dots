@@ -313,6 +313,8 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
                 raise ValueError(f'Live hook inode changed; displaced file preserved at {slot}')
             sync_hook_exchange(target, slot)
         elif not check:
+            if before is not None and not prepared_hook(previous, before):
+                raise ValueError("runtime hooks changed after installation preparation")
             sync_directory(target.parent)
             if backup_dir is not None and backup_dir != target.parent:
                 sync_directory(backup_dir)

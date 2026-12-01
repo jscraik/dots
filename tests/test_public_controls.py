@@ -312,6 +312,11 @@ class PublicGuidanceTests(unittest.TestCase):
                     self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
                         f"Installed instruction setting differs from canonical source: docs.config.toml ({key})",
                     ])
+            for key in ("include_permissions_instructions", "include_apps_instructions", "include_collaboration_mode_instructions"):
+                docs.write_text(f"{key} = false\n")
+                self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
+                    f"Installed instruction setting differs from canonical source: docs.config.toml ({key})",
+                ])
             for selector in ("docs", ""):
                 docs.write_text(f"profile = {json.dumps(selector)}\n")
                 self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
