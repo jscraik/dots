@@ -371,6 +371,54 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.assertEqual(displaced.lstat().st_ino, foreign.st_ino)
         self.assertEqual(displaced.read_bytes(), b'model = "old"\n')
 
+    def test_config_rollback_checks_displaced_generation_before_completion_and_on_retry(self):
+        installer = self.installer
+        runtime, state = self.root / '.codex', self.root / 'state'
+        runtime.mkdir()
+        (state / 'backups').mkdir(parents=True)
+        target = runtime / 'config.toml'
+        target.write_bytes(b'original')
+        before = installer.describe(target)
+        shutil.copy2(target, state / 'backups' / target.name)
+        target.write_bytes(b'installed')
+        applied = installer.describe(target)
+        plan = {'home': str(self.root), 'before': {target.name: before},
+                'expected': {target.name: installer.semantic(applied)}}
+        receipt = state / 'result.json'
+        installer.save(receipt, {'status': 'applied', 'after': {target.name: applied}})
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        journal = installer.completed_copy_journal(state, target.name, rollback=True)
+        read = installer.describe
+        parked = None
+
+        with target.open('r+b', buffering=0) as writer:
+            def edit_at_final_readback(path, **kwargs):
+                nonlocal parked
+                # The active journal has been finalized before the last live readback.
+                if (path == target and parked is None and target.read_bytes() == b'original'
+                        and not installer.copy_journal(state, True).exists()):
+                    parked = Path(json.loads(receipt.read_bytes())['rollback_retained_generation_path'])
+                    writer.write(b'new edit!')
+                return read(path, **kwargs)
+
+            with mock.patch.multiple(installer, load_plan=mock.Mock(return_value=plan),
+                    verify_hook_recovery=mock.Mock(return_value=None),
+                    policy_transition=mock.Mock(return_value=None), managed_copy_rows=mock.Mock(return_value={}),
+                    validate_rollback_predecessor=mock.DEFAULT, reviewed_desktop=mock.Mock(return_value=None),
+                    module=mock.Mock(return_value=repair)):
+                with (mock.patch.object(installer, 'describe', side_effect=edit_at_final_readback),
+                      self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved')):
+                    installer.restore_selected(state, 'digest')
+                self.assertTrue(journal.is_file())
+                self.assertEqual(parked.read_bytes(), b'new edit!')
+                self.assertEqual(json.loads(receipt.read_bytes())['status'], 'restoring')
+                with self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved'):
+                    installer.restore_selected(state, 'digest')
+                writer.seek(0)
+                writer.write(b'installed')
+                self.assertEqual(installer.restore_selected(state, 'digest')['status'], 'rolled_back')
+        self.assertEqual(target.read_bytes(), b'original')
+
     def test_hook_publication_rejects_a_timestamp_change(self):
         hooks = self.load_disposable_publisher('project-codex-hooks.py')
         source, target = self.root / 'source.json', self.root / 'hooks.json'
