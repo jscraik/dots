@@ -190,6 +190,18 @@ def read_runtime_file(path: Path) -> bytes:
             return data
 
 
+def skill_instruction_override(config: dict) -> bool | None:
+    skills = config.get("skills", {})
+    if not isinstance(skills, dict):
+        raise ValueError("Expected a skills table")
+    if "include_instructions" not in skills:
+        return None
+    value = skills["include_instructions"]
+    if type(value) is not bool:
+        raise ValueError("Expected a boolean skills.include_instructions")
+    return value
+
+
 def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
     """Compare managed files and prompt settings without displaying runtime content."""
     spec = importlib.util.spec_from_file_location(
@@ -239,6 +251,8 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
                     "project_root_markers", *model_overrides):
             if not compat.equal(compat.get(canonical, (key,)), compat.get(observed, (key,))):
                 errors.append(f"Installed instruction setting differs from canonical source: {key}")
+        if skill_instruction_override(canonical) != skill_instruction_override(observed):
+            errors.append("Installed instruction setting differs from canonical source: skills.include_instructions")
         reference_bytes = read_runtime_file(runtime / ".dots-package.json")
         reference = json.loads(reference_bytes, object_pairs_hook=scope.unique)
         if (not isinstance(reference, dict) or set(reference) != {"schema_version", "state_dir"}
@@ -280,6 +294,8 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
                 errors.append(f"Installed standalone profile uses a retired selector: {filename}")
             if not isinstance(installed.get("desktop", {}), dict):
                 raise ValueError("Installed profile Desktop instruction configuration is malformed")
+            if skill_instruction_override(profile) != skill_instruction_override(installed):
+                errors.append(f"Installed instruction setting differs from canonical source: {filename} (skills.include_instructions)")
             for path in paths:
                 if not compat.equal(compat.get(profile, path), compat.get(installed, path)):
                     errors.append(f"Installed instruction setting differs from canonical source: {filename} ({'.'.join(path)})")

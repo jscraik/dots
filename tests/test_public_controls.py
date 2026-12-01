@@ -330,6 +330,20 @@ class PublicGuidanceTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0)
             self.assertIn("PASS: managed instruction file contents", result.stdout)
             docs = runtime / "docs.config.toml"
+            setting = "skills.include_instructions"
+            docs.write_text(f"{setting} = false\n")
+            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
+                f"Installed instruction setting differs from canonical source: docs.config.toml ({setting})",
+            ])
+            docs.write_text("")
+            write_config(canonical["desktop"]["git-pr-instructions"], inline=f"{setting} = false\n")
+            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
+                f"Installed instruction setting differs from canonical source: {setting}",
+            ])
+            write_config(canonical["desktop"]["git-pr-instructions"], inline=f"{setting} = 0\n")
+            with self.assertRaisesRegex(ValueError, "Expected a boolean"):
+                GUIDANCE.check_runtime_instructions(ROOT, runtime)
+            write_config(canonical["desktop"]["git-pr-instructions"])
             for key in ("compact_prompt", "model_instructions_file", "instructions"):
                 with self.subTest(profile_override=key):
                     docs.write_text(f'{key} = "stale profile override"\n')
