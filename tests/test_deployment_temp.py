@@ -64,6 +64,19 @@ class DeploymentTempTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SCOPE.native_temp_roots(self.data, self.policy)
 
+    def test_native_only_identity_probes_allow_missing_descendants_but_keep_containment(self):
+        sessions = self.home / 'local/sessions'
+        sessions.parent.write_text('regular file')
+        protected = self.home / 'native-only'
+        protected.mkdir()
+        stale = sessions.parent / 'stale-native-root'
+        self.policy['permissions']['work']['workspace_roots'] = {str(self.home): {}}
+        data = self.data | {'session_evidence_root': str(sessions)}
+        with mock.patch.object(SCOPE, 'native_only_roots', return_value=(stale, protected)):
+            self.assertEqual(SCOPE.require_path(sessions, data=data), sessions)
+            with self.assertRaisesRegex(ValueError, 'native-only project'):
+                SCOPE.require_path(stale / 'child', data=data)
+
     def test_environment_cannot_select_an_arbitrary_temp_root(self):
         outside = self.root / 'caller-selected'
         outside.mkdir()

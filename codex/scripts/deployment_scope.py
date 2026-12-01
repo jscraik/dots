@@ -475,13 +475,13 @@ def native_only_path(path, resolved, data):
     for root in roots:
         try:
             info = root.stat()
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
             continue
         identities.add((info.st_dev, info.st_ino))
     for ancestor in (resolved, *resolved.parents):
         try:
             info = ancestor.stat()
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
             continue
         if (info.st_dev, info.st_ino) in identities:
             return True

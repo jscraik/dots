@@ -30,6 +30,39 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.installer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.installer)
 
+    def test_apply_rejects_replaced_unchanged_hook_before_publication(self):
+        runtime = self.root / '.codex'
+        runtime.mkdir()
+        hook = runtime / 'hooks.json'
+        hook.write_text('{}')
+        before = self.installer.describe(hook)
+        replacement = hook.with_suffix('.replacement')
+        shutil.copy2(hook, replacement)
+        replacement.replace(hook)
+        plan = {'home': str(self.root), 'before': {'hooks.json': before},
+                'expected': {'hooks.json': {'kind': 'file', 'sha256': before['sha256'], 'size': before['size']}}}
+        with (mock.patch.multiple(self.installer, load_plan=mock.Mock(return_value=plan),
+                verify_hook_toolchain=mock.DEFAULT, recover_rename_permissions=mock.DEFAULT,
+                recover_copied_publication=mock.DEFAULT, load_result=mock.Mock(return_value={'status': 'prepared'}),
+                policy_transition=mock.Mock(return_value=None), verify_machine_predecessor=mock.DEFAULT,
+                module=mock.DEFAULT, managed_copy_rows=mock.Mock(return_value={}), save=mock.DEFAULT,
+                verify_managed_backup=mock.DEFAULT) as mocked,
+              mock.patch.object(self.installer.SCOPE, 'context'),
+              self.assertRaisesRegex(ValueError, 'Unchanged runtime hook generation differs from preparation')):
+            self.installer.apply(self.root / 'installation', 'digest')
+        mocked['save'].assert_not_called()
+
+    def test_reviewed_instruction_delta_rejects_missing_fallbacks(self):
+        template = 'codex/templates/policy-bundle.json'
+        key = 'project_doc_fallback_filenames'
+        before = json.dumps({'config': {key: ['AGENT.md', 'CONTRIBUTING.md']}})
+        for remaining in ('AGENT.md', 'CONTRIBUTING.md'):
+            after = json.dumps({'config': {key: [remaining]}})
+            with (self.subTest(remaining=remaining),
+                  mock.patch.object(self.installer, 'git_output', side_effect=[template + '\0', before, after]),
+                  self.assertRaisesRegex(ValueError, key)):
+                self.installer.instruction_delta(ROOT, 'before', 'after')
+
     def test_failed_sync_leaves_final_absent_and_retry_succeeds(self):
         path = self.root / 'desktop-review.json'
         with mock.patch.object(self.installer.os, 'fsync', side_effect=OSError('injected sync failure')):

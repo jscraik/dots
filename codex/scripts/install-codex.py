@@ -2368,8 +2368,11 @@ def apply(state, digest):
                     prepared_identity=plan.get('directory_identities', {}).get(name))
             else:
                 actual = describe(runtime / name)
-                # Config and hooks have dedicated recovery receipts.
-                if actual != before and not same(actual, plan['expected'][name]):
+                expected = plan['expected'][name]
+                if name == 'hooks.json' and same(before, expected) and actual != before:
+                    raise ValueError('Unchanged runtime hook generation differs from preparation')
+                # Config and changed hooks have dedicated recovery receipts.
+                if actual != before and not same(actual, expected):
                     raise ValueError('Target changed after preparation; no repair attempted')
             verify_managed_backup(state, name, before)
         config_recovery = verify_config_recovery(runtime, plan, result)
@@ -3064,6 +3067,9 @@ def instruction_delta(root, old, new):
     if template in changed:
         before, after = (json.loads(git_output(root, 'show', revision + ':' + template),
                                     object_pairs_hook=SCOPE.unique) for revision in (old, new))
+        fallbacks = after['config'].get('project_doc_fallback_filenames')
+        if not isinstance(fallbacks, list) or not all(name in fallbacks for name in ('AGENT.md', 'CONTRIBUTING.md')):
+            raise ValueError('project_doc_fallback_filenames must include AGENT.md and CONTRIBUTING.md')
         compat = module('instruction_prompt_delta', root / 'codex/scripts/desktop_compatibility.py')
         for path in INSTRUCTION_PROMPTS:
             prior = compat.get(before['config'], path)
