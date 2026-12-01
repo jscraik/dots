@@ -601,7 +601,10 @@ def require_event_directory(value, *, data):
         if data['mode'] != 'machine':
             raise
     home = Path(data['home'])
-    path = physical(Path(value).absolute())
+    requested = Path(value).absolute()
+    path = physical(requested)
+    if native_only_path(requested, path, data):
+        raise ValueError('Native-only project is not a helper event directory')
     protected = (home / '.codex', home / '.config', home / '.ssh', home / '.aws',
                  home / 'Library', Path(data['state_dir']), Path(data['session_evidence_root']))
     if any(_within(path, root.resolve()) for root in protected):
@@ -626,8 +629,6 @@ def require_event_directory(value, *, data):
             raise ValueError('Unsafe runtime project directory')
         if read_regular(config_path) != original or any(physical(item).stat() != info for item, info in watched.items()):
             raise ValueError('Runtime project changed during admission')
-        if native_only_path(path, path.resolve(), data):
-            raise ValueError('Resource leaves the deployment policy scope: native-only project')
         return path
     raise ValueError('Event directory is not a trusted project')
 

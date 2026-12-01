@@ -38,6 +38,10 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         child = self.project / 'src'
         child.mkdir()
         self.assertEqual(self.admit(child), child)
+        with mock.patch.object(self.scope, 'native_only_roots', return_value=(child,)):
+            self.assertEqual(self.admit(self.project), self.project)
+            with self.assertRaisesRegex(ValueError, 'Native-only project'):
+                self.admit(child)
 
     def test_untrusted_missing_and_rehearsal_rejected(self):
         self.config.write_text(f'[projects."{self.project}"]\ntrust_level = "untrusted"\n')
@@ -109,7 +113,7 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
             child = native_only / 'src'
             child.mkdir()
             for excluded in (native_only, child):
-                with self.assertRaisesRegex(ValueError, 'native-only project'):
+                with self.assertRaisesRegex(ValueError, 'Native-only project'):
                     self.admit(excluded)
             self.assertEqual(self.scope.require_path(workspace, data=self.data), workspace)
             with self.assertRaisesRegex(ValueError, 'leaves the deployment policy scope'):
