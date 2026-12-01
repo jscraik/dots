@@ -534,6 +534,25 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.assertEqual(parked.read_bytes(), b'previous')
         self.assertEqual(target.read_bytes(), b'canonical')
 
+    def test_hook_exchange_rejects_hard_link_added_before_readback(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        target.write_bytes(b'previous')
+        alias = self.root / 'hard-link'
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=repair),
+              mock.patch.object(hooks, 'sync_hook_exchange', side_effect=lambda live, slot: os.link(live, alias)),
+              self.assertRaisesRegex(ValueError, 'Unsafe staged hook generation') as refused):
+            hooks.publish(source, target)
+        self.assertTrue(target.samefile(alias))
+        parked, = self.root.glob('.hooks-backup-*')
+        self.assertIn(str(parked), str(refused.exception))
+        self.assertEqual(parked.read_bytes(), b'previous')
+
     def test_hook_exchange_sync_error_names_displaced_file(self):
         hooks = self.load_disposable_publisher('project-codex-hooks.py')
         repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
@@ -4833,6 +4852,18 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertEqual(hook.stat().st_ino, first_inode)
         self.assertEqual(config.read_bytes(), first_config)
         self.assertEqual(config.stat().st_ino, first_config_inode)
+        pin = second_slot.with_name('hooks-generation-identity.json')
+        journal = self.state / 'rollback-copy-publication-hooks.json.json'
+        saved = [(path, self.home / path.name) for path in (second_slot, pin, journal)]
+        for path, held in saved:
+            path.rename(held)
+        refused = self.packaged_operation('rollback', second)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Missing displaced hook identity', refused.stdout)
+        self.assertEqual(hook.stat().st_ino, first_inode)
+        for path, held in saved:
+            held.rename(path)
+        self.success(self.operation('rollback', second))
         self.state, self.payload = first_state, first_payload
         self.success(self.operation('check', first))
         self.success(self.operation('rollback', first))

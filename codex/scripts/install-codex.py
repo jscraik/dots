@@ -2673,7 +2673,7 @@ def verify_reviewed_config_slot(result, plan):
         raise ValueError('Retained runtime configuration differs from the prepared generation')
 
 
-def verify_hook_recovery(state, runtime, plan):
+def verify_hook_recovery(state, runtime, plan, *, require_pin=False):
     slot = state / 'publisher-backups/hooks-generation.json'
     pin_path = slot.with_name('hooks-generation-identity.json')
     before = plan['before']['hooks.json']
@@ -2684,6 +2684,8 @@ def verify_hook_recovery(state, runtime, plan):
         pin = read_json(pin_path)
         if type(pin) is not list or len(pin) != 2 or any(type(value) is not int or value < 0 for value in pin):
             raise ValueError(f'Invalid staged hook identity at {pin_path}')
+    if require_pin and pin is None:
+        raise ValueError(f'Missing displaced hook identity at {pin_path}')
     if parked['kind'] == 'absent' and before['kind'] != 'absent':
         required = before['kind'] == 'file' and not same(before, expected) and same(live, expected)
         if pin is not None or required:
@@ -2779,6 +2781,8 @@ def restore_selected(state, digest, review_digest=None):
         if result['status'] == 'rolled_back':
             if inverse_copies is None:
                 raise ValueError('Completed rollback lacks its copy inventory')
+            if 'hooks.json' in inverse_copies:
+                verify_hook_recovery(state, runtime, plan, require_pin=True)
             changed = verify_parked_copies(state, runtime, plan, plan['before'], rollback=True,
                 completed_rollback=True, retained_config=recovery_metadata.get('rollback_retained_generation_path'),
                 inverse_copies=inverse_copies)
@@ -2832,7 +2836,8 @@ def restore_selected(state, digest, review_digest=None):
             return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}
         if inverse_copies is None:
             # Capture only copies this rollback must displace. Keep this intent across interruptions.
-            inverse_copies = sorted(name for name in copy_rows
+            journalled = set(copy_rows) | ({'hooks.json'} & plan['before'].keys())
+            inverse_copies = sorted(name for name in journalled
                 if semantic(current[name]) != semantic(plan['before'][name]))
         observed = current  # Bind exchanges to this verified generation, including prior rollback copies.
 
@@ -2933,8 +2938,8 @@ def restore_selected(state, digest, review_digest=None):
                                       {name: semantic(before)}, rollback=True)
         if config_recovery is not None:
             verify_config_recovery(runtime, plan, recovery_metadata, rollback=True)
-        if hook_recovery is not None:
-            verify_hook_recovery(state, runtime, plan)
+        if hook_recovery is not None or 'hooks.json' in inverse_copies:
+            verify_hook_recovery(state, runtime, plan, require_pin='hooks.json' in inverse_copies)
         restored = {name: describe(runtime / name) for name in plan['before']}
         if any(semantic(restored[name]) != semantic(before) for name, before in plan['before'].items()):
             raise ValueError('Restoration readback failed')

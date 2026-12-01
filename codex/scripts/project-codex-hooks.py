@@ -308,8 +308,7 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             parked = identity(slot) if os.path.lexists(slot) else None
             if not prepared_hook(parked, before):
                 raise ValueError(f'Retained hook generation differs from preparation: {slot}')
-            if (previous[:2] != hook_generation_pin(load_runtime_repair()._installer(), slot)
-                    or stat.S_IMODE(previous[2]) != 0o600):
+            if staged_hook(target, data)[:2] != hook_generation_pin(load_runtime_repair()._installer(), slot):
                 raise ValueError(f'Live hook inode changed; displaced file preserved at {slot}')
             sync_hook_exchange(target, slot)
         elif not check:
@@ -372,8 +371,8 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
                 (installer or load_runtime_repair()._installer()).rename_absent(staged, target)
                 cleanup_staged = False
                 sync_hook_exchange(target, staged)
-            published = identity(target)
-            if published[:3] != prepared_slot[:3] or published[4] != data:
+            published = staged_hook(target, data)
+            if published[:3] != prepared_slot[:3]:
                 raise ValueError(f'Live hook generation changed after creation: {target}')
             return "created"
         # An exception can arrive after the atomic swap but before it returns.
@@ -394,9 +393,12 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
                     raise OSError(f'Hook publication failed; inspect retained file at {staged}: {error}') from error
                 error.add_note(f'Inspect retained hook file at {staged}')
             raise
-        published = identity(target)
-        if (identity(staged) != previous or source.read_bytes() != data
-                or published[:3] != prepared_slot[:3] or published[4] != data):
+        try:
+            published = staged_hook(target, data)
+            stable = identity(staged) == previous and source.read_bytes() == data and published[:3] == prepared_slot[:3]
+        except (OSError, ValueError) as error:
+            raise ValueError(f"{error}; inspect displaced hook at {staged}") from error
+        if not stable:
             raise ValueError(f"concurrent hook change; displaced file preserved at {staged}")
         return f"published; previous file preserved at {staged}"
     finally:
