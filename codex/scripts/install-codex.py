@@ -346,11 +346,12 @@ def renameable_directories(state, *paths):
             raise error
 
 
-def retire_created_target(target, state, expected, *, before_move=None, recovery_slot=None):
+def retire_created_target(target, state, expected, *, identity=None, before_move=None, recovery_slot=None):
     """Retain newly installed resources rather than recursively delete in place."""
     name = target.name
     original = copy_identity(target)
-    if original is None or describe(target) != expected:
+    if (original is None or identity is not None and original != identity
+            or describe(target) != expected or copy_identity(target) != original):
         raise ValueError('Target changed before retirement')
     if recovery_slot is None:
         recovery = Path(tempfile.mkdtemp(prefix='.restore-created-', dir=state))
@@ -398,6 +399,10 @@ def copy_journal(state, rollback):
     return state / ('rollback-copy-publication.json' if rollback else 'copy-publication.json')
 
 
+def completed_copy_journal(state, name):
+    return state / f'copy-publication-{name}.json'
+
+
 def record_copied_publication(state, staging, name, original, replacement, *, rollback=False, config_slot=None):
     journal = copy_journal(state, rollback)
     if os.path.lexists(journal):
@@ -410,8 +415,9 @@ def record_copied_publication(state, staging, name, original, replacement, *, ro
     sync_installation_directory(state)
 
 
-def recover_copied_publication(state, runtime, before, expected, *, rollback=False):
-    journal = copy_journal(state, rollback)
+def recover_copied_publication(state, runtime, before, expected, *, rollback=False, completed_name=None):
+    journal = (copy_journal(state, rollback) if completed_name is None
+               else completed_copy_journal(state, completed_name))
     if not os.path.lexists(journal):
         return
     record = read_json(journal)
@@ -421,7 +427,8 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
         raise ValueError('Invalid managed copy journal')
     name = record['name']
     staging = Path(record['staging'])
-    if Path(name).name != name or name not in before or name not in expected:
+    if (Path(name).name != name or name not in before or name not in expected
+            or completed_name is not None and name != completed_name):
         raise ValueError('Invalid managed copy recovery target')
     has_original = before[name]['kind'] != 'absent'
     has_replacement = expected[name]['kind'] != 'absent'
@@ -468,21 +475,38 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
                  and same(current, expected[name]) and parked == before[name])
     # Open writers can change a parked file or tree during or after verification.
     # Keep private staging even after verified journal removal.
-    if not (awaiting_exchange or exchanged) or snapshot() != (observed, current, parked):
+    if (not (exchanged or awaiting_exchange and completed_name is None)
+            or snapshot() != (observed, current, parked)):
         raise ValueError(f'Managed copy conflict preserved in {staging}')
-    journal.unlink()
-    sync_installation_directory(state)
+    if completed_name is None:
+        if exchanged and not rollback:
+            rename_absent(journal, completed_copy_journal(state, name))
+        else:
+            journal.unlink()
+        sync_installation_directory(state)
+    return observed[0], current
 
 
-def publish_copy(state, row, expected, prepared_before, repair):
+def verify_copy_generation(state, target, before, expected):
+    name = target.name
+    completed = recover_copied_publication(state, target.parent, {name: before}, {name: expected},
+                                          completed_name=name)
+    if completed is not None:
+        return completed
+    identity, observed = copy_identity(target), describe(target)
+    if observed != before or copy_identity(target) != identity:
+        raise ValueError(f'Managed target changed after preparation: {name}')
+    return identity, observed
+
+
+def publish_copy(state, row, expected, prepared_before, repair, *, admitted=None):
     name = row['name']
     target = Path(SCOPE.context()['home']) / '.codex' / name
-    original = copy_identity(target)
-    before = describe(target)
+    original, before = verify_copy_generation(state, target, prepared_before, expected)
+    if admitted is not None and (original, before) != admitted:
+        raise ValueError(f'Managed copy changed after preflight: {name}')
     if same(before, expected):
-        return
-    if before != prepared_before:
-        raise ValueError('Managed target changed after preparation')
+        return original, before
     staging = Path(tempfile.mkdtemp(prefix='.copy-', dir=state))
     staged = staging / name
     copy_resource(ROOT / row['source'], staged)
@@ -496,13 +520,17 @@ def publish_copy(state, row, expected, prepared_before, repair):
             rename_absent(staged, target)
         else:
             repair._exchange_paths(staged, target)
-    recover_copied_publication(state, target.parent, {name: before}, {name: expected})
+    return recover_copied_publication(state, target.parent, {name: before}, {name: expected})
+
+
+def managed_copy_rows(admission):
+    return {row['name']: row for row in admission.expected_map(deployed=True)['codex_projection']
+            if row.get('strategy') == 'copy-managed'}
 
 
 def check_copy(name):
     admission = module('installation_copy_map', ROOT / 'codex/scripts/admit-policy-fixture.py')
-    rows = {row['name']: row for row in admission.expected_map(deployed=True)['codex_projection']
-            if row.get('strategy') == 'copy-managed'}
+    rows = managed_copy_rows(admission)
     if name not in rows:
         raise ValueError('Unknown managed copy')
     target = Path(SCOPE.context()['home']) / '.codex' / name
@@ -2145,12 +2173,16 @@ def load_result(state, plan, *, expected_digest=None):
         raise ValueError('Rollback result digest mismatch')
     result = json.loads(raw, object_pairs_hook=SCOPE.unique)
     fields = {'status', 'after'}
-    optional = {'retained_generation_path', 'rollback_retained_generation_path', 'staged_config_identity'}
+    optional = {'retained_generation_path', 'rollback_retained_generation_path',
+                'staged_config_identity', 'recovering_partial_copies'}
     if (not isinstance(result, dict) or not fields <= set(result) or set(result) - fields - optional
             or not isinstance(result['after'], dict)
             or result['status'] not in {'prepared', 'applying', 'failed', 'applied', 'restoring', 'rolled_back'}):
         raise ValueError('Invalid installation result')
     validate_recovery_metadata(result, state, plan)
+    if 'recovering_partial_copies' in result and (
+            result['status'] != 'restoring' or result['recovering_partial_copies'] is not True):
+        raise ValueError('Invalid partial copy recovery marker')
     complete = result['status'] in {'applied', 'restoring', 'rolled_back'}
     if set(result['after']) != (set(plan['before']) if complete else set()):
         raise ValueError('Incomplete installation result')
@@ -2313,11 +2345,17 @@ def apply(state, digest):
             load_previous_review(descriptor, Path(plan['home']))
             if result['status'] == 'prepared' and not transition:
                 verify_previous(Path(plan['home']), descriptor)
+        admission = module('installation_preflight', ROOT / 'codex/scripts/admit-policy-fixture.py')
+        copy_rows = managed_copy_rows(admission)
+        admitted_copies = {}
         for name, before in plan['before'].items():
-            actual = describe(runtime / name)
-            # Already-correct partial results are no-ops in the existing projector.
-            if actual != before and not same(actual, plan['expected'][name]):
-                raise ValueError('Target changed after preparation; no repair attempted')
+            if name in copy_rows:
+                admitted_copies[name] = verify_copy_generation(state, runtime / name, before, plan['expected'][name])
+            else:
+                actual = describe(runtime / name)
+                # Config and hooks have dedicated recovery receipts.
+                if actual != before and not same(actual, plan['expected'][name]):
+                    raise ValueError('Target changed after preparation; no repair attempted')
             verify_managed_backup(state, name, before)
         config_recovery = verify_config_recovery(runtime, plan, result)
         retained_generation = (Path(result['retained_generation_path'])
@@ -2336,7 +2374,6 @@ def apply(state, digest):
             sync_installation_directory(state)
             # A migration changes canonical resource paths; it is not a
             # selective drift repair. Reuse its validated atomic publisher.
-            admission = module('installation_preflight', ROOT / 'codex/scripts/admit-policy-fixture.py')
             canonical = admission.preflight(ROOT / 'codex/projection-map.json')
             repair = module('installation_repair', ROOT / 'codex/scripts/repair-runtime-config-drift.py')
             target = runtime / 'config.toml'
@@ -2398,20 +2435,20 @@ def apply(state, digest):
             if retained_generation is not None:
                 sync_installation_directory(retained_generation.parent)
                 sync_installation_directory(target.parent)
-            for row in admission.expected_map(deployed=True)['codex_projection']:
-                if row.get('strategy') == 'copy-managed':
-                    publish_copy(state, row, plan['expected'][row['name']], plan['before'][row['name']], repair)
+            copied = {name: publish_copy(state, row, plan['expected'][name], plan['before'][name], repair,
+                                         admitted=admitted_copies[name])
+                      for name, row in copy_rows.items()}
             sync_installation_directory(runtime)
             projector(state, '--repair', lock_fd=fd)
             stable_names = ('config.toml', 'hooks.json')
-            observed = {name: describe(runtime / name) for name in plan['expected'] if name not in stable_names}
             if retained_generation is not None:
                 verify_retained(retained_generation, 'config.toml', 'configuration')
             previous_hooks = plan['before']['hooks.json']
             exchanged_hooks = previous_hooks['kind'] == 'file' and not same(previous_hooks, plan['expected']['hooks.json'])
             if exchanged_hooks:
                 verify_retained(state / 'publisher-backups/hooks-generation.json', 'hooks.json', 'hooks')
-            observed.update({name: stable_file_record(runtime / name) for name in stable_names})
+            observed = {name: stable_file_record(runtime / name) for name in stable_names}
+            observed.update({name: describe(runtime / name) for name in plan['expected'] if name not in stable_names})
             if exchanged_hooks or previous_hooks['kind'] == 'absent':
                 hook_identity = read_json(state / 'publisher-backups/hooks-generation-identity.json')
                 if ([observed['hooks.json'][key] for key in ('device', 'inode')] != hook_identity
@@ -2435,6 +2472,9 @@ def apply(state, digest):
                 if (info.st_dev, info.st_ino, info.st_mode, info.st_size,
                         info.st_mtime_ns, info.st_ctime_ns) != generation:
                     raise ValueError('Runtime file changed after verified readback: ' + path.name)
+            for name, generation in copied.items():
+                if (copy_identity(runtime / name), observed[name]) != generation:
+                    raise ValueError(f'Managed copy changed before readback: {name}')
             applied_result = {'status': 'applied', 'after': observed} | config_recovery_metadata()
             save(state / 'result.json', applied_result)
             sync_installation_directory(state)
@@ -2586,12 +2626,29 @@ def restore_selected(state, digest, review_digest=None):
         if result['status'] not in {'applied', 'restoring', 'rolled_back', 'applying', 'failed'}:
             raise ValueError('Invalid rollback state')
         observed = result['after']
-        if result['status'] in {'applying', 'failed'}:
-            observed = {name: describe(runtime / name) for name in plan['before']}
+        partial_apply = result['status'] in {'applying', 'failed'}
+        recovering_partial_copies = partial_apply or result.get('recovering_partial_copies', False)
+        verified_copies = {}
+        if recovering_partial_copies:
+            admission = module('rollback_copy_map', ROOT / 'codex/scripts/admit-policy-fixture.py')
+            copy_rows = managed_copy_rows(admission)
+        if partial_apply:
+            verified_copies = {name: verify_copy_generation(
+                state, runtime / name, plan['before'][name], plan['expected'][name]) for name in copy_rows}
+            observed = {name: (verified_copies[name][1] if name in verified_copies else describe(runtime / name))
+                        for name in plan['before']}
             if any(semantic(record) != semantic(plan['before'][name]) and
                    not same(record, plan['expected'][name]) for name, record in observed.items()):
                 raise ValueError('Interrupted targets changed; backup retained')
         current = {name: describe(runtime / name) for name in plan['before']}
+        if recovering_partial_copies and not partial_apply:
+            # Only copies that still need restoration must retain their exact forward generation.
+            verified_copies = {name: verify_copy_generation(
+                state, runtime / name, plan['before'][name], plan['expected'][name]) for name in copy_rows
+                if semantic(current[name]) != semantic(plan['before'][name])}
+        for name, generation in verified_copies.items():
+            if (copy_identity(runtime / name), current[name]) != generation:
+                raise ValueError(f'Managed copy changed before restoration: {name}')
         if config_recovery is not None and current['config.toml'] != config_recovery[0]:
             raise ValueError('Staged runtime configuration changed before restoration')
         if hook_recovery is not None and current['hooks.json'] != hook_recovery[0]:
@@ -2612,12 +2669,21 @@ def restore_selected(state, digest, review_digest=None):
         if result['status'] == 'rolled_back' and (ROOT / HELPER_ADOPTION).exists():
             return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}
         observed = current  # Bind exchanges to this verified generation, including prior rollback copies.
-        save(result_path, {'status': 'restoring', 'after': observed, **recovery_metadata})
+
+        def save_restoring():
+            record = {'status': 'restoring', 'after': observed, **recovery_metadata}
+            if recovering_partial_copies:
+                record['recovering_partial_copies'] = True
+            save(result_path, record)
+
+        save_restoring()
         repair = module('restoration_exchange', ROOT / 'codex/scripts/repair-runtime-config-drift.py')
         for name, before in reversed(list(plan['before'].items())):
             target = runtime / name
             original = copy_identity(target)
             actual = describe(target)
+            if name in verified_copies and (original, actual) != verified_copies[name]:
+                raise ValueError(f'Managed copy changed during restoration: {name}')
             if name == 'hooks.json' and hook_recovery is not None and verify_hook_recovery(state, runtime, plan) != hook_recovery:
                 raise ValueError('Hook generation changed during restoration')
             if name == 'config.toml' and config_recovery is not None:
@@ -2634,13 +2700,14 @@ def restore_selected(state, digest, review_digest=None):
                 if name == 'config.toml':
                     def record_retired_config(path):
                         recovery_metadata['rollback_retained_generation_path'] = str(path)
-                        save(result_path, {'status': 'restoring', 'after': observed, **recovery_metadata})
-                    retire_created_target(target, state, observed[name], before_move=record_retired_config)
+                        save_restoring()
+                    retire_created_target(target, state, observed[name], identity=original,
+                                          before_move=record_retired_config)
                 elif name == 'hooks.json' and hook_recovery is not None:
-                    retire_created_target(target, state, observed[name],
+                    retire_created_target(target, state, observed[name], identity=original,
                                           recovery_slot=state / 'publisher-backups/hooks-generation.json')
                 else:
-                    retire_created_target(target, state, observed[name])
+                    retire_created_target(target, state, observed[name], identity=original)
                 continue
             if name == 'usage-data' and usage_repair is not None:
                 if SCOPE.usage_directory_pair(Path(plan['home']), usage_repair) != 'migrated':
@@ -2676,7 +2743,7 @@ def restore_selected(state, digest, review_digest=None):
             retain_config = name == 'config.toml' and actual['kind'] == 'file'
             if retain_config:
                 recovery_metadata['rollback_retained_generation_path'] = str(staged)
-                save(result_path, {'status': 'restoring', 'after': observed, **recovery_metadata})
+                save_restoring()
             if copy_identity(target) != original or describe(target) != actual:
                 raise ValueError('Target changed before restoration exchange')
             replacement = ([before['device'], before['inode']] if reuse_config or reuse_hook

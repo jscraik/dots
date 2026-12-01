@@ -190,6 +190,86 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                                                       {target.name: before}, {target.name: expected})
         self.assertTrue(journal.is_file())
 
+    def test_unchanged_managed_file_requires_prepared_inode(self):
+        home = self.root
+        target, source, state = home / '.codex/AGENTS.md', home / 'source.md', home / 'state'
+        target.parent.mkdir()
+        state.mkdir()
+        source.write_bytes(b'reviewed instructions')
+        shutil.copy2(source, target)
+        before = self.installer.describe(target)
+        expected = self.installer.semantic(before)
+        row = {'name': target.name, 'source': source.name}
+        with mock.patch.object(self.installer.SCOPE, 'context', return_value={'home': str(home)}):
+            self.installer.publish_copy(state, row, expected, before, None)
+            self.assertEqual(self.installer.describe(target), before)
+            replacement = home / 'replacement.md'
+            shutil.copy2(target, replacement)
+            replacement.replace(target)
+            foreign = self.installer.describe(target)
+            self.assertNotEqual(foreign['inode'], before['inode'])
+            with self.assertRaisesRegex(ValueError, 'Managed target changed after preparation'):
+                self.installer.publish_copy(state, row, expected, before, None)
+        self.assertEqual(self.installer.describe(target), foreign)
+        self.assertEqual(list(state.iterdir()), [])
+
+    def test_copy_retry_requires_its_completed_publication_receipt(self):
+        installer = self.installer
+        home = self.root
+        target, source, state = home / '.codex/AGENTS.md', home / 'source.md', home / 'state'
+        target.parent.mkdir()
+        state.mkdir()
+        target.write_bytes(b'previous instructions')
+        source.write_bytes(b'reviewed instructions')
+        before = installer.describe(target)
+        expected = installer.semantic(installer.describe(source))
+        row = {'name': target.name, 'source': source.name}
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        complete = state / 'copy-publication-AGENTS.md.json'
+        rename = installer.rename_absent
+
+        def interrupt_receipt(staged, destination):
+            if destination == complete:
+                raise OSError('interrupted before receipt retention')
+            rename(staged, destination)
+
+        with (mock.patch.object(installer.SCOPE, 'context', return_value={'home': str(home)}),
+              mock.patch.object(installer, 'ROOT', home)):
+            with (mock.patch.object(installer, 'rename_absent', side_effect=interrupt_receipt),
+                  self.assertRaisesRegex(OSError, 'interrupted before receipt retention')):
+                installer.publish_copy(state, row, expected, before, repair)
+            published = installer.describe(target)
+            self.assertEqual(installer.semantic(published), expected)
+            installer.recover_copied_publication(state, target.parent,
+                                                {target.name: before}, {target.name: expected})
+            self.assertTrue(complete.is_file())
+            installer.publish_copy(state, row, expected, before, None)
+            self.assertEqual(installer.describe(target), published)
+            replacement = home / 'replacement.md'
+            shutil.copy2(target, replacement)
+            replacement.replace(target)
+            foreign = installer.describe(target)
+            self.assertNotEqual(foreign['inode'], published['inode'])
+            with self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved'):
+                installer.publish_copy(state, row, expected, before, None)
+        self.assertEqual(installer.describe(target), foreign)
+        self.assertTrue(complete.is_file())
+
+    def test_directory_retirement_requires_the_admitted_root(self):
+        installer = self.installer
+        target, state = self.root / 'instructions', self.root / 'state'
+        target.mkdir()
+        state.mkdir()
+        (target / 'note').write_bytes(b'reviewed instructions')
+        before, identity = installer.describe(target), installer.copy_identity(target)
+        replacement = shutil.copytree(target, self.root / 'replacement')
+        target.rename(self.root / 'parked')
+        replacement.rename(target)
+        with self.assertRaisesRegex(ValueError, 'Target changed before retirement'):
+            installer.retire_created_target(target, state, before, identity=identity)
+        self.assertEqual(installer.describe(target), before)
+        self.assertEqual(list(state.iterdir()), [])
+
     def test_reused_hook_slot_must_sync_before_exchange(self):
         hooks = self.load_disposable_publisher('project-codex-hooks.py')
         source, target = self.root / 'source.json', self.root / '.codex/hooks.json'
@@ -1996,10 +2076,12 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
     def test_copy_publication_rejects_edit_after_apply_preflight(self):
         digest = self.success(self.prepare())['plan_digest']
         self.success(self.operation('apply', digest))
+        self.second_installation()
+        self.success(self.prepare())
         installer = self.import_installer(self.payload)
         target = self.runtime / 'AGENTS.md'
-        before = installer.describe(target)
-        expected = installer.semantic(installer.describe(self.payload / 'codex/AGENTS.md'))
+        plan = json.loads((self.state / 'plan.json').read_text())
+        before, expected = (plan[key]['AGENTS.md'] for key in ('before', 'expected'))
         target.chmod(0o600)
         target.write_text('Concurrent local edit must survive.\n')
         with mock.patch.dict(os.environ, self.installed_env(), clear=True):
@@ -3396,8 +3478,10 @@ with installer.renameable_directories(state, staged, target):
         self.assertTrue((self.runtime / 'usage-data').is_symlink())
         self.assertNotIn(str(self.home / '.local/share/codex-storage/sessions'), roots)
         digest = prepared['plan_digest']
-        original_config = (self.runtime / 'config.toml').read_bytes()
+        config = self.runtime / 'config.toml'
+        original_config, original_inode = config.read_bytes(), config.stat().st_ino
         applied = self.success(self.operation('apply', digest))
+        installed_config, installed_inode = config.read_bytes(), config.stat().st_ino
         retained = Path(applied['retained_generation_path'])
         self.assertEqual(retained.read_bytes(), original_config)
         result_path = self.state / 'result.json'
@@ -3417,7 +3501,8 @@ with installer.renameable_directories(state, staged, target):
         self.assertFalse(session_root.exists(), 'Installation must not create or copy sessions')
         self.success(self.operation('rollback', digest))
         self.assert_restored_snapshot(self.before)
-        self.assertEqual(retained.read_bytes(), original_config)
+        self.assertEqual((config.read_bytes(), config.stat().st_ino), (original_config, original_inode))
+        self.assertEqual((retained.read_bytes(), retained.stat().st_ino), (installed_config, installed_inode))
 
     def test_bound_session_storage_cannot_escape_rehearsal_home(self):
         values = json.loads(self.bindings.read_text())
@@ -3953,6 +4038,30 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             installer.apply(self.state, digest)
         parked = Path(json.loads(journal.read_bytes())['staging']) / target.name
         self.assertEqual(parked.read_bytes(), original)
+        load_module = installer.module
+
+        def interrupt_restoration(name, path):
+            if name == 'restoration_exchange':
+                raise OSError('synthetic interruption after restoring receipt')
+            return load_module(name, path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'module', side_effect=interrupt_restoration),
+              self.assertRaisesRegex(OSError, 'interruption after restoring receipt')):
+            sys.modules.pop('migration_scope', None)
+            installer.restore(self.state, digest)
+        published = self.home / 'published-agents.md'
+        replacement = self.home / 'foreign-agents.md'
+        shutil.copy2(target, replacement)
+        target.rename(published)
+        replacement.rename(target)
+        foreign_inode = target.stat().st_ino
+        blocked = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn('Managed copy conflict preserved', blocked.stdout)
+        self.assertEqual(target.stat().st_ino, foreign_inode)
+        published.replace(target)
         self.assertEqual(self.success(self.operation('rollback', digest))['status'], 'rolled_back')
         self.assertFalse(journal.exists())
         self.assertEqual(target.read_bytes(), original)
@@ -4576,7 +4685,10 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
                 self.assertEqual(profile['default_permissions'], 'readonly-net')
                 if 'model_catalog_json' in profile:
                     self.assertTrue(Path(profile['model_catalog_json']).is_file())
+        # Native Codex may start its OAuth lock store asynchronously. Materialize
+        # that caller-owned path before taking the rollback baseline.
+        (self.runtime / 'mcp-oauth-locks').mkdir(mode=0o700, exist_ok=True)
         local_additions = {name: value for name, value in self.snapshot().items()
-                           if name not in self.before and name != '.dots-package.json'}
+                           if name not in self.before and name != '.dots-package.json' and value[0] != 'retained_generation'}
         self.success(self.operation('rollback', digest))
-        self.assertEqual(self.snapshot(), self.before | local_additions)
+        self.assert_restored_snapshot(self.before | local_additions)
