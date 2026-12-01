@@ -487,22 +487,24 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
     return observed[0], current
 
 
-def verify_copy_generation(state, target, before, expected):
+def verify_copy_generation(state, target, before, expected, *, prepared_identity=None):
     name = target.name
     completed = recover_copied_publication(state, target.parent, {name: before}, {name: expected},
                                           completed_name=name)
     if completed is not None:
         return completed
     identity, observed = copy_identity(target), describe(target)
-    if observed != before or copy_identity(target) != identity:
+    if (observed != before or copy_identity(target) != identity
+            or (before['kind'] == 'directory' and identity != prepared_identity)):
         raise ValueError(f'Managed target changed after preparation: {name}')
     return identity, observed
 
 
-def publish_copy(state, row, expected, prepared_before, repair, *, admitted=None):
+def publish_copy(state, row, expected, prepared_before, repair, *, prepared_identity=None, admitted=None):
     name = row['name']
     target = Path(SCOPE.context()['home']) / '.codex' / name
-    original, before = verify_copy_generation(state, target, prepared_before, expected)
+    original, before = verify_copy_generation(state, target, prepared_before, expected,
+                                              prepared_identity=prepared_identity)
     if admitted is not None and (original, before) != admitted:
         raise ValueError(f'Managed copy changed after preflight: {name}')
     if same(before, expected):
@@ -521,6 +523,17 @@ def publish_copy(state, row, expected, prepared_before, repair, *, admitted=None
         else:
             repair._exchange_paths(staged, target)
     return recover_copied_publication(state, target.parent, {name: before}, {name: expected})
+
+
+def verify_published_copy(state, runtime, plan, name, generation):
+    target = runtime / name
+    current = describe(target)
+    if (copy_identity(target), current) != generation:
+        raise ValueError(f'Managed copy changed before readback: {name}')
+    completed = recover_copied_publication(state, runtime, plan['before'], plan['expected'], completed_name=name)
+    if completed is not None and completed != generation:
+        raise ValueError(f'Managed copy changed before readback: {name}')
+    return current
 
 
 def managed_copy_rows(admission):
@@ -2083,14 +2096,18 @@ def finish_prepare(state):
         if local_review and read_json(ROOT / MACHINE_POLICY).get('instruction_update') is True:
             verify_instruction_prompts(tomllib.loads(canonical), tomllib.loads(merged), desktop)
         after = {}
+        copy_root_identities = {}
         backup = state / 'backups'
         backup.mkdir(mode=0o700)
         for row in admission.expected_map(deployed=True)['codex_projection']:
             name = row['name']
             before = context['before'][name]
+            strategy = row.get('strategy', 'symlink')
+            pin_root = strategy == 'copy-managed' and before['kind'] == 'directory'
+            if pin_root:
+                copy_root_identities[name] = copy_identity(runtime / name)
             if describe(runtime / name) != before:
                 raise ValueError('Target changed while preparing')
-            strategy = row.get('strategy', 'symlink')
             if strategy == 'preserve':
                 after[name] = before
             elif strategy == 'copy-managed':
@@ -2109,9 +2126,13 @@ def finish_prepare(state):
                 copy_resource(runtime / name, backup / name)
                 if describe(backup / name) != before:
                     raise ValueError('Managed directory changed during backup')
+            if pin_root and (copy_root_identities[name] is None
+                             or copy_identity(runtime / name) != copy_root_identities[name]):
+                raise ValueError('Managed directory changed during backup: ' + name)
         (state / 'publisher-backups').mkdir(mode=0o700)
         plan = {'schema_version': 1, 'home': str(home), 'package_digest': context['package_digest'],
-                'before': context['before'], 'expected': after, 'hook_toolchain': toolchain}
+                'before': context['before'], 'expected': after, 'hook_toolchain': toolchain,
+                'copy_root_identities': copy_root_identities}
         save(state / 'plan.json', plan)
         digest = hashlib.sha256(SCOPE.read_regular(state / 'plan.json')).hexdigest()
         sync_prepared_state(state, home)
@@ -2129,11 +2150,18 @@ def load_plan(state, digest, *, verified_context=None, package_root=None):
         raise ValueError('Plan digest mismatch')
     plan = json.loads(raw, object_pairs_hook=SCOPE.unique)
     fields = {'schema_version', 'home', 'package_digest', 'before', 'expected'}
-    if (not isinstance(plan, dict) or set(plan) not in (fields, fields | {'hook_toolchain'})
+    if (not isinstance(plan, dict) or not fields <= set(plan) <= fields | {'hook_toolchain', 'copy_root_identities'}
             or type(plan['schema_version']) is not int or plan['schema_version'] != 1
             or plan['package_digest'] != context['package_digest'] or plan['home'] != context['home']
             or plan['before'] != context['before'] or set(plan['expected']) != set(plan['before'])):
         raise ValueError('Plan and package disagree')
+    identities = plan.get('copy_root_identities', {})
+    if not isinstance(identities, dict) or any(
+            name not in COPY_DIRECTORIES or plan['before'].get(name, {}).get('kind') != 'directory'
+            or not isinstance(identity, list) or len(identity) != 2
+            or any(type(number) is not int or number < 0 for number in identity)
+            for name, identity in identities.items()):
+        raise ValueError('Invalid prepared copy root identities')
     package_root = ROOT if package_root is None else package_root
     if 'hook_toolchain' in plan and plan['hook_toolchain'] != read_json(package_root / 'codex/scripts/.hook-toolchain.json'):
         raise ValueError('Plan and packaged hook toolchain identity disagree')
@@ -2347,10 +2375,12 @@ def apply(state, digest):
                 verify_previous(Path(plan['home']), descriptor)
         admission = module('installation_preflight', ROOT / 'codex/scripts/admit-policy-fixture.py')
         copy_rows = managed_copy_rows(admission)
+        copy_root_identities = plan.get('copy_root_identities', {})
         admitted_copies = {}
         for name, before in plan['before'].items():
             if name in copy_rows:
-                admitted_copies[name] = verify_copy_generation(state, runtime / name, before, plan['expected'][name])
+                admitted_copies[name] = verify_copy_generation(state, runtime / name, before, plan['expected'][name],
+                                                               prepared_identity=copy_root_identities.get(name))
             else:
                 actual = describe(runtime / name)
                 # Config and hooks have dedicated recovery receipts.
@@ -2436,6 +2466,7 @@ def apply(state, digest):
                 sync_installation_directory(retained_generation.parent)
                 sync_installation_directory(target.parent)
             copied = {name: publish_copy(state, row, plan['expected'][name], plan['before'][name], repair,
+                                         prepared_identity=copy_root_identities.get(name),
                                          admitted=admitted_copies[name])
                       for name, row in copy_rows.items()}
             sync_installation_directory(runtime)
@@ -2467,14 +2498,13 @@ def apply(state, digest):
                 raise ValueError('Published runtime configuration mode differs from the prepared mode')
             if any(not same(observed[name], expected) for name, expected in plan['expected'].items()):
                 raise ValueError('Managed readback failed')
+            for name, generation in copied.items():
+                observed[name] = verify_published_copy(state, runtime, plan, name, generation)
             for path, generation in verified_generations.items():
                 info = path.lstat()
                 if (info.st_dev, info.st_ino, info.st_mode, info.st_size,
                         info.st_mtime_ns, info.st_ctime_ns) != generation:
                     raise ValueError('Runtime file changed after verified readback: ' + path.name)
-            for name, generation in copied.items():
-                if (copy_identity(runtime / name), observed[name]) != generation:
-                    raise ValueError(f'Managed copy changed before readback: {name}')
             applied_result = {'status': 'applied', 'after': observed} | config_recovery_metadata()
             save(state / 'result.json', applied_result)
             sync_installation_directory(state)
@@ -2632,9 +2662,11 @@ def restore_selected(state, digest, review_digest=None):
         if recovering_partial_copies:
             admission = module('rollback_copy_map', ROOT / 'codex/scripts/admit-policy-fixture.py')
             copy_rows = managed_copy_rows(admission)
+        copy_root_identities = plan.get('copy_root_identities', {})
         if partial_apply:
             verified_copies = {name: verify_copy_generation(
-                state, runtime / name, plan['before'][name], plan['expected'][name]) for name in copy_rows}
+                state, runtime / name, plan['before'][name], plan['expected'][name],
+                prepared_identity=copy_root_identities.get(name)) for name in copy_rows}
             observed = {name: (verified_copies[name][1] if name in verified_copies else describe(runtime / name))
                         for name in plan['before']}
             if any(semantic(record) != semantic(plan['before'][name]) and
@@ -2644,7 +2676,8 @@ def restore_selected(state, digest, review_digest=None):
         if recovering_partial_copies and not partial_apply:
             # Only copies that still need restoration must retain their exact forward generation.
             verified_copies = {name: verify_copy_generation(
-                state, runtime / name, plan['before'][name], plan['expected'][name]) for name in copy_rows
+                state, runtime / name, plan['before'][name], plan['expected'][name],
+                prepared_identity=copy_root_identities.get(name)) for name in copy_rows
                 if semantic(current[name]) != semantic(plan['before'][name])}
         for name, generation in verified_copies.items():
             if (copy_identity(runtime / name), current[name]) != generation:

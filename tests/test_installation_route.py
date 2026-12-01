@@ -162,6 +162,7 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         (source / 'note').write_bytes(b'reviewed')
         foreign = shutil.copytree(target, home / 'foreign')
         old_inode, foreign_inode = target.stat().st_ino, foreign.stat().st_ino
+        prepared_identity = self.installer.copy_identity(target)
         before = self.installer.describe(target)
         expected = self.installer.semantic(self.installer.describe(source))
         exchange = repair._exchange_paths
@@ -173,11 +174,22 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             exchange(staged, live)
 
         row = {'name': target.name, 'source': 'instructions'}
+        original = home / 'original'
+        target.rename(original)
+        foreign.rename(target)
+        self.assertEqual(self.installer.describe(target), before)
+        with (mock.patch.object(self.installer.SCOPE, 'context', return_value={'home': str(home)}),
+              self.assertRaisesRegex(ValueError, 'Managed target changed after preparation')):
+            self.installer.publish_copy(state, row, expected, before, repair, prepared_identity=prepared_identity)
+        self.assertEqual(target.stat().st_ino, foreign_inode)
+        self.assertEqual(list(state.iterdir()), [])
+        target.rename(foreign)
+        original.rename(target)
         with (mock.patch.object(self.installer.SCOPE, 'context', return_value={'home': str(home)}),
               mock.patch.object(self.installer, 'ROOT', source.parent),
               mock.patch.object(repair, '_exchange_paths', side_effect=exchange_after_replacement),
               self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved')):
-            self.installer.publish_copy(state, row, expected, before, repair)
+            self.installer.publish_copy(state, row, expected, before, repair, prepared_identity=prepared_identity)
         journal = state / 'copy-publication.json'
         parked = Path(json.loads(journal.read_bytes())['staging']) / target.name
         self.assertFalse((state / 'rename-modes.json').exists())
@@ -254,6 +266,65 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                 installer.publish_copy(state, row, expected, before, None)
         self.assertEqual(installer.describe(target), foreign)
         self.assertTrue(complete.is_file())
+
+    def test_final_copy_readback_revalidates_displaced_file(self):
+        installer = self.installer
+        home = self.root
+        target, source, state = home / '.codex/AGENTS.md', home / 'source.md', home / 'state'
+        target.parent.mkdir()
+        state.mkdir()
+        target.write_bytes(b'previous instructions')
+        source.write_bytes(b'reviewed instructions')
+        name = target.name
+        before = installer.describe(target)
+        expected = installer.semantic(installer.describe(source))
+        plan = {'before': {name: before}, 'expected': {name: expected}}
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        with (mock.patch.object(installer.SCOPE, 'context', return_value={'home': str(home)}),
+              mock.patch.object(installer, 'ROOT', home),
+              target.open('r+b') as writer):
+            generation = installer.publish_copy(state, {'name': name, 'source': source.name},
+                                                expected, before, repair)
+            self.assertEqual(installer.verify_published_copy(state, target.parent, plan, name, generation),
+                             generation[1])
+            original = target.stat()
+            sync = installer.sync_installation_directory
+
+            def edit_during_readback(path):
+                sync(path)
+                os.utime(target, ns=(original.st_atime_ns, original.st_mtime_ns + 1_000_000_000))
+
+            with (mock.patch.object(installer, 'sync_installation_directory', side_effect=edit_during_readback),
+                  self.assertRaisesRegex(ValueError, 'Managed copy changed before readback: AGENTS.md')):
+                installer.verify_published_copy(state, target.parent, plan, name, generation)
+            os.utime(target, ns=(original.st_atime_ns, original.st_mtime_ns))
+
+            journal = installer.completed_copy_journal(state, name)
+            writer.write(b'concurrent changes to the displaced file')
+            writer.flush()
+            with self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved'):
+                installer.verify_published_copy(state, target.parent, plan, name, generation)
+            parked = Path(json.loads(journal.read_bytes())['staging']) / name
+            self.assertEqual(parked.read_bytes(), b'concurrent changes to the displaced file')
+            self.assertEqual(installer.describe(target), generation[1])
+
+    def test_final_copy_readback_rejects_in_place_edit_without_journal(self):
+        installer = self.installer
+        home = self.root
+        target, state = home / '.codex/AGENTS.md', home / 'state'
+        target.parent.mkdir()
+        state.mkdir()
+        target.write_bytes(b'unchanged instructions')
+        name = target.name
+        before = installer.describe(target)
+        expected = installer.semantic(before)
+        plan = {'before': {name: before}, 'expected': {name: expected}}
+        with mock.patch.object(installer.SCOPE, 'context', return_value={'home': str(home)}):
+            generation = installer.publish_copy(state, {'name': name}, expected, before, None)
+        target.write_bytes(b'edited instructions')
+        self.assertEqual(installer.copy_identity(target), generation[0])
+        with self.assertRaisesRegex(ValueError, 'Managed copy changed before readback: AGENTS.md'):
+            installer.verify_published_copy(state, target.parent, plan, name, generation)
 
     def test_directory_retirement_requires_the_admitted_root(self):
         installer = self.installer

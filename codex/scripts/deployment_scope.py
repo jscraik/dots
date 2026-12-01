@@ -626,6 +626,8 @@ def require_event_directory(value, *, data):
             raise ValueError('Unsafe runtime project directory')
         if read_regular(config_path) != original or any(physical(item).stat() != info for item, info in watched.items()):
             raise ValueError('Runtime project changed during admission')
+        if native_only_path(path, path.resolve(), data):
+            raise ValueError('Resource leaves the deployment policy scope: native-only project')
         return path
     raise ValueError('Event directory is not a trusted project')
 

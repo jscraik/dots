@@ -216,6 +216,8 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
                 errors.append(f"Installed instruction differs from canonical source: {name}")
 
         observed = tomllib.loads(read_runtime_file(runtime / "config.toml").decode("utf-8"))
+        if "profile" in observed:
+            errors.append("Installed root configuration uses a retired profile selector")
         if "profiles" in observed:
             errors.append("Installed legacy embedded profiles are outside the managed policy")
         compat = installer.module("guidance_profile_comparison", root / "codex/scripts/desktop_compatibility.py")
