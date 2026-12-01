@@ -74,6 +74,14 @@ def unique(pairs):
     return result
 
 
+def validate_marker_shape(data):
+    if (not isinstance(data, dict) or set(data) != {'schema_version', 'mode', 'home',
+            'state_dir', 'files', 'package_digest', 'retained', 'before', 'session_evidence_root'}
+            or type(data['schema_version']) is not int
+            or data['schema_version'] != 2 or not isinstance(data['files'], list)):
+        raise ValueError('Invalid deployment context')
+
+
 def physical(path):
     path = Path(path)
     if not path.is_absolute() or '..' in path.parts:
@@ -306,11 +314,7 @@ def context(*, retained_usage_repair=None):
             raise ValueError('Runtime reference differs from its package')
     marker_bytes = read_regular(MARKER, 2 * 1024 * 1024)
     data = json.loads(marker_bytes, object_pairs_hook=unique)
-    if (not isinstance(data, dict) or set(data) != {'schema_version', 'mode', 'home',
-            'state_dir', 'files', 'package_digest', 'retained', 'before', 'session_evidence_root'}
-            or type(data['schema_version']) is not int
-            or data['schema_version'] != 2 or not isinstance(data['files'], list)):
-        raise ValueError('Invalid deployment context')
+    validate_marker_shape(data)
     if any(os.environ.get(name) for name in ('DOTS_TEST_HOME', 'DOTS_FIXTURE_ROOT', 'DOTS_PROJECTION_FIXTURE')):
         raise ValueError('Deployment context cannot reuse fixture admission flags')
     home = target_home(data['home'], data['mode'])
@@ -450,6 +454,10 @@ def _native_only_projects(digest):
     if hashlib.sha256(raw).hexdigest() != digest:
         raise ValueError('Deployment machine policy changed')
     projects = json.loads(raw, object_pairs_hook=unique).get('native_only_projects', [])
+    return validate_native_only_projects(projects)
+
+
+def validate_native_only_projects(projects):
     if (type(projects) is not list or any(type(name) is not str or not Path(name).is_absolute()
             or Path(name).parent == Path(name) or '..' in Path(name).parts for name in projects)):
         raise ValueError('Invalid native project boundary')
@@ -475,13 +483,13 @@ def native_only_path(path, resolved, data):
     for root in roots:
         try:
             info = root.stat()
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
             continue
         identities.add((info.st_dev, info.st_ino))
     for ancestor in (resolved, *resolved.parents):
         try:
             info = ancestor.stat()
-        except FileNotFoundError:
+        except (FileNotFoundError, NotADirectoryError):
             continue
         if (info.st_dev, info.st_ino) in identities:
             return True
@@ -541,6 +549,8 @@ def _require_managed_event_directory(value, *, data):
         return require_path(path, data=data)
     if not path.is_absolute() or '..' in path.parts or not _within(path, base):
         raise ValueError('Event directory leaves deployment scope')
+    if native_only_path(path, path.resolve(), data):
+        raise ValueError('Native-only project is not a helper event directory')
     relative = path.relative_to(base)
     if len(relative.parts) < 2:
         raise ValueError('Managed worktree directory is incomplete')
@@ -670,6 +680,8 @@ def require_repository_path(repository, value, *, output=False, data=None):
         if path.exists() and path.is_file() and path.stat().st_nlink != 1:
             raise ValueError('Readiness resource shares an inode')
         require_event_directory(root, data=data)
+        if native_only_path(path, path.resolve(), data):
+            raise ValueError('Readiness resource leaves the deployment policy scope: native-only project')
         return path
     return require_path(path, output=output, data=data)
 

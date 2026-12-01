@@ -173,6 +173,10 @@ def read_runtime_file(path: Path) -> bytes:
                     (before.st_size, before.st_mtime_ns, before.st_ctime_ns) !=
                     (after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
                 raise ValueError("Installed input changed while reading")
+            named = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+            if ((named.st_dev, named.st_ino, named.st_ctime_ns) !=
+                    (after.st_dev, after.st_ino, after.st_ctime_ns)):
+                raise ValueError("Installed input changed while reading")
             return data
     finally:
         os.close(directory)
@@ -226,7 +230,8 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
                     "project_root_markers", *model_overrides):
             if not compat.equal(compat.get(canonical, (key,)), compat.get(observed, (key,))):
                 errors.append(f"Installed instruction setting differs from canonical source: {key}")
-        reference = json.loads(read_runtime_file(runtime / ".dots-package.json"))
+        reference_bytes = read_runtime_file(runtime / ".dots-package.json")
+        reference = json.loads(reference_bytes, object_pairs_hook=scope.unique)
         if (not isinstance(reference, dict) or set(reference) != {"schema_version", "state_dir"}
                 or type(reference["schema_version"]) is not int or reference["schema_version"] != 1
                 or not isinstance(reference["state_dir"], str)):
@@ -235,6 +240,9 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
         if (state == runtime.parent or not state.is_relative_to(runtime.parent) or state.is_relative_to(runtime)):
             raise ValueError("Installed package reference leaves its private boundary")
         package = state / "payload/codex"
+        installer.sealed_state(state, runtime.parent)
+        if read_runtime_file(package / ".runtime-source.json") != reference_bytes:
+            raise ValueError("Installed package reference differs from its sealed copy")
         selected = installer.selected_compact_prompt(observed.get("experimental_compact_prompt_file"), package)
         if "compact_prompt" in observed:
             errors.append("Installed inline compact prompt shadows the active package")

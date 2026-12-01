@@ -1593,6 +1593,11 @@ raise SystemExit(module.main())
             (other_scripts / '.hook-toolchain.json').write_text(json.dumps(moved_toolchain))
             observation['mcp_servers']['aikido']['command'] = str(other_scripts / 'aikido-mcp.sh')
             config.write_text(GEN.toml_document(observation))
+            with self.assertRaisesRegex(ValueError, 'launcher must be executable'):
+                installer.checked_helper_overlay(self.home, 'rehearsal', proof | {'config_sha256': sha(config)})
+            launcher = other_scripts / 'aikido-mcp.sh'
+            launcher.write_text('#!/bin/sh\nexit 0\n')
+            launcher.chmod(0o700)
             with self.assertRaisesRegex(ValueError, 'Preserved helper Aikido launcher requires'):
                 installer.checked_helper_overlay(self.home, 'rehearsal', proof | {'config_sha256': sha(config)})
         finally:
@@ -1937,7 +1942,7 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         repeat_args = (*args[:4], self.state, *args[5:])
         repeated = self.success(self.run_cli(*repeat_args))['plan_digest']
         repeat_policy = json.loads((self.payload / 'codex/.machine-policy.json').read_text())
-        self.assertEqual(repeat_policy['native_only_projects'], [str(added_project)])
+        self.assertEqual(set(repeat_policy['native_only_projects']), {str(added_project), str(self.home / 'dev/example')})
         self.success(self.operation('apply', repeated))
         self.success(self.operation('rollback', repeated))
         self.assert_restored_snapshot(retry_baseline)
@@ -3325,8 +3330,19 @@ with installer.renameable_directories(state, staged, target):
             text=True, capture_output=True, timeout=30, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout), {})
+        scope = self.import_installer(self.payload).SCOPE
+        context = json.loads((self.payload / 'codex/.deployment.json').read_bytes())
+        with (mock.patch.object(scope, 'ROOT', self.payload),
+              mock.patch.object(scope, 'native_only_roots', return_value=(worktree,)),
+              self.assertRaisesRegex(ValueError, 'Native-only')):
+            scope.require_event_directory(worktree, data=context)
         nested = worktree / 'nested'
         nested.mkdir()
+        with (mock.patch.object(scope, 'ROOT', self.payload),
+              mock.patch.object(scope, 'native_only_roots', return_value=(nested,))):
+            self.assertEqual(scope.require_event_directory(worktree, data=context), worktree)
+            with self.assertRaisesRegex(ValueError, 'native-only project'):
+                scope.require_repository_path(worktree, nested, data=context)
         result = subprocess.run(['bash', str(self.runtime / 'hooks/pre-tool-use-dispatch.sh')],
             input=json.dumps(self.fixture.payload | {'cwd': str(nested)}),
             env=self.installed_env(), cwd=self.payload,
@@ -4453,6 +4469,19 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
         refused = self.packaged_operation('apply', digest)
         self.assertNotEqual(refused.returncode, 0)
+
+    def test_unchanged_hook_replacement_blocks_before_any_publication(self):
+        hook = self.runtime / 'hooks.json'
+        digest = self.success(self.prepare())['plan_digest']
+        replacement = self.home / 'identical-hooks.json'
+        shutil.copy2(hook, replacement)
+        replacement.replace(hook)
+        before = self.snapshot()
+        refused = self.operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Target changed after preparation', (self.state / 'diagnostic.json').read_text())
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'prepared')
 
     def test_hook_retry_rejects_byte_identical_live_replacement(self):
         hook = self.runtime / 'hooks.json'

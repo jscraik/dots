@@ -651,6 +651,7 @@ def sealed_state(state, home, *, package_digest=None, marker_digest=None):
     payload = state / 'payload'
     raw = SCOPE.read_regular(payload / 'codex/.deployment.json')
     marker = json.loads(raw, object_pairs_hook=SCOPE.unique)
+    SCOPE.validate_marker_shape(marker)
     files = SCOPE.fingerprint(payload)
     if (marker_digest is not None and hashlib.sha256(raw).hexdigest() != marker_digest
             or package_digest is not None and marker['package_digest'] != package_digest
@@ -756,6 +757,8 @@ def verify_preserved_aikido(config, home, toolchain):
     path = Path(command).resolve()
     if not path.is_relative_to(home) or path.parts[-4:] != ('payload', 'codex', 'scripts', 'aikido-mcp.sh'):
         return
+    if not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError('Preserved helper Aikido launcher must be executable')
     if read_json(path.with_name('.hook-toolchain.json')) != toolchain:
         raise ValueError('Preserved helper Aikido launcher requires its selected hook toolchain')
 
@@ -848,6 +851,16 @@ def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
     if os.path.lexists(runtime / 'AGENTS.override.md'):
         raise ValueError('Global instruction override needs review before adoption')
     observed = tomllib.loads(raw.decode())
+    if 'rollback' not in pins:
+        baseline = tomllib.loads(SCOPE.read_regular(state / 'payload/codex/config.toml').decode())
+        old_projects = baseline.get('projects', {})
+        projects = observed.get('projects', {})
+        if any(not isinstance(table, dict) or any(not isinstance(row, dict) for row in table.values())
+               for table in (projects, old_projects)):
+            raise ValueError('Invalid helper project trust table')
+        native_only = [name for name, record in projects.items()
+                       if record.get('trust_level') == 'trusted'
+                       and old_projects.get(name, {}).get('trust_level') != 'trusted']
     verify_preserved_aikido(observed, home, hook_toolchain_snapshot())
     notifier = observed.get('notify')
     retired = (type(notifier) is list and len(notifier) == 2
@@ -1895,7 +1908,7 @@ def assemble(args, *, policy_update=False):
     if not session_path.is_absolute() or '..' in session_path.parts or session_path.name != 'sessions':
         raise ValueError('Invalid bound session-evidence root')
     session_paths = {session_path, session_path.resolve()}
-    for name in excluded:
+    for name in SCOPE.validate_native_only_projects(list(excluded)):
         configured_root = Path(name)
         project_paths = {configured_root, configured_root.resolve()}
         if any(native_project_overlap(state, root) for root in project_paths):
@@ -2369,7 +2382,9 @@ def apply(state, digest):
             else:
                 actual = describe(runtime / name)
                 # Config and hooks have dedicated recovery receipts.
-                if actual != before and not same(actual, plan['expected'][name]):
+                expected = plan['expected'][name]
+                unchanged_hook = name == 'hooks.json' and same(before, expected)
+                if actual != before and (unchanged_hook or not same(actual, expected)):
                     raise ValueError('Target changed after preparation; no repair attempted')
             verify_managed_backup(state, name, before)
         config_recovery = verify_config_recovery(runtime, plan, result)
@@ -3071,6 +3086,8 @@ def instruction_delta(root, old, new):
             if not compat.equal(prior, current):
                 if not prior['present'] or not current['present'] or type(prior['value']) is not type(current['value']):
                     raise ValueError('Reviewed instruction prompt changed its type or shape')
+                if path == ('project_doc_fallback_filenames',) and current['value'] != ['AGENT.md', 'CONTRIBUTING.md']:
+                    raise ValueError('Reviewed instruction fallback names must preserve canonical order and membership')
                 prompts_changed = True
                 compat.put(after['config'], path, prior)
         if not compat.equal(before, after):
