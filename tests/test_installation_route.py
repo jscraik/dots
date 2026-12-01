@@ -1627,6 +1627,11 @@ raise SystemExit(module.main())
         shutil.copy2(original, slot)
         self.assertNotEqual(self.run_cli(*check).returncode, 0)
         self.assertIn('Retained runtime configuration differs', (self.state / 'diagnostic.json').read_text())
+        before_refusal = self.snapshot()
+        rollback = ('rollback', '--state-dir', self.state, '--plan-digest', digest, '--desktop-review-sha256', pin)
+        self.assertNotEqual(self.run_cli(*rollback).returncode, 0)
+        self.assertIn('Retained runtime configuration differs', (self.state / 'diagnostic.json').read_text())
+        self.assertEqual(self.snapshot(), before_refusal)
         original.replace(slot)
         self.success(self.run_cli(*check))
         env = self.installed_env() | {'DOTS_DESKTOP_REVIEW_STATE': str(self.state),
@@ -4503,6 +4508,13 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         parked = Path(json.loads(journal.read_bytes())['staging']) / target.name
         self.assertEqual(parked.stat().st_ino, inode)
         self.assertEqual(target.read_bytes(), b'prior instructions')
+        held = journal.rename(self.state / 'held-inverse-journal')
+        refused = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Missing managed copy journal', refused.stdout)
+        self.assertEqual(parked.stat().st_ino, inode)
+        held.rename(journal)
+        self.success(self.operation('rollback', digest))
 
     def test_applied_rollback_preserves_an_edited_displaced_copy(self):
         target = self.runtime / 'AGENTS.md'

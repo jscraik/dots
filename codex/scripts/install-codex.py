@@ -542,7 +542,7 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
 
 
 def verify_parked_copies(state, runtime, plan, names, *, rollback=False, completed_rollback=False,
-                         retained_config=None, require_forward_journals=False):
+                         retained_config=None, require_forward_journals=False, inverse_copies=()):
     changed_config = None
     for name in names:
         original = plan['expected'][name] if rollback else plan['before'][name]
@@ -552,7 +552,7 @@ def verify_parked_copies(state, runtime, plan, names, *, rollback=False, complet
         changed = recover_copied_publication(state, runtime, {name: original}, {name: replacement},
             rollback=rollback, completed_name=name, parked_only=True, completed_rollback=completed_rollback,
             retained_path=retained_config if name == 'config.toml' else None,
-            require_journal=require_forward_journals and not rollback and not same(original, replacement))
+            require_journal=(name in inverse_copies if rollback else require_forward_journals and not same(original, replacement)))
         if changed is not None:
             changed_config = changed
     return changed_config
@@ -2240,6 +2240,12 @@ def load_plan(state, digest, *, verified_context=None, package_root=None):
 
 def validate_recovery_metadata(result, state, plan):
     """Validate output-only recovery locations; never select an action from them."""
+    if 'inverse_copies' in result:
+        names = result['inverse_copies']
+        if (result['status'] not in {'restoring', 'rolled_back'} or not isinstance(names, list)
+                or any(type(name) is not str or name not in plan['before'] for name in names)
+                or names != sorted(set(names))):
+            raise ValueError('Invalid rollback copy inventory')
     for field, parent, directory_pattern, file_pattern in (
         ('retained_generation_path', Path(plan['home']) / '.codex',
          r'\.config\.toml\.recovery-[A-Za-z0-9_-]+', r'generation-[A-Za-z0-9_-]+\.toml'),
@@ -2272,7 +2278,7 @@ def load_result(state, plan, *, expected_digest=None, require_config_evidence=Fa
     result = json.loads(raw, object_pairs_hook=SCOPE.unique)
     fields = {'status', 'after'}
     optional = {'retained_generation_path', 'rollback_retained_generation_path',
-                'staged_config_identity', 'recovering_partial_copies'}
+                'staged_config_identity', 'recovering_partial_copies', 'inverse_copies'}
     if (not isinstance(result, dict) or not fields <= set(result) or set(result) - fields - optional
             or not isinstance(result['after'], dict)
             or result['status'] not in {'prepared', 'applying', 'failed', 'applied', 'restoring', 'rolled_back'}):
@@ -2629,8 +2635,8 @@ def check(state, digest, review_digest=None):
     if 'staged_config_identity' in result:
         if not review:
             verify_config_recovery(runtime, plan, result)
-        elif describe(Path(result['retained_generation_path'])) != plan['before']['config.toml']:
-            raise ValueError('Retained runtime configuration differs from the prepared generation')
+        else:
+            verify_reviewed_config_slot(result, plan)
     verify_hook_recovery(state, runtime, plan)
     admission = module('checked_copy_map', ROOT / 'codex/scripts/admit-policy-fixture.py')
     verify_parked_copies(state, runtime, plan, managed_copy_rows(admission), require_forward_journals=True)
@@ -2652,6 +2658,12 @@ def restore(state, digest, review_digest=None):
             sys.modules.pop('migration_scope', None)
         else:
             sys.modules['migration_scope'] = previous_scope
+
+
+def verify_reviewed_config_slot(result, plan):
+    if ('staged_config_identity' in result
+            and describe(Path(result['retained_generation_path'])) != plan['before']['config.toml']):
+        raise ValueError('Retained runtime configuration differs from the prepared generation')
 
 
 def verify_hook_recovery(state, runtime, plan):
@@ -2713,6 +2725,7 @@ def restore_selected(state, digest, review_digest=None):
         if review:
             if result['status'] != 'applied':
                 raise ValueError('Desktop restoration needs the original applied receipt')
+            verify_reviewed_config_slot(result, plan)
             result_path = state / ('desktop-' + review_digest + '-result.json')
             before = dict(plan['before'])
             before['config.toml'] = dict(before['config.toml'],
@@ -2746,7 +2759,7 @@ def restore_selected(state, digest, review_digest=None):
             if observed != prepared_before:
                 raise ValueError('Prepared targets changed; no restoration attempted')
             if usage_repair is None:
-                save(state / 'result.json', {'status': 'rolled_back', 'after': observed, 'recovering_partial_copies': True})
+                save(state / 'result.json', {'status': 'rolled_back', 'after': observed, 'recovering_partial_copies': True, 'inverse_copies': []})
                 return {'schema_version': 1, 'status': 'rolled_back', 'writes': 0}
             result = {'status': 'restoring', 'after': observed, 'recovering_partial_copies': True}
         if result['status'] not in {'applied', 'restoring', 'rolled_back', 'applying', 'failed'}:
@@ -2755,15 +2768,17 @@ def restore_selected(state, digest, review_digest=None):
         partial_apply = result['status'] in {'applying', 'failed'}
         recovering_partial_copies = partial_apply or result.get('recovering_partial_copies', False)
         verified_copies = {}
+        inverse_copies = result.get('inverse_copies')
         if result['status'] == 'rolled_back':
+            if inverse_copies is None:
+                raise ValueError('Completed rollback lacks its copy inventory')
             changed = verify_parked_copies(state, runtime, plan, plan['before'], rollback=True,
-                completed_rollback=True, retained_config=recovery_metadata.get('rollback_retained_generation_path'))
+                completed_rollback=True, retained_config=recovery_metadata.get('rollback_retained_generation_path'),
+                inverse_copies=inverse_copies)
             if changed is not None:
                 if str(changed) != recovery_metadata.get('rollback_retained_generation_path'):
                     raise ValueError(f'Unrecorded changed config generation: {changed}')
                 recovery_metadata['rollback_retained_generation_changed'] = True
-        if result['status'] == 'restoring':
-            verify_parked_copies(state, runtime, plan, plan['before'], rollback=True)
         if result['status'] in {'applied', 'restoring', 'rolled_back'}:
             verify_parked_copies(state, runtime, plan, copy_rows, require_forward_journals=not recovering_partial_copies)
         if partial_apply:
@@ -2776,6 +2791,10 @@ def restore_selected(state, digest, review_digest=None):
                    not same(record, plan['expected'][name]) for name, record in observed.items()):
                 raise ValueError('Interrupted targets changed; backup retained')
         current = {name: describe(runtime / name) for name in plan['before']}
+        if result['status'] == 'restoring':
+            already_restored = {name for name in inverse_copies or ()
+                                if semantic(current[name]) == semantic(plan['before'][name])}
+            verify_parked_copies(state, runtime, plan, plan['before'], rollback=True, inverse_copies=already_restored)
         if recovering_partial_copies and result['status'] == 'restoring':
             # Only copies that still need restoration must retain their exact forward generation.
             verified_copies = {name: verify_copy_generation(
@@ -2804,10 +2823,14 @@ def restore_selected(state, digest, review_digest=None):
         if result['status'] == 'rolled_back':
             sync_installation_directory(state)
             return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}
+        if inverse_copies is None:
+            # Capture only copies this rollback must displace. Keep this intent across interruptions.
+            inverse_copies = sorted(name for name in copy_rows
+                if semantic(current[name]) != semantic(plan['before'][name]))
         observed = current  # Bind exchanges to this verified generation, including prior rollback copies.
 
         def save_restoring():
-            record = {'status': 'restoring', 'after': observed, **recovery_metadata}
+            record = {'status': 'restoring', 'after': observed, 'inverse_copies': inverse_copies, **recovery_metadata}
             if recovering_partial_copies:
                 record['recovering_partial_copies'] = True
             save(result_path, record)
@@ -2910,8 +2933,9 @@ def restore_selected(state, digest, review_digest=None):
             raise ValueError('Restoration readback failed')
         verify_parked_copies(state, runtime, plan, copy_rows, require_forward_journals=not recovering_partial_copies)
         verify_parked_copies(state, runtime, plan, plan['before'], rollback=True,
-                             retained_config=recovery_metadata.get('rollback_retained_generation_path'))
-        completed = {'status': 'rolled_back', 'after': restored, **recovery_metadata}
+                             retained_config=recovery_metadata.get('rollback_retained_generation_path'),
+                             inverse_copies=inverse_copies)
+        completed = {'status': 'rolled_back', 'after': restored, 'inverse_copies': inverse_copies, **recovery_metadata}
         if recovering_partial_copies:
             completed['recovering_partial_copies'] = True
         save(result_path, completed)
@@ -2922,7 +2946,8 @@ def restore_selected(state, digest, review_digest=None):
 def load_desktop_result(path, plan):
     result = read_json(path)
     fields = {'status', 'after'}
-    if (not isinstance(result, dict) or set(result) not in (fields, fields | {'rollback_retained_generation_path'})
+    if (not isinstance(result, dict) or not fields <= set(result)
+            or set(result) - fields - {'rollback_retained_generation_path', 'inverse_copies'}
             or result['status'] not in {'restoring', 'rolled_back'}
             or not isinstance(result['after'], dict) or set(result['after']) != set(plan['before'])):
         raise ValueError('Invalid Desktop recovery receipt')
