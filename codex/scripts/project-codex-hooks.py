@@ -378,18 +378,22 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             return "created"
         # An exception can arrive after the atomic swap but before it returns.
         cleanup_staged = False
+        exchange_returned = False
         try:
             module._exchange_paths(staged, target)
+            exchange_returned = True
+            sync_hook_exchange(target, staged)
         except BaseException as error:
-            if staged != slot:
+            if not exchange_returned and staged != slot:
                 try:
                     cleanup_staged = staged_hook(staged, data) == prepared_slot
                 except (OSError, ValueError):
                     pass
             if not cleanup_staged:
-                error.add_note(f"Hook exchange did not return; inspect retained path {staged}")
+                if isinstance(error, OSError):
+                    raise OSError(f'Hook publication failed; inspect retained file at {staged}: {error}') from error
+                error.add_note(f'Inspect retained hook file at {staged}')
             raise
-        sync_hook_exchange(target, staged)
         published = identity(target)
         if (identity(staged) != previous or source.read_bytes() != data
                 or published[:3] != prepared_slot[:3] or published[4] != data):
