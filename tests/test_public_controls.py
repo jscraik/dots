@@ -10,6 +10,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from policy_fixture import CONTROLS, ROOT, PolicyFixture
@@ -205,6 +206,27 @@ class PublicControlsTests(unittest.TestCase):
 
 
 class PublicGuidanceTests(unittest.TestCase):
+    def test_read_rejects_replacement_of_an_instruction_parent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            parent = root / "instructions"
+            parent.mkdir()
+            target = parent / "policy.md"
+            target.write_text("reviewed")
+            fstat = os.fstat
+
+            def replace_parent(fd):
+                record = fstat(fd)
+                if parent.exists() and not (root / "displaced").exists():
+                    parent.rename(root / "displaced")
+                    parent.mkdir()
+                    target.write_text("other instructions")
+                return record
+
+            with (mock.patch.object(GUIDANCE.os, "fstat", side_effect=replace_parent),
+                  self.assertRaisesRegex(ValueError, "Installed input changed while reading")):
+                GUIDANCE.read_runtime_file(target)
+
     def test_full_library_provenance_scopes_and_context_pointers(self):
         self.assertEqual(GUIDANCE.check_tree(ROOT), [])
         provenance = json.loads(

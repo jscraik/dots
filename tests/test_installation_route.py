@@ -310,6 +310,36 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.assertEqual(installer.describe(target), before)
         self.assertEqual(list(state.iterdir()), [])
 
+    def test_first_hook_rechecks_pinned_slot_before_publication(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source = self.root / 'source.json'
+        source.write_bytes(b'canonical')
+        target = self.root / '.codex/hooks.json'
+        target.parent.mkdir()
+        state = self.root / 'state'
+        backup = state / 'publisher-backups'
+        backup.mkdir(parents=True)
+        context = {'home': str(self.root), 'state_dir': str(state), 'before': {target.name: {'kind': 'absent'}}}
+        pin = hooks.hook_generation_pin
+
+        def replace_after_pin(installer, slot, prepared):
+            result = pin(installer, slot, prepared)
+            other = self.root / 'foreign.json'
+            shutil.copy2(slot, other)
+            other.replace(slot)
+            return result
+
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=SimpleNamespace(context=lambda: context)),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=SimpleNamespace(_installer=lambda: self.installer)),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'hook_generation_pin', side_effect=replace_after_pin),
+              mock.patch.dict(os.environ, {'DOTS_INSTALLATION_LOCK_FD': '9'}),
+              self.assertRaisesRegex(ValueError, 'Staged hook generation changed')):
+            hooks.publish(source, target, backup_dir=backup)
+        self.assertFalse(target.exists())
+        self.assertEqual((backup / 'hooks-generation.json').read_bytes(), source.read_bytes())
+
     def test_reused_hook_slot_must_sync_before_exchange(self):
         hooks = self.load_disposable_publisher('project-codex-hooks.py')
         source, target = self.root / 'source.json', self.root / '.codex/hooks.json'
@@ -1425,8 +1455,16 @@ raise SystemExit(module.main())
         self.assertEqual(proposal['status'], 'proposal_only')
         # A proposal alone cannot clear the normal gate.
         self.assertNotEqual(self.operation('check', digest).returncode, 0)
-        self.success(self.run_cli('check', '--state-dir', self.state,
-                                 '--plan-digest', digest, '--desktop-review-sha256', pin))
+        check = ('check', '--state-dir', self.state, '--plan-digest', digest, '--desktop-review-sha256', pin)
+        self.success(self.run_cli(*check))
+        slot = Path(json.loads(receipt)['retained_generation_path'])
+        original = self.home / 'retained-original.toml'
+        slot.rename(original)
+        shutil.copy2(original, slot)
+        self.assertNotEqual(self.run_cli(*check).returncode, 0)
+        self.assertIn('Retained runtime configuration differs', (self.state / 'diagnostic.json').read_text())
+        original.replace(slot)
+        self.success(self.run_cli(*check))
         env = self.installed_env() | {'DOTS_DESKTOP_REVIEW_STATE': str(self.state),
                                      'DOTS_DESKTOP_REVIEW_SHA256': pin}
         repair = subprocess.run([sys.executable, '-B', str(self.payload / 'codex/scripts/repair-runtime-config-drift.py'),
@@ -4044,9 +4082,10 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             os.write(writer, b'\n# late held native writer\n')
             self.assertTrue(retained.read_bytes().endswith(b'# late held native writer\n'))
             self.assertNotIn(b'# late held native writer', config.read_bytes())
-            refused = self.operation('apply', digest)
-            self.assertNotEqual(refused.returncode, 0)
-            self.assertIn('Retained runtime configuration differs', (self.state / 'diagnostic.json').read_text())
+            for operation in ('check', 'apply'):
+                refused = self.operation(operation, digest)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('Retained runtime configuration differs', (self.state / 'diagnostic.json').read_text())
         finally:
             os.close(writer)
 
@@ -4261,6 +4300,22 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             installer.apply(self.state, digest)
         self.assertTrue(receipt.is_file())
         self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+
+    def test_ordinary_rollback_retains_the_equivalent_live_generation(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        target.write_bytes(b'prior instructions')
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        equivalent = self.home / 'equivalent.md'
+        shutil.copy2(target, equivalent)
+        inode = equivalent.stat().st_ino
+        equivalent.replace(target)
+        self.success(self.operation('rollback', digest))
+        journal = self.state / 'rollback-copy-publication-AGENTS.md.json'
+        parked = Path(json.loads(journal.read_bytes())['staging']) / target.name
+        self.assertEqual(parked.stat().st_ino, inode)
+        self.assertEqual(target.read_bytes(), b'prior instructions')
 
     def test_applied_rollback_preserves_an_edited_displaced_copy(self):
         target = self.runtime / 'AGENTS.md'

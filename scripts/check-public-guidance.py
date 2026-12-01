@@ -1,6 +1,7 @@
 """Check the public instruction provenance, scopes and local CommonMark pointers."""
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import importlib.util
 import json
@@ -151,15 +152,23 @@ def reviewed_instructions(root: Path, installer) -> tuple[dict[str, bytes], dict
     return {name.removeprefix("codex/"): data for name, data in contents.items()}, bundle
 
 
-def read_runtime_file(path: Path) -> bytes:
-    """Read an owned file without following symlinks in any path component."""
-    limit = 16 * 1024 * 1024
+@contextmanager
+def runtime_parent(path: Path):
     directory = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     try:
         for part in path.parts[1:-1]:
             child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
             os.close(directory)
             directory = child
+        yield directory
+    finally:
+        os.close(directory)
+
+
+def read_runtime_file(path: Path) -> bytes:
+    """Read an owned file without following symlinks in any path component."""
+    limit = 16 * 1024 * 1024
+    with runtime_parent(path) as directory:
         fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
         with os.fdopen(fd, "rb") as stream:
             before = os.fstat(fd)
@@ -173,13 +182,12 @@ def read_runtime_file(path: Path) -> bytes:
                     (before.st_size, before.st_mtime_ns, before.st_ctime_ns) !=
                     (after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
                 raise ValueError("Installed input changed while reading")
-            named = os.stat(path.name, dir_fd=directory, follow_symlinks=False)
+            with runtime_parent(path) as current:
+                named = os.stat(path.name, dir_fd=current, follow_symlinks=False)
             if ((named.st_dev, named.st_ino, named.st_ctime_ns) !=
                     (after.st_dev, after.st_ino, after.st_ctime_ns)):
                 raise ValueError("Installed input changed while reading")
             return data
-    finally:
-        os.close(directory)
 
 
 def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:

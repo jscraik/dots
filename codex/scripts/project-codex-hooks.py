@@ -359,6 +359,10 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             hook_generation_pin(installer, slot, prepared_slot)
         if source.read_bytes() != data or (previous is not None and identity(target) != previous):
             raise ValueError("hook files changed during publication")
+        if module is None and previous is not None:
+            module = load_runtime_repair()
+        if staged_hook(staged, data) != prepared_slot:
+            raise ValueError('Staged hook generation changed before publication')
         if previous is None:
             if backup_dir is None:
                 os.link(staged, target, follow_symlinks=False)
@@ -372,10 +376,6 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             if published[:3] != prepared_slot[:3] or published[4] != data:
                 raise ValueError(f'Live hook generation changed after creation: {target}')
             return "created"
-        if module is None:
-            module = load_runtime_repair()
-        if staged_hook(staged, data) != prepared_slot:
-            raise ValueError('Staged hook generation changed before exchange')
         module._exchange_paths(staged, target)
         exchanged = True
         sync_hook_exchange(target, staged)

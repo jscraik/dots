@@ -2396,8 +2396,6 @@ def apply(state, digest):
         recover_copied_publication(state, runtime, plan['before'], plan['expected'])
         result = load_result(state, plan)
         if result['status'] == 'applied':
-            if 'staged_config_identity' in result:
-                verify_config_recovery(runtime, plan, result)
             checked = check(state, digest)
             sync_installation_directory(state)
             return checked
@@ -2606,6 +2604,11 @@ def check(state, digest, review_digest=None):
             projector(state, '--check')
     else:
         projector(state, '--check')
+    if 'staged_config_identity' in result:
+        if not review:
+            verify_config_recovery(runtime, plan, result)
+        elif describe(Path(result['retained_generation_path'])) != plan['before']['config.toml']:
+            raise ValueError('Retained runtime configuration differs from the prepared generation')
     verify_hook_recovery(state, runtime, plan)
     admission = module('checked_copy_map', ROOT / 'codex/scripts/admit-policy-fixture.py')
     verify_parked_copies(state, runtime, plan, managed_copy_rows(admission))
