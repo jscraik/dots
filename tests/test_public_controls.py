@@ -213,6 +213,7 @@ class PublicGuidanceTests(unittest.TestCase):
             parent.mkdir()
             target = parent / "policy.md"
             target.write_text("reviewed")
+            target.chmod(0o600)
             fstat = os.fstat
 
             def replace_parent(fd):
@@ -221,6 +222,7 @@ class PublicGuidanceTests(unittest.TestCase):
                     parent.rename(root / "displaced")
                     parent.mkdir()
                     target.write_text("other instructions")
+                    target.chmod(0o600)
                 return record
 
             with (mock.patch.object(GUIDANCE.os, "fstat", side_effect=replace_parent),
