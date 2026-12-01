@@ -991,7 +991,9 @@ its recorded `retained_generation_path`. A never-published inspection candidate
 may be superseded by a newly allocated slot on retry; neither recorded slot
 proves that an exchange occurred. Rollback reports
 `rollback_retained_generation_path` for the config parked in the private
-installation state directory. These fields are
+installation state directory. On a completed rollback retry, a later save to the same
+retained config inode is reported as `rollback_retained_generation_changed: true`.
+A missing or replaced journalled inode blocks the retry. These fields are
 observational locations and grant no recovery authority. This bookkeeping is
 tested for process interruption; power-loss durability has not been verified.
 

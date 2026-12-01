@@ -1113,7 +1113,15 @@ raise SystemExit(module.main())
         self.assertFalse(config.exists())
         self.assertTrue(retained.read_bytes().endswith(b'# late absent-baseline writer\n'))
         repeated = self.success(self.operation('rollback', digest))
+        self.assertTrue(repeated['rollback_retained_generation_changed'])
         self.assertEqual(repeated['rollback_retained_generation_path'], str(retained))
+        self.assertFalse(config.exists())
+        replacement = self.home / 'foreign-config.toml'
+        replacement.write_bytes(retained.read_bytes())
+        replacement.replace(retained)
+        refused = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Managed copy conflict preserved', refused.stdout)
         self.assertFalse(config.exists())
 
     def test_preserving_rollback_retains_open_native_writer_and_retry_path(self):
@@ -1147,6 +1155,8 @@ raise SystemExit(module.main())
         self.assertEqual(config.read_bytes(), current)
         receipt.write_bytes(saved)
         retried = self.success(self.run_cli(*arguments))
+        self.assertTrue(retried['rollback_retained_generation_changed'])
+        self.assertEqual(receipt.read_bytes(), saved)
         self.assertEqual(retried['rollback_retained_generation_path'], str(retained))
         self.assertEqual(config.read_bytes(), current)
 
@@ -4315,6 +4325,14 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertEqual(target.read_text(), 'prior instructions')
         save_through_open_inode(published)
         self.success(self.operation('rollback', digest))
+        forward = installer.completed_copy_journal(self.state, target.name)
+        original = Path(json.loads(forward.read_bytes())['staging']) / target.name
+        original.write_bytes(b'forward edit after completed rollback')
+        refused = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn(str(original.parent), refused.stdout)
+        self.assertEqual((self.state / 'result.json').read_bytes(), completed)
+        self.assertEqual(original.read_bytes(), b'forward edit after completed rollback')
 
     def test_directory_rollback_preserves_changed_displaced_tree(self):
         target = self.runtime / 'instructions'
@@ -4721,6 +4739,24 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
                 parked_pin.rename(pin)
         finally:
             retained.rename(slot)
+
+    def test_applied_check_preserves_late_write_to_displaced_hook(self):
+        hook = self.runtime / 'hooks.json'
+        hook.write_bytes(hook.read_bytes() + b'\n')
+        digest = self.success(self.prepare())['plan_digest']
+        with hook.open('ab', buffering=0) as writer:
+            self.success(self.operation('apply', digest))
+            self.success(self.operation('check', digest))
+            live = hook.read_bytes()
+            writer.write(b'late native save')
+            for action in ('check', 'apply'):
+                refused = self.packaged_operation(action, digest)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('Hook generation conflict preserved', refused.stdout)
+            self.assertEqual(hook.read_bytes(), live)
+            slot = self.state / 'publisher-backups/hooks-generation.json'
+            self.assertTrue(slot.read_bytes().endswith(b'late native save'))
+            self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'applied')
 
     def test_hook_exchange_journal_preserves_conflict_on_retry(self):
         hook = self.runtime / 'hooks.json'

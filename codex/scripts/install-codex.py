@@ -490,8 +490,16 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
         if ((rollback and not completed_rollback and (copy_identity(target) != replacement
                            or not same(describe(target), expected[name])
                            or copy_identity(target) != replacement))
-                or copy_identity(displaced) != original or not same(describe(displaced), before[name])
                 or copy_identity(displaced) != original):
+            raise ValueError(f'Managed copy conflict preserved in {staging}')
+        parked = describe(displaced)
+        if copy_identity(displaced) != original:
+            raise ValueError(f'Managed copy conflict preserved in {staging}')
+        if not same(parked, before[name]):
+            metadata = {key: value for key, value in before[name].items() if key not in {'sha256', 'size'}}
+            if (completed_rollback and name == 'config.toml' and parked['kind'] == 'file'
+                    and same(parked, metadata)):
+                return displaced
             raise ValueError(f'Managed copy conflict preserved in {staging}')
         return
     capture_copy_generations(displaced, before[name], generations)
@@ -523,11 +531,15 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
 
 
 def verify_parked_copies(state, runtime, plan, names, *, rollback=False, completed_rollback=False):
+    changed_config = None
     for name in names:
         original = plan['expected'][name] if rollback else plan['before'][name]
         replacement = semantic(plan['before'][name]) if rollback else plan['expected'][name]
-        recover_copied_publication(state, runtime, {name: original}, {name: replacement},
-                                   rollback=rollback, completed_name=name, parked_only=True, completed_rollback=completed_rollback)
+        changed = recover_copied_publication(state, runtime, {name: original}, {name: replacement},
+            rollback=rollback, completed_name=name, parked_only=True, completed_rollback=completed_rollback)
+        if changed is not None:
+            changed_config = changed
+    return changed_config
 
 
 def verify_copy_generation(state, target, before, expected, *, prepared_identity=None, generations=None):
@@ -2592,6 +2604,7 @@ def check(state, digest, review_digest=None):
             projector(state, '--check')
     else:
         projector(state, '--check')
+    verify_hook_recovery(state, runtime, plan)
     admission = module('checked_copy_map', ROOT / 'codex/scripts/admit-policy-fixture.py')
     verify_parked_copies(state, runtime, plan, managed_copy_rows(admission))
     return {'schema_version': 1, 'status': 'applied', 'plan_digest': digest,
@@ -2716,10 +2729,14 @@ def restore_selected(state, digest, review_digest=None):
         recovering_partial_copies = partial_apply or result.get('recovering_partial_copies', False)
         verified_copies = {}
         if result['status'] == 'rolled_back':
-            verify_parked_copies(state, runtime, plan, copy_rows, rollback=True, completed_rollback=True)
+            changed = verify_parked_copies(state, runtime, plan, plan['before'], rollback=True, completed_rollback=True)
+            if changed is not None:
+                if str(changed) != recovery_metadata.get('rollback_retained_generation_path'):
+                    raise ValueError(f'Unrecorded changed config generation: {changed}')
+                recovery_metadata['rollback_retained_generation_changed'] = True
         if result['status'] == 'restoring':
             verify_parked_copies(state, runtime, plan, plan['before'], rollback=True)
-        if result['status'] in {'applied', 'restoring'}:
+        if result['status'] in {'applied', 'restoring', 'rolled_back'}:
             verify_parked_copies(state, runtime, plan, copy_rows)
         if partial_apply:
             verified_copies = {name: verify_copy_generation(
@@ -2756,7 +2773,8 @@ def restore_selected(state, digest, review_digest=None):
         for name, before in plan['before'].items():
             if semantic(current[name]) != semantic(before) and not (review and name == 'config.toml'):
                 verify_managed_backup(state, name, before)
-        if result['status'] == 'rolled_back' and (ROOT / HELPER_ADOPTION).exists():
+        if result['status'] == 'rolled_back':
+            sync_installation_directory(state)
             return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}
         observed = current  # Bind exchanges to this verified generation, including prior rollback copies.
 
@@ -2862,8 +2880,8 @@ def restore_selected(state, digest, review_digest=None):
         restored = {name: describe(runtime / name) for name in plan['before']}
         if any(semantic(restored[name]) != semantic(before) for name, before in plan['before'].items()):
             raise ValueError('Restoration readback failed')
-        if result['status'] != 'rolled_back':
-            verify_parked_copies(state, runtime, plan, plan['before'], rollback=True)
+        verify_parked_copies(state, runtime, plan, copy_rows)
+        verify_parked_copies(state, runtime, plan, plan['before'], rollback=True)
         save(result_path, {'status': 'rolled_back', 'after': restored, **recovery_metadata})
         sync_installation_directory(state)
     return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}
