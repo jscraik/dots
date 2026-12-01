@@ -295,6 +295,49 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.assertEqual(installer.describe(target), foreign)
         self.assertTrue(complete.is_file())
 
+    def test_check_requires_completed_receipts_only_for_changed_copies(self):
+        installer = self.installer
+        runtime, state = self.root / '.codex', self.root / 'state'
+        runtime.mkdir()
+        state.mkdir()
+        target, unchanged, source = runtime / 'AGENTS.md', runtime / 'README.md', self.root / 'source.md'
+        target.write_bytes(b'previous')
+        unchanged.write_bytes(b'unchanged')
+        source.write_bytes(b'canonical')
+        before = {path.name: installer.describe(path) for path in (target, unchanged, runtime / 'config.toml')}
+        expected = {target.name: installer.semantic(installer.describe(source)),
+                    unchanged.name: installer.semantic(before[unchanged.name])}
+        plan = {'home': str(self.root), 'before': before, 'expected': expected}
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        row = {'name': target.name, 'source': source.name}
+        with (mock.patch.object(installer.SCOPE, 'context', return_value={'home': str(self.root)}),
+              mock.patch.object(installer, 'ROOT', self.root)):
+            installer.publish_copy(state, row, expected[target.name], before[target.name], repair)
+        after = {name: installer.describe(runtime / name) for name in before}
+        result = {'status': 'applied', 'after': after}
+        with mock.patch.multiple(installer, load_plan=mock.Mock(return_value=plan),
+                load_result=mock.Mock(return_value=result), verify_hook_toolchain=mock.DEFAULT,
+                reviewed_desktop=mock.Mock(return_value=None), projector=mock.DEFAULT,
+                verify_hook_recovery=mock.DEFAULT, module=mock.DEFAULT,
+                managed_copy_rows=mock.Mock(return_value=(target.name, unchanged.name))):
+            self.assertEqual(installer.check(state, 'digest')['status'], 'applied')
+            installer.completed_copy_journal(state, target.name).unlink()
+            with self.assertRaisesRegex(ValueError, r'Missing completed managed copy journal: .*AGENTS\.md'):
+                installer.check(state, 'digest')
+
+    def test_describe_rejects_mode_drift_during_read(self):
+        target = self.root / 'managed'
+        target.write_bytes(b'unchanged bytes')
+        target.chmod(0o600)
+
+        def read_and_chmod(path):
+            raw = self.installer.SCOPE.read_regular(path)
+            path.chmod(0o644)
+            return raw
+
+        with self.assertRaisesRegex(ValueError, 'mode drift'):
+            self.installer.describe(target, read_file=read_and_chmod)
+
     def test_directory_retirement_requires_the_admitted_root(self):
         installer = self.installer
         target, state = self.root / 'instructions', self.root / 'state'
@@ -467,6 +510,40 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             hooks.publish(source, target)
         self.assertEqual(target.read_bytes(), b'previous')
         self.assertEqual(target.lstat().st_ino, before.st_ino)
+        self.assertEqual(list(self.root.glob('.hooks-backup-*')), [])
+
+    def test_hook_exchange_interrupt_cleans_only_the_unpublished_candidate(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        target.write_bytes(b'previous')
+        previous = target.lstat().st_ino
+
+        for swapped in (False, True):
+            with self.subTest(swapped=swapped):
+                def interrupt(staged, destination, *, swap=swapped):
+                    if swap:
+                        repair._exchange_paths(staged, destination)
+                    raise KeyboardInterrupt
+
+                with (mock.patch.object(hooks, 'require_policy_path'),
+                      mock.patch.object(hooks, 'deployment_module', return_value=None),
+                      mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+                      mock.patch.object(hooks, 'load_runtime_repair', return_value=SimpleNamespace(
+                          _exchange_paths=interrupt)),
+                      self.assertRaises(KeyboardInterrupt) as raised):
+                    hooks.publish(source, target)
+                backups = list(self.root.glob('.hooks-backup-*'))
+                if swapped:
+                    parked, = backups
+                    self.assertEqual(parked.lstat().st_ino, previous)
+                    self.assertEqual(parked.read_bytes(), b'previous')
+                    self.assertEqual(target.read_bytes(), source.read_bytes())
+                    self.assertIn(str(parked), '\n'.join(raised.exception.__notes__))
+                else:
+                    self.assertEqual(backups, [])
+                    self.assertEqual(target.lstat().st_ino, previous)
 
 
 class InstallationRouteTests(unittest.TestCase):

@@ -168,6 +168,8 @@ def describe(path, *, read_file=None):
     if stat.S_ISLNK(info.st_mode):
         return details | {'kind': 'symlink', 'link': os.readlink(path)}
     raw = (read_file or SCOPE.read_regular)(path)
+    if path.lstat().st_mode != info.st_mode:
+        raise ValueError(f'Managed target mode drift while reading: {path}')
     return details | {'kind': 'file', 'sha256': hashlib.sha256(raw).hexdigest(), 'size': len(raw)}
 
 
@@ -438,12 +440,15 @@ def record_copied_publication(state, staging, name, original, replacement, *, ro
 
 
 def recover_copied_publication(state, runtime, before, expected, *, rollback=False, completed_name=None,
-                               parked_only=False, generations=None, completed_rollback=False, retained_path=None):
+                               parked_only=False, generations=None, completed_rollback=False, retained_path=None,
+                               require_journal=False):
     journal = (copy_journal(state, rollback) if completed_name is None
                else completed_copy_journal(state, completed_name, rollback=rollback))
     if not os.path.lexists(journal):
         if retained_path is not None:
             raise ValueError(f'Missing config rollback journal for {retained_path}')
+        if require_journal:
+            raise ValueError(f'Missing completed managed copy journal: {journal}')
         return
     record = read_json(journal)
     fields = {'name', 'staging', 'before_identity', 'staged_identity'}
@@ -535,7 +540,8 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
     return observed[0], current
 
 
-def verify_parked_copies(state, runtime, plan, names, *, rollback=False, completed_rollback=False, retained_config=None):
+def verify_parked_copies(state, runtime, plan, names, *, rollback=False, completed_rollback=False,
+                         retained_config=None, require_forward_journals=False):
     changed_config = None
     for name in names:
         original = plan['expected'][name] if rollback else plan['before'][name]
@@ -544,7 +550,8 @@ def verify_parked_copies(state, runtime, plan, names, *, rollback=False, complet
         replacement = semantic(plan['before'][name]) if rollback else plan['expected'][name]
         changed = recover_copied_publication(state, runtime, {name: original}, {name: replacement},
             rollback=rollback, completed_name=name, parked_only=True, completed_rollback=completed_rollback,
-            retained_path=retained_config if name == 'config.toml' else None)
+            retained_path=retained_config if name == 'config.toml' else None,
+            require_journal=require_forward_journals and not rollback and not same(original, replacement))
         if changed is not None:
             changed_config = changed
     return changed_config
@@ -2621,7 +2628,7 @@ def check(state, digest, review_digest=None):
             raise ValueError('Retained runtime configuration differs from the prepared generation')
     verify_hook_recovery(state, runtime, plan)
     admission = module('checked_copy_map', ROOT / 'codex/scripts/admit-policy-fixture.py')
-    verify_parked_copies(state, runtime, plan, managed_copy_rows(admission))
+    verify_parked_copies(state, runtime, plan, managed_copy_rows(admission), require_forward_journals=True)
     return {'schema_version': 1, 'status': 'applied', 'plan_digest': digest,
         'retained_generation_path': (result.get('retained_generation_path')
             if plan['before']['config.toml']['kind'] != 'absent' else None)}

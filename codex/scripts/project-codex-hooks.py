@@ -350,7 +350,7 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             if staged != slot:
                 staged.unlink(missing_ok=True)
             raise
-    exchanged = False
+    cleanup_staged = staged != slot
     try:
         if slot is not None:
             sync_directory(backup_dir)
@@ -370,14 +370,25 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
                 sync_directory(target.parent)
             else:
                 (installer or load_runtime_repair()._installer()).rename_absent(staged, target)
-                exchanged = True
+                cleanup_staged = False
                 sync_hook_exchange(target, staged)
             published = identity(target)
             if published[:3] != prepared_slot[:3] or published[4] != data:
                 raise ValueError(f'Live hook generation changed after creation: {target}')
             return "created"
-        module._exchange_paths(staged, target)
-        exchanged = True
+        # An exception can arrive after the atomic swap but before it returns.
+        cleanup_staged = False
+        try:
+            module._exchange_paths(staged, target)
+        except BaseException as error:
+            if staged != slot:
+                try:
+                    cleanup_staged = staged_hook(staged, data) == prepared_slot
+                except (OSError, ValueError):
+                    pass
+            if not cleanup_staged:
+                error.add_note(f"Hook exchange did not return; inspect retained path {staged}")
+            raise
         sync_hook_exchange(target, staged)
         published = identity(target)
         if (identity(staged) != previous or source.read_bytes() != data
@@ -385,7 +396,7 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             raise ValueError(f"concurrent hook change; displaced file preserved at {staged}")
         return f"published; previous file preserved at {staged}"
     finally:
-        if not exchanged and staged != slot:
+        if cleanup_staged:
             staged.unlink(missing_ok=True)
 
 
@@ -405,7 +416,8 @@ def main() -> None:
             parser.error("--target is required for publication")
         result = publish(args.source, args.target, args.check, args.backup_dir)
     except (OSError, TypeError, ValueError) as error:
-        parser.exit(1, f"project-codex-hooks: {error}\n")
+        message = "\n".join([str(error), *getattr(error, "__notes__", ())])
+        parser.exit(1, f"project-codex-hooks: {message}\n")
     print(json.dumps({"schema_version": 1, "service": "project-codex-hooks", "status": "pass", "result": result}))
 
 
