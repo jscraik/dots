@@ -346,7 +346,8 @@ def renameable_directories(state, *paths):
             raise error
 
 
-def retire_created_target(target, state, expected, *, identity=None, before_move=None, recovery_slot=None):
+def retire_created_target(target, state, expected, *, identity=None, before_move=None, recovery_slot=None,
+                          retain_rollback=()):
     """Retain newly installed resources rather than recursively delete in place."""
     name = target.name
     original = copy_identity(target)
@@ -365,7 +366,7 @@ def retire_created_target(target, state, expected, *, identity=None, before_move
     with renameable_directories(state, target, displaced):
         rename_absent(target, displaced)
     recover_copied_publication(state, target.parent, {name: expected}, {name: {'kind': 'absent'}},
-                              rollback=True)
+                              rollback=True, retain_rollback=retain_rollback)
     return displaced
 
 
@@ -420,8 +421,9 @@ def copy_journal(state, rollback):
     return state / ('rollback-copy-publication.json' if rollback else 'copy-publication.json')
 
 
-def completed_copy_journal(state, name):
-    return state / f'copy-publication-{name}.json'
+def completed_copy_journal(state, name, *, rollback=False):
+    direction = 'rollback-' if rollback else ''
+    return state / f'{direction}copy-publication-{name}.json'
 
 
 def record_copied_publication(state, staging, name, original, replacement, *, rollback=False, config_slot=None):
@@ -437,9 +439,9 @@ def record_copied_publication(state, staging, name, original, replacement, *, ro
 
 
 def recover_copied_publication(state, runtime, before, expected, *, rollback=False, completed_name=None,
-                               parked_only=False, generations=None):
+                               parked_only=False, generations=None, retain_rollback=()):
     journal = (copy_journal(state, rollback) if completed_name is None
-               else completed_copy_journal(state, completed_name))
+               else completed_copy_journal(state, completed_name, rollback=rollback))
     if not os.path.lexists(journal):
         return
     record = read_json(journal)
@@ -484,10 +486,11 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
     displaced = staging / (config_slot or ('hooks-generation.json' if hook_exchange else name))
 
     if parked_only:
-        if completed_name is None or rollback:
-            raise ValueError('Displaced copy validation requires a completed forward journal')
-        if (copy_identity(displaced) != original or describe(displaced) != before[name]
-                or copy_identity(displaced) != original):
+        if completed_name is None:
+            raise ValueError('Displaced copy validation requires a completed journal')
+        if (copy_identity(displaced) != original or not same(describe(displaced), before[name])
+                or copy_identity(displaced) != original
+                or rollback and not same(describe(target), expected[name])):
             raise ValueError(f'Managed copy conflict preserved in {staging}')
         return
     capture_copy_generations(displaced, before[name], generations)
@@ -510,12 +513,20 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
             or snapshot() != (observed, current, parked)):
         raise ValueError(f'Managed copy conflict preserved in {staging}')
     if completed_name is None:
-        if exchanged and not rollback:
-            rename_absent(journal, completed_copy_journal(state, name))
+        if exchanged and (not rollback or name in retain_rollback):
+            rename_absent(journal, completed_copy_journal(state, name, rollback=rollback))
         else:
             journal.unlink()
         sync_installation_directory(state)
     return observed[0], current
+
+
+def verify_parked_copies(state, runtime, plan, names, *, rollback=False):
+    for name in names:
+        original = plan['expected'][name] if rollback else plan['before'][name]
+        replacement = semantic(plan['before'][name]) if rollback else plan['expected'][name]
+        recover_copied_publication(state, runtime, {name: original}, {name: replacement},
+                                   rollback=rollback, completed_name=name, parked_only=True)
 
 
 def verify_copy_generation(state, target, before, expected, *, prepared_identity=None, generations=None):
@@ -2578,6 +2589,8 @@ def check(state, digest, review_digest=None):
             projector(state, '--check')
     else:
         projector(state, '--check')
+    admission = module('checked_copy_map', ROOT / 'codex/scripts/admit-policy-fixture.py')
+    verify_parked_copies(state, runtime, plan, managed_copy_rows(admission))
     return {'schema_version': 1, 'status': 'applied', 'plan_digest': digest,
         'retained_generation_path': (result.get('retained_generation_path')
             if plan['before']['config.toml']['kind'] != 'absent' else None)}
@@ -2674,11 +2687,13 @@ def restore_selected(state, digest, review_digest=None):
                 result = load_desktop_result(result_path, plan)
             else:
                 result = {'status': 'applied', 'after': after}
+        admission = module('rollback_copy_map', ROOT / 'codex/scripts/admit-policy-fixture.py')
+        copy_rows = managed_copy_rows(admission)
         if os.path.lexists(copy_journal(state, True)):
             if result['status'] != 'restoring':
                 raise ValueError('Managed copy recovery needs the original rollback receipt')
             recover_copied_publication(state, runtime, result['after'],
-                {name: semantic(record) for name, record in plan['before'].items()}, rollback=True)
+                {name: semantic(record) for name, record in plan['before'].items()}, rollback=True, retain_rollback=copy_rows)
         recovery_metadata = {key: result[key] for key in (
             'retained_generation_path', 'rollback_retained_generation_path') if key in result}
         if config_recovery is not None and 'staged_config_identity' in result:
@@ -2697,13 +2712,10 @@ def restore_selected(state, digest, review_digest=None):
         partial_apply = result['status'] in {'applying', 'failed'}
         recovering_partial_copies = partial_apply or result.get('recovering_partial_copies', False)
         verified_copies = {}
-        if recovering_partial_copies or result['status'] in {'applied', 'restoring'}:
-            admission = module('rollback_copy_map', ROOT / 'codex/scripts/admit-policy-fixture.py')
-            copy_rows = managed_copy_rows(admission)
+        if result['status'] == 'restoring':
+            verify_parked_copies(state, runtime, plan, copy_rows, rollback=True)
         if not recovering_partial_copies and result['status'] in {'applied', 'restoring'}:
-            for name in copy_rows:
-                recover_copied_publication(state, runtime, plan['before'], plan['expected'],
-                                           completed_name=name, parked_only=True)
+            verify_parked_copies(state, runtime, plan, copy_rows)
         if partial_apply:
             verified_copies = {name: verify_copy_generation(
                 state, runtime / name, plan['before'][name], plan['expected'][name],
@@ -2780,7 +2792,7 @@ def restore_selected(state, digest, review_digest=None):
                     retire_created_target(target, state, observed[name], identity=original,
                                           recovery_slot=state / 'publisher-backups/hooks-generation.json')
                 else:
-                    retire_created_target(target, state, observed[name], identity=original)
+                    retire_created_target(target, state, observed[name], identity=original, retain_rollback=copy_rows)
                 continue
             if name == 'usage-data' and usage_repair is not None:
                 if SCOPE.usage_directory_pair(Path(plan['home']), usage_repair) != 'migrated':
@@ -2836,7 +2848,7 @@ def restore_selected(state, digest, review_digest=None):
             if name == 'config.toml' and config_recovery is not None:
                 verify_config_recovery(runtime, plan, recovery_metadata, rollback=True)
             recover_copied_publication(state, runtime, {name: observed[name]},
-                                      {name: semantic(before)}, rollback=True)
+                                      {name: semantic(before)}, rollback=True, retain_rollback=copy_rows)
         if config_recovery is not None:
             verify_config_recovery(runtime, plan, recovery_metadata, rollback=True)
         if hook_recovery is not None:
@@ -2844,6 +2856,8 @@ def restore_selected(state, digest, review_digest=None):
         restored = {name: describe(runtime / name) for name in plan['before']}
         if any(semantic(restored[name]) != semantic(before) for name, before in plan['before'].items()):
             raise ValueError('Restoration readback failed')
+        if result['status'] != 'rolled_back':
+            verify_parked_copies(state, runtime, plan, copy_rows, rollback=True)
         save(result_path, {'status': 'rolled_back', 'after': restored, **recovery_metadata})
         sync_installation_directory(state)
     return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}

@@ -3882,7 +3882,11 @@ except ValueError:
         config_before_retry = config.read_bytes()
         if changed_generation != 'original':
             self.assertNotEqual(failed['staged_config_identity'][1], config.stat().st_ino)
-            self.assertEqual(retained.read_bytes(), original)
+            if changed_generation == 'staged':
+                self.assertEqual(config_before_retry, original)
+                self.assertNotEqual(failed['staged_config_identity'][1], retained.stat().st_ino)
+            else:
+                self.assertEqual(retained.read_bytes(), original)
             message = 'Staged runtime configuration identity differs'
         else:
             self.assertEqual(failed['staged_config_identity'][1], config.stat().st_ino)
@@ -4184,11 +4188,56 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         receipt = self.state / 'copy-publication-AGENTS.md.json'
         parked = Path(json.loads(receipt.read_bytes())['staging']) / target.name
         parked.write_text('caller edit')
+        self.assertNotEqual(self.operation('apply', digest).returncode, 0)
+        self.assertNotEqual(self.operation('check', digest).returncode, 0)
         refused = self.operation('rollback', digest)
         self.assertNotEqual(refused.returncode, 0)
         self.assertEqual(parked.read_text(), 'caller edit')
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'applied')
+
+    def test_rollback_rechecks_completed_inverse_journal_on_retry(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        target.write_text('prior instructions')
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        published = target.read_bytes()
+        mode = target.stat().st_mode & 0o777
+        target.chmod(mode | 0o200)
+        writer = self.enterContext(target.open('r+b', buffering=0))
+        target.chmod(mode)
+
+        def save_through_open_inode(content):
+            writer.seek(0)
+            writer.write(content)
+            writer.truncate()
+
+        installer = self.import_installer(self.payload)
+        recover = installer.recover_copied_publication
+        journal = installer.completed_copy_journal(self.state, target.name, rollback=True)
+        parked = None
+
+        def edit_displaced_after_exchange(*args, **kwargs):
+            nonlocal parked
+            result = recover(*args, **kwargs)
+            if parked is None and journal.is_file():
+                parked = Path(json.loads(journal.read_bytes())['staging']) / target.name
+                save_through_open_inode(b'late caller edit')
+            return result
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'recover_copied_publication', side_effect=edit_displaced_after_exchange),
+              self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved')):
+            sys.modules.pop('migration_scope', None)
+            installer.restore(self.state, digest)
+        self.assertEqual(parked.read_text(), 'late caller edit')
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'restoring')
+        self.assertNotEqual(self.operation('rollback', digest).returncode, 0)
+        save_through_open_inode(published)
+        self.success(self.operation('rollback', digest))
+        self.assertEqual(target.read_text(), 'prior instructions')
 
     def test_directory_rollback_preserves_changed_displaced_tree(self):
         target = self.runtime / 'instructions'
