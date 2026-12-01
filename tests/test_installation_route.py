@@ -1983,6 +1983,20 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertEqual((self.runtime / 'sessions/fixture.jsonl').read_text(), 'synthetic session')
         self.assertEqual((self.runtime / 'auth.json').read_bytes(), baseline['auth.json'][1])
 
+        policy_path = self.payload / installer.MACHINE_POLICY
+        held_policy = self.home / 'held-machine-policy.json'
+        directory_mode = policy_path.parent.stat().st_mode & 0o777
+        policy_path.parent.chmod(directory_mode | 0o200)
+        policy_path.rename(held_policy)
+        policy_path.parent.chmod(directory_mode)
+        try:
+            with self.assertRaisesRegex(ValueError, 'package changed'):
+                installer.installed_machine_policy(self.home)
+        finally:
+            policy_path.parent.chmod(directory_mode | 0o200)
+            held_policy.rename(policy_path)
+            policy_path.parent.chmod(directory_mode)
+
         adopted_state, adopted_payload = self.state, self.payload
         self.state = self.home / 'installation/three'
         self.payload = self.state / 'payload'
@@ -1999,6 +2013,10 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         with installer.installation_lock(self.home):
             refused = self.run_cli(*unchanged)
             self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(self.success(self.run_cli(*unchanged))['status'], 'unchanged')
+        git('remote', 'set-url', 'origin', 'https://github.com/jscraik/dots-fork')
+        self.assertNotEqual(self.run_cli(*unchanged).returncode, 0)
+        git('remote', 'set-url', 'origin', 'https://github.com/jscraik/dots')
         self.assertEqual(self.success(self.run_cli(*unchanged))['status'], 'unchanged')
         lock = self.home / '.local/state/dots/installation.lock'
         parked_lock = lock.with_name('installation.lock.parked')

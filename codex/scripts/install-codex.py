@@ -967,16 +967,23 @@ def installed_machine_policy(home, *, verified_reference=None):
     state = SCOPE.physical(Path(json.loads(raw, object_pairs_hook=SCOPE.unique)['state_dir']))
     if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
         raise ValueError('Installation-local policy state leaves its private boundary')
-    path = state / 'payload' / MACHINE_POLICY
-    if not path.exists():
-        return None
     plan_raw = SCOPE.read_regular(state / 'plan.json')
     previous = json.loads(plan_raw, object_pairs_hook=SCOPE.unique)
-    sealed_state(state, home, package_digest=previous['package_digest'])
+    marker = sealed_state(state, home, package_digest=previous['package_digest'])
+    files = {row['path']: row['sha256'] for row in marker['files']}
+    if MACHINE_POLICY not in files:
+        return None
+
+    def read_pinned(name, limit=None):
+        raw = SCOPE.read_regular(state / 'payload' / name, limit)
+        if hashlib.sha256(raw).hexdigest() != files[name]:
+            raise ValueError(f'Predecessor package changed during policy read: {name}')
+        return raw
+
     predecessor = {'reference_sha256': hashlib.sha256(raw).hexdigest(),
                    'plan_sha256': hashlib.sha256(plan_raw).hexdigest()}
-    policy = read_json(path) | {'predecessor': predecessor}
-    return policy, tomllib.loads(SCOPE.read_regular(state / 'payload/codex/config.toml').decode())
+    policy = json.loads(read_pinned(MACHINE_POLICY, 2 * 1024 * 1024), object_pairs_hook=SCOPE.unique) | {'predecessor': predecessor}
+    return policy, tomllib.loads(read_pinned('codex/config.toml').decode())
 
 
 def verify_machine_predecessor(home, context, *, backed_up_reference=None):
@@ -3250,7 +3257,7 @@ def instruction_predecessor(home, revision):
     if git_output(ROOT, 'rev-parse', '--verify', 'refs/remotes/origin/main').strip() != revision:
         raise ValueError('Instruction update requires the exact reviewed origin/main tip')
     if git_output(ROOT, 'remote', 'get-url', 'origin').strip() not in {
-            'https://github.com/jscraik/dots.git', 'git@github.com:jscraik/dots.git'}:
+            'https://github.com/jscraik/dots', 'https://github.com/jscraik/dots.git', 'git@github.com:jscraik/dots.git'}:
         raise ValueError('Instruction update origin must be the canonical Dots repository')
     return old, state
 
