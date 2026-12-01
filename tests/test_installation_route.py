@@ -3226,6 +3226,9 @@ with installer.renameable_directories(state, staged, target):
         self.success(self.operation('apply', first_digest))
         first_state = self.state
         first_snapshot = self.snapshot()
+        first_inode = (self.runtime / 'config.toml').stat().st_ino
+        first_slot = Path(json.loads((first_state / 'result.json').read_bytes())['retained_generation_path'])
+        baseline_inode = first_slot.stat().st_ino
         self.second_installation()
         digest = self.success(self.prepare())['plan_digest']
         self.assertEqual(self.snapshot(), first_snapshot)
@@ -3239,7 +3242,12 @@ with installer.renameable_directories(state, staged, target):
                     if value[0] == 'retained_generation'}
         self.success(self.run_cli('check', '--state-dir', first_state, '--plan-digest', first_digest))
         self.success(self.run_cli('rollback', '--state-dir', first_state, '--plan-digest', first_digest))
+        # The predecessor rollback exchanges the config with its own slot.
+        # The successor's retained generation stays untouched.
+        retained[first_slot.parent.name] = ('retained_generation', first_slot.name, first_snapshot['config.toml'][1])
         self.assert_restored_snapshot(self.before | retained)
+        self.assertEqual(first_slot.stat().st_ino, first_inode)
+        self.assertEqual((self.runtime / 'config.toml').stat().st_ino, baseline_inode)
 
     def test_update_stops_on_directory_drift_and_keeps_private_state(self):
         digest = self.success(self.prepare())['plan_digest']
