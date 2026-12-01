@@ -410,12 +410,17 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         target.write_bytes(b'original')
         before = installer.describe(target)
         shutil.copy2(target, state / 'backups' / target.name)
+        slot = runtime / '.config.toml.recovery-test/generation-original.toml'
+        slot.parent.mkdir()
+        target.rename(slot)
         target.write_bytes(b'installed')
+        target.chmod(0o600)
         applied = installer.describe(target)
         plan = {'home': str(self.root), 'before': {target.name: before},
                 'expected': {target.name: installer.semantic(applied)}}
         receipt = state / 'result.json'
-        installer.save(receipt, {'status': 'applied', 'after': {target.name: applied}})
+        installer.save(receipt, {'status': 'applied', 'after': {target.name: applied},
+            'retained_generation_path': str(slot), 'staged_config_identity': installer.copy_identity(target)})
         repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
         journal = installer.completed_copy_journal(state, target.name, rollback=True)
         read = installer.describe
@@ -437,12 +442,12 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                     validate_rollback_predecessor=mock.DEFAULT, reviewed_desktop=mock.Mock(return_value=None),
                     module=mock.Mock(return_value=repair)):
                 with (mock.patch.object(installer, 'describe', side_effect=edit_at_final_readback),
-                      self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved')):
+                      self.assertRaisesRegex(ValueError, 'Staged runtime configuration identity differs')):
                     installer.restore_selected(state, 'digest')
                 self.assertTrue(journal.is_file())
                 self.assertEqual(parked.read_bytes(), b'new edit!')
                 self.assertEqual(json.loads(receipt.read_bytes())['status'], 'restoring')
-                with self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved'):
+                with self.assertRaisesRegex(ValueError, 'Staged runtime configuration identity differs'):
                     installer.restore_selected(state, 'digest')
                 writer.seek(0)
                 writer.write(b'installed')
@@ -485,6 +490,23 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.assertIn(str(parked), interrupted.exception.__notes__[0])
         self.assertEqual(parked.read_bytes(), b'previous')
         self.assertEqual(target.read_bytes(), b'canonical')
+
+    def test_hook_exchange_sync_error_names_displaced_file(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        target.write_bytes(b'previous')
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=repair),
+              mock.patch.object(hooks, 'sync_hook_exchange', side_effect=OSError('sync failed')),
+              self.assertRaisesRegex(OSError, 'sync failed') as failure):
+            hooks.publish(source, target)
+        parked, = self.root.glob('.hooks-backup-*')
+        self.assertIn(str(parked), str(failure.exception))
+        self.assertEqual(parked.read_bytes(), b'previous')
 
     def test_hook_publication_rejects_a_timestamp_change(self):
         hooks = self.load_disposable_publisher('project-codex-hooks.py')
@@ -1205,6 +1227,26 @@ raise SystemExit(module.main())
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn('Missing config rollback journal', refused.stdout)
         self.assertFalse(config.exists())
+
+    def test_applied_config_exchange_requires_both_recovery_fields(self):
+        (self.runtime / 'config.toml').unlink()
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        receipt = self.state / 'result.json'
+        original = receipt.read_bytes()
+        record = json.loads(original)
+        for key in ('retained_generation_path', 'staged_config_identity'):
+            del record[key]
+        receipt.write_text(json.dumps(record))
+        installer = self.import_installer(self.payload)
+        plan = json.loads((self.state / 'plan.json').read_bytes())
+        self.assertEqual(installer.load_result(self.state, plan), record)  # Historical metadata inspection.
+        for action in ('check', 'rollback'):
+            refused = self.packaged_operation(action, digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('Applied config exchange lacks', refused.stdout)
+        receipt.write_bytes(original)
+        self.success(self.operation('rollback', digest))
 
     def test_preserving_rollback_retains_open_native_writer_and_retry_path(self):
         config = self.runtime / 'config.toml'
@@ -4355,11 +4397,19 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.success(self.operation('check', digest))
         journal = self.state / 'copy-publication-AGENTS.md.json'
         parked = journal.rename(self.state / 'held-copy-journal')
-        refused = self.packaged_operation('check', digest)
+        for action in ('check', 'rollback'):
+            refused = self.packaged_operation(action, digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('Missing managed copy journal', refused.stdout)
+        parked.rename(journal)
+        self.success(self.operation('check', digest))
+        self.success(self.operation('rollback', digest))
+        journal.rename(parked)
+        refused = self.packaged_operation('rollback', digest)
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn('Missing managed copy journal', refused.stdout)
         parked.rename(journal)
-        self.success(self.operation('check', digest))
+        self.success(self.operation('rollback', digest))
 
     def test_ordinary_rollback_retains_the_equivalent_live_generation(self):
         target = self.runtime / 'AGENTS.md'

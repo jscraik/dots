@@ -2263,7 +2263,7 @@ def validate_recovery_metadata(result, state, plan):
         raise ValueError('Invalid staged configuration identity')
 
 
-def load_result(state, plan, *, expected_digest=None):
+def load_result(state, plan, *, expected_digest=None, require_config_evidence=False):
     raw = SCOPE.read_regular(state / 'result.json')
     if expected_digest is not None and hashlib.sha256(raw).hexdigest() != expected_digest:
         raise ValueError('Rollback result digest mismatch')
@@ -2276,8 +2276,12 @@ def load_result(state, plan, *, expected_digest=None):
             or result['status'] not in {'prepared', 'applying', 'failed', 'applied', 'restoring', 'rolled_back'}):
         raise ValueError('Invalid installation result')
     validate_recovery_metadata(result, state, plan)
+    if (require_config_evidence and result['status'] == 'applied'
+            and not same(plan['before']['config.toml'], plan['expected']['config.toml'])
+            and not {'retained_generation_path', 'staged_config_identity'} <= result.keys()):
+        raise ValueError('Applied config exchange lacks its recovery evidence')
     if 'recovering_partial_copies' in result and (
-            result['status'] != 'restoring' or result['recovering_partial_copies'] is not True):
+            result['status'] not in {'restoring', 'rolled_back'} or result['recovering_partial_copies'] is not True):
         raise ValueError('Invalid partial copy recovery marker')
     complete = result['status'] in {'applied', 'restoring', 'rolled_back'}
     if set(result['after']) != (set(plan['before']) if complete else set()):
@@ -2602,7 +2606,7 @@ def apply(state, digest):
 def check(state, digest, review_digest=None):
     plan = load_plan(state, digest)
     verify_hook_toolchain(plan)
-    result = load_result(state, plan)
+    result = load_result(state, plan, require_config_evidence=True)
     runtime = Path(plan['home']) / '.codex'
     review = reviewed_desktop(state, digest, plan, review_digest)
     after = dict(result['after'])
@@ -2692,7 +2696,7 @@ def restore_selected(state, digest, review_digest=None):
             # Preflight the exact inverse before restoring ANY managed target.
             SCOPE.usage_directory_pair(Path(plan['home']), usage_repair)
             plan = dict(plan, before=dict(plan['before'], **{'usage-data': usage_repair['old_link']}))
-        result = load_result(state, plan)
+        result = load_result(state, plan, require_config_evidence=True)
         config_recovery = None
         status = result['status']
         verify_applied_config = (review_digest is None and
@@ -2740,9 +2744,9 @@ def restore_selected(state, digest, review_digest=None):
             if observed != prepared_before:
                 raise ValueError('Prepared targets changed; no restoration attempted')
             if usage_repair is None:
-                save(state / 'result.json', {'status': 'rolled_back', 'after': observed})
+                save(state / 'result.json', {'status': 'rolled_back', 'after': observed, 'recovering_partial_copies': True})
                 return {'schema_version': 1, 'status': 'rolled_back', 'writes': 0}
-            result = {'status': 'restoring', 'after': observed}
+            result = {'status': 'restoring', 'after': observed, 'recovering_partial_copies': True}
         if result['status'] not in {'applied', 'restoring', 'rolled_back', 'applying', 'failed'}:
             raise ValueError('Invalid rollback state')
         observed = result['after']
@@ -2759,7 +2763,7 @@ def restore_selected(state, digest, review_digest=None):
         if result['status'] == 'restoring':
             verify_parked_copies(state, runtime, plan, plan['before'], rollback=True)
         if result['status'] in {'applied', 'restoring', 'rolled_back'}:
-            verify_parked_copies(state, runtime, plan, copy_rows)
+            verify_parked_copies(state, runtime, plan, copy_rows, applied=not recovering_partial_copies)
         if partial_apply:
             verified_copies = {name: verify_copy_generation(
                 state, runtime / name, plan['before'][name], plan['expected'][name],
@@ -2770,7 +2774,7 @@ def restore_selected(state, digest, review_digest=None):
                    not same(record, plan['expected'][name]) for name, record in observed.items()):
                 raise ValueError('Interrupted targets changed; backup retained')
         current = {name: describe(runtime / name) for name in plan['before']}
-        if recovering_partial_copies and not partial_apply:
+        if recovering_partial_copies and result['status'] == 'restoring':
             # Only copies that still need restoration must retain their exact forward generation.
             verified_copies = {name: verify_copy_generation(
                 state, runtime / name, plan['before'][name], plan['expected'][name]) for name in copy_rows
@@ -2902,10 +2906,13 @@ def restore_selected(state, digest, review_digest=None):
         restored = {name: describe(runtime / name) for name in plan['before']}
         if any(semantic(restored[name]) != semantic(before) for name, before in plan['before'].items()):
             raise ValueError('Restoration readback failed')
-        verify_parked_copies(state, runtime, plan, copy_rows)
+        verify_parked_copies(state, runtime, plan, copy_rows, applied=not recovering_partial_copies)
         verify_parked_copies(state, runtime, plan, plan['before'], rollback=True,
                              retained_config=recovery_metadata.get('rollback_retained_generation_path'))
-        save(result_path, {'status': 'rolled_back', 'after': restored, **recovery_metadata})
+        completed = {'status': 'rolled_back', 'after': restored, **recovery_metadata}
+        if recovering_partial_copies:
+            completed['recovering_partial_copies'] = True
+        save(result_path, completed)
         sync_installation_directory(state)
     return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}
 

@@ -379,12 +379,12 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
         preserve_staged = True
         try:
             module._exchange_paths(staged, target)
+            sync_hook_exchange(target, staged)
         except OSError as exc:
-            raise OSError(f'Hook exchange failed; inspect retained file at {staged}: {exc}') from exc
+            raise OSError(f'Hook publication failed; inspect retained file at {staged}: {exc}') from exc
         except BaseException as exc:
             exc.add_note(f'Inspect retained hook file at {staged}')
             raise
-        sync_hook_exchange(target, staged)
         published = identity(target)
         if (identity(staged) != previous or source.read_bytes() != data
                 or published[:3] != prepared_slot[:3] or published[4] != data):
