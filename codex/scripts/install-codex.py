@@ -495,16 +495,15 @@ def verify_copy_generation(state, target, before, expected, *, prepared_identity
         return completed
     identity, observed = copy_identity(target), describe(target)
     if (observed != before or copy_identity(target) != identity
-            or (before['kind'] == 'directory' and identity != prepared_identity)):
+            or prepared_identity is not None and identity != prepared_identity):
         raise ValueError(f'Managed target changed after preparation: {name}')
     return identity, observed
 
 
-def publish_copy(state, row, expected, prepared_before, repair, *, prepared_identity=None, admitted=None):
+def publish_copy(state, row, expected, prepared_before, repair, *, admitted=None):
     name = row['name']
     target = Path(SCOPE.context()['home']) / '.codex' / name
-    original, before = verify_copy_generation(state, target, prepared_before, expected,
-                                              prepared_identity=prepared_identity)
+    original, before = verify_copy_generation(state, target, prepared_before, expected)
     if admitted is not None and (original, before) != admitted:
         raise ValueError(f'Managed copy changed after preflight: {name}')
     if same(before, expected):
@@ -523,20 +522,6 @@ def publish_copy(state, row, expected, prepared_before, repair, *, prepared_iden
         else:
             repair._exchange_paths(staged, target)
     return recover_copied_publication(state, target.parent, {name: before}, {name: expected})
-
-
-def verify_published_copy(state, runtime, plan, name, generation):
-    target = runtime / name
-    current = describe(target)
-    if (copy_identity(target), current) != generation:
-        raise ValueError(f'Managed copy changed before readback: {name}')
-    completed = recover_copied_publication(state, runtime, plan['before'], plan['expected'], completed_name=name)
-    if completed is None:
-        if not same(plan['before'][name], plan['expected'][name]):
-            raise ValueError(f'Managed copy journal missing before readback: {name}')
-    elif completed != generation:
-        raise ValueError(f'Managed copy changed before readback: {name}')
-    return current
 
 
 def managed_copy_rows(admission):
@@ -2104,7 +2089,6 @@ def finish_prepare(state):
         for row in admission.expected_map(deployed=True)['codex_projection']:
             name = row['name']
             before = context['before'][name]
-            identity = copy_identity(runtime / name) if before['kind'] == 'directory' and 'files' in before else None
             if describe(runtime / name) != before:
                 raise ValueError('Target changed while preparing')
             strategy = row.get('strategy', 'symlink')
@@ -2123,6 +2107,7 @@ def finish_prepare(state):
                     raise ValueError('Managed file changed during backup: ' + name)
                 write(backup / name, raw, before['mode'])
             elif before['kind'] == 'directory' and 'files' in before:
+                identity = copy_identity(runtime / name)
                 copy_resource(runtime / name, backup / name)
                 if (identity is None or copy_identity(runtime / name) != identity
                         or describe(backup / name) != before):
@@ -2466,7 +2451,6 @@ def apply(state, digest):
                 sync_installation_directory(retained_generation.parent)
                 sync_installation_directory(target.parent)
             copied = {name: publish_copy(state, row, plan['expected'][name], plan['before'][name], repair,
-                                         prepared_identity=plan.get('directory_identities', {}).get(name),
                                          admitted=admitted_copies[name])
                       for name, row in copy_rows.items()}
             sync_installation_directory(runtime)
@@ -2499,8 +2483,9 @@ def apply(state, digest):
             if any(not same(observed[name], expected) for name, expected in plan['expected'].items()):
                 raise ValueError('Managed readback failed')
             for name, generation in copied.items():
-                current = verify_published_copy(state, runtime, plan, name, generation)
-                if observed[name] != current:
+                verified = verify_copy_generation(state, runtime / name, plan['before'][name], plan['expected'][name],
+                                                  prepared_identity=generation[0])
+                if verified != generation or observed[name] != generation[1]:
                     raise ValueError(f'Managed copy changed before readback: {name}')
             for path, generation in verified_generations.items():
                 info = path.lstat()

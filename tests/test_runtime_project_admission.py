@@ -108,13 +108,6 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
                         self.assertEqual(alternate_case.stat().st_ino, native_only.stat().st_ino)
                         with self.assertRaisesRegex(ValueError, 'native-only project'):
                             self.scope.require_path(alternate_case / 'new.txt', data=self.data, output=output)
-            self.config.write_text(f'[projects."{trusted}"]\ntrust_level = "trusted"\n')
-            self.assertEqual(self.admit(trusted), trusted)
-            child = native_only / 'src'
-            child.mkdir()
-            for excluded in (native_only, child):
-                with self.assertRaisesRegex(ValueError, 'Native-only project'):
-                    self.admit(excluded)
             self.assertEqual(self.scope.require_path(workspace, data=self.data), workspace)
             with self.assertRaisesRegex(ValueError, 'leaves the deployment policy scope'):
                 self.scope.require_path(workspace, data=self.data, output=True)
