@@ -31,12 +31,14 @@ jobs:
           name: Install pinned policy-checking tools
           command: |
             mkdir -p /tmp/dots-ci-tools /tmp/dots-ci-downloads
+            # A fresh release redirect avoids cached, expired GitHub download signatures.
+            download_query="ci=${CIRCLE_BUILD_NUM}-${CIRCLE_NODE_INDEX}-$(date +%s)"
             for tool in fd ripgrep; do
               version="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["version"])' "$tool")"
               url="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["platforms.linux-x64"]["url"])' "$tool")"
               digest="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["platforms.linux-x64"]["checksum"])' "$tool")"
               archive="/tmp/dots-ci-downloads/${tool}.tar.gz"
-              curl -fsSL "$url" -o "$archive"
+              curl -fsSL "${url}?${download_query}" -o "$archive"
               printf '%s  %s\n' "${digest#sha256:}" "$archive" | sha256sum --check --status
               if [ "$tool" = fd ]; then
                 tar -xOzf "$archive" "fd-v${version}-x86_64-unknown-linux-musl/fd" > /tmp/dots-ci-tools/fd
@@ -47,11 +49,11 @@ jobs:
             codex_version="$(python3 -c 'import tomllib; print(tomllib.load(open("mise/config.toml","rb"))["tools"]["npm:@openai/codex"])')"
             test "$codex_version" = 0.153.4
             codex_archive=/tmp/dots-ci-downloads/codex.tar.gz
-            curl -fsSL "https://github.com/openai/codex/releases/download/rust-v${codex_version}/codex-x86_64-unknown-linux-musl.tar.gz" -o "$codex_archive"
+            curl -fsSL "https://github.com/openai/codex/releases/download/rust-v${codex_version}/codex-x86_64-unknown-linux-musl.tar.gz?${download_query}" -o "$codex_archive"
             printf '%s  %s\n' f479424eca092484dc40d87ae28c44f4cc40234a60045d6131e493800d814a30 "$codex_archive" | sha256sum --check --status
             tar -xOzf "$codex_archive" codex-x86_64-unknown-linux-musl > /tmp/dots-ci-tools/codex
             bwrap_archive=/tmp/dots-ci-downloads/bwrap.tar.gz
-            curl -fsSL "https://github.com/openai/codex/releases/download/rust-v${codex_version}/bwrap-x86_64-unknown-linux-musl.tar.gz" -o "$bwrap_archive"
+            curl -fsSL "https://github.com/openai/codex/releases/download/rust-v${codex_version}/bwrap-x86_64-unknown-linux-musl.tar.gz?${download_query}" -o "$bwrap_archive"
             printf '%s  %s\n' e7d65c75e05637e42b93f6abf9222fa0d26b537648a7a34c122b75021d41756d "$bwrap_archive" | sha256sum --check --status
             tar -xOzf "$bwrap_archive" bwrap-x86_64-unknown-linux-musl > /tmp/dots-ci-tools/bwrap
             chmod 0755 /tmp/dots-ci-tools/fd /tmp/dots-ci-tools/rg /tmp/dots-ci-tools/codex /tmp/dots-ci-tools/bwrap
