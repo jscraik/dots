@@ -108,12 +108,31 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
                         self.assertEqual(alternate_case.stat().st_ino, native_only.stat().st_ino)
                         with self.assertRaisesRegex(ValueError, 'native-only project'):
                             self.scope.require_path(alternate_case / 'new.txt', data=self.data, output=output)
+            alias = trusted / 'distinct-spelling'
+            alias.mkdir()
+            original_stat = Path.stat
+
+            def stat_with_alias(path, *args, **kwargs):
+                return original_stat(native_only if path == alias else path, *args, **kwargs)
+
+            with mock.patch.object(Path, 'stat', stat_with_alias):
+                self.assertTrue(self.scope.native_only_path(alias, alias, self.data))
             self.assertEqual(self.scope.require_path(workspace, data=self.data), workspace)
             with self.assertRaisesRegex(ValueError, 'leaves the deployment policy scope'):
                 self.scope.require_path(workspace, data=self.data, output=True)
             self.data['files'][0]['sha256'] = '0' * 64
             with self.assertRaisesRegex(ValueError, 'Deployment machine policy changed'):
                 self.scope.require_path(trusted, data=self.data)
+
+    def test_native_only_probes_handle_non_directory_ancestors(self):
+        file = self.home / 'archived'
+        file.touch()
+        missing = file / 'project'
+        with mock.patch.object(self.scope, 'native_only_roots', return_value=(missing,)):
+            self.assertFalse(self.scope.native_only_path(self.project, self.project, self.data))
+            self.assertTrue(self.scope.native_only_path(missing, missing, self.data))
+        with mock.patch.object(self.scope, 'native_only_roots', return_value=(self.project,)):
+            self.assertFalse(self.scope.native_only_path(missing, missing, self.data))
 
     def test_unsafe_directory_and_broad_trust_rejected(self):
         self.project.chmod(0o777)

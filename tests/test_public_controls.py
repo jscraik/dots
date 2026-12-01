@@ -247,6 +247,23 @@ class PublicGuidanceTests(unittest.TestCase):
             reference = runtime / ".dots-package.json"
             reference.write_text(json.dumps({"schema_version": 1, "state_dir": str(state)}))
             reference.chmod(0o600)
+            payload = state / "payload"
+            package = payload / "codex"
+            spec = importlib.util.spec_from_file_location("fixture_scope", ROOT / "codex/scripts/deployment_scope.py")
+            scope = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(scope)
+            (package / ".runtime-source.json").write_bytes(reference.read_bytes())
+            (package / ".runtime-source.json").chmod(0o400)
+            files = scope.fingerprint(payload)
+            marker = package / ".deployment.json"
+            marker.write_text(json.dumps({"home": str(home), "state_dir": str(state),
+                                         "schema_version": 2, "mode": "rehearsal", "retained": {},
+                                         "before": {}, "session_evidence_root": str(runtime / "sessions"),
+                                         "files": files, "package_digest": scope.identity(files)}))
+            marker.chmod(0o400)
+            directories = [payload, package, compact.parent]
+            for directory in directories:
+                directory.chmod(0o500)
 
             def cli():
                 return subprocess.run([sys.executable, "-B", str(ROOT / "scripts/check-public-guidance.py"),
@@ -279,6 +296,11 @@ class PublicGuidanceTests(unittest.TestCase):
             self.assertEqual(cli().returncode, 1)
             lock_path.unlink()
             lock_path.touch(mode=0o600)
+            initial_reference = reference.read_bytes()
+            reference.write_bytes(b'{"schema_version":1,' + initial_reference[1:])
+            with self.assertRaisesRegex(ValueError, "Duplicate deployment field"):
+                GUIDANCE.check_runtime_instructions(ROOT, runtime)
+            reference.write_bytes(initial_reference)
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [])
             result = cli()
             self.assertEqual(result.returncode, 0)
@@ -336,12 +358,13 @@ class PublicGuidanceTests(unittest.TestCase):
             write_config(canonical["desktop"]["git-pr-instructions"])
             compact.chmod(0o600)
             compact.write_text("previous compact prompt")
-            self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
-                "Active package compact prompt differs from canonical source",
-            ])
+            with self.assertRaisesRegex(ValueError, "package changed"):
+                GUIDANCE.check_runtime_instructions(ROOT, runtime)
             compact.write_bytes(compact_bytes)
+            compact.chmod(0o400)
             case_variant = compact.with_name("Compact-Prompt.md")
             if not case_variant.exists():
+                compact.parent.chmod(0o700)
                 compact.rename(case_variant)
                 compact.symlink_to(case_variant)
                 write_config(canonical["desktop"]["git-pr-instructions"], compact_path=case_variant)
@@ -351,6 +374,7 @@ class PublicGuidanceTests(unittest.TestCase):
                                  "Cannot verify installed instructions from the selected Codex directory")
                 compact.unlink()
                 case_variant.rename(compact)
+                compact.parent.chmod(0o500)
             write_config(canonical["desktop"]["git-pr-instructions"], float(canonical["project_doc_max_bytes"]))
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
                 "Installed instruction setting differs from canonical source: project_doc_max_bytes",

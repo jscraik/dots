@@ -313,7 +313,7 @@ enabled = false
                                         text=True, capture_output=True, timeout=45, check=False)
                 self.assertEqual(result.returncode, status, result.stdout + result.stderr)
                 if status != 0:
-                    self.assertIn('project_doc_fallback_filenames must include AGENT.md and CONTRIBUTING.md',
+                    self.assertIn('project_doc_fallback_filenames must contain the canonical fallback names in order',
                                   result.stdout)
 
     def test_drift_repair_rejects_desktop_plugin_authority(self):
