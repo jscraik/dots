@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -72,7 +73,9 @@ def build(platform, output):
         (payload / "bin").mkdir()
         for name, artifact in artifacts.items():
             archive = staging / name
-            with urllib.request.urlopen(artifact["url"], timeout=60) as response, archive.open("xb") as target:
+            # GitHub release redirects expire even when a proxy still caches them.
+            url = f"{artifact['url']}?download={time.time_ns()}"
+            with urllib.request.urlopen(url, timeout=60) as response, archive.open("xb") as target:
                 shutil.copyfileobj(response, target)
             if hashlib.sha256(archive.read_bytes()).hexdigest() != artifact["sha256"]:
                 raise ValueError("Pinned artifact digest mismatch: " + name)
