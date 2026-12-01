@@ -4688,9 +4688,9 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
                     path.write_bytes(original)
                     path.chmod(mode)
         local_additions = {name: value for name, value in self.snapshot().items()
-                           if name not in self.before and name != '.dots-package.json'}
+                           if name not in self.before and name != '.dots-package.json' and value[0] != 'retained_generation'}
         self.success(self.operation('rollback', digest))
-        self.assertEqual(self.snapshot(), self.before | local_additions)
+        self.assert_restored_snapshot(self.before | local_additions)
 
     @unittest.skipUnless(os.environ.get('DOTS_CODEX_BIN'), 'Installed CLI required for native installation proof')
     def test_native_loading_and_hook_discovery_after_installation(self):
