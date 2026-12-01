@@ -1116,6 +1116,13 @@ raise SystemExit(module.main())
         self.assertTrue(repeated['rollback_retained_generation_changed'])
         self.assertEqual(repeated['rollback_retained_generation_path'], str(retained))
         self.assertFalse(config.exists())
+        retained.chmod(0o644)
+        for contents in (installed, installed + b'late edit'):
+            retained.write_bytes(contents)
+            refused = self.packaged_operation('rollback', digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('Managed copy conflict preserved', refused.stdout)
+        retained.chmod(0o600)
         replacement = self.home / 'foreign-config.toml'
         replacement.write_bytes(retained.read_bytes())
         replacement.replace(retained)

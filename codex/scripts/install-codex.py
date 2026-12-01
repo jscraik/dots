@@ -534,6 +534,8 @@ def verify_parked_copies(state, runtime, plan, names, *, rollback=False, complet
     changed_config = None
     for name in names:
         original = plan['expected'][name] if rollback else plan['before'][name]
+        if completed_rollback and name == 'config.toml':
+            original = {'mode': 0o600, **original}
         replacement = semantic(plan['before'][name]) if rollback else plan['expected'][name]
         changed = recover_copied_publication(state, runtime, {name: original}, {name: replacement},
             rollback=rollback, completed_name=name, parked_only=True, completed_rollback=completed_rollback)
