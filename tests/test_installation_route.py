@@ -4166,6 +4166,22 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertTrue(receipt.is_file())
         self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
 
+    def test_applied_rollback_preserves_an_edited_displaced_copy(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        target.write_text('previous instructions')
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        before = self.snapshot()
+        receipt = self.state / 'copy-publication-AGENTS.md.json'
+        parked = Path(json.loads(receipt.read_bytes())['staging']) / target.name
+        parked.write_text('caller edit')
+        refused = self.operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(parked.read_text(), 'caller edit')
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'applied')
+
     def test_directory_rollback_preserves_changed_displaced_tree(self):
         target = self.runtime / 'instructions'
         self.assertTrue(target.is_symlink())
@@ -4513,6 +4529,8 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
     def test_unchanged_hook_replacement_blocks_before_any_publication(self):
         hook = self.runtime / 'hooks.json'
         digest = self.success(self.prepare())['plan_digest']
+        expected = json.loads((self.state / 'plan.json').read_bytes())['expected']['hooks.json']
+        self.assertEqual(hashlib.sha256(hook.read_bytes()).hexdigest(), expected['sha256'])
         replacement = self.home / 'identical-hooks.json'
         shutil.copy2(hook, replacement)
         replacement.replace(hook)

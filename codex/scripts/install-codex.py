@@ -395,6 +395,27 @@ def copy_identity(path):
     return [info.st_dev, info.st_ino]
 
 
+def file_generation(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def capture_copy_generations(path, record, generations):
+    if generations is None:
+        return
+    paths = [path, *(path / row['path'] for row in record.get('files', ())),
+            *(path / row['path'] for row in record.get('directories', ()))]
+    for leaf in paths:
+        generation = file_generation(leaf)
+        if (generation is None) != (leaf == path and record['kind'] == 'absent'):
+            raise ValueError(f'Managed copy generation changed at {leaf}')
+        generations[leaf] = generation
+
+
+
 def copy_journal(state, rollback):
     return state / ('rollback-copy-publication.json' if rollback else 'copy-publication.json')
 
@@ -415,7 +436,8 @@ def record_copied_publication(state, staging, name, original, replacement, *, ro
     sync_installation_directory(state)
 
 
-def recover_copied_publication(state, runtime, before, expected, *, rollback=False, completed_name=None):
+def recover_copied_publication(state, runtime, before, expected, *, rollback=False, completed_name=None,
+                               parked_only=False, generations=None):
     journal = (copy_journal(state, rollback) if completed_name is None
                else completed_copy_journal(state, completed_name))
     if not os.path.lexists(journal):
@@ -461,6 +483,15 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
     target = runtime / name
     displaced = staging / (config_slot or ('hooks-generation.json' if hook_exchange else name))
 
+    if parked_only:
+        if completed_name is None or rollback:
+            raise ValueError('Displaced copy validation requires a completed forward journal')
+        if (copy_identity(displaced) != original or describe(displaced) != before[name]
+                or copy_identity(displaced) != original):
+            raise ValueError(f'Managed copy conflict preserved in {staging}')
+        return
+    capture_copy_generations(displaced, before[name], generations)
+
     def snapshot():
         observed = (copy_identity(target), copy_identity(displaced))
         return observed, describe(target), describe(displaced)
@@ -487,10 +518,11 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
     return observed[0], current
 
 
-def verify_copy_generation(state, target, before, expected, *, prepared_identity=None):
+def verify_copy_generation(state, target, before, expected, *, prepared_identity=None, generations=None):
     name = target.name
+    capture_copy_generations(target, expected, generations)
     completed = recover_copied_publication(state, target.parent, {name: before}, {name: expected},
-                                          completed_name=name)
+                                          completed_name=name, generations=generations)
     if completed is not None:
         return completed
     identity, observed = copy_identity(target), describe(target)
@@ -2388,6 +2420,7 @@ def apply(state, digest):
                     raise ValueError('Target changed after preparation; no repair attempted')
             verify_managed_backup(state, name, before)
         config_recovery = verify_config_recovery(runtime, plan, result)
+        verify_hook_recovery(state, runtime, plan)
         retained_generation = (Path(result['retained_generation_path'])
             if 'retained_generation_path' in result else None)
         staged_config_identity = result.get('staged_config_identity')
@@ -2498,14 +2531,16 @@ def apply(state, digest):
             if any(not same(observed[name], expected) for name, expected in plan['expected'].items()):
                 raise ValueError('Managed readback failed')
             for name, generation in copied.items():
+                stamps = {}
                 verified = verify_copy_generation(state, runtime / name, plan['before'][name], plan['expected'][name],
-                                                  prepared_identity=generation[0])
-                if verified != generation or observed[name] != generation[1]:
+                                                  prepared_identity=generation[0], generations=stamps)
+                if (verified != generation or observed[name] != generation[1]
+                        or list(stamps[runtime / name][:2]) != verified[0]
+                        or any(file_generation(path) != stamp for path, stamp in stamps.items())):
                     raise ValueError(f'Managed copy changed before readback: {name}')
+                verified_generations.update(stamps)
             for path, generation in verified_generations.items():
-                info = path.lstat()
-                if (info.st_dev, info.st_ino, info.st_mode, info.st_size,
-                        info.st_mtime_ns, info.st_ctime_ns) != generation:
+                if file_generation(path) != generation:
                     raise ValueError('Runtime file changed after verified readback: ' + path.name)
             applied_result = {'status': 'applied', 'after': observed} | config_recovery_metadata()
             save(state / 'result.json', applied_result)
@@ -2662,9 +2697,13 @@ def restore_selected(state, digest, review_digest=None):
         partial_apply = result['status'] in {'applying', 'failed'}
         recovering_partial_copies = partial_apply or result.get('recovering_partial_copies', False)
         verified_copies = {}
-        if recovering_partial_copies:
+        if recovering_partial_copies or result['status'] in {'applied', 'restoring'}:
             admission = module('rollback_copy_map', ROOT / 'codex/scripts/admit-policy-fixture.py')
             copy_rows = managed_copy_rows(admission)
+        if not recovering_partial_copies and result['status'] in {'applied', 'restoring'}:
+            for name in copy_rows:
+                recover_copied_publication(state, runtime, plan['before'], plan['expected'],
+                                           completed_name=name, parked_only=True)
         if partial_apply:
             verified_copies = {name: verify_copy_generation(
                 state, runtime / name, plan['before'][name], plan['expected'][name],
@@ -2802,10 +2841,10 @@ def restore_selected(state, digest, review_digest=None):
             verify_config_recovery(runtime, plan, recovery_metadata, rollback=True)
         if hook_recovery is not None:
             verify_hook_recovery(state, runtime, plan)
-        if any(semantic(describe(runtime / name)) != semantic(before) for name, before in plan['before'].items()):
+        restored = {name: describe(runtime / name) for name in plan['before']}
+        if any(semantic(restored[name]) != semantic(before) for name, before in plan['before'].items()):
             raise ValueError('Restoration readback failed')
-        save(result_path, {'status': 'rolled_back', 'after': {
-            name: describe(runtime / name) for name in plan['before']}, **recovery_metadata})
+        save(result_path, {'status': 'rolled_back', 'after': restored, **recovery_metadata})
         sync_installation_directory(state)
     return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}
 

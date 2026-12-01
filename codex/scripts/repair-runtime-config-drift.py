@@ -1335,7 +1335,12 @@ def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None,
             if record_staged_identity is not None:
                 retain_slot = True
                 record_staged_identity(tmp_path, staged[0][:2])
+            if _repair_file_snapshot(tmp_path) != staged:
+                raise OSError('staged config changed before first publication')
             _installer().rename_absent(tmp_path, repair_path)
+            published = _repair_file_snapshot(repair_path)
+            if published[0][:4] != staged[0][:4] or published[1] != staged[1]:
+                raise OSError('runtime config changed during first publication')
             if retain_slot:
                 return tmp_path
             recovery_dir.rmdir()
