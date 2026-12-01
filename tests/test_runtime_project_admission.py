@@ -134,6 +134,22 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         with mock.patch.object(self.scope, 'native_only_roots', return_value=(self.project,)):
             self.assertFalse(self.scope.native_only_path(missing, missing, self.data))
 
+    def test_inaccessible_native_only_identity_refuses_unrelated_session(self):
+        session = Path(self.data['session_evidence_root'])
+        session.mkdir()
+        root = self.home / 'unsearchable' / 'project'
+        stat = Path.stat
+
+        def enforce_permissions(path, *args, **kwargs):
+            if path == root:
+                raise PermissionError('unsearchable ancestor')
+            return stat(path, *args, **kwargs)
+
+        with (mock.patch.object(Path, 'stat', enforce_permissions),
+              mock.patch.object(self.scope, 'native_only_roots', return_value=(root,)),
+              self.assertRaisesRegex(ValueError, 'Cannot verify native-only project identity')):
+            self.scope.native_only_path(session, session, self.data)
+
     def test_unsafe_directory_and_broad_trust_rejected(self):
         self.project.chmod(0o777)
         with self.assertRaises(ValueError):

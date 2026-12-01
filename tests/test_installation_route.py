@@ -3102,6 +3102,22 @@ with installer.renameable_directories(state, staged, target):
 
     def test_usage_policy_update_cancel_preserves_nonempty_logs(self):
         digest, before, repair_state = self.prepare_usage_policy_update()
+        installer = self.import_installer(self.payload)
+        sync = installer.sync_installation_directory
+
+        def interrupt_receipt_sync(path):
+            if path == self.state and json.loads((self.state / 'result.json').read_bytes())['status'] == 'restoring':
+                raise OSError('restoring receipt sync interrupted')
+            sync(path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=interrupt_receipt_sync),
+              self.assertRaisesRegex(OSError, 'restoring receipt sync interrupted')):
+            sys.modules.pop('migration_scope', None)
+            installer.restore(self.state, digest)
+        self.assertFalse((self.runtime / 'usage-data').is_symlink())
+        self.assertEqual((self.runtime / 'usage-data/new-log').read_text(), 'retained after rollback')
         self.success(self.packaged_operation('rollback', digest))
         self.assertEqual(self.snapshot(), before)
         self.assertEqual((repair_state / 'usage-data/new-log').read_text(), 'retained after rollback')
@@ -4011,6 +4027,9 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             os.write(writer, b'\n# late held native writer\n')
             self.assertTrue(retained.read_bytes().endswith(b'# late held native writer\n'))
             self.assertNotIn(b'# late held native writer', config.read_bytes())
+            refused = self.operation('apply', digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('Retained runtime configuration differs', (self.state / 'diagnostic.json').read_text())
         finally:
             os.close(writer)
 

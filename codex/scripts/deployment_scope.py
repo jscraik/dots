@@ -479,21 +479,19 @@ def native_only_path(path, resolved, data):
         return False
     # Alternate case and native aliases can name the same filesystem directory.
     # Check existing ancestors as an output may not have been created yet.
-    identities = set()
-    for root in roots:
+    def identity(candidate):
         try:
-            info = root.stat()
+            info = candidate.stat()
         except (FileNotFoundError, NotADirectoryError):
-            continue
-        identities.add((info.st_dev, info.st_ino))
-    for ancestor in (resolved, *resolved.parents):
-        try:
-            info = ancestor.stat()
-        except (FileNotFoundError, NotADirectoryError):
-            continue
-        if (info.st_dev, info.st_ino) in identities:
-            return True
-    return False
+            return None
+        except PermissionError as error:
+            # An inaccessible root can still alias an otherwise readable path.
+            raise ValueError('Cannot verify native-only project identity') from error
+        return info.st_dev, info.st_ino
+
+    identities = {identity(root) for root in roots}
+    identities.discard(None)
+    return any(identity(ancestor) in identities for ancestor in (resolved, *resolved.parents))
 
 
 def helper_project_roots(policy, data):

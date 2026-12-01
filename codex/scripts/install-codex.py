@@ -2382,6 +2382,8 @@ def apply(state, digest):
         recover_copied_publication(state, runtime, plan['before'], plan['expected'])
         result = load_result(state, plan)
         if result['status'] == 'applied':
+            if 'staged_config_identity' in result:
+                verify_config_recovery(runtime, plan, result)
             checked = check(state, digest)
             sync_installation_directory(state)
             return checked
@@ -2763,6 +2765,7 @@ def restore_selected(state, digest, review_digest=None):
             if recovering_partial_copies:
                 record['recovering_partial_copies'] = True
             save(result_path, record)
+            sync_installation_directory(state)
 
         save_restoring()
         repair = module('restoration_exchange', ROOT / 'codex/scripts/repair-runtime-config-drift.py')
