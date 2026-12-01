@@ -350,7 +350,7 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             if staged != slot:
                 staged.unlink(missing_ok=True)
             raise
-    exchanged = False
+    preserve_staged = False
     try:
         if slot is not None:
             sync_directory(backup_dir)
@@ -370,14 +370,20 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
                 sync_directory(target.parent)
             else:
                 (installer or load_runtime_repair()._installer()).rename_absent(staged, target)
-                exchanged = True
+                preserve_staged = True
                 sync_hook_exchange(target, staged)
             published = identity(target)
             if published[:3] != prepared_slot[:3] or published[4] != data:
                 raise ValueError(f'Live hook generation changed after creation: {target}')
             return "created"
-        module._exchange_paths(staged, target)
-        exchanged = True
+        preserve_staged = True
+        try:
+            module._exchange_paths(staged, target)
+        except OSError as exc:
+            raise OSError(f'Hook exchange failed; inspect retained file at {staged}: {exc}') from exc
+        except BaseException as exc:
+            exc.add_note(f'Inspect retained hook file at {staged}')
+            raise
         sync_hook_exchange(target, staged)
         published = identity(target)
         if (identity(staged) != previous or source.read_bytes() != data
@@ -385,7 +391,7 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             raise ValueError(f"concurrent hook change; displaced file preserved at {staged}")
         return f"published; previous file preserved at {staged}"
     finally:
-        if not exchanged and staged != slot:
+        if not preserve_staged and staged != slot:
             staged.unlink(missing_ok=True)
 
 

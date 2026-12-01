@@ -449,6 +449,43 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                 self.assertEqual(installer.restore_selected(state, 'digest')['status'], 'rolled_back')
         self.assertEqual(target.read_bytes(), b'original')
 
+    def test_describe_rejects_mode_change_during_config_read(self):
+        target = self.root / 'config.toml'
+        target.write_bytes(b'config')
+        target.chmod(0o600)
+
+        def read_and_change_mode(path):
+            raw = path.read_bytes()
+            path.chmod(0o644)
+            return raw
+
+        with self.assertRaisesRegex(ValueError, 'Managed file changed during read'):
+            self.installer.describe(target, read_file=read_and_change_mode)
+
+    def test_hook_exchange_interrupt_preserves_displaced_file(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        target.write_bytes(b'previous')
+        exchange = repair._exchange_paths
+
+        def exchange_then_interrupt(staged, live):
+            exchange(staged, live)
+            raise KeyboardInterrupt()
+
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=repair),
+              mock.patch.object(repair, '_exchange_paths', side_effect=exchange_then_interrupt),
+              self.assertRaises(KeyboardInterrupt) as interrupted):
+            hooks.publish(source, target)
+        parked, = self.root.glob('.hooks-backup-*')
+        self.assertIn(str(parked), interrupted.exception.__notes__[0])
+        self.assertEqual(parked.read_bytes(), b'previous')
+        self.assertEqual(target.read_bytes(), b'canonical')
+
     def test_hook_publication_rejects_a_timestamp_change(self):
         hooks = self.load_disposable_publisher('project-codex-hooks.py')
         source, target = self.root / 'source.json', self.root / 'hooks.json'
@@ -4308,6 +4345,21 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             installer.apply(self.state, digest)
         self.assertTrue(receipt.is_file())
         self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+
+    def test_applied_check_requires_changed_copy_journal(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        target.write_text('prior instructions')
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('check', digest))
+        journal = self.state / 'copy-publication-AGENTS.md.json'
+        parked = journal.rename(self.state / 'held-copy-journal')
+        refused = self.packaged_operation('check', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Missing managed copy journal', refused.stdout)
+        parked.rename(journal)
+        self.success(self.operation('check', digest))
 
     def test_ordinary_rollback_retains_the_equivalent_live_generation(self):
         target = self.runtime / 'AGENTS.md'
