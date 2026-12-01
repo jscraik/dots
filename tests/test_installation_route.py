@@ -1161,6 +1161,14 @@ raise SystemExit(module.main())
         self.assertIn('Managed copy conflict preserved', refused.stdout)
         self.assertFalse(config.exists())
 
+        journal = self.state / 'rollback-copy-publication-config.toml.json'
+        journal.unlink()
+        retained.unlink()
+        refused = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Missing config rollback journal', refused.stdout)
+        self.assertFalse(config.exists())
+
     def test_preserving_rollback_retains_open_native_writer_and_retry_path(self):
         config = self.runtime / 'config.toml'
         config.unlink()
@@ -4754,6 +4762,28 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertIn('Target changed after preparation', (self.state / 'diagnostic.json').read_text())
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'prepared')
+
+    def test_first_hook_readback_requires_an_empty_recovery_slot(self):
+        (self.runtime / 'hooks.json').unlink()
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        project = installer.projector
+        slot = self.state / 'publisher-backups/hooks-generation.json'
+
+        def project_then_fill_slot(*args, **kwargs):
+            project(*args, **kwargs)
+            slot.write_bytes(b'foreign')
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'projector', side_effect=project_then_fill_slot),
+              self.assertRaisesRegex(ValueError, 'Retained runtime hooks')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        self.assertEqual(slot.read_bytes(), b'foreign')
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+        slot.unlink()
+        self.success(self.operation('apply', digest))
 
     def test_hook_retry_rejects_byte_identical_live_replacement(self):
         hook = self.runtime / 'hooks.json'

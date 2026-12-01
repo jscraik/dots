@@ -438,10 +438,12 @@ def record_copied_publication(state, staging, name, original, replacement, *, ro
 
 
 def recover_copied_publication(state, runtime, before, expected, *, rollback=False, completed_name=None,
-                               parked_only=False, generations=None, completed_rollback=False):
+                               parked_only=False, generations=None, completed_rollback=False, retained_path=None):
     journal = (copy_journal(state, rollback) if completed_name is None
                else completed_copy_journal(state, completed_name, rollback=rollback))
     if not os.path.lexists(journal):
+        if retained_path is not None:
+            raise ValueError(f'Missing config rollback journal for {retained_path}')
         return
     record = read_json(journal)
     fields = {'name', 'staging', 'before_identity', 'staged_identity'}
@@ -483,6 +485,9 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
     SCOPE.physical(staging)
     target = runtime / name
     displaced = staging / (config_slot or ('hooks-generation.json' if hook_exchange else name))
+
+    if retained_path is not None and str(displaced) != retained_path:
+        raise ValueError(f'Config rollback journal differs from recorded path: {retained_path}')
 
     if parked_only:
         if completed_name is None:
@@ -530,7 +535,7 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
     return observed[0], current
 
 
-def verify_parked_copies(state, runtime, plan, names, *, rollback=False, completed_rollback=False):
+def verify_parked_copies(state, runtime, plan, names, *, rollback=False, completed_rollback=False, retained_config=None):
     changed_config = None
     for name in names:
         original = plan['expected'][name] if rollback else plan['before'][name]
@@ -538,7 +543,8 @@ def verify_parked_copies(state, runtime, plan, names, *, rollback=False, complet
             original = {'mode': 0o600, **original}
         replacement = semantic(plan['before'][name]) if rollback else plan['expected'][name]
         changed = recover_copied_publication(state, runtime, {name: original}, {name: replacement},
-            rollback=rollback, completed_name=name, parked_only=True, completed_rollback=completed_rollback)
+            rollback=rollback, completed_name=name, parked_only=True, completed_rollback=completed_rollback,
+            retained_path=retained_config if name == 'config.toml' else None)
         if changed is not None:
             changed_config = changed
     return changed_config
@@ -2500,7 +2506,11 @@ def apply(state, digest):
 
             def verify_retained(path, name, label):
                 before = plan['before'][name]
-                parked = describe(path) if before['kind'] == 'absent' else stable_file_record(path)
+                if before['kind'] == 'absent':
+                    parked = describe(path)
+                    verified_generations[path] = None
+                else:
+                    parked = stable_file_record(path)
                 if parked != before:
                     raise ValueError(f'Retained runtime {label} differs from the prepared generation')
 
@@ -2534,7 +2544,7 @@ def apply(state, digest):
                 verify_retained(retained_generation, 'config.toml', 'configuration')
             previous_hooks = plan['before']['hooks.json']
             exchanged_hooks = previous_hooks['kind'] == 'file' and not same(previous_hooks, plan['expected']['hooks.json'])
-            if exchanged_hooks:
+            if exchanged_hooks or previous_hooks['kind'] == 'absent':
                 verify_retained(state / 'publisher-backups/hooks-generation.json', 'hooks.json', 'hooks')
             observed = {name: stable_file_record(runtime / name) for name in stable_names}
             observed.update({name: describe(runtime / name) for name in plan['expected'] if name not in stable_names})
@@ -2734,7 +2744,8 @@ def restore_selected(state, digest, review_digest=None):
         recovering_partial_copies = partial_apply or result.get('recovering_partial_copies', False)
         verified_copies = {}
         if result['status'] == 'rolled_back':
-            changed = verify_parked_copies(state, runtime, plan, plan['before'], rollback=True, completed_rollback=True)
+            changed = verify_parked_copies(state, runtime, plan, plan['before'], rollback=True,
+                completed_rollback=True, retained_config=recovery_metadata.get('rollback_retained_generation_path'))
             if changed is not None:
                 if str(changed) != recovery_metadata.get('rollback_retained_generation_path'):
                     raise ValueError(f'Unrecorded changed config generation: {changed}')
@@ -2886,7 +2897,8 @@ def restore_selected(state, digest, review_digest=None):
         if any(semantic(restored[name]) != semantic(before) for name, before in plan['before'].items()):
             raise ValueError('Restoration readback failed')
         verify_parked_copies(state, runtime, plan, copy_rows)
-        verify_parked_copies(state, runtime, plan, plan['before'], rollback=True)
+        verify_parked_copies(state, runtime, plan, plan['before'], rollback=True,
+                             retained_config=recovery_metadata.get('rollback_retained_generation_path'))
         save(result_path, {'status': 'rolled_back', 'after': restored, **recovery_metadata})
         sync_installation_directory(state)
     return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}

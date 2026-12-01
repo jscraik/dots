@@ -990,8 +990,9 @@ Once a config generation is displaced, retries that skip publication preserve
 its recorded `retained_generation_path`. A never-published inspection candidate
 may be superseded by a newly allocated slot on retry; neither recorded slot
 proves that an exchange occurred. Rollback reports
-`rollback_retained_generation_path` for the config parked in the private
-installation state directory. On a completed rollback retry, a later save to the same
+`rollback_retained_generation_path` for the displaced config. Use the reported path: it may
+be inside the private installation state directory or in a recovery directory
+beside the runtime config when rollback restores the original inode. On a completed rollback retry, a later save to the same
 retained config inode is reported as `rollback_retained_generation_changed: true`.
 A missing or replaced journalled inode blocks the retry. These fields are
 observational locations and grant no recovery authority. This bookkeeping is
