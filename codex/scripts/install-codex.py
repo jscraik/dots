@@ -168,8 +168,9 @@ def describe(path, *, read_file=None):
     if stat.S_ISLNK(info.st_mode):
         return details | {'kind': 'symlink', 'link': os.readlink(path)}
     raw = (read_file or SCOPE.read_regular)(path)
-    if path.lstat().st_mode != info.st_mode:
-        raise ValueError(f'Managed target mode drift while reading: {path}')
+    if file_generation(path) != (info.st_dev, info.st_ino, info.st_mode,
+                                 info.st_size, info.st_mtime_ns, info.st_ctime_ns):
+        raise ValueError(f'Managed file changed during read: {path}')
     return details | {'kind': 'file', 'sha256': hashlib.sha256(raw).hexdigest(), 'size': len(raw)}
 
 
@@ -448,7 +449,7 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
         if retained_path is not None:
             raise ValueError(f'Missing config rollback journal for {retained_path}')
         if require_journal:
-            raise ValueError(f'Missing completed managed copy journal: {journal}')
+            raise ValueError(f'Missing managed copy journal: {journal}')
         return
     record = read_json(journal)
     fields = {'name', 'staging', 'before_identity', 'staged_identity'}
