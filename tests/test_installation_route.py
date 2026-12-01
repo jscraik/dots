@@ -2090,6 +2090,25 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
                                        expected, before, None)
         self.assertEqual(target.read_text(), 'Concurrent local edit must survive.\n')
 
+    def test_apply_rejects_an_equivalent_directory_replaced_after_prepare(self):
+        first = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', first))
+        self.second_installation()
+        digest = self.success(self.prepare())['plan_digest']
+        target = self.runtime / 'instructions'
+        parked = self.home / 'prepared-instructions'
+        mode = target.stat().st_mode & 0o777
+        target.chmod(mode | 0o200)
+        target.rename(parked)
+        parked.chmod(mode)
+        shutil.copytree(parked, target)
+        inode = target.stat().st_ino
+        refused = self.packaged_operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Managed target changed after preparation: instructions', refused.stdout)
+        self.assertEqual(target.stat().st_ino, inode)
+        self.assertNotEqual(parked.stat().st_ino, inode)
+
     def test_prepare_rejects_drift_during_package_assembly(self):
         digest = self.success(self.prepare())['plan_digest']
         self.success(self.operation('apply', digest))
@@ -4067,6 +4086,30 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertEqual(target.read_bytes(), original)
         self.assertEqual(parked.read_bytes(), original)
 
+    def test_apply_rechecks_the_displaced_copy_after_projection(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        target.write_bytes(b'previous instructions\n')
+        target.chmod(0o600)
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        projector = installer.projector
+        receipt = self.state / 'copy-publication-AGENTS.md.json'
+
+        def project_then_edit(*args, **kwargs):
+            projector(*args, **kwargs)
+            parked = Path(json.loads(receipt.read_bytes())['staging']) / target.name
+            parked.write_bytes(b'late local edit\n')
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'projector', side_effect=project_then_edit),
+              self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        self.assertTrue(receipt.is_file())
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+
     def test_directory_rollback_preserves_changed_displaced_tree(self):
         target = self.runtime / 'instructions'
         self.assertTrue(target.is_symlink())
@@ -4269,15 +4312,17 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         finally:
             parked_live.replace(hook)
         parked_config = self.home / 'temporary-successor-config.toml'
+        successor_config = config.read_bytes()
         config.rename(parked_config)
-        config.write_bytes(first_config)
-        config.chmod(0o600)
         try:
-            snapshot = self.snapshot()
-            refused = self.packaged_operation('rollback', second)
-            self.assertNotEqual(refused.returncode, 0)
-            self.assertIn('Predecessor config inode remains parked', refused.stdout)
-            self.assertEqual(self.snapshot(), snapshot)
+            for alternative in (first_config, successor_config):
+                config.write_bytes(alternative)
+                config.chmod(0o600)
+                snapshot = self.snapshot()
+                refused = self.packaged_operation('rollback', second)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('Staged runtime configuration identity differs', refused.stdout)
+                self.assertEqual(self.snapshot(), snapshot)
         finally:
             parked_config.replace(config)
         self.success(self.operation('rollback', second))

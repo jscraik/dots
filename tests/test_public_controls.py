@@ -302,6 +302,12 @@ class PublicGuidanceTests(unittest.TestCase):
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
                 "Installed instruction setting differs from canonical source: model_instructions_file",
             ])
+            for selector in ("docs", ""):
+                write_config(canonical["desktop"]["git-pr-instructions"],
+                             inline=f"profile = {json.dumps(selector)}\n")
+                self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
+                    "Installed root configuration uses a retired profile selector",
+                ])
             write_config(canonical["desktop"]["git-pr-instructions"],
                          inline='[profiles.stale]\ndeveloper_instructions = "local override"\n')
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
