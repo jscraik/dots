@@ -304,6 +304,8 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
 
     previous = identity(target) if os.path.lexists(target) else None
     if previous and not target.is_symlink() and previous[4] == data:
+        if target.lstat().st_nlink != 1:
+            raise ValueError(f'Runtime hooks have a shared inode: {target}')
         if slot is not None:
             parked = identity(slot) if os.path.lexists(slot) else None
             if not prepared_hook(parked, before):
@@ -363,14 +365,9 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
         if staged_hook(staged, data) != prepared_slot:
             raise ValueError('Staged hook generation changed before publication')
         if previous is None:
-            if backup_dir is None:
-                os.link(staged, target, follow_symlinks=False)
-                staged.unlink()
-                sync_directory(target.parent)
-            else:
-                (installer or load_runtime_repair()._installer()).rename_absent(staged, target)
-                cleanup_staged = False
-                sync_hook_exchange(target, staged)
+            (installer or load_runtime_repair()._installer()).rename_absent(staged, target)
+            cleanup_staged = False
+            sync_hook_exchange(target, staged)
             published = staged_hook(target, data)
             if published[:3] != prepared_slot[:3]:
                 raise ValueError(f'Live hook generation changed after creation: {target}')

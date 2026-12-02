@@ -140,6 +140,7 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         source.write_bytes(b'canonical')
         with (mock.patch.object(hooks, 'require_policy_path'),
               mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=SimpleNamespace(_installer=lambda: self.installer)),
               mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes())):
             with (mock.patch.object(hooks, 'sync_directory', side_effect=OSError('failed directory sync')),
                   self.assertRaisesRegex(OSError, 'failed directory sync')):
@@ -148,6 +149,12 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             with mock.patch.object(hooks, 'sync_directory', wraps=hooks.sync_directory) as sync:
                 self.assertEqual(hooks.publish(source, target), 'unchanged')
             sync.assert_called_once_with(target.parent)
+            self.assertEqual(target.stat().st_nlink, 1)
+            self.assertEqual(list(self.root.glob(".hooks-backup-*")), [])
+            alias = self.root / 'shared.json'
+            alias.hardlink_to(target)
+            with self.assertRaisesRegex(ValueError, 'shared inode'):
+                hooks.publish(source, target)
 
     def test_deployed_created_hooks_retry_both_directory_syncs(self):
         hooks = self.load_disposable_publisher('project-codex-hooks.py')
@@ -434,6 +441,18 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                 record_staged_identity=lambda *_: source.write_bytes(b'updated'))
         self.assertIn('guarded file changed', str(caught.exception.__cause__))
         self.assertFalse(target.exists())
+        self.assertEqual(caught.exception.recovery_path.read_text(), 'candidate')
+
+    def test_config_exchange_rechecks_guarded_sources_after_staging(self):
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        target, source = self.root / 'config.toml', self.root / 'source.toml'
+        target.write_bytes(b'previous')
+        source.write_bytes(b'original')
+        with self.assertRaises(repair.RepairPublicationError) as caught:
+            repair._write_repair(target, 'candidate', expected=b'previous', unchanged=((source, b'original'),),
+                record_staged_identity=lambda *_: source.write_bytes(b'updated'))
+        self.assertIn('guarded file changed', str(caught.exception.__cause__))
+        self.assertEqual(target.read_bytes(), b'previous')
         self.assertEqual(caught.exception.recovery_path.read_text(), 'candidate')
 
     def test_config_publication_reports_same_content_replacement(self):
@@ -5211,6 +5230,34 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
 
     def test_failed_exchange_keeps_generation_across_successful_retry(self):
         self.check_failed_apply_generation_retry(internal_failure=True)
+
+    def test_standalone_repair_cannot_replace_installer_pinned_config(self):
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        config = self.runtime / 'config.toml'
+        approved = config.read_bytes()
+        inode = config.stat().st_ino
+        receipt = self.state / 'result.json'
+        applied = receipt.read_bytes()
+        self.assertIn('staged_config_identity', json.loads(applied))
+        observed = tomllib.loads(approved.decode())
+        observed['approval_policy'] = 'never'
+        config.write_text(GEN.toml_document(observed))
+        drifted = config.read_bytes()
+        backup = self.home / 'tmp/repair-backup.toml'
+        command = [sys.executable, '-B', str(self.payload / 'codex/scripts/repair-runtime-config-drift.py'),
+                   '--config-path', config.name, '--repair', '--json', '--backup-path', str(backup)]
+        result = subprocess.run(command, env=self.installed_env(), cwd=self.runtime,
+            capture_output=True, text=True, timeout=60, check=False)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('installation_config_recovery_required', result.stdout)
+        self.assertFalse(backup.exists())
+        self.assertEqual(config.read_bytes(), drifted)
+        self.assertEqual(config.stat().st_ino, inode)
+        self.assertEqual(receipt.read_bytes(), applied)
+        config.write_bytes(approved)
+        self.success(self.operation('check', digest))
+        self.success(self.operation('rollback', digest))
 
     def test_partial_rollback_preserves_unjournalled_config(self):
         digest = self.success(self.prepare())['plan_digest']

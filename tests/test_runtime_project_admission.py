@@ -145,6 +145,13 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
             sibling = self.project / 'reserved-other'
             self.assertFalse(self.scope.native_only_path(sibling, sibling, self.data))
 
+    def test_missing_native_symlink_target_is_reserved(self):
+        alias = self.project / 'Native'
+        alias.symlink_to(self.project / 'Reserved', target_is_directory=True)
+        alternate = self.project / 'reserved' / 'report'
+        with mock.patch.object(self.scope, 'native_only_roots', return_value=(alias,)):
+            self.assertTrue(self.scope.native_only_path(alternate, alternate, self.data))
+
     def test_inaccessible_native_only_identity_refuses_unrelated_session(self):
         session = Path(self.data['session_evidence_root'])
         session.mkdir()

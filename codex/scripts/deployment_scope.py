@@ -483,7 +483,9 @@ def native_only_roots(data):
 
 def native_only_path(path, resolved, data):
     roots = native_only_roots(data)
-    if any(_within(path, root) or _within(resolved, root.resolve()) for root in roots):
+    resolved_roots = tuple(root.resolve() for root in roots)
+    if any(_within(path, root) or _within(resolved, physical)
+           for root, physical in zip(roots, resolved_roots)):
         return True
     if not roots:
         return False
@@ -500,7 +502,7 @@ def native_only_path(path, resolved, data):
         return info.st_dev, info.st_ino
 
     ancestors = (resolved, *resolved.parents)
-    for root in roots:
+    for root in dict.fromkeys((*roots, *resolved_roots)):
         parent = root
         missing = []
         while (key := identity(parent)) is None:

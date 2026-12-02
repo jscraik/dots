@@ -972,6 +972,11 @@ it back through reconciliation, and check that projected hooks begin untrusted.
 Fresh consent remains an explicit native runtime action and is never imported
 from policy bindings or copied from a live config into Git.
 
+When a full installation pins the live config generation for rollback, the
+standalone drift repair reports that installation recovery is required before
+it creates a backup or replaces the file. Inspect the live and retained generations
+using the installation receipt.
+
 Config replacement retains the displaced inode in an adjacent private
 `.config.toml.recovery-*` directory, including after a successful repair. The
 repair JSON and successful installation result identify `retained_generation_path`;

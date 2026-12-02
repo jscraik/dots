@@ -1359,6 +1359,7 @@ def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None,
         if _repair_file_snapshot(tmp_path) != staged:
             raise OSError('staged config changed before exchange')
         require_expected(repair_path)
+        require_guarded_sources()
         _exchange_paths(tmp_path, repair_path)
         require_expected(tmp_path)
         for guarded_path, guarded_bytes in unchanged:
@@ -1477,8 +1478,7 @@ def main(argv: list[str] | None=None) -> int:
 
 
 def _main_locked(args) -> int:
-    config_path = args.config_path.expanduser()
-    require_policy_path(config_path)
+    config_path = require_policy_path(args.config_path.expanduser())
     if args.backup_path is not None:
         require_policy_path(args.backup_path)
     if config_path.is_symlink() or not config_path.is_file():
@@ -1546,8 +1546,9 @@ def _main_locked(args) -> int:
                 reason='desktop_review_invalid', error=str(exc)), args.json)
             return 1
     approved_update_changes = None
+    deployed = deployment_module()
     update_descriptor = Path(__file__).resolve().parents[1] / '.previous-desktop-review.json'
-    if update_descriptor.exists() or deployment_module() is not None:
+    if update_descriptor.exists() or deployed is not None:
         try:
             spec = importlib.util.spec_from_file_location('desktop_update_installer', CONFIG_PATH.parent / 'scripts/install-codex.py')
             updater = importlib.util.module_from_spec(spec)
@@ -1633,6 +1634,24 @@ def _main_locked(args) -> int:
         _emit(_payload(status='blocked', path=config_path, drift=drift, repairs=repairs,
             reason='config_size_limit_exceeded', error='config exceeds the 16 MiB verification limit'), args.json)
         return 1
+    if deployed is not None:
+        try:
+            context = deployed.context()
+            managed_config = Path(context['home']) / '.codex/config.toml'
+            if config_path == managed_config or (managed_config.exists() and config_path.samefile(managed_config)):
+                state = Path(context['state_dir'])
+                reference = updater.SCOPE.read_regular(managed_config.with_name('.dots-package.json'))
+                if reference != updater.SCOPE.read_regular(state / 'payload/codex/.runtime-source.json'):
+                    raise ValueError('Config repairs must use the active installation package.')
+                digest = hashlib.sha256(updater.SCOPE.read_regular(state / 'plan.json')).hexdigest()
+                plan = updater.load_plan(state, digest)
+                result = updater.load_result(state, plan, require_config_evidence=True)
+                if 'staged_config_identity' in result:
+                    raise ValueError('The installer pins this config generation. Use installation recovery to reconcile drift.')
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            _emit(_payload(status='blocked', path=config_path, drift=drift,
+                reason='installation_config_recovery_required', error=str(exc)), args.json)
+            return 1
     if args.backup_path is None:
         backup_dir = Path(tempfile.mkdtemp(prefix='codex-config-backup-'))
         args.backup_path = backup_dir / 'config.toml'
