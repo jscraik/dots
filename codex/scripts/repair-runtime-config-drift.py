@@ -1305,6 +1305,11 @@ def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None,
         if content != expected or expected_identity is not None and identity != expected_identity:
             raise OSError('runtime config changed during reconciliation; retry from fresh state')
 
+    def require_guarded_sources():
+        for guarded_path, guarded_bytes in unchanged:
+            if guarded_path.is_symlink() or guarded_path.read_bytes() != guarded_bytes:
+                raise OSError('guarded file changed during reconciliation; retry from fresh state')
+
     if config_path.is_symlink():
         raise OSError(f'runtime config must be a regular file, not a symlink: {config_path}')
     if expected is not None:
@@ -1328,13 +1333,12 @@ def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None,
         staged = _repair_file_snapshot(tmp_path)
         if expected is not None:
             require_expected(repair_path)
-        for guarded_path, guarded_bytes in unchanged:
-            if guarded_path.is_symlink() or guarded_path.read_bytes() != guarded_bytes:
-                raise OSError('guarded file changed during reconciliation; retry from fresh state')
+        require_guarded_sources()
         if expected is None:
             if record_staged_identity is not None:
                 retain_slot = True
                 record_staged_identity(tmp_path, staged[0][:2])
+                require_guarded_sources()
             if _repair_file_snapshot(tmp_path) != staged:
                 raise OSError('staged config changed before first publication')
             _installer().rename_absent(tmp_path, repair_path)

@@ -424,6 +424,18 @@ class DesktopProposalPublicationTests(unittest.TestCase):
               mock.patch.dict(sys.modules, {'migration_scope': scope})):
             return self.installer.module('fixture_publisher', source / script)
 
+    def test_first_config_publication_checks_sources_after_staging(self):
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        target = self.root / 'config.toml'
+        source = self.root / 'source.toml'
+        source.write_bytes(b'original')
+        with self.assertRaises(repair.RepairPublicationError) as caught:
+            repair._write_repair(target, 'candidate', expected=None, unchanged=((source, b'original'),),
+                record_staged_identity=lambda *_: source.write_bytes(b'updated'))
+        self.assertIn('guarded file changed', str(caught.exception.__cause__))
+        self.assertFalse(target.exists())
+        self.assertEqual(caught.exception.recovery_path.read_text(), 'candidate')
+
     def test_config_publication_reports_same_content_replacement(self):
         repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
         target = self.root / 'config.toml'
@@ -1953,6 +1965,11 @@ raise SystemExit(module.main())
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn('separate native hook consent evidence', refused.stdout)
         config.write_bytes(original)
+        pins.write_text(json.dumps(proof | {'bindings_sha256': '0' * 64}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Helper adoption bindings changed', refused.stdout)
+        self.assertFalse(self.state.exists())
         pins.write_text(json.dumps(proof))
         digest = self.success(self.run_cli(*args))['plan_digest']
         self.assertEqual(self.snapshot(), baseline)
@@ -2175,6 +2192,11 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         refused = self.run_cli(*args)
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn('requires the predecessor source or an explicitly reviewed replacement tree', refused.stdout)
+        self.assertFalse(self.state.exists())
+        trust_proof.write_text(json.dumps(trust | {'bindings_sha256': '0' * 64, 'reviewed_source_tree': git('rev-parse', 'HEAD^{tree}')}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Reviewed project trust bindings changed', refused.stdout)
         self.assertFalse(self.state.exists())
         trust_proof.write_text(json.dumps(trust | {'reviewed_source_tree': git('rev-parse', 'HEAD^{tree}')}))
         rebaseline = self.success(self.run_cli(*args))['plan_digest']

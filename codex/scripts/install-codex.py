@@ -1995,6 +1995,10 @@ def assemble(args, *, policy_update=False):
     if project_review is not None:
         excluded.update(project_review['additional_projects'])
     binding_bytes = SCOPE.read_regular(args.bindings)
+    if adoption is not None and hashlib.sha256(binding_bytes).hexdigest() != adoption['bindings_sha256']:
+        raise ValueError('Helper adoption bindings changed')
+    if project_review is not None and hashlib.sha256(binding_bytes).hexdigest() != project_review['bindings_sha256']:
+        raise ValueError('Reviewed project trust bindings changed')
     effective_bindings = json.loads(binding_bytes, object_pairs_hook=SCOPE.unique)
     session_root = effective_bindings['value_0006']
     if project_review is not None and session_root != previous_marker['session_evidence_root']:
@@ -2028,11 +2032,7 @@ def assemble(args, *, policy_update=False):
         write(payload / 'codex/.policy-transition.json', json.dumps(transition, sort_keys=True).encode())
     generator = module('installation_generator', payload / 'scripts/generate-codex-policy.py')
     if adoption is not None:
-        if hashlib.sha256(binding_bytes).hexdigest() != adoption['bindings_sha256']:
-            raise ValueError('Helper adoption bindings changed')
         write(payload / HELPER_ADOPTION, json.dumps(adoption, sort_keys=True).encode())
-    if project_review is not None and hashlib.sha256(binding_bytes).hexdigest() != project_review['bindings_sha256']:
-        raise ValueError('Reviewed project trust bindings changed')
     approved_machine_policy = effective_bindings.pop('reviewed_machine_policy', None)
     if approved_machine_policy is not None and adoption is None and not local_policy:
         raise ValueError('Reviewed machine policy requires helper adoption or an installation-local predecessor')

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tomllib
 import secrets
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -498,9 +499,19 @@ def native_only_path(path, resolved, data):
             raise ValueError('Cannot verify native-only project identity') from error
         return info.st_dev, info.st_ino
 
-    identities = {identity(root) for root in roots}
-    identities.discard(None)
-    return any(identity(ancestor) in identities for ancestor in (resolved, *resolved.parents))
+    ancestors = (resolved, *resolved.parents)
+    for root in roots:
+        parent = root
+        missing = []
+        while (key := identity(parent)) is None:
+            missing.append(unicodedata.normalize('NFD', parent.name).casefold())
+            parent = parent.parent
+        for ancestor in ancestors:
+            if identity(ancestor) == key:
+                suffix = resolved.relative_to(ancestor).parts[:len(missing)]
+                if [unicodedata.normalize('NFD', part).casefold() for part in reversed(suffix)] == missing:
+                    return True
+    return False
 
 
 def helper_project_roots(policy, data):

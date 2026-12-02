@@ -134,6 +134,14 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         with mock.patch.object(self.scope, 'native_only_roots', return_value=(self.project,)):
             self.assertFalse(self.scope.native_only_path(missing, missing, self.data))
 
+    def test_missing_native_root_is_still_reserved(self):
+        root = self.project / 'Reserved'
+        with mock.patch.object(self.scope, 'native_only_roots', return_value=(root,)):
+            folded = self.project / 'reserved' / 'report'
+            self.assertTrue(self.scope.native_only_path(folded, folded, self.data))
+            sibling = self.project / 'reserved-other'
+            self.assertFalse(self.scope.native_only_path(sibling, sibling, self.data))
+
     def test_inaccessible_native_only_identity_refuses_unrelated_session(self):
         session = Path(self.data['session_evidence_root'])
         session.mkdir()
