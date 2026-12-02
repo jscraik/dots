@@ -330,6 +330,15 @@ class PublicGuidanceTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0)
             self.assertIn("PASS: managed instruction file contents", result.stdout)
             docs = runtime / "docs.config.toml"
+            (runtime / "config.toml").unlink()
+            result = cli()
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Cannot verify installed input: config.toml", result.stdout)
+            write_config(canonical["desktop"]["git-pr-instructions"])
+            docs.unlink()
+            result = cli()
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Cannot verify installed standalone profile: docs.config.toml", result.stdout)
             setting = "skills.include_instructions"
             docs.write_text(f"{setting} = false\n")
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
@@ -383,7 +392,7 @@ class PublicGuidanceTests(unittest.TestCase):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 result = cli()
                 self.assertEqual(result.returncode, 1)
-                self.assertIn("Cannot verify installed instructions", result.stdout)
+                self.assertIn("Installation is busy. Retry", result.stdout)
             write_config(canonical["desktop"]["git-pr-instructions"],
                          compact_path=Path("instructions/compact-prompt.md"))
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
@@ -453,8 +462,8 @@ class PublicGuidanceTests(unittest.TestCase):
                 GUIDANCE.check_runtime_instructions(ROOT, runtime)
             result = cli()
             self.assertEqual(result.returncode, 1)
-            self.assertEqual(result.stdout.strip(),
-                             "Cannot verify installed instructions from the selected Codex directory")
+            self.assertIn("Cannot verify installed instructions from the selected Codex directory", result.stdout)
+            self.assertIn("Installed AGENTS.override.md", result.stdout)
             (runtime / "instructions/alias.md").symlink_to(source / "AGENTS.md")
             with self.assertRaisesRegex(ValueError, "symlinks"):
                 GUIDANCE.check_runtime_instructions(ROOT, runtime)

@@ -1,7 +1,7 @@
 """Check the public instruction provenance, scopes and local CommonMark pointers."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import hashlib
 import importlib.util
 import json
@@ -202,7 +202,7 @@ def skill_instruction_override(config: dict) -> bool | None:
     return value
 
 
-def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
+def check_runtime_instructions(root: Path, runtime: Path, *, errors: list[str] | None = None) -> list[str]:
     """Compare managed files and prompt settings without displaying runtime content."""
     spec = importlib.util.spec_from_file_location(
         "guidance_installer", root / "codex/scripts/install-codex.py"
@@ -215,13 +215,25 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
     canonical = bundle['config']
     if runtime.name != ".codex" or not runtime.is_dir():
         raise ValueError("Installed Dots Codex directory is missing")
-    with installer.installation_lock(runtime.parent, existing_only=True):
+    if errors is None:
+        errors = []
+    def read_managed(name: str) -> bytes:
+        try:
+            return read_runtime_file(runtime / name)
+        except (OSError, ValueError):
+            errors.append(f"Cannot verify installed input: {name}")
+            raise
+
+    with ExitStack() as stack:
+        try:
+            stack.enter_context(installer.installation_lock(runtime.parent, existing_only=True))
+        except BlockingIOError:
+            return ["Installation is busy. Retry the freshness check after it finishes."]
         directories = runtime / "instructions"
         scope.physical(directories)
         if not directories.is_dir():
             raise ValueError("Installed instruction directory is missing")
 
-        errors = []
         override = runtime / "AGENTS.override.md"
         if override.is_symlink() or override.exists():
             errors.append("Installed AGENTS.override.md can override the canonical instructions")
@@ -236,10 +248,10 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
             path = scope.physical(runtime / name)
             if not path.exists():
                 errors.append(f"Missing installed instruction: {name}")
-            elif read_runtime_file(path) != expected:
+            elif read_managed(name) != expected:
                 errors.append(f"Installed instruction differs from canonical source: {name}")
 
-        observed = tomllib.loads(read_runtime_file(runtime / "config.toml").decode("utf-8"))
+        observed = tomllib.loads(read_managed("config.toml").decode("utf-8"))
         if "profile" in observed:
             errors.append("Installed root configuration uses a retired profile selector")
         if "profiles" in observed:
@@ -253,7 +265,7 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
                 errors.append(f"Installed instruction setting differs from canonical source: {key}")
         if skill_instruction_override(canonical) != skill_instruction_override(observed):
             errors.append("Installed instruction setting differs from canonical source: skills.include_instructions")
-        reference_bytes = read_runtime_file(runtime / ".dots-package.json")
+        reference_bytes = read_managed(".dots-package.json")
         reference = json.loads(reference_bytes, object_pairs_hook=scope.unique)
         if (not isinstance(reference, dict) or set(reference) != {"schema_version", "state_dir"}
                 or type(reference["schema_version"]) is not int or reference["schema_version"] != 1
@@ -289,7 +301,11 @@ def check_runtime_instructions(root: Path, runtime: Path) -> list[str]:
             if name == "config":
                 continue
             filename = f"{name}.config.toml"
-            installed = tomllib.loads(read_runtime_file(runtime / filename).decode("utf-8"))
+            try:
+                installed = tomllib.loads(read_runtime_file(runtime / filename).decode("utf-8"))
+            except (OSError, ValueError):
+                errors.append(f"Cannot verify installed standalone profile: {filename}")
+                continue
             if "profile" in installed:
                 errors.append(f"Installed standalone profile uses a retired selector: {filename}")
             if not isinstance(installed.get("desktop", {}), dict):
@@ -309,14 +325,15 @@ if __name__ == "__main__":
     if args.runtime_home is None:
         failures = check_tree(ROOT)
     else:
+        failures = []
         try:
-            failures = check_runtime_instructions(ROOT, args.runtime_home.expanduser())
+            failures = check_runtime_instructions(ROOT, args.runtime_home.expanduser(), errors=failures)
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-            failures = ["Cannot verify installed instructions from the selected Codex directory"]
+            failures.append("Cannot verify installed instructions from the selected Codex directory")
     if failures:
         print("\n".join(failures))
         raise SystemExit(1)
     if args.runtime_home is None:
         print("PASS: public instruction provenance, scope safeguards and local Context Pointers")
     else:
-        print("PASS: managed instruction file contents and prompt settings match checkout HEAD")
+        print("PASS: managed instruction file contents and prompt settings each matched checkout HEAD when read")

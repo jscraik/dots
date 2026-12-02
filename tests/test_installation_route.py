@@ -4871,6 +4871,29 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertEqual(hook.stat().st_ino, original_inode)
         self.assertFalse(config.exists())
 
+    def test_failure_receipt_error_preserves_projector_error_and_recovery_path(self):
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        save = installer.save
+
+        def save_except_failed(path, record):
+            if record.get('status') == 'failed':
+                raise OSError('fixture receipt failure')
+            save(path, record)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'save', side_effect=save_except_failed),
+              mock.patch.object(installer, 'projector', side_effect=ValueError('fixture projector failure')),
+              self.assertRaises(ValueError) as failure):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        receipt = json.loads((self.state / 'result.json').read_bytes())
+        self.assertEqual(receipt['status'], 'applying')
+        self.assertTrue(Path(receipt['retained_generation_path']).is_file())
+        for detail in ('fixture projector failure', receipt['retained_generation_path'], 'fixture receipt failure'):
+            self.assertIn(detail, str(failure.exception))
+
     def test_unsynced_config_slot_is_diagnostic_only(self):
         digest = self.success(self.prepare())['plan_digest']
         installer = self.import_installer(self.payload)

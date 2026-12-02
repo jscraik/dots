@@ -1856,8 +1856,11 @@ def projector(state, *args, lock_fd=None):
     result = subprocess.run(command, env=env, cwd=ROOT, capture_output=True, text=True,
         timeout=120, check=False, pass_fds=() if lock_fd is None else (lock_fd,))
     if result.returncode:
-        save(state / 'projector-diagnostic.json', {'exit_code': result.returncode,
-            'stdout': result.stdout, 'stderr': result.stderr})
+        try:
+            save(state / 'projector-diagnostic.json', {'exit_code': result.returncode,
+                'stdout': result.stdout, 'stderr': result.stderr})
+        except OSError as exc:
+            raise ValueError(f'Projector exited with status {result.returncode}; private diagnostic could not be saved') from exc
         raise ValueError('Projector refused; see the private diagnostic')
 
 
@@ -2608,8 +2611,12 @@ def apply(state, digest):
             sync_installation_directory(state)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             failed_result = {'status': 'failed', 'after': {}} | config_recovery_metadata()
-            save(state / 'result.json', failed_result)
             recovery_path = diagnostic_slot or retained_generation
+            try:
+                save(state / 'result.json', failed_result)
+            except OSError as receipt_error:
+                location = f'; recovery file: {recovery_path}' if recovery_path is not None else ''
+                raise ValueError(f'Installation failed: {exc}{location}; failed receipt could not be saved: {receipt_error}') from exc
             if recovery_path is not None:
                 raise ValueError(f'Installation failed; retained generation remains at {recovery_path}: {exc}') from exc
             raise

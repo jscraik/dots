@@ -476,7 +476,10 @@ python3 -B scripts/check-public-guidance.py --runtime-home "$HOME/.codex"
 
 This read-only check compares installed `AGENTS.md`, the instruction documents,
 the compact prompt selected in the active package, and instruction-related settings
-against the selected checkout's committed Git tree. The compact prompt path must
+against the selected checkout's committed Git tree. Each comparison describes the input
+when it was read. The installer lock serializes Dots deployments, but Desktop or
+an editor can change a file between reads. Rerun the check after such edits finish.
+The compact prompt path must
 be absolute so it resolves to the active package from any working directory.
 Investigate any mismatch
 before considering the deployment current.
