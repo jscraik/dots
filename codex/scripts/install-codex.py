@@ -2397,7 +2397,12 @@ def verify_config_recovery(runtime, plan, result, *, rollback=False):
     before = plan['before']['config.toml']
     if retained is None:
         if before['kind'] != 'absent':
-            return None
+            if not rollback or result.get('status') not in {'applying', 'failed'}:
+                return None
+            live = describe(runtime / 'config.toml')
+            if live != before:
+                raise ValueError('Runtime configuration changed without a staged generation receipt')
+            return live, before
         live = describe(runtime / 'config.toml')
         if live != before:
             raise ValueError('First runtime configuration has no staged generation receipt')
@@ -2780,6 +2785,7 @@ def restore_selected(state, digest, review_digest=None):
                 raise ValueError('Prepared targets changed; no restoration attempted')
             if usage_repair is None:
                 save(state / 'result.json', {'status': 'rolled_back', 'after': observed, 'recovering_partial_copies': True, 'inverse_copies': []})
+                sync_installation_directory(state)
                 return {'schema_version': 1, 'status': 'rolled_back', 'writes': 0}
             result = {'status': 'restoring', 'after': observed, 'recovering_partial_copies': True}
         if result['status'] not in {'applied', 'restoring', 'rolled_back', 'applying', 'failed'}:

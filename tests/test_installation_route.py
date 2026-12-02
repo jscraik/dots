@@ -5212,6 +5212,18 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
     def test_failed_exchange_keeps_generation_across_successful_retry(self):
         self.check_failed_apply_generation_retry(internal_failure=True)
 
+    def test_partial_rollback_preserves_unjournalled_config(self):
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        receipt = self.state / 'result.json'
+        receipt.write_text(json.dumps({'status': 'failed', 'after': {}}))
+        current = self.snapshot()
+        self.assertNotEqual(current['config.toml'], self.before['config.toml'])
+        self.assertNotEqual(self.operation('rollback', digest).returncode, 0)
+        self.assertIn('without a staged generation receipt', (self.state / 'diagnostic.json').read_text())
+        self.assertEqual(self.snapshot(), current)
+        self.assertEqual(json.loads(receipt.read_text())['status'], 'failed')
+
     def test_partial_cutover_rolls_back_without_resuming_activation(self):
         digest = self.success(self.prepare())['plan_digest']
         installer = self.import_installer(self.payload)
