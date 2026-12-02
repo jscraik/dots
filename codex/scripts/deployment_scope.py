@@ -509,7 +509,10 @@ def native_only_path(path, resolved, data):
         for ancestor in ancestors:
             if identity(ancestor) == key:
                 suffix = resolved.relative_to(ancestor).parts[:len(missing)]
-                if [unicodedata.normalize('NFD', part).casefold() for part in reversed(suffix)] == missing:
+                if [unicodedata.normalize('NFD', part).casefold() for part in reversed(suffix)] != missing:
+                    continue
+                # The original component is missing, so this existing spelling is distinct.
+                if not missing or identity(ancestor / suffix[0]) is None:
                     return True
     return False
 

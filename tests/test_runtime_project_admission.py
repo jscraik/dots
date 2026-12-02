@@ -139,6 +139,9 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         with mock.patch.object(self.scope, 'native_only_roots', return_value=(root,)):
             folded = self.project / 'reserved' / 'report'
             self.assertTrue(self.scope.native_only_path(folded, folded, self.data))
+            folded.parent.mkdir()
+            if not root.exists():
+                self.assertFalse(self.scope.native_only_path(folded, folded, self.data))
             sibling = self.project / 'reserved-other'
             self.assertFalse(self.scope.native_only_path(sibling, sibling, self.data))
 

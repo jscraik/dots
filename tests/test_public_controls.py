@@ -366,6 +366,7 @@ class PublicGuidanceTests(unittest.TestCase):
             result = cli()
             self.assertEqual(result.returncode, 1)
             self.assertIn("Cannot verify installed standalone profile: docs.config.toml", result.stdout)
+            docs.touch(mode=0o600)
             setting = "skills.include_instructions"
             docs.write_text(f"{setting} = false\n")
             self.assertEqual(GUIDANCE.check_runtime_instructions(ROOT, runtime), [
