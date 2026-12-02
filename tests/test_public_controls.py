@@ -278,11 +278,20 @@ class PublicGuidanceTests(unittest.TestCase):
             spec.loader.exec_module(scope)
             (package / ".runtime-source.json").write_bytes(reference.read_bytes())
             (package / ".runtime-source.json").chmod(0o400)
+            spec = importlib.util.spec_from_file_location("fixture_installer", ROOT / "codex/scripts/install-codex.py")
+            installer = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(installer)
+            projection = installer.installation_projection(json.loads((source / "templates/projection-map.json").read_bytes()))
+            map_path = package / "projection-map.json"
+            map_path.write_text(json.dumps(projection))
+            map_path.chmod(0o400)
+            before = {row["name"]: {"kind": "absent"} for row in projection["codex_projection"]}
+            retained = {name: {"type": "absent"} for name in ("automations", "usage-data", "browser", "pets")}
             files = scope.fingerprint(payload)
             marker = package / ".deployment.json"
             marker.write_text(json.dumps({"home": str(home), "state_dir": str(state),
-                                         "schema_version": 2, "mode": "rehearsal", "retained": {},
-                                         "before": {}, "session_evidence_root": str(runtime / "sessions"),
+                                         "schema_version": 2, "mode": "rehearsal", "retained": retained,
+                                         "before": before, "session_evidence_root": str(runtime / "sessions"),
                                          "files": files, "package_digest": scope.identity(files)}))
             marker.chmod(0o400)
             directories = [payload, package, compact.parent]
@@ -320,6 +329,24 @@ class PublicGuidanceTests(unittest.TestCase):
             self.assertEqual(cli().returncode, 1)
             lock_path.unlink()
             lock_path.touch(mode=0o600)
+            valid_marker = marker.read_bytes()
+            incomplete = json.loads(valid_marker)
+            incomplete.update(before={}, retained={})
+            marker.chmod(0o600)
+            marker.write_text(json.dumps(incomplete))
+            marker.chmod(0o400)
+            with self.assertRaisesRegex(ValueError, "Incomplete managed-target inventory"):
+                GUIDANCE.check_runtime_instructions(ROOT, runtime)
+            malformed = json.loads(valid_marker)
+            malformed["retained"]["pets"] = {}
+            marker.chmod(0o600)
+            marker.write_text(json.dumps(malformed))
+            marker.chmod(0o400)
+            with self.assertRaisesRegex(ValueError, "Invalid retained-state record"):
+                GUIDANCE.check_runtime_instructions(ROOT, runtime)
+            marker.chmod(0o600)
+            marker.write_bytes(valid_marker)
+            marker.chmod(0o400)
             initial_reference = reference.read_bytes()
             reference.write_bytes(b'{"schema_version":1,' + initial_reference[1:])
             with self.assertRaisesRegex(ValueError, "Duplicate deployment field"):

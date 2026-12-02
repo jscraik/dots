@@ -716,6 +716,19 @@ LOCAL_DESKTOP_PATHS = (
 )
 
 
+def installation_projection(mapping):
+    for row in mapping['codex_projection']:
+        strategy = row.get('strategy', 'symlink')
+        if strategy == 'runtime-directory':
+            row['strategy'] = 'preserve'
+        elif strategy == 'symlink':
+            row['strategy'] = 'copy-managed'
+    mapping['codex_projection'].append({'name': '.dots-package.json',
+        'source': 'codex/.runtime-source.json', 'target': '{CODEX_HOME}/.dots-package.json',
+        'strategy': 'copy-managed'})
+    return mapping
+
+
 def sealed_state(state, home, *, package_digest=None, marker_digest=None):
     """Authenticate an existing data package using current code only."""
     if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
@@ -2077,16 +2090,7 @@ def assemble(args, *, policy_update=False):
     manifest = (payload / 'codex/templates/hooks.json').read_text().replace(
         '@BRAID_COMMAND@', shlex.quote(str(braid)))
     write(payload / 'codex/hooks/hooks.json', manifest.encode())
-    mapping = read_json(payload / 'codex/templates/projection-map.json')
-    for row in mapping['codex_projection']:
-        strategy = row.get('strategy', 'symlink')
-        if strategy == 'runtime-directory':
-            row['strategy'] = 'preserve'
-        elif strategy == 'symlink':
-            row['strategy'] = 'copy-managed'
-    mapping['codex_projection'].append({'name': '.dots-package.json',
-        'source': 'codex/.runtime-source.json', 'target': '{CODEX_HOME}/.dots-package.json',
-        'strategy': 'copy-managed'})
+    mapping = installation_projection(read_json(payload / 'codex/templates/projection-map.json'))
     write(payload / 'codex/.runtime-source.json', json.dumps(
         {'schema_version': 1, 'state_dir': str(state)}, sort_keys=True).encode())
     write(payload / 'codex/projection-map.json', json.dumps(mapping, indent=2).encode())

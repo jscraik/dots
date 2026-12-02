@@ -123,15 +123,16 @@ def check_tree(root: Path) -> list[str]:
     return errors
 
 
-def reviewed_instructions(root: Path, installer) -> tuple[dict[str, bytes], dict]:
+def reviewed_instructions(root: Path, installer) -> tuple[dict[str, bytes], dict, dict]:
     """Read the same immutable source bytes that the normal installer packages."""
     commit = installer.git_output(root, "rev-parse", "--verify", "HEAD^{commit}").strip()
     if not installer.git_object_id(commit):
         raise ValueError("Invalid source commit")
     config_name = "codex/templates/policy-bundle.json"
+    map_name = "codex/templates/projection-map.json"
     inventory = installer.git_output(
         root, "ls-tree", "-rz", "--full-tree", commit, "--",
-        "codex/AGENTS.md", "codex/instructions", config_name, text=False,
+        "codex/AGENTS.md", "codex/instructions", config_name, map_name, text=False,
     )
     rows = []
     for entry in inventory.split(b"\0"):
@@ -149,7 +150,8 @@ def reviewed_instructions(root: Path, installer) -> tuple[dict[str, bytes], dict
     if "codex/AGENTS.md" not in contents:
         raise ValueError("Reviewed AGENTS.md is missing")
     bundle = json.loads(contents.pop(config_name))
-    return {name.removeprefix("codex/"): data for name, data in contents.items()}, bundle
+    projection = installer.installation_projection(json.loads(contents.pop(map_name)))
+    return {name.removeprefix("codex/"): data for name, data in contents.items()}, bundle, projection
 
 
 @contextmanager
@@ -211,7 +213,7 @@ def check_runtime_instructions(root: Path, runtime: Path, *, errors: list[str] |
     spec.loader.exec_module(installer)
     scope = installer.SCOPE
     runtime = scope.physical(runtime.absolute())
-    source, bundle = reviewed_instructions(root, installer)
+    source, bundle, projection = reviewed_instructions(root, installer)
     canonical = bundle['config']
     if runtime.name != ".codex" or not runtime.is_dir():
         raise ValueError("Installed Dots Codex directory is missing")
@@ -275,7 +277,11 @@ def check_runtime_instructions(root: Path, runtime: Path, *, errors: list[str] |
         if (state == runtime.parent or not state.is_relative_to(runtime.parent) or state.is_relative_to(runtime)):
             raise ValueError("Installed package reference leaves its private boundary")
         package = state / "payload/codex"
-        installer.sealed_state(state, runtime.parent)
+        marker = installer.sealed_state(state, runtime.parent)
+        installed_map = json.loads(read_runtime_file(package / "projection-map.json"), object_pairs_hook=scope.unique)
+        if not compat.equal(installed_map, projection):
+            raise ValueError("Deployment map differs from reviewed source")
+        scope.validate_inventory(marker, projection)
         if read_runtime_file(package / ".runtime-source.json") != reference_bytes:
             raise ValueError("Installed package reference differs from its sealed copy")
         selected = installer.selected_compact_prompt(observed.get("experimental_compact_prompt_file"), package)

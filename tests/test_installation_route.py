@@ -4894,6 +4894,14 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         for detail in ('fixture projector failure', receipt['retained_generation_path'], 'fixture receipt failure'):
             self.assertIn(detail, str(failure.exception))
 
+    def test_instruction_freshness_accepts_applied_installation_inventory(self):
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        result = subprocess.run(
+            [sys.executable, '-B', str(ROOT / 'scripts/check-public-guidance.py'), '--runtime-home', str(self.runtime)],
+            cwd=ROOT, capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_unsynced_config_slot_is_diagnostic_only(self):
         digest = self.success(self.prepare())['plan_digest']
         installer = self.import_installer(self.payload)

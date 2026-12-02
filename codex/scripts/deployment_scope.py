@@ -294,38 +294,8 @@ def exchange_usage_directory(home, proof):
 _ROLLBACK_ADMISSION = None
 
 
-def context(*, retained_usage_repair=None):
-    global _CHECKED_MARKER, ROOT, MARKER
-    code_root = Path(__file__).resolve().parents[1]
-    reference = code_root / '.dots-package.json'
-    copied = code_root == Path(os.environ.get('HOME', '')) / '.codex'
-    if copied:
-        data = json.loads(read_regular(reference), object_pairs_hook=unique)
-        if (not isinstance(data, dict) or set(data) != {'schema_version', 'state_dir'}
-                or type(data['schema_version']) is not int or data['schema_version'] != 1):
-            raise ValueError('Invalid runtime package reference')
-        state = physical(Path(data['state_dir']))
-        home = physical(Path(os.environ['HOME']))
-        if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
-            raise ValueError('Runtime package reference leaves its private state boundary')
-        ROOT = state / 'payload'
-        MARKER = ROOT / 'codex/.deployment.json'
-        if read_regular(reference) != read_regular(ROOT / 'codex/.runtime-source.json'):
-            raise ValueError('Runtime reference differs from its package')
-    marker_bytes = read_regular(MARKER, 2 * 1024 * 1024)
-    data = json.loads(marker_bytes, object_pairs_hook=unique)
-    validate_marker_shape(data)
-    if any(os.environ.get(name) for name in ('DOTS_TEST_HOME', 'DOTS_FIXTURE_ROOT', 'DOTS_PROJECTION_FIXTURE')):
-        raise ValueError('Deployment context cannot reuse fixture admission flags')
-    home = target_home(data['home'], data['mode'])
-    state = physical(Path(data['state_dir']))
-    if (os.environ.get('HOME') != str(home) or not state.is_relative_to(home)
-            or state == home or state.is_relative_to(home / '.codex')
-            or ROOT != state / 'payload'):
-        raise ValueError('Deployment source, state and HOME disagree')
-    physical(home / '.codex')
-    names = {row['name'] for row in json.loads(read_regular(
-        ROOT / 'codex/projection-map.json'))['codex_projection']}
+def validate_inventory(data, projection):
+    names = {row['name'] for row in projection['codex_projection']}
     if not isinstance(data['before'], dict) or set(data['before']) != names:
         raise ValueError('Incomplete managed-target inventory')
     for name, record in data['before'].items():
@@ -356,6 +326,47 @@ def context(*, retained_usage_repair=None):
                 raise ValueError('Invalid managed directory inventory')
         if set(record) != fields:
             raise ValueError('Unexpected managed-target fields')
+    if not isinstance(data['retained'], dict) or set(data['retained']) != {'automations', 'usage-data', 'browser', 'pets'}:
+        raise ValueError('Incomplete retained-state boundary')
+    for record in data['retained'].values():
+        if record in ({'type': 'absent'}, {'type': 'directory'}, {'type': 'conflict'}):
+            continue
+        if (not isinstance(record, dict) or set(record) != {'type', 'target'} or record['type'] != 'symlink'
+                or not isinstance(record['target'], str) or not record['target'] or '\0' in record['target']):
+            raise ValueError('Invalid retained-state record')
+
+
+def context(*, retained_usage_repair=None):
+    global _CHECKED_MARKER, ROOT, MARKER
+    code_root = Path(__file__).resolve().parents[1]
+    reference = code_root / '.dots-package.json'
+    copied = code_root == Path(os.environ.get('HOME', '')) / '.codex'
+    if copied:
+        data = json.loads(read_regular(reference), object_pairs_hook=unique)
+        if (not isinstance(data, dict) or set(data) != {'schema_version', 'state_dir'}
+                or type(data['schema_version']) is not int or data['schema_version'] != 1):
+            raise ValueError('Invalid runtime package reference')
+        state = physical(Path(data['state_dir']))
+        home = physical(Path(os.environ['HOME']))
+        if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
+            raise ValueError('Runtime package reference leaves its private state boundary')
+        ROOT = state / 'payload'
+        MARKER = ROOT / 'codex/.deployment.json'
+        if read_regular(reference) != read_regular(ROOT / 'codex/.runtime-source.json'):
+            raise ValueError('Runtime reference differs from its package')
+    marker_bytes = read_regular(MARKER, 2 * 1024 * 1024)
+    data = json.loads(marker_bytes, object_pairs_hook=unique)
+    validate_marker_shape(data)
+    if any(os.environ.get(name) for name in ('DOTS_TEST_HOME', 'DOTS_FIXTURE_ROOT', 'DOTS_PROJECTION_FIXTURE')):
+        raise ValueError('Deployment context cannot reuse fixture admission flags')
+    home = target_home(data['home'], data['mode'])
+    state = physical(Path(data['state_dir']))
+    if (os.environ.get('HOME') != str(home) or not state.is_relative_to(home)
+            or state == home or state.is_relative_to(home / '.codex')
+            or ROOT != state / 'payload'):
+        raise ValueError('Deployment source, state and HOME disagree')
+    physical(home / '.codex')
+    validate_inventory(data, json.loads(read_regular(ROOT / 'codex/projection-map.json')))
     marker_digest = hashlib.sha256(marker_bytes).hexdigest()
     if marker_digest != _CHECKED_MARKER:
         files = fingerprint(ROOT)
@@ -371,8 +382,6 @@ def context(*, retained_usage_repair=None):
                         or stat.S_IMODE((code_root / name).stat().st_mode) != stat.S_IMODE((ROOT / 'codex' / name).stat().st_mode)):
                     raise ValueError('Installed runtime resources differ from their package')
         _CHECKED_MARKER = marker_digest
-    if not isinstance(data['retained'], dict) or set(data['retained']) != {'automations', 'usage-data', 'browser', 'pets'}:
-        raise ValueError('Incomplete retained-state boundary')
     for name, expected in data['retained'].items():
         path = home / '.codex' / name
         actual = {'type': 'symlink', 'target': os.readlink(path)} if path.is_symlink() else {
