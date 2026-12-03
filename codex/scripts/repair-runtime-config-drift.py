@@ -1294,11 +1294,26 @@ class RepairPublicationError(OSError):
         super().__init__(f'repair verification failed; recovery file remains at {recovery_path}')
 
 
-def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None, unchanged: tuple[tuple[Path, bytes], ...]=(), before_exchange: Callable[[Path], None] | None=None) -> Path | None:
+def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None,
+                  expected_identity: tuple[int, int, int, int] | None=None,
+                  unchanged: tuple[tuple[Path, bytes], ...]=(),
+                  before_exchange: Callable[[Path], None] | None=None,
+                  record_staged_identity: Callable[[Path, tuple[int, int]], None] | None=None) -> Path | None:
+    def require_expected(path):
+        generation, content = _repair_file_snapshot(path)
+        identity = (*generation[:2], stat.S_IMODE(generation[2]), generation[4])
+        if content != expected or expected_identity is not None and identity != expected_identity:
+            raise OSError('runtime config changed during reconciliation; retry from fresh state')
+
+    def require_guarded_sources():
+        for guarded_path, guarded_bytes in unchanged:
+            if guarded_path.is_symlink() or guarded_path.read_bytes() != guarded_bytes:
+                raise OSError('guarded file changed during reconciliation; retry from fresh state')
+
     if config_path.is_symlink():
         raise OSError(f'runtime config must be a regular file, not a symlink: {config_path}')
-    if expected is not None and _repair_file_snapshot(config_path)[1] != expected:
-        raise OSError('runtime config changed during reconciliation; retry from fresh state')
+    if expected is not None:
+        require_expected(config_path)
     repair_path = config_path
     recovery_dir = Path(tempfile.mkdtemp(prefix=f'.{repair_path.name}.recovery-', dir=repair_path.parent))
     try:
@@ -1316,13 +1331,22 @@ def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None, 
             handle.flush()
             os.fsync(handle.fileno())
         staged = _repair_file_snapshot(tmp_path)
-        if expected is not None and _repair_file_snapshot(repair_path)[1] != expected:
-            raise OSError('runtime config changed during reconciliation; retry from fresh state')
-        for guarded_path, guarded_bytes in unchanged:
-            if guarded_path.is_symlink() or guarded_path.read_bytes() != guarded_bytes:
-                raise OSError('guarded file changed during reconciliation; retry from fresh state')
+        if expected is not None:
+            require_expected(repair_path)
+        require_guarded_sources()
         if expected is None:
+            if record_staged_identity is not None:
+                retain_slot = True
+                record_staged_identity(tmp_path, staged[0][:2])
+                require_guarded_sources()
+            if _repair_file_snapshot(tmp_path) != staged:
+                raise OSError('staged config changed before first publication')
             _installer().rename_absent(tmp_path, repair_path)
+            published = _repair_file_snapshot(repair_path)
+            if published[0][:4] != staged[0][:4] or published[1] != staged[1]:
+                raise OSError('runtime config changed during first publication')
+            if retain_slot:
+                return tmp_path
             recovery_dir.rmdir()
             return None
         # A signal may arrive after the syscall succeeds but before it returns.
@@ -1330,10 +1354,14 @@ def _write_repair(config_path: Path, text: str, *, expected: bytes | None=None, 
         retain_slot = True
         if before_exchange is not None:
             before_exchange(tmp_path)
+        if record_staged_identity is not None:
+            record_staged_identity(tmp_path, staged[0][:2])
+        if _repair_file_snapshot(tmp_path) != staged:
+            raise OSError('staged config changed before exchange')
+        require_expected(repair_path)
+        require_guarded_sources()
         _exchange_paths(tmp_path, repair_path)
-        displaced = _repair_file_snapshot(tmp_path)
-        if displaced[1] != expected:
-            raise OSError('runtime config changed during reconciliation; retry from fresh state')
+        require_expected(tmp_path)
         for guarded_path, guarded_bytes in unchanged:
             if guarded_path.is_symlink() or guarded_path.read_bytes() != guarded_bytes:
                 raise OSError(f'guarded file changed during reconciliation; retry from fresh state: {guarded_path}')
@@ -1450,8 +1478,7 @@ def main(argv: list[str] | None=None) -> int:
 
 
 def _main_locked(args) -> int:
-    config_path = args.config_path.expanduser()
-    require_policy_path(config_path)
+    config_path = require_policy_path(args.config_path.expanduser())
     if args.backup_path is not None:
         require_policy_path(args.backup_path)
     if config_path.is_symlink() or not config_path.is_file():
@@ -1519,8 +1546,9 @@ def _main_locked(args) -> int:
                 reason='desktop_review_invalid', error=str(exc)), args.json)
             return 1
     approved_update_changes = None
+    deployed = deployment_module()
     update_descriptor = Path(__file__).resolve().parents[1] / '.previous-desktop-review.json'
-    if update_descriptor.exists() or deployment_module() is not None:
+    if update_descriptor.exists() or deployed is not None:
         try:
             spec = importlib.util.spec_from_file_location('desktop_update_installer', CONFIG_PATH.parent / 'scripts/install-codex.py')
             updater = importlib.util.module_from_spec(spec)
@@ -1606,6 +1634,24 @@ def _main_locked(args) -> int:
         _emit(_payload(status='blocked', path=config_path, drift=drift, repairs=repairs,
             reason='config_size_limit_exceeded', error='config exceeds the 16 MiB verification limit'), args.json)
         return 1
+    if deployed is not None:
+        try:
+            context = deployed.context()
+            managed_config = Path(context['home']) / '.codex/config.toml'
+            if config_path == managed_config or (managed_config.exists() and config_path.samefile(managed_config)):
+                state = Path(context['state_dir'])
+                reference = updater.SCOPE.read_regular(managed_config.with_name('.dots-package.json'))
+                if reference != updater.SCOPE.read_regular(state / 'payload/codex/.runtime-source.json'):
+                    raise ValueError('Config repairs must use the active installation package.')
+                digest = hashlib.sha256(updater.SCOPE.read_regular(state / 'plan.json')).hexdigest()
+                plan = updater.load_plan(state, digest)
+                result = updater.load_result(state, plan, require_config_evidence=True)
+                if 'staged_config_identity' in result:
+                    raise ValueError('The installer pins this config generation. Use installation recovery to reconcile drift.')
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            _emit(_payload(status='blocked', path=config_path, drift=drift,
+                reason='installation_config_recovery_required', error=str(exc)), args.json)
+            return 1
     if args.backup_path is None:
         backup_dir = Path(tempfile.mkdtemp(prefix='codex-config-backup-'))
         args.backup_path = backup_dir / 'config.toml'

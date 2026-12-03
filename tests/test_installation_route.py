@@ -16,19 +16,50 @@ from types import SimpleNamespace
 from unittest import mock
 
 from policy_fixture import PolicyFixture
-from test_governance_port import ROOT, GEN
+from test_governance_port import ROOT, GEN, IDENTITY
 
 
 class DesktopProposalPublicationTests(unittest.TestCase):
     """Publication component checks do not need an installed toolchain."""
 
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
+        self.directory = tempfile.TemporaryDirectory(dir=Path('/tmp').resolve())
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         spec = importlib.util.spec_from_file_location('proposal_publication', ROOT / 'codex/scripts/install-codex.py')
         self.installer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.installer)
+
+    def test_apply_rejects_replaced_unchanged_hook_before_publication(self):
+        runtime = self.root / '.codex'
+        runtime.mkdir()
+        hook = runtime / 'hooks.json'
+        hook.write_text('{}')
+        before = self.installer.describe(hook)
+        replacement = hook.with_suffix('.replacement')
+        shutil.copy2(hook, replacement)
+        replacement.replace(hook)
+        plan = {'home': str(self.root), 'before': {'hooks.json': before},
+                'expected': {'hooks.json': {'kind': 'file', 'sha256': before['sha256'], 'size': before['size']}}}
+        with (mock.patch.multiple(self.installer, load_plan=mock.Mock(return_value=plan),
+                verify_hook_toolchain=mock.DEFAULT, recover_rename_permissions=mock.DEFAULT,
+                recover_copied_publication=mock.DEFAULT, load_result=mock.Mock(return_value={'status': 'prepared'}),
+                policy_transition=mock.Mock(return_value=None), verify_machine_predecessor=mock.DEFAULT,
+                module=mock.DEFAULT, managed_copy_rows=mock.Mock(return_value={}), save=mock.DEFAULT,
+                verify_managed_backup=mock.DEFAULT) as mocked,
+              mock.patch.object(self.installer.SCOPE, 'context'),
+              self.assertRaisesRegex(ValueError, 'Target changed after preparation')):
+            self.installer.apply(self.root / 'installation', 'digest')
+        mocked['save'].assert_not_called()
+
+    def test_helper_adoption_rejects_symlinked_runtime_hooks(self):
+        runtime = self.root / '.codex'
+        runtime.mkdir()
+        (runtime / 'hooks.json').symlink_to(self.root / 'old-hooks.json')
+        pins = {name + '_sha256': '0' * 64 for name in ('plan', 'result', 'config', 'bindings')}
+        pins.update(devices={'recorded': 1, 'observed': 1}, retire_legacy_notifier=False)
+        with self.assertRaisesRegex(ValueError, 'requires a regular or absent runtime hooks.json'):
+            self.installer.checked_helper_overlay(self.root, 'rehearsal', pins)
 
     def test_failed_sync_leaves_final_absent_and_retry_succeeds(self):
         path = self.root / 'desktop-review.json'
@@ -41,6 +72,32 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b'private reviewed proposal')
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(path.stat().st_nlink, 1)
+
+    def test_rename_cleanup_preserves_exchange_error_and_journal(self):
+        for failed_exchange in (False, True):
+            with self.subTest(failed_exchange=failed_exchange):
+                state = self.root / str(failed_exchange)
+                directory = state / 'runtime/scripts'
+                directory.mkdir(parents=True)
+                directory.chmod(0o500)
+                real_sync = self.installer.sync_installation_directory
+
+                def sync(path):
+                    if path == directory.parent:
+                        raise OSError('cleanup sync error')
+                    real_sync(path)
+
+                expected = 'exchange error; directory rename cleanup failed: cleanup sync error'
+                with mock.patch.object(self.installer, 'sync_installation_directory', side_effect=sync):
+                    with self.assertRaisesRegex(ValueError if failed_exchange else OSError,
+                                                expected if failed_exchange else 'cleanup sync error'):
+                        with self.installer.renameable_directories(state, directory):
+                            if failed_exchange:
+                                raise OSError('exchange error')
+                self.assertTrue((state / 'rename-modes.json').exists())
+                self.assertEqual(directory.stat().st_mode & 0o700, 0o500)
+                self.installer.recover_rename_permissions(state, directory.parent)
+                self.assertFalse((state / 'rename-modes.json').exists())
 
     def test_inherited_installation_lock_preserves_parent_ownership(self):
         home = self.root.resolve()
@@ -78,6 +135,649 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             self.installer.publish_desktop_review(path, b'new proposal')
         self.assertEqual(path.read_bytes(), b'other reviewed proposal')
         self.assertEqual(list(self.root.iterdir()), [path])
+
+    def test_preparation_syncs_payload_backups_and_state_ancestors(self):
+        home = self.root
+        state = home / 'new' / 'nested' / 'installation'
+        payload = state / 'payload'
+        deep = payload / 'codex' / 'instructions'
+        deep.mkdir(parents=True)
+        for name in ('backups', 'publisher-backups'):
+            (state / name).mkdir()
+        with (self.installer.installation_lock(home) as lock_fd,
+              mock.patch.object(self.installer, 'sync_installation_directory') as sync,
+              mock.patch.object(self.installer.os, 'fsync') as fsync):
+            self.installer.sync_prepared_state(state, home, lock_fd)
+            fsync.assert_called_once_with(lock_fd)
+        paths = [call.args[0] for call in sync.call_args_list]
+        self.assertEqual([path for path in paths if path.is_relative_to(state.parent.parent)],
+                         [deep, deep.parent, payload, state / 'backups',
+                          state / 'publisher-backups', state, state.parent, state.parent.parent])
+        lock_directory = home / '.local/state/dots'
+        self.assertEqual([path for path in paths if path in (lock_directory, *lock_directory.parents)],
+                         [lock_directory, lock_directory.parent, lock_directory.parent.parent, home])
+        self.assertEqual(paths[-1], home)
+
+    def test_created_hooks_retry_directory_sync(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=SimpleNamespace(_installer=lambda: self.installer)),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes())):
+            with (mock.patch.object(hooks, 'sync_directory', side_effect=OSError('failed directory sync')),
+                  self.assertRaisesRegex(OSError, 'failed directory sync')):
+                hooks.publish(source, target)
+            self.assertEqual(target.read_bytes(), source.read_bytes())
+            with mock.patch.object(hooks, 'sync_directory', wraps=hooks.sync_directory) as sync:
+                self.assertEqual(hooks.publish(source, target), 'unchanged')
+            sync.assert_called_once_with(target.parent)
+            missing = self.root / 'missing' / 'hooks.json'
+            with self.assertRaisesRegex(ValueError, 'existing target directory'):
+                hooks.publish(source, missing)
+            self.assertFalse(missing.parent.exists())
+            self.assertEqual(target.stat().st_nlink, 1)
+            self.assertEqual(list(self.root.glob(".hooks-backup-*")), [])
+            alias = self.root / 'shared.json'
+            alias.hardlink_to(target)
+            with self.assertRaisesRegex(ValueError, 'shared inode'):
+                hooks.publish(source, target)
+
+    def test_hook_creation_rechecks_source_after_sync(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        sync = hooks.sync_hook_exchange
+
+        def edit_source_after_sync(live, staged):
+            sync(live, staged)
+            source.write_bytes(b'updated canonical')
+
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=SimpleNamespace(_installer=lambda: self.installer)),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'sync_hook_exchange', side_effect=edit_source_after_sync),
+              self.assertRaisesRegex(ValueError, 'Hook files changed after creation')):
+            hooks.publish(source, target)
+        self.assertEqual(target.read_bytes(), b'canonical')
+        self.assertEqual(source.read_bytes(), b'updated canonical')
+        self.assertEqual(list(self.root.glob('.hooks-backup-*')), [])
+
+    def test_unchanged_hooks_recheck_live_inode_after_sync(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        shutil.copy2(source, target)
+        replacement = self.root / 'native-replacement'
+        shutil.copy2(target, replacement)
+        newer_inode = replacement.stat().st_ino
+        sync = hooks.sync_directory
+
+        def replace_after_sync(directory):
+            sync(directory)
+            replacement.replace(target)
+
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'sync_directory', side_effect=replace_after_sync),
+              self.assertRaisesRegex(ValueError, 'Hook files changed during unchanged publication')):
+            hooks.publish(source, target)
+        self.assertEqual(target.stat().st_ino, newer_inode)
+        self.assertEqual(target.read_bytes(), source.read_bytes())
+
+    def test_deployed_hook_drift_needs_installer_recovery(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source, target = self.root / 'source.json', self.root / '.codex/hooks.json'
+        source.write_bytes(b'canonical')
+        target.parent.mkdir()
+        target.write_bytes(b'drift')
+        inode = target.stat().st_ino
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=SimpleNamespace(context=lambda: {'home': str(self.root)})),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=SimpleNamespace(_installer=lambda: self.installer)),
+              mock.patch.dict(os.environ, {}, clear=True)):
+            with self.assertRaisesRegex(ValueError, 'require installer apply or recovery'):
+                hooks.publish(source, target)
+            with (mock.patch.dict(os.environ, {'DOTS_INSTALLATION_LOCK_FD': '2'}),
+                  self.assertRaisesRegex(ValueError, 'Invalid inherited installation lock')):
+                hooks.publish(source, target)
+        self.assertEqual(target.stat().st_ino, inode)
+        self.assertEqual(target.read_bytes(), b'drift')
+
+    def test_deployed_created_hooks_retry_both_directory_syncs(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source, target = self.root / 'source.json', self.root / '.codex/hooks.json'
+        source.write_bytes(b'canonical')
+        state = self.root / 'state'
+        backup = state / 'publisher-backups'
+        backup.mkdir(parents=True)
+        context = {'home': str(self.root), 'state_dir': str(state),
+                   'before': {'hooks.json': {'kind': 'absent'}}}
+        repair = SimpleNamespace(_installer=lambda: self.installer)
+        sync = hooks.sync_directory
+
+        def fail_backup(path):
+            if path == backup and target.exists():
+                raise OSError('synthetic hook backup directory sync failure')
+            sync(path)
+
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=SimpleNamespace(context=lambda: context)),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=repair),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              self.installer.installation_lock(self.root) as lock_fd,
+              mock.patch.dict(os.environ, {'DOTS_INSTALLATION_LOCK_FD': str(lock_fd)})):
+            with (mock.patch.object(hooks, 'sync_directory', side_effect=fail_backup),
+                  self.assertRaisesRegex(OSError, 'synthetic hook backup directory sync failure')):
+                hooks.publish(source, target, backup_dir=backup)
+            self.assertEqual(target.read_bytes(), source.read_bytes())
+            self.assertEqual(target.stat().st_nlink, 1)
+            staged_pin = backup / 'hooks-generation-identity.json'
+            self.assertEqual(list(backup.iterdir()), [staged_pin])
+            self.assertEqual(json.loads(staged_pin.read_bytes()), list(hooks.identity(target)[:2]))
+            with mock.patch.object(hooks, 'sync_directory', wraps=sync) as observed:
+                self.assertEqual(hooks.publish(source, target, backup_dir=backup), 'unchanged')
+            self.assertEqual([call.args[0] for call in observed.call_args_list], [target.parent, backup])
+            foreign = self.root / 'foreign-hooks.json'
+            foreign.write_bytes(source.read_bytes())
+            foreign.chmod(0o600)
+            foreign.replace(target)
+            with self.assertRaisesRegex(ValueError, 'Live hook inode changed'):
+                hooks.publish(source, target, backup_dir=backup)
+
+    def test_directory_copy_keeps_same_content_replacement_conflict(self):
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        home = self.root
+        target = home / '.codex/instructions'
+        source = home / 'package/instructions'
+        state = home / 'state'
+        target.mkdir(parents=True)
+        source.mkdir(parents=True)
+        state.mkdir()
+        (target / 'note').write_bytes(b'previous')
+        (source / 'note').write_bytes(b'reviewed')
+        foreign = shutil.copytree(target, home / 'foreign')
+        old_inode, foreign_inode = target.stat().st_ino, foreign.stat().st_ino
+        before = self.installer.describe(target)
+        expected = self.installer.semantic(self.installer.describe(source))
+        exchange = repair._exchange_paths
+
+        def exchange_after_replacement(staged, live):
+            self.assertEqual(live, target)
+            target.rename(home / 'original-parked-by-writer')
+            foreign.rename(target)
+            exchange(staged, live)
+
+        row = {'name': target.name, 'source': 'instructions'}
+        with (mock.patch.object(self.installer.SCOPE, 'context', return_value={'home': str(home)}),
+              mock.patch.object(self.installer, 'ROOT', source.parent),
+              mock.patch.object(repair, '_exchange_paths', side_effect=exchange_after_replacement),
+              self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved')):
+            self.installer.publish_copy(state, row, expected, before, repair)
+        journal = state / 'copy-publication.json'
+        parked = Path(json.loads(journal.read_bytes())['staging']) / target.name
+        self.assertFalse((state / 'rename-modes.json').exists())
+        self.assertEqual(self.installer.describe(parked), before)
+        self.assertEqual(parked.stat().st_ino, foreign_inode)
+        self.assertEqual((home / 'original-parked-by-writer').stat().st_ino, old_inode)
+        self.assertEqual((target / 'note').read_bytes(), b'reviewed')
+        with self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved'):
+            self.installer.recover_copied_publication(state, target.parent,
+                                                      {target.name: before}, {target.name: expected})
+        self.assertTrue(journal.is_file())
+
+    def test_unchanged_managed_file_requires_prepared_inode(self):
+        home = self.root
+        target, source, state = home / '.codex/AGENTS.md', home / 'source.md', home / 'state'
+        target.parent.mkdir()
+        state.mkdir()
+        source.write_bytes(b'reviewed instructions')
+        shutil.copy2(source, target)
+        before = self.installer.describe(target)
+        expected = self.installer.semantic(before)
+        row = {'name': target.name, 'source': source.name}
+        with mock.patch.object(self.installer.SCOPE, 'context', return_value={'home': str(home)}):
+            self.installer.publish_copy(state, row, expected, before, None)
+            self.assertEqual(self.installer.describe(target), before)
+            replacement = home / 'replacement.md'
+            shutil.copy2(target, replacement)
+            replacement.replace(target)
+            foreign = self.installer.describe(target)
+            self.assertNotEqual(foreign['inode'], before['inode'])
+            with self.assertRaisesRegex(ValueError, 'Managed target changed after preparation'):
+                self.installer.publish_copy(state, row, expected, before, None)
+        self.assertEqual(self.installer.describe(target), foreign)
+        self.assertEqual(list(state.iterdir()), [])
+
+    def test_copy_retry_requires_its_completed_publication_receipt(self):
+        installer = self.installer
+        home = self.root
+        target, source, state = home / '.codex/AGENTS.md', home / 'source.md', home / 'state'
+        target.parent.mkdir()
+        state.mkdir()
+        target.write_bytes(b'previous instructions')
+        source.write_bytes(b'reviewed instructions')
+        before = installer.describe(target)
+        expected = installer.semantic(installer.describe(source))
+        row = {'name': target.name, 'source': source.name}
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        complete = state / 'copy-publication-AGENTS.md.json'
+        rename = installer.rename_absent
+
+        def interrupt_receipt(staged, destination):
+            if destination == complete:
+                raise OSError('interrupted before receipt retention')
+            rename(staged, destination)
+
+        with (mock.patch.object(installer.SCOPE, 'context', return_value={'home': str(home)}),
+              mock.patch.object(installer, 'ROOT', home)):
+            with (mock.patch.object(installer, 'rename_absent', side_effect=interrupt_receipt),
+                  self.assertRaisesRegex(OSError, 'interrupted before receipt retention')):
+                installer.publish_copy(state, row, expected, before, repair)
+            published = installer.describe(target)
+            self.assertEqual(installer.semantic(published), expected)
+            installer.recover_copied_publication(state, target.parent,
+                                                {target.name: before}, {target.name: expected})
+            self.assertTrue(complete.is_file())
+            installer.publish_copy(state, row, expected, before, None)
+            self.assertEqual(installer.describe(target), published)
+            replacement = home / 'replacement.md'
+            shutil.copy2(target, replacement)
+            replacement.replace(target)
+            foreign = installer.describe(target)
+            self.assertNotEqual(foreign['inode'], published['inode'])
+            with self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved'):
+                installer.publish_copy(state, row, expected, before, None)
+        self.assertEqual(installer.describe(target), foreign)
+        self.assertTrue(complete.is_file())
+
+    def test_check_requires_completed_receipts_only_for_changed_copies(self):
+        installer = self.installer
+        runtime, state = self.root / '.codex', self.root / 'state'
+        runtime.mkdir()
+        state.mkdir()
+        target, unchanged, source = runtime / 'AGENTS.md', runtime / 'README.md', self.root / 'source.md'
+        target.write_bytes(b'previous')
+        unchanged.write_bytes(b'unchanged')
+        source.write_bytes(b'canonical')
+        before = {path.name: installer.describe(path) for path in (target, unchanged, runtime / 'config.toml')}
+        expected = {target.name: installer.semantic(installer.describe(source)),
+                    unchanged.name: installer.semantic(before[unchanged.name])}
+        plan = {'home': str(self.root), 'before': before, 'expected': expected}
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        row = {'name': target.name, 'source': source.name}
+        with (mock.patch.object(installer.SCOPE, 'context', return_value={'home': str(self.root)}),
+              mock.patch.object(installer, 'ROOT', self.root)):
+            installer.publish_copy(state, row, expected[target.name], before[target.name], repair)
+        after = {name: installer.describe(runtime / name) for name in before}
+        result = {'status': 'applied', 'after': after}
+        with mock.patch.multiple(installer, load_plan=mock.Mock(return_value=plan),
+                load_result=mock.Mock(return_value=result), verify_hook_toolchain=mock.DEFAULT,
+                reviewed_desktop=mock.Mock(return_value=None), projector=mock.DEFAULT,
+                verify_hook_recovery=mock.DEFAULT, module=mock.DEFAULT,
+                managed_copy_rows=mock.Mock(return_value=(target.name, unchanged.name))):
+            self.assertEqual(installer.check(state, 'digest')['status'], 'applied')
+            installer.completed_copy_journal(state, target.name).unlink()
+            with self.assertRaisesRegex(ValueError, r'Missing managed copy journal: .*AGENTS\.md'):
+                installer.check(state, 'digest')
+
+    def test_describe_rejects_mode_drift_during_read(self):
+        target = self.root / 'managed'
+        target.write_bytes(b'unchanged bytes')
+        target.chmod(0o600)
+
+        def read_and_chmod(path):
+            raw = self.installer.SCOPE.read_regular(path)
+            path.chmod(0o644)
+            return raw
+
+        with self.assertRaisesRegex(ValueError, 'Managed file changed during read'):
+            self.installer.describe(target, read_file=read_and_chmod)
+
+    def test_directory_retirement_requires_the_admitted_root(self):
+        installer = self.installer
+        target, state = self.root / 'instructions', self.root / 'state'
+        target.mkdir()
+        state.mkdir()
+        (target / 'note').write_bytes(b'reviewed instructions')
+        before, identity = installer.describe(target), installer.copy_identity(target)
+        replacement = shutil.copytree(target, self.root / 'replacement')
+        target.rename(self.root / 'parked')
+        replacement.rename(target)
+        with self.assertRaisesRegex(ValueError, 'Target changed before retirement'):
+            installer.retire_created_target(target, state, before, identity=identity)
+        self.assertEqual(installer.describe(target), before)
+        self.assertEqual(list(state.iterdir()), [])
+
+    def test_first_hook_rechecks_pinned_slot_before_publication(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source = self.root / 'source.json'
+        source.write_bytes(b'canonical')
+        target = self.root / '.codex/hooks.json'
+        target.parent.mkdir()
+        state = self.root / 'state'
+        backup = state / 'publisher-backups'
+        backup.mkdir(parents=True)
+        context = {'home': str(self.root), 'state_dir': str(state), 'before': {target.name: {'kind': 'absent'}}}
+        pin = hooks.hook_generation_pin
+
+        def replace_after_pin(installer, slot, prepared):
+            result = pin(installer, slot, prepared)
+            other = self.root / 'foreign.json'
+            shutil.copy2(slot, other)
+            other.replace(slot)
+            return result
+
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=SimpleNamespace(context=lambda: context)),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=SimpleNamespace(_installer=lambda: self.installer)),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'hook_generation_pin', side_effect=replace_after_pin),
+              self.installer.installation_lock(self.root) as lock_fd,
+              mock.patch.dict(os.environ, {'DOTS_INSTALLATION_LOCK_FD': str(lock_fd)}),
+              self.assertRaisesRegex(ValueError, 'Staged hook generation changed')):
+            hooks.publish(source, target, backup_dir=backup)
+        self.assertFalse(target.exists())
+        self.assertEqual((backup / 'hooks-generation.json').read_bytes(), source.read_bytes())
+
+    def test_reused_hook_slot_must_sync_before_exchange(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source, target = self.root / 'source.json', self.root / '.codex/hooks.json'
+        source.write_bytes(b'canonical')
+        target.parent.mkdir()
+        target.write_bytes(b'previous')
+        target.chmod(0o600)
+        state = self.root / 'state'
+        backup = state / 'publisher-backups'
+        backup.mkdir(parents=True)
+        slot = backup / 'hooks-generation.json'
+        before = self.installer.describe(target)
+        context = {'home': str(self.root), 'state_dir': str(state), 'before': {target.name: before}}
+        actual_repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        repair = SimpleNamespace(_installer=lambda: self.installer, _exchange_paths=actual_repair._exchange_paths)
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=SimpleNamespace(context=lambda: context)),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=repair),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              self.installer.installation_lock(self.root) as lock_fd,
+              mock.patch.dict(os.environ, {'DOTS_INSTALLATION_LOCK_FD': str(lock_fd)})):
+            for _ in range(2):
+                with (mock.patch.object(hooks, 'sync_directory', side_effect=OSError('hook slot sync failed')),
+                      self.assertRaisesRegex(OSError, 'hook slot sync failed')):
+                    hooks.publish(source, target, backup_dir=backup)
+                self.assertEqual(self.installer.describe(target), before)
+                self.assertEqual(slot.read_bytes(), source.read_bytes())
+            hooks.publish(source, target, backup_dir=backup)
+        self.assertEqual(target.read_bytes(), source.read_bytes())
+        self.assertEqual(self.installer.describe(slot), before)
+
+    def load_disposable_publisher(self, script):
+        source = self.root / 'scripts'
+        source.mkdir(exist_ok=True)
+        for name in {script, 'migration_scope.py', 'desktop_compatibility.py'}:
+            shutil.copyfile(ROOT / 'codex/scripts' / name, source / name)
+        scope = self.installer.module('fixture_publication_scope', source / 'migration_scope.py')
+        disposable = str(self.root.resolve())
+        with (mock.patch.dict(os.environ, {'HOME': disposable, 'DOTS_TEST_HOME': disposable}, clear=True),
+              mock.patch.dict(sys.modules, {'migration_scope': scope})):
+            return self.installer.module('fixture_publisher', source / script)
+
+    def test_first_config_publication_checks_sources_after_staging(self):
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        target = self.root / 'config.toml'
+        source = self.root / 'source.toml'
+        source.write_bytes(b'original')
+        with self.assertRaises(repair.RepairPublicationError) as caught:
+            repair._write_repair(target, 'candidate', expected=None, unchanged=((source, b'original'),),
+                record_staged_identity=lambda *_: source.write_bytes(b'updated'))
+        self.assertIn('guarded file changed', str(caught.exception.__cause__))
+        self.assertFalse(target.exists())
+        self.assertEqual(caught.exception.recovery_path.read_text(), 'candidate')
+
+    def test_config_exchange_rechecks_guarded_sources_after_staging(self):
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        target, source = self.root / 'config.toml', self.root / 'source.toml'
+        target.write_bytes(b'previous')
+        source.write_bytes(b'original')
+        with self.assertRaises(repair.RepairPublicationError) as caught:
+            repair._write_repair(target, 'candidate', expected=b'previous', unchanged=((source, b'original'),),
+                record_staged_identity=lambda *_: source.write_bytes(b'updated'))
+        self.assertIn('guarded file changed', str(caught.exception.__cause__))
+        self.assertEqual(target.read_bytes(), b'previous')
+        self.assertEqual(caught.exception.recovery_path.read_text(), 'candidate')
+
+    def test_config_publication_reports_same_content_replacement(self):
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        target = self.root / 'config.toml'
+        replacement = self.root / 'replacement.toml'
+        target.write_bytes(b'model = "old"\n')
+        replacement.write_bytes(target.read_bytes())
+        before = target.lstat()
+        foreign = replacement.lstat()
+
+        def replace_before_exchange(_):
+            replacement.replace(target)
+
+        with self.assertRaises(repair.RepairPublicationError) as caught:
+            repair._write_repair(target, 'model = "new"\n', expected=target.read_bytes(),
+                expected_identity=(before.st_dev, before.st_ino, before.st_mode & 0o7777, before.st_mtime_ns),
+                before_exchange=replace_before_exchange)
+        self.assertEqual(target.lstat().st_ino, foreign.st_ino)
+        self.assertEqual(target.read_bytes(), b'model = "old"\n')
+        self.assertEqual(caught.exception.recovery_path.read_bytes(), b'model = "new"\n')
+
+    def test_config_rollback_checks_displaced_generation_before_completion_and_on_retry(self):
+        installer = self.installer
+        runtime, state = self.root / '.codex', self.root / 'state'
+        runtime.mkdir()
+        (state / 'backups').mkdir(parents=True)
+        target = runtime / 'config.toml'
+        target.write_bytes(b'original')
+        before = installer.describe(target)
+        shutil.copy2(target, state / 'backups' / target.name)
+        slot = runtime / '.config.toml.recovery-test/generation-original.toml'
+        slot.parent.mkdir()
+        target.rename(slot)
+        target.write_bytes(b'installed')
+        target.chmod(0o600)
+        applied = installer.describe(target)
+        plan = {'home': str(self.root), 'before': {target.name: before},
+                'expected': {target.name: installer.semantic(applied)}}
+        receipt = state / 'result.json'
+        installer.save(receipt, {'status': 'applied', 'after': {target.name: applied},
+            'retained_generation_path': str(slot), 'staged_config_identity': installer.copy_identity(target)})
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        journal = installer.completed_copy_journal(state, target.name, rollback=True)
+        read = installer.describe
+        parked = None
+
+        with target.open('r+b', buffering=0) as writer:
+            def edit_at_final_readback(path, **kwargs):
+                nonlocal parked
+                # The active journal has been finalized before the last live readback.
+                if (path == target and parked is None and target.read_bytes() == b'original'
+                        and not installer.copy_journal(state, True).exists()):
+                    parked = Path(json.loads(receipt.read_bytes())['rollback_retained_generation_path'])
+                    writer.write(b'new edit!')
+                return read(path, **kwargs)
+
+            with mock.patch.multiple(installer, load_plan=mock.Mock(return_value=plan),
+                    verify_hook_recovery=mock.Mock(return_value=None),
+                    policy_transition=mock.Mock(return_value=None), managed_copy_rows=mock.Mock(return_value={}),
+                    validate_rollback_predecessor=mock.DEFAULT, reviewed_desktop=mock.Mock(return_value=None),
+                    module=mock.Mock(return_value=repair)):
+                with (mock.patch.object(installer, 'describe', side_effect=edit_at_final_readback),
+                      self.assertRaisesRegex(ValueError, 'Staged runtime configuration identity differs')):
+                    installer.restore_selected(state, 'digest')
+                self.assertTrue(journal.is_file())
+                self.assertEqual(parked.read_bytes(), b'new edit!')
+                self.assertEqual(json.loads(receipt.read_bytes())['status'], 'restoring')
+                with self.assertRaisesRegex(ValueError, 'Staged runtime configuration identity differs'):
+                    installer.restore_selected(state, 'digest')
+                writer.seek(0)
+                writer.write(b'installed')
+                self.assertEqual(installer.restore_selected(state, 'digest')['status'], 'rolled_back')
+        self.assertEqual(target.read_bytes(), b'original')
+
+    def test_describe_rejects_mode_change_during_config_read(self):
+        target = self.root / 'config.toml'
+        target.write_bytes(b'config')
+        target.chmod(0o600)
+
+        def read_and_change_mode(path):
+            raw = path.read_bytes()
+            path.chmod(0o644)
+            return raw
+
+        with self.assertRaisesRegex(ValueError, 'Managed file changed during read'):
+            self.installer.describe(target, read_file=read_and_change_mode)
+
+    def test_hook_exchange_interrupt_preserves_displaced_file(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        target.write_bytes(b'previous')
+        exchange = repair._exchange_paths
+
+        def exchange_then_interrupt(staged, live):
+            exchange(staged, live)
+            raise KeyboardInterrupt()
+
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=repair),
+              mock.patch.object(repair, '_exchange_paths', side_effect=exchange_then_interrupt),
+              self.assertRaises(KeyboardInterrupt) as interrupted):
+            hooks.publish(source, target)
+        parked, = self.root.glob('.hooks-backup-*')
+        self.assertIn(str(parked), interrupted.exception.__notes__[0])
+        self.assertEqual(parked.read_bytes(), b'previous')
+        self.assertEqual(target.read_bytes(), b'canonical')
+
+    def test_hook_exchange_rejects_hard_link_added_before_readback(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        target.write_bytes(b'previous')
+        alias = self.root / 'hard-link'
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=repair),
+              mock.patch.object(hooks, 'sync_hook_exchange', side_effect=lambda live, slot: os.link(live, alias)),
+              self.assertRaisesRegex(ValueError, 'Unsafe staged hook generation') as refused):
+            hooks.publish(source, target)
+        self.assertTrue(target.samefile(alias))
+        parked, = self.root.glob('.hooks-backup-*')
+        self.assertIn(str(parked), str(refused.exception))
+        self.assertEqual(parked.read_bytes(), b'previous')
+
+    def test_hook_exchange_rechecks_live_after_reading_displaced_hook(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        target.write_bytes(b'previous')
+        replacement = self.root / 'native-replacement'
+        replacement.write_bytes(source.read_bytes())
+        replacement.chmod(0o600)
+        newer_inode = replacement.stat().st_ino
+        read_identity = hooks.identity
+
+        def native_save(path):
+            snapshot = read_identity(path)
+            if path.name.startswith('.hooks-backup-') and snapshot[4] == b'previous':
+                replacement.replace(target)
+            return snapshot
+
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=repair),
+              mock.patch.object(hooks, 'identity', side_effect=native_save),
+              self.assertRaisesRegex(ValueError, 'displaced file preserved') as refused):
+            hooks.publish(source, target)
+        parked, = self.root.glob('.hooks-backup-*')
+        self.assertIn(str(parked), str(refused.exception))
+        self.assertEqual(parked.read_bytes(), b'previous')
+        self.assertEqual(target.stat().st_ino, newer_inode)
+
+    def test_hook_exchange_sync_error_names_displaced_file(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        target.write_bytes(b'previous')
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=repair),
+              mock.patch.object(hooks, 'sync_hook_exchange', side_effect=OSError('sync failed')),
+              self.assertRaisesRegex(OSError, 'sync failed') as failure):
+            hooks.publish(source, target)
+        parked, = self.root.glob('.hooks-backup-*')
+        self.assertIn(str(parked), str(failure.exception))
+        self.assertEqual(parked.read_bytes(), b'previous')
+
+    def test_hook_publication_rejects_a_timestamp_change(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        target.write_bytes(b'previous')
+        before = target.lstat()
+
+        def touch_target(_):
+            os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks.os, 'fsync', side_effect=touch_target),
+              self.assertRaisesRegex(ValueError, 'hook files changed during publication')):
+            hooks.publish(source, target)
+        self.assertEqual(target.read_bytes(), b'previous')
+        self.assertEqual(target.lstat().st_ino, before.st_ino)
+        self.assertEqual(list(self.root.glob('.hooks-backup-*')), [])
+
+    def test_hook_exchange_interrupt_cleans_only_the_unpublished_candidate(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        target.write_bytes(b'previous')
+        previous = target.lstat().st_ino
+
+        for swapped in (False, True):
+            with self.subTest(swapped=swapped):
+                def interrupt(staged, destination, *, swap=swapped):
+                    if swap:
+                        repair._exchange_paths(staged, destination)
+                    raise KeyboardInterrupt
+
+                with (mock.patch.object(hooks, 'require_policy_path'),
+                      mock.patch.object(hooks, 'deployment_module', return_value=None),
+                      mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+                      mock.patch.object(hooks, 'load_runtime_repair', return_value=SimpleNamespace(
+                          _exchange_paths=interrupt)),
+                      self.assertRaises(KeyboardInterrupt) as raised):
+                    hooks.publish(source, target)
+                backups = list(self.root.glob('.hooks-backup-*'))
+                if swapped:
+                    parked, = backups
+                    self.assertEqual(parked.lstat().st_ino, previous)
+                    self.assertEqual(parked.read_bytes(), b'previous')
+                    self.assertEqual(target.read_bytes(), source.read_bytes())
+                    self.assertIn(str(parked), '\n'.join(raised.exception.__notes__))
+                else:
+                    self.assertEqual(backups, [])
+                    self.assertEqual(target.lstat().st_ino, previous)
 
 
 class InstallationRouteTests(unittest.TestCase):
@@ -132,6 +832,40 @@ class InstallationRouteTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'Pinned Desktop plugin'):
                         installer.update_desktop_text(canonical, observed.replace(plugin,
                             plugin.replace('enabled = true', 'enabled = false')))
+
+    def test_update_renderer_preserves_pinned_machine_computer_use_tables(self):
+        installer = self.import_installer(self.source_root)
+        scope = installer.module('renderer_test_scope', self.source_root / 'codex/scripts/migration_scope.py')
+        canonical = '[plugins."codex-app-tools@openai-bundled"]\nenabled = true\n'
+        (self.source_root / 'codex/config.toml').write_text(canonical)
+        plugins = {
+            'computer-use@openai-bundled': {'enabled': False, 'settings': {'apps': ['example']}},
+            'unified-computer-use@openai-bundled': {'enabled': True, 'settings': {'confirm': True}},
+        }
+        observed = GEN.toml_document({'plugins': tomllib.loads(canonical)['plugins'] | plugins})
+        policy = {'schema_version': 1, 'upstream': {}, 'predecessor': None, 'desktop': [
+            {'path': ['plugins', name], 'after': {'present': True, 'value': value}}
+            for name, value in plugins.items()
+        ]}
+        pin = self.source_root / installer.MACHINE_POLICY
+        with (mock.patch.dict(sys.modules, {'migration_scope': scope}),
+              mock.patch.dict(os.environ, self.fixture.env, clear=True)):
+            with self.assertRaisesRegex(ValueError, 'exact disabled consent marker'):
+                installer.update_desktop_text(canonical, observed)
+            pin.write_text(json.dumps(policy))
+            updated = installer.update_desktop_text(canonical, observed)
+            self.assertEqual(tomllib.loads(updated), tomllib.loads(observed))
+            with self.assertRaisesRegex(ValueError, 'Pinned Desktop plugin registration changed'):
+                installer.update_desktop_text(canonical, observed.replace('confirm = true', 'confirm = 1'))
+            policy['desktop'][0]['after']['value']['enabled'] = 0
+            pin.write_text(json.dumps(policy))
+            with self.assertRaisesRegex(ValueError, 'Desktop-owned plugin registration needs an explicit enabled boolean'):
+                installer.update_desktop_text(canonical, observed)
+            policy['desktop'][0]['after']['value']['enabled'] = False
+            policy['desktop'][0]['path'][1] = 'codex-app-tools@openai-bundled'
+            pin.write_text(json.dumps(policy))
+            with self.assertRaisesRegex(ValueError, 'App tools permits only an explicit enabled boolean'):
+                installer.update_desktop_text(canonical, observed)
 
     def test_standalone_live_usage_swap_refuses_before_any_state_change(self):
         installer = self.import_installer(ROOT)
@@ -463,6 +1197,10 @@ class InstallationRouteTests(unittest.TestCase):
                 self.assertFalse(path.is_symlink())
                 self.assertEqual(path.stat().st_mode & 0o777, 0o700)
                 generations = list(path.iterdir())
+                if not generations:
+                    # A first publication journals a staged inode with no displaced file.
+                    result[path.name] = ('retained_generation', None, None)
+                    continue
                 self.assertEqual(len(generations), 1)
                 self.assertTrue(generations[0].name.startswith('generation-'))
                 self.assertFalse(generations[0].is_symlink())
@@ -716,8 +1454,66 @@ raise SystemExit(module.main())
         self.assertFalse(config.exists())
         self.assertTrue(retained.read_bytes().endswith(b'# late absent-baseline writer\n'))
         repeated = self.success(self.operation('rollback', digest))
+        self.assertTrue(repeated['rollback_retained_generation_changed'])
         self.assertEqual(repeated['rollback_retained_generation_path'], str(retained))
         self.assertFalse(config.exists())
+        retained.chmod(0o644)
+        for contents in (installed, installed + b'late edit'):
+            retained.write_bytes(contents)
+            refused = self.packaged_operation('rollback', digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('Managed copy conflict preserved', refused.stdout)
+        retained.chmod(0o600)
+        replacement = self.home / 'foreign-config.toml'
+        replacement.write_bytes(retained.read_bytes())
+        replacement.replace(retained)
+        refused = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Managed copy conflict preserved', refused.stdout)
+        self.assertFalse(config.exists())
+
+        journal = self.state / 'rollback-copy-publication-config.toml.json'
+        journal.unlink()
+        retained.unlink()
+        refused = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Missing config rollback journal', refused.stdout)
+        self.assertFalse(config.exists())
+
+        receipt = self.state / 'result.json'
+        record = json.loads(receipt.read_bytes())
+        del record['rollback_retained_generation_path']
+        self.assertIn('config.toml', record['inverse_copies'])
+        receipt.write_text(json.dumps(record))
+        refused = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Missing managed copy journal', refused.stdout)
+        self.assertFalse(config.exists())
+
+    def test_applied_config_exchange_requires_both_recovery_fields(self):
+        (self.runtime / 'config.toml').unlink()
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        receipt = self.state / 'result.json'
+        original = receipt.read_bytes()
+        fields = ('retained_generation_path', 'staged_config_identity')
+        installer = self.import_installer(self.payload)
+        plan = json.loads((self.state / 'plan.json').read_bytes())
+        for missing in ((fields[0],), (fields[1],), fields):
+            with self.subTest(missing=missing):
+                record = json.loads(original)
+                for field in missing:
+                    del record[field]
+                receipt.write_text(json.dumps(record))
+                if missing == fields:
+                    # Historical receipts remain readable for inspection.
+                    self.assertEqual(installer.load_result(self.state, plan), record)
+                for action in ('check', 'rollback'):
+                    refused = self.packaged_operation(action, digest)
+                    self.assertNotEqual(refused.returncode, 0)
+                    self.assertRegex(refused.stdout, 'Applied config exchange lacks|Invalid staged config')
+        receipt.write_bytes(original)
+        self.success(self.operation('rollback', digest))
 
     def test_preserving_rollback_retains_open_native_writer_and_retry_path(self):
         config = self.runtime / 'config.toml'
@@ -750,6 +1546,8 @@ raise SystemExit(module.main())
         self.assertEqual(config.read_bytes(), current)
         receipt.write_bytes(saved)
         retried = self.success(self.run_cli(*arguments))
+        self.assertTrue(retried['rollback_retained_generation_changed'])
+        self.assertEqual(receipt.read_bytes(), saved)
         self.assertEqual(retried['rollback_retained_generation_path'], str(retained))
         self.assertEqual(config.read_bytes(), current)
 
@@ -1011,8 +1809,21 @@ raise SystemExit(module.main())
         self.assertEqual(proposal['status'], 'proposal_only')
         # A proposal alone cannot clear the normal gate.
         self.assertNotEqual(self.operation('check', digest).returncode, 0)
-        self.success(self.run_cli('check', '--state-dir', self.state,
-                                 '--plan-digest', digest, '--desktop-review-sha256', pin))
+        check = ('check', '--state-dir', self.state, '--plan-digest', digest, '--desktop-review-sha256', pin)
+        self.success(self.run_cli(*check))
+        slot = Path(json.loads(receipt)['retained_generation_path'])
+        original = self.home / 'retained-original.toml'
+        slot.rename(original)
+        shutil.copy2(original, slot)
+        self.assertNotEqual(self.run_cli(*check).returncode, 0)
+        self.assertIn('Retained runtime configuration differs', (self.state / 'diagnostic.json').read_text())
+        before_refusal = self.snapshot()
+        rollback = ('rollback', '--state-dir', self.state, '--plan-digest', digest, '--desktop-review-sha256', pin)
+        self.assertNotEqual(self.run_cli(*rollback).returncode, 0)
+        self.assertIn('Retained runtime configuration differs', (self.state / 'diagnostic.json').read_text())
+        self.assertEqual(self.snapshot(), before_refusal)
+        original.replace(slot)
+        self.success(self.run_cli(*check))
         env = self.installed_env() | {'DOTS_DESKTOP_REVIEW_STATE': str(self.state),
                                      'DOTS_DESKTOP_REVIEW_SHA256': pin}
         repair = subprocess.run([sys.executable, '-B', str(self.payload / 'codex/scripts/repair-runtime-config-drift.py'),
@@ -1165,6 +1976,650 @@ raise SystemExit(module.main())
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(config.read_bytes(), observed)
 
+    def helper_overlay_fixture(self):
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        installer = self.import_installer(self.source_root)
+        package = installer.read_json(self.payload / 'codex/.deployment.json')
+        runtime = self.runtime
+
+        def record(path):
+            description = installer.describe(path)
+            info = path.lstat() if description['kind'] != 'absent' else None
+            identity = [info.st_dev, info.st_ino, info.st_mode & 0o7777] if info else None
+            return {'description': description, 'identity': identity}
+
+        parked = self.state / '.copy-helper'
+        parked.mkdir()
+        (parked / 'reference').write_text('previous fixture marker')
+        shutil.copytree(runtime / 'scripts', parked / 'scripts')
+        capsule = self.state / 'recovery/source'
+        capsule.mkdir(parents=True)
+        (capsule / 'fixture.py').write_text('# pinned fixture capsule\n')
+        (capsule / 'fixture.py').chmod(0o400)
+        capsule.chmod(0o500)
+        observed_device = (runtime / '.dots-package.json').lstat().st_dev
+        recorded_device = observed_device + 1
+
+        def recorded(path):
+            result = record(path)
+            if result['identity']:
+                result['identity'][0] = recorded_device
+            if 'device' in result['description']:
+                result['description']['device'] = recorded_device
+            return result
+
+        proof = {
+            'schema_version': 'dots-helper-update/v1', 'mode': 'rehearsal',
+            'home': str(self.home), 'state_dir': str(self.state),
+            'package_sha256': package['package_digest'],
+            'marker_sha256': hashlib.sha256((self.payload / 'codex/.deployment.json').read_bytes()).hexdigest(),
+            'capsule_files': installer.SCOPE.fingerprint(capsule),
+            'retained': package['retained'],
+            'other_targets': {name: recorded(runtime / name) for name in package['before']
+                              if name not in {'.dots-package.json', 'scripts'}},
+            'pairs': {
+                name: {'old': recorded(parked / name), 'new': recorded(runtime / leaf)}
+                for name, leaf in (('scripts', 'scripts'), ('reference', '.dots-package.json'))
+            },
+        }
+        installer.write(self.state / 'helper-plan.json', json.dumps(proof).encode(), 0o400)
+        installer.save(self.state / 'helper-result.json', {
+            'schema_version': proof['schema_version'], 'status': 'helper_updated',
+            'full_runtime_acceptance': False, 'policy_drift': 'not_accepted',
+            'normal_installation_lifecycle': 'blocked_helper_overlay',
+        })
+        (self.state / 'plan.json').rename(self.state / 'initial-plan-fixture.json')
+        config = runtime / 'config.toml'
+        live = tomllib.loads(config.read_text())
+        live['mcp_servers']['node_repl'] = {'command': str(self.home / 'app/node'), 'enabled': False}
+        live['mcp_servers']['fixture-local'] = dict(live['mcp_servers']['context7'])
+        live['plugins']['unified-computer-use@openai-bundled'] = {'enabled': True}
+        live['plugins']['codex-app-tools@openai-bundled'] = {'enabled': True}
+        live['plugins']['computer-use@openai-bundled'] = {
+            'enabled': False, 'settings': {'fixture_disabled_preference': True},
+        }
+        live['notify'] = ['/fixture/SkyComputerUseClient', 'synthetic-event']
+        project = self.home / 'dev/example'
+        project.mkdir(parents=True)
+        live['projects'] = {str(project): {'trust_level': 'trusted'}}
+        config.write_text(GEN.toml_document(live))
+        sessions = runtime / 'sessions'
+        sessions.mkdir(exist_ok=True)
+        (sessions / 'fixture.jsonl').write_text('synthetic session')
+        return proof, live
+
+    def test_studio_combined_update_interruption_rerun_and_rollback(self):
+        overlay, live = self.helper_overlay_fixture()
+        helper_state = self.state
+        config = self.runtime / 'config.toml'
+        live['mcp_servers']['node_repl']['env'] = {
+            'BROWSER_USE_CODEX_APP_VERSION': '1.0', 'NODE_REPL_TRUSTED_SERVICES': 'fixture-old',
+        }
+        config.write_text(GEN.toml_document(live))
+        self.second_installation()
+        bindings = json.loads(self.bindings.read_bytes())
+        bindings['reviewed_machine_policy'] = {key: live[key] for key in ('mcp_servers', 'projects')}
+        self.bindings.write_text(json.dumps(bindings))
+
+        def sha(path):
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+
+        pins = self.home / 'helper-adoption.json'
+        pins.write_text(json.dumps({
+            'devices': {'recorded': overlay['pairs']['reference']['new']['identity'][0],
+                        'observed': (self.runtime / '.dots-package.json').lstat().st_dev},
+            'retire_legacy_notifier': True, 'bindings_sha256': sha(self.bindings),
+            'plan_sha256': sha(helper_state / 'helper-plan.json'),
+            'result_sha256': sha(helper_state / 'helper-result.json'), 'config_sha256': sha(config),
+        }))
+        digest = self.success(self.run_cli('prepare', '--home', self.home, '--state-dir', self.state,
+            '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+            '--mode', 'rehearsal', '--helper-adoption', pins))['plan_digest']
+        self.success(self.operation('apply', digest))
+        avatar = 'independently-reviewed-avatar'
+        avatar_config = tomllib.loads(config.read_text())
+        avatar_config.setdefault('desktop', {})['selected-avatar-id'] = avatar
+        config.write_text(GEN.toml_document(avatar_config))
+        pin = self.success(self.operation('prepare-desktop-review', digest))['review_sha256']
+        self.state = self.home / 'installation/with-reviewed-avatar'
+        self.payload = self.state / 'payload'
+        digest = self.success(self.prepare_reviewed_update(pin))['plan_digest']
+        self.success(self.operation('apply', digest))
+        adopted_state = self.state
+        baseline = config.read_text()
+        observed = tomllib.loads(baseline)
+        self.assertEqual(observed['desktop']['selected-avatar-id'], avatar)
+        project = self.home / 'dev/native-studio'
+        project.mkdir()
+        observed['projects'][str(project)] = {'trust_level': 'trusted'}
+        observed['model'] = 'fixture-studio-model'
+        observed['model_reasoning_effort'] = 'low' if observed['model_reasoning_effort'] != 'low' else 'high'
+        observed['mcp_servers']['node_repl']['env']['BROWSER_USE_CODEX_APP_VERSION'] = '2.0'
+        observed['mcp_servers']['node_repl']['env']['NODE_REPL_TRUSTED_SERVICES'] = 'fixture-new'
+        observed['notify'] = ['/fixture/SkyComputerUseClient', 'turn-ended']
+        observed['plugins']['computer-history@openai-bundled'] = {'enabled': False}
+        old_catalog = Path(observed['marketplaces']['openai-bundled']['source'])
+        signed_catalog = self.home / 'signed-app-catalog'
+        shutil.copytree(old_catalog, signed_catalog)
+        (signed_catalog / 'fixture-update.txt').write_text('verified fixture catalog')
+        primary = Path(observed['marketplaces']['openai-primary-runtime']['source'])
+        (primary / 'fixture-update.txt').write_text('verified fixture primary runtime')
+        catalogs = {
+            'openai-bundled': {'source': str(signed_catalog), 'last_revision': IDENTITY.marketplace_tree_revision(signed_catalog)},
+            'openai-primary-runtime': {'source': str(primary), 'last_revision': IDENTITY.marketplace_tree_revision(primary)},
+        }
+        for name in catalogs:
+            observed['marketplaces'][name].pop('last_revision')
+        config.write_text(GEN.toml_document(observed))
+        observed_bytes = config.read_bytes()
+        bindings['reviewed_machine_policy'] = {key: observed[key] for key in ('mcp_servers', 'projects')}
+        bindings['value_0077'] = str(signed_catalog)
+        bindings['value_0178'] = catalogs['openai-bundled']['last_revision']
+        bindings['value_0180'] = catalogs['openai-primary-runtime']['last_revision']
+        self.bindings.write_text(json.dumps(bindings))
+        revision = subprocess.check_output(['git','rev-parse','HEAD'], cwd=self.source_root, env=self.env,
+                                           text=True).strip()
+        trust_proof = self.home / 'studio-review.json'
+        proof = {
+            'reference_sha256': sha(self.runtime / '.dots-package.json'), 'plan_sha256': digest,
+            'baseline_config': baseline, 'observed_config_sha256': sha(config), 'bindings_sha256': sha(self.bindings),
+            'additional_projects': [str(project)], 'source_revision': revision,
+            'studio': {'catalogs': catalogs, 'retire_legacy_notifier': True,
+                       'desktop_paths': [['model'], ['model_reasoning_effort'], ['mcp_servers', 'node_repl'],
+                                         ['plugins', 'computer-history@openai-bundled']]},
+        }
+        self.state = self.home / 'installation/studio-update'
+        self.payload = self.state / 'payload'
+        args = ('prepare', '--home', self.home, '--state-dir', self.state,
+                '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+                '--mode', 'rehearsal', '--reviewed-project-trust', trust_proof, '--source-revision', revision)
+        consent = tomllib.loads(observed_bytes.decode())
+        consent.setdefault('hooks', {})['state'] = {
+            str(self.runtime / 'hooks.json') + ':pre_tool_use:0:0': {'trusted_hash': 'sha256:' + 'a' * 64},
+        }
+        config.write_text(GEN.toml_document(consent))
+        trust_proof.write_text(json.dumps(proof | {'observed_config_sha256': sha(config)}))
+        refusal = self.run_cli(*args)
+        self.assertNotEqual(refusal.returncode, 0)
+        self.assertIn('separate native hook consent review', refusal.stdout)
+        self.assertFalse(self.state.exists())
+        self.assertEqual(tomllib.loads(config.read_text()), consent)
+        altered = tomllib.loads(observed_bytes.decode())
+        altered['mcp_servers']['node_repl']['env']['UNREVIEWED_ENV'] = 'fixture'
+        config.write_text(GEN.toml_document(altered))
+        trust_proof.write_text(json.dumps(proof | {'observed_config_sha256': sha(config)}))
+        refusal = self.run_cli(*args)
+        self.assertNotEqual(refusal.returncode, 0)
+        self.assertIn('only the known Desktop environment values', refusal.stdout)
+        self.assertFalse(self.state.exists())
+        config.write_bytes(observed_bytes)
+        trust_proof.write_text(json.dumps(proof))
+        before = self.snapshot()
+        combined = self.success(self.run_cli(*args))['plan_digest']
+        self.assert_restored_snapshot(before)
+        self.assertEqual((self.state / 'backups/config.toml').read_bytes(), observed_bytes)
+        self.assertEqual((self.state / 'backups/.dots-package.json').read_bytes(),
+                         before['.dots-package.json'][1])
+        catalog_file = signed_catalog / 'fixture-update.txt'
+        pinned_bytes = catalog_file.read_bytes()
+        catalog_file.write_text('changed after preparation')
+        refusal = self.operation('apply', combined)
+        self.assertNotEqual(refusal.returncode, 0)
+        self.assert_restored_snapshot(before)
+        self.assertIn('marketplace', (self.state / 'diagnostic.json').read_text())
+        catalog_file.write_bytes(pinned_bytes)
+        interruption = """
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+import os, sys
+spec = spec_from_file_location('interrupted_studio', Path(sys.argv[1]))
+installer = module_from_spec(spec)
+spec.loader.exec_module(installer)
+installer.publish_copy = lambda *args, **kwargs: os._exit(87)
+installer.apply(Path(sys.argv[2]), sys.argv[3])
+"""
+        stopped = subprocess.run([sys.executable, '-B', '-c', interruption,
+            str(self.payload / 'codex/scripts/install-codex.py'), str(self.state), combined],
+            cwd=self.payload, env=self.installed_env(), capture_output=True, text=True, timeout=90, check=False)
+        self.assertEqual(stopped.returncode, 87, stopped.stdout + stopped.stderr)
+        self.success(self.operation('apply', combined))
+        self.success(self.operation('apply', combined))
+        self.success(self.operation('check', combined))
+        installed = tomllib.loads(config.read_text())
+        for key in ('mcp_servers', 'projects', 'model', 'model_reasoning_effort'):
+            self.assertEqual(installed[key], observed[key])
+        self.assertEqual(installed['desktop']['selected-avatar-id'], avatar)
+        for name, pin in catalogs.items():
+            self.assertEqual({k: installed['marketplaces'][name][k] for k in pin}, pin)
+        self.assertNotIn('notify', installed)
+        self.assertNotIn('state', installed.get('hooks', {}))
+        self.assertEqual((self.runtime / 'auth.json').read_bytes(), before['auth.json'][1])
+        self.assertEqual((self.runtime / 'sessions/fixture.jsonl').read_text(), 'synthetic session')
+        local_policy = json.loads((self.payload / 'codex/.machine-policy.json').read_bytes())
+        prior_model = tomllib.loads((adopted_state / 'payload/codex/config.toml').read_text())['model']
+        model_row = next(row for row in local_policy['desktop'] if row['path'] == ['model'])
+        self.assertEqual(model_row['before'], {'present': True, 'value': prior_model})
+        installer = self.import_installer(self.payload)
+        local_canonical = (self.payload / 'codex/config.toml').read_text()
+        parsed_canonical = tomllib.loads(local_canonical)
+        approved_model = 'fixture-next-approved-model'
+        template = json.loads((self.source_root / 'codex/templates/policy-bundle.json').read_text())['config']
+        approved = {name: installed[name] for name in ('mcp_servers', 'projects')}
+        _, refreshed = installer.selected_machine_policy(local_canonical, template, None,
+            (local_policy, parsed_canonical), approved, desktop_review={'changes': [
+                {'path': ['model'], 'after': {'present': True, 'value': approved_model}}]},
+        )
+        refreshed_model = next(row for row in refreshed['desktop'] if row['path'] == ['model'])
+        self.assertEqual(refreshed_model['after'], {'present': True, 'value': approved_model})
+        self.assertEqual(refreshed_model['before'], model_row['before'])
+        canonical_conflicts = (
+            parsed_canonical | {'model': 'fixture-conflicting-canonical-model'},
+            parsed_canonical | {'desktop': parsed_canonical['desktop'] | {
+                'selected-avatar-id': 'fixture-conflicting-canonical-avatar'}},
+        )
+        for conflicting in canonical_conflicts:
+            with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+                  self.assertRaisesRegex(ValueError, 'New canonical policy conflicts with approved Desktop state')):
+                installer.update_desktop_text(GEN.toml_document(conflicting), config.read_text())
+        self.success(self.operation('rollback', combined))
+        self.success(self.operation('rollback', combined))
+        self.assert_restored_snapshot(before)
+        self.assertEqual(json.loads((self.runtime / '.dots-package.json').read_bytes())['state_dir'], str(adopted_state))
+
+    def test_helper_adoption_preserves_policy_through_interruption_update_and_rollback(self):
+        evidence, live = self.helper_overlay_fixture()
+        original_state = self.state
+        baseline = self.snapshot()
+        self.second_installation()
+        pins = self.home / 'helper-adoption.json'
+        device = evidence['pairs']['reference']['new']['identity'][0]
+        def sha(path):
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+
+        bindings = json.loads(self.bindings.read_text())
+        session_root = self.home / 'dev/session-evidence/sessions'
+        session_root.mkdir(parents=True)
+        bindings['value_0006'] = str(session_root)
+        bindings['reviewed_machine_policy'] = {name: live[name] for name in ('mcp_servers', 'projects')}
+        self.bindings.write_text(json.dumps(bindings))
+        proof = {
+            'devices': {'recorded': device, 'observed': (self.runtime / '.dots-package.json').lstat().st_dev},
+            'retire_legacy_notifier': True,
+            'bindings_sha256': sha(self.bindings),
+            'plan_sha256': sha(original_state / 'helper-plan.json'),
+            'result_sha256': sha(original_state / 'helper-result.json'),
+            'config_sha256': sha(self.runtime / 'config.toml'),
+        }
+        args = ('prepare', '--home', self.home, '--state-dir', self.state,
+                '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+                '--mode', 'rehearsal', '--helper-adoption', pins)
+        installer = self.import_installer(self.source_root)
+        with self.assertRaisesRegex(ValueError, 'reference disappeared'):
+            installer.installed_machine_policy(self.home / 'missing', verified_reference=b'preceding reference')
+        config = self.runtime / 'config.toml'
+        original = config.read_bytes()
+        observation = tomllib.loads(original.decode())
+        observation['mcp_servers']['aikido']['command'] = (
+            str(original_state / 'payload/codex/scripts') + '/./aikido-mcp.sh')
+        config.write_text(GEN.toml_document(observation))
+        try:
+            moved_toolchain = {'schema_version': 1, 'payload_sha256': 'f' * 64}
+            with (mock.patch.object(installer, 'hook_toolchain_snapshot', return_value=moved_toolchain),
+                  self.assertRaisesRegex(ValueError, 'Preserved helper Aikido launcher requires')):
+                installer.checked_helper_overlay(self.home, 'rehearsal', proof | {'config_sha256': sha(config)})
+            other_scripts = self.home / 'installation/retained-other/payload/codex/scripts'
+            other_scripts.mkdir(parents=True)
+            (other_scripts / '.hook-toolchain.json').write_text(json.dumps(moved_toolchain))
+            observation['mcp_servers']['aikido']['command'] = str(other_scripts / 'aikido-mcp.sh')
+            config.write_text(GEN.toml_document(observation))
+            with self.assertRaisesRegex(ValueError, 'launcher must be executable'):
+                installer.checked_helper_overlay(self.home, 'rehearsal', proof | {'config_sha256': sha(config)})
+            launcher = other_scripts / 'aikido-mcp.sh'
+            launcher.write_text('#!/bin/sh\nexit 0\n')
+            launcher.chmod(0o700)
+            with self.assertRaisesRegex(ValueError, 'Preserved helper Aikido launcher requires'):
+                installer.checked_helper_overlay(self.home, 'rehearsal', proof | {'config_sha256': sha(config)})
+        finally:
+            config.write_bytes(original)
+        pins.write_text(json.dumps(proof | {'config_sha256': '0' * 64}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Pinned live configuration changed', refused.stdout)
+        self.assertFalse(self.state.exists())
+        self.assertEqual(self.snapshot(), baseline)
+        pins.write_text(json.dumps(proof | {'retire_legacy_notifier': False}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Notifier needs an explicitly reviewed retirement', refused.stdout)
+        config = self.runtime / 'config.toml'
+        original = config.read_bytes()
+        hook_state = tomllib.loads(original.decode())
+        hook_state.setdefault('hooks', {})['state'] = {}
+        config.write_text(GEN.toml_document(hook_state))
+        pins.write_text(json.dumps(proof | {'config_sha256': sha(config)}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('separate native hook consent evidence', refused.stdout)
+        config.write_bytes(original)
+        pins.write_text(json.dumps(proof | {'bindings_sha256': '0' * 64}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Helper adoption bindings changed', refused.stdout)
+        self.assertFalse(self.state.exists())
+        pins.write_text(json.dumps(proof))
+        digest = self.success(self.run_cli(*args))['plan_digest']
+        self.assertEqual(self.snapshot(), baseline)
+        self.assertEqual((self.state / 'backups/.dots-package.json').read_bytes(),
+                         baseline['.dots-package.json'][1])
+        backup = self.state / 'backups/config.toml'
+        backup.write_text('damaged rollback backup')
+        refused = self.operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(self.snapshot(), baseline)
+        self.assertIn('Managed rollback backup changed: config.toml',
+                      (self.state / 'diagnostic.json').read_text())
+        backup.write_bytes(baseline['config.toml'][1])
+        interruption = """
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+import os, sys
+spec = spec_from_file_location('interrupted_installer', Path(sys.argv[1]))
+module = module_from_spec(spec)
+spec.loader.exec_module(module)
+module.publish_copy = lambda *args, **kwargs: os._exit(87)
+module.apply(Path(sys.argv[2]), sys.argv[3])
+"""
+        stopped = subprocess.run([sys.executable, '-B', '-c', interruption,
+            str(self.payload / 'codex/scripts/install-codex.py'), str(self.state), digest],
+            cwd=self.payload, env=self.installed_env(), capture_output=True, text=True, timeout=90)
+        self.assertEqual(stopped.returncode, 87, stopped.stdout + stopped.stderr)
+        receipt = json.loads((self.state / 'result.json').read_text())
+        self.assertEqual(receipt['status'], 'applying')
+        self.assertNotEqual((self.runtime / 'config.toml').read_bytes(), baseline['config.toml'][1])
+        override = self.runtime / 'AGENTS.override.md'
+        override.write_text('concurrent instruction override')
+        refused = self.operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(override.read_text(), 'concurrent instruction override')
+        override.unlink()
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('check', digest))
+        actual = tomllib.loads((self.runtime / 'config.toml').read_text())
+        for table in ('mcp_servers', 'projects'):
+            self.assertEqual(actual[table], live[table])
+        self.assertNotIn('state', actual.get('hooks', {}))
+        self.assertNotIn('notify', actual)
+        for plugin in ('computer-use@openai-bundled', 'unified-computer-use@openai-bundled'):
+            self.assertEqual(actual['plugins'][plugin], live['plugins'][plugin])
+        self.assertEqual((self.runtime / 'sessions/fixture.jsonl').read_text(), 'synthetic session')
+        self.assertEqual((self.runtime / 'auth.json').read_bytes(), baseline['auth.json'][1])
+
+        policy_path = self.payload / installer.MACHINE_POLICY
+        held_policy = self.home / 'held-machine-policy.json'
+        directory_mode = policy_path.parent.stat().st_mode & 0o777
+        policy_path.parent.chmod(directory_mode | 0o200)
+        policy_path.rename(held_policy)
+        policy_path.parent.chmod(directory_mode)
+        try:
+            with self.assertRaisesRegex(ValueError, 'package changed'):
+                installer.installed_machine_policy(self.home)
+        finally:
+            policy_path.parent.chmod(directory_mode | 0o200)
+            held_policy.rename(policy_path)
+            policy_path.parent.chmod(directory_mode)
+
+        adopted_state, adopted_payload = self.state, self.payload
+        self.state = self.home / 'installation/three'
+        self.payload = self.state / 'payload'
+        def git(*args):
+            return subprocess.check_output(['git', '-C', str(self.source_root), *args],
+                                           env=self.env, text=True, timeout=15).strip()
+
+        old_revision = git('rev-parse', 'HEAD')
+        git('remote', 'add', 'origin', 'https://github.com/jscraik/dots.git')
+        git('update-ref', 'refs/remotes/origin/main', old_revision)
+        config = self.runtime / 'config.toml'
+        registered = config.read_bytes()
+        revoked = tomllib.loads(registered.decode())
+        plugin = 'unified-computer-use@openai-bundled'
+        revoked['plugins'][plugin]['enabled'] = False
+        revoked['plugins']['codex-app-tools@openai-bundled']['enabled'] = False
+        config.write_text(GEN.toml_document(revoked))
+        successor = self.home / 'installation/reviewed-revocation'
+        upgrade = ('prepare', '--home', self.home, '--state-dir', successor, '--bindings', self.bindings,
+                   '--braid-bin', self.fixture.bin / 'braid', '--mode', 'rehearsal', '--source-revision', old_revision)
+        self.assertNotEqual(self.run_cli(*upgrade).returncode, 0)
+        self.assertFalse(successor.exists())
+        review = self.success(self.run_cli('prepare-desktop-review', '--state-dir', adopted_state,
+                                          '--plan-digest', digest))['review_sha256']
+        upgrade_plan = self.success(self.run_cli(*upgrade, '--previous-desktop-review-sha256', review))['plan_digest']
+        upgrade_options = ('--state-dir', successor, '--plan-digest', upgrade_plan)
+        self.success(self.run_cli('apply', *upgrade_options))
+        self.success(self.run_cli('check', *upgrade_options))
+        current_state = tomllib.loads(config.read_text())
+        for table in ('mcp_servers', 'projects', 'plugins'):
+            self.assertEqual(current_state[table], revoked[table])
+        self.success(self.run_cli('rollback', *upgrade_options))
+        self.assertFalse(tomllib.loads(config.read_text())['plugins'][plugin]['enabled'])
+        config.write_bytes(registered)
+        compact = self.source_root / 'codex/instructions/compact-prompt.md'
+        with compact.open('a') as stream:
+            stream.write('\nReviewed fixture instruction update.\n')
+        git('add', 'codex/instructions/compact-prompt.md')
+        git('-c', 'user.name=Dots Test', '-c', 'user.email=dots-test@example.invalid',
+            'commit', '-qm', 'reviewed fixture instructions')
+        revision = git('rev-parse', 'HEAD')
+        git('update-ref', 'refs/remotes/origin/main', revision)
+        config = self.runtime / 'config.toml'
+        previous_config = config.read_bytes()
+        project = self.home / 'dev/example/native-only'
+        project.mkdir()
+        new_config = tomllib.loads(previous_config.decode())
+        new_config['projects'][str(project)] = {'trust_level': 'trusted'}
+        config.write_text(GEN.toml_document(new_config))
+        prior_bindings = self.bindings.read_bytes()
+        bindings['reviewed_machine_policy']['projects'] = new_config['projects']
+        self.bindings.write_text(json.dumps(bindings))
+        self.state = self.home / 'installation/project-rebaseline'
+        self.payload = self.state / 'payload'
+        trust_proof = self.home / 'project-trust.json'
+        trust = {'reference_sha256': sha(self.runtime / '.dots-package.json'), 'plan_sha256': digest,
+                 'baseline_config': previous_config.decode(),
+                 'observed_config_sha256': sha(config), 'bindings_sha256': sha(self.bindings),
+                 'additional_projects': [str(project)], 'source_revision': revision}
+        args = ('prepare', '--home', self.home, '--state-dir', self.state,
+                '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+                '--mode', 'rehearsal', '--reviewed-project-trust', trust_proof, '--source-revision', revision)
+        trust_proof.write_text(json.dumps(trust | {'source_revision': old_revision}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Reviewed project trust must pin the exact source revision', refused.stdout)
+        self.assertFalse(self.state.exists())
+        trust_proof.write_text(json.dumps(trust | {'additional_projects': [str(self.home / 'dev/example')]}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('cannot replace an existing entry', refused.stdout)
+        self.assertFalse(self.state.exists())
+        trust_proof.write_text(json.dumps(trust | {'additional_projects': [str(project) + '/']}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('existing canonical home workspace', refused.stdout)
+        self.assertFalse(self.state.exists())
+        drifted = new_config | {'model': 'unreviewed-replacement'}
+        config.write_text(GEN.toml_document(drifted))
+        trust_proof.write_text(json.dumps(trust | {'observed_config_sha256': sha(config)}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('exceed the reviewed project additions', refused.stdout)
+        self.assertFalse(self.state.exists())
+        config.write_text(GEN.toml_document(new_config))
+        trust_only_state = self.home / 'installation/project-trust-only'
+        git('switch', '--detach', '-q', old_revision)
+        trust_proof.write_text(json.dumps(trust | {'source_revision': old_revision}))
+        overlapping = project / 'private-install'
+        refused = self.run_cli(*args[:4], overlapping, *args[5:-1], old_revision)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Select an installation state outside every native-only project', refused.stdout)
+        self.assertFalse(overlapping.exists())
+        regular_binding = self.bindings.read_bytes()
+        overlap_config = tomllib.loads(previous_config.decode())
+        native_session_project = str(session_root.parent)
+        overlap_config['projects'][native_session_project] = {'trust_level': 'trusted'}
+        config.write_text(GEN.toml_document(overlap_config))
+        overlap_bindings = json.loads(regular_binding)
+        overlap_bindings['reviewed_machine_policy']['projects'] = overlap_config['projects']
+        self.bindings.write_text(json.dumps(overlap_bindings))
+        trust_proof.write_text(json.dumps(trust | {'source_revision': old_revision,
+            'observed_config_sha256': sha(config), 'bindings_sha256': sha(self.bindings),
+            'additional_projects': [native_session_project]}))
+        refused = self.run_cli(*args[:4], trust_only_state, *args[5:-1], old_revision)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Bound session-evidence root overlaps a native-only project', refused.stdout)
+        self.assertFalse(trust_only_state.exists())
+        config.write_text(GEN.toml_document(new_config))
+        self.bindings.write_bytes(regular_binding)
+        trust_proof.write_text(json.dumps(trust | {'source_revision': old_revision}))
+        self.success(self.run_cli(*args[:4], trust_only_state, *args[5:-1], old_revision))
+        self.assertNotIn('Reviewed fixture instruction update.', (
+            trust_only_state / 'payload/codex/instructions/compact-prompt.md').read_text())
+        git('switch', '--detach', '-q', revision)
+        trust_proof.write_text(json.dumps(trust))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('requires the predecessor source or an explicitly reviewed replacement tree', refused.stdout)
+        self.assertFalse(self.state.exists())
+        trust_proof.write_text(json.dumps(trust | {'reviewed_source_tree': git('rev-parse', old_revision + '^{tree}')}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('requires the predecessor source or an explicitly reviewed replacement tree', refused.stdout)
+        self.assertFalse(self.state.exists())
+        trust_proof.write_text(json.dumps(trust | {'bindings_sha256': '0' * 64, 'reviewed_source_tree': git('rev-parse', 'HEAD^{tree}')}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Reviewed project trust bindings changed', refused.stdout)
+        self.assertFalse(self.state.exists())
+        trust_proof.write_text(json.dumps(trust | {'reviewed_source_tree': git('rev-parse', 'HEAD^{tree}')}))
+        rebaseline = self.success(self.run_cli(*args))['plan_digest']
+        origin = self.state / 'origin.json'
+        original_origin = origin.read_bytes()
+        original_runtime = self.snapshot()
+        origin.write_text(json.dumps(json.loads(original_origin) | {'tree': '0' * 40}))
+        refused = self.packaged_operation('apply', rebaseline)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Reviewed project trust source differs from its prepared revision', refused.stdout)
+        self.assertEqual(self.snapshot(), original_runtime)
+        origin.write_bytes(original_origin)
+        rendered = (self.payload / 'codex/config.toml').read_text()
+        unexpected_prompt = tomllib.loads(rendered)
+        unexpected_prompt['project_doc_max_bytes'] += 1
+        with self.assertRaisesRegex(ValueError, 'Rendered policy changed'):
+            installer.verify_instruction_policy({'config': GEN.toml_document(unexpected_prompt)},
+                adopted_state, self.payload, project_additions=[str(project)])
+        worktree = self.runtime / 'worktrees/native-only/project'
+        worktree.parent.mkdir(parents=True)
+        git('init', '-q', str(project))
+        git('-C', str(project), '-c', 'user.name=Dots Test', '-c', 'user.email=dots-test@example.invalid',
+            'commit', '--no-gpg-sign', '--allow-empty', '-qm', 'synthetic project')
+        git('-C', str(project), 'worktree', 'add', '--detach', '-q', str(worktree), 'HEAD')
+        (worktree / '.tmp').mkdir()
+        before_rebaseline = self.snapshot()
+        stopped = subprocess.run([sys.executable, '-B', '-c', interruption,
+            str(self.payload / 'codex/scripts/install-codex.py'), str(self.state), rebaseline],
+            cwd=self.payload, env=self.installed_env(), capture_output=True, text=True, timeout=90)
+        self.assertEqual(stopped.returncode, 87, stopped.stdout + stopped.stderr)
+        self.success(self.operation('apply', rebaseline))
+        self.success(self.operation('apply', rebaseline))
+        self.success(self.operation('check', rebaseline))
+        self.assertEqual(tomllib.loads(config.read_text())['projects'], new_config['projects'])
+        deploy_scope = self.import_installer(self.payload).SCOPE
+        with mock.patch.object(deploy_scope, 'ROOT', self.payload):
+            context = json.loads((self.payload / 'codex/.deployment.json').read_text())
+            self.assertNotIn(project, deploy_scope.helper_project_roots(new_config, context))
+            for output in (False, True):
+                with self.subTest(output=output), self.assertRaisesRegex(ValueError, 'leaves the deployment'):
+                    deploy_scope.require_path(project, output=output, data=context)
+                resource = worktree / '.tmp/receipt.json' if output else worktree
+                with self.subTest(output=output), self.assertRaisesRegex(ValueError, 'not a trusted project'):
+                    deploy_scope.require_repository_path(worktree, resource, output=output, data=context)
+        self.success(self.operation('rollback', rebaseline))
+        self.assert_restored_snapshot(before_rebaseline)
+        git('-C', str(project), 'worktree', 'remove', '--force', str(worktree))
+        worktree.parent.rmdir()
+        worktree.parent.parent.rmdir()
+        config.write_bytes(previous_config)
+        self.bindings.write_bytes(prior_bindings)
+
+        self.state, self.payload = adopted_state, adopted_payload
+        self.success(self.packaged_operation('rollback', digest))
+        original_receipt = (adopted_state / 'result.json').read_bytes()
+        self.success(self.packaged_operation('rollback', digest))
+        self.assertEqual((adopted_state / 'result.json').read_bytes(), original_receipt)
+        self.assert_restored_snapshot(baseline)
+        self.assertEqual((self.runtime / 'sessions/fixture.jsonl').read_text(), 'synthetic session')
+
+        prior = {'state_dir': str(adopted_state), 'plan_sha256': digest,
+                 'result_sha256': sha(adopted_state / 'result.json')}
+        self.state = self.home / 'installation/retry'
+        self.payload = self.state / 'payload'
+        args = ('prepare', '--home', self.home, '--state-dir', self.state,
+                '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+                '--mode', 'rehearsal', '--helper-adoption', pins, '--source-revision', revision)
+        pins.write_text(json.dumps(proof | {'rollback': prior | {'result_sha256': '0' * 64}}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Rollback result digest mismatch', refused.stdout)
+        self.assertFalse(self.state.exists())
+        config = self.runtime / 'config.toml'
+        replacement = self.home / 'config-replacement.toml'
+        shutil.copy2(config, replacement)
+        replacement.replace(config)
+        pins.write_text(json.dumps(proof | {'rollback': prior}))
+        refused = self.run_cli(*args)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Config identity changed without new project trust records', refused.stdout)
+        self.assertFalse(self.state.exists())
+        after_rollback = tomllib.loads(config.read_text())
+        added_project = self.home / 'dev/new-trust'
+        added_project.mkdir()
+        after_rollback['projects'][str(added_project)] = {'trust_level': 'trusted'}
+        config.write_text(GEN.toml_document(after_rollback))
+        bindings['reviewed_machine_policy']['projects'] = after_rollback['projects']
+        self.bindings.write_text(json.dumps(bindings))
+        retry_proof = proof | {'rollback': prior, 'config_sha256': sha(config), 'bindings_sha256': sha(self.bindings)}
+        pins.write_text(json.dumps(retry_proof))
+        retry_baseline = self.snapshot()
+        retry = self.success(self.run_cli(*args))['plan_digest']
+        self.assert_restored_snapshot(retry_baseline)
+        self.success(self.operation('apply', retry))
+        self.success(self.operation('check', retry))
+        self.assertEqual(tomllib.loads(config.read_text())['projects'], after_rollback['projects'])
+        retry_scope = self.import_installer(self.payload).SCOPE
+        with mock.patch.object(retry_scope, 'ROOT', self.payload):
+            context = json.loads((self.payload / 'codex/.deployment.json').read_text())
+            self.assertNotIn(added_project, retry_scope.helper_project_roots(after_rollback, context))
+        binding = original_state / 'payload/codex/scripts/.hook-toolchain.json'
+        self.assertTrue(binding.is_file())
+        installer.verify_preserved_aikido(after_rollback, self.home, json.loads(binding.read_bytes()))
+        with self.assertRaisesRegex(ValueError, 'Preserved helper Aikido launcher requires'):
+            installer.verify_preserved_aikido(after_rollback, self.home, moved_toolchain)
+        self.success(self.operation('rollback', retry))
+        self.assert_restored_snapshot(retry_baseline)
+
+        retry_receipt = {'state_dir': str(self.state), 'plan_sha256': retry,
+                         'result_sha256': sha(self.state / 'result.json')}
+        pins.write_text(json.dumps(retry_proof | {'rollback': retry_receipt}))
+        self.state = self.home / 'installation/second-retry'
+        self.payload = self.state / 'payload'
+        repeat_args = (*args[:4], self.state, *args[5:])
+        repeated = self.success(self.run_cli(*repeat_args))['plan_digest']
+        repeat_policy = json.loads((self.payload / 'codex/.machine-policy.json').read_text())
+        self.assertEqual(set(repeat_policy['native_only_projects']), {str(added_project), str(self.home / 'dev/example')})
+        self.success(self.operation('apply', repeated))
+        self.success(self.operation('rollback', repeated))
+        self.assert_restored_snapshot(retry_baseline)
+
     def test_cutover_repeat_and_exact_managed_rollback(self):
         config = self.runtime / 'config.toml'
         original = config.read_text().replace('model_verbosity = "medium"', 'model_verbosity = "high"', 1)
@@ -1299,10 +2754,12 @@ raise SystemExit(module.main())
     def test_copy_publication_rejects_edit_after_apply_preflight(self):
         digest = self.success(self.prepare())['plan_digest']
         self.success(self.operation('apply', digest))
+        self.second_installation()
+        self.success(self.prepare())
         installer = self.import_installer(self.payload)
         target = self.runtime / 'AGENTS.md'
-        before = installer.describe(target)
-        expected = installer.semantic(installer.describe(self.payload / 'codex/AGENTS.md'))
+        plan = json.loads((self.state / 'plan.json').read_text())
+        before, expected = (plan[key]['AGENTS.md'] for key in ('before', 'expected'))
         target.chmod(0o600)
         target.write_text('Concurrent local edit must survive.\n')
         with mock.patch.dict(os.environ, self.installed_env(), clear=True):
@@ -1310,6 +2767,25 @@ raise SystemExit(module.main())
                 installer.publish_copy(self.state, {'name': 'AGENTS.md', 'source': 'codex/AGENTS.md'},
                                        expected, before, None)
         self.assertEqual(target.read_text(), 'Concurrent local edit must survive.\n')
+
+    def test_apply_rejects_an_equivalent_directory_replaced_after_prepare(self):
+        first = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', first))
+        self.second_installation()
+        digest = self.success(self.prepare())['plan_digest']
+        target = self.runtime / 'instructions'
+        parked = self.home / 'prepared-instructions'
+        mode = target.stat().st_mode & 0o777
+        target.chmod(mode | 0o200)
+        target.rename(parked)
+        parked.chmod(mode)
+        shutil.copytree(parked, target)
+        inode = target.stat().st_ino
+        refused = self.packaged_operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Managed target changed after preparation: instructions', refused.stdout)
+        self.assertEqual(target.stat().st_ino, inode)
+        self.assertNotEqual(parked.stat().st_ino, inode)
 
     def test_prepare_rejects_drift_during_package_assembly(self):
         digest = self.success(self.prepare())['plan_digest']
@@ -1344,13 +2820,21 @@ raise SystemExit(module.main())
         before = installer.describe(directory)
         recovery = self.home / 'tmp/recovery'
         recovery.mkdir()
-        rename = installer.os.rename
+        rename = installer.rename_absent
         def concurrent_write(source, destination):
             (source / 'new-local.json').write_text('must survive')
             rename(source, destination)
-        with mock.patch.object(installer.os, 'rename', side_effect=concurrent_write):
-            with self.assertRaisesRegex(ValueError, 'Concurrent replacement preserved'):
+        with mock.patch.object(installer, 'rename_absent', side_effect=concurrent_write):
+            with self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved'):
                 installer.retire_created_target(directory, recovery, before)
+        journal = recovery / 'rollback-copy-publication.json'
+        self.assertTrue(journal.is_file())
+        self.assertFalse(directory.exists())
+        with self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved'):
+            installer.recover_copied_publication(
+                recovery, directory.parent, {directory.name: before},
+                {directory.name: {'kind': 'absent'}}, rollback=True)
+        self.assertTrue(journal.is_file())
         held = list(recovery.glob('.restore-created-*/model-catalogs'))
         self.assertEqual(len(held), 1)
         self.assertEqual((held[0] / 'new-local.json').read_text(), 'must survive')
@@ -2203,6 +3687,22 @@ with installer.renameable_directories(state, staged, target):
 
     def test_usage_policy_update_cancel_preserves_nonempty_logs(self):
         digest, before, repair_state = self.prepare_usage_policy_update()
+        installer = self.import_installer(self.payload)
+        sync = installer.sync_installation_directory
+
+        def interrupt_receipt_sync(path):
+            if path == self.state and json.loads((self.state / 'result.json').read_bytes())['status'] == 'restoring':
+                raise OSError('restoring receipt sync interrupted')
+            sync(path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=interrupt_receipt_sync),
+              self.assertRaisesRegex(OSError, 'restoring receipt sync interrupted')):
+            sys.modules.pop('migration_scope', None)
+            installer.restore(self.state, digest)
+        self.assertFalse((self.runtime / 'usage-data').is_symlink())
+        self.assertEqual((self.runtime / 'usage-data/new-log').read_text(), 'retained after rollback')
         self.success(self.packaged_operation('rollback', digest))
         self.assertEqual(self.snapshot(), before)
         self.assertEqual((repair_state / 'usage-data/new-log').read_text(), 'retained after rollback')
@@ -2231,14 +3731,29 @@ with installer.renameable_directories(state, staged, target):
         digest, before, repair_state = self.prepare_usage_policy_update()
         self.success(self.operation('apply', digest))
         self.success(self.operation('check', digest))
-        applied = json.loads((self.state / 'result.json').read_text())
-        self.success(self.packaged_operation('rollback', digest))
+        receipt = self.state / 'result.json'
+        installer = self.import_installer(self.payload)
+        write_receipt = installer.save
+        restoring = None
+
+        def preserve_restoring(path, record):
+            nonlocal restoring
+            if path == receipt and record['status'] == 'rolled_back':
+                restoring = receipt.read_bytes()
+            return write_receipt(path, record)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'save', side_effect=preserve_restoring)):
+            sys.modules.pop('migration_scope', None)
+            installer.restore(self.state, digest)
         self.assert_restored_snapshot(before)
         self.assertEqual((repair_state / 'usage-data/new-log').read_text(), 'retained after rollback')
-        # Crash after the inverse exchange but before the final journal write:
-        # the prior restoring snapshot still describes the applied generation.
-        (self.state / 'result.json').write_text(json.dumps(dict(applied, status='restoring')))
-        self.success(self.packaged_operation('rollback', digest))
+        self.assertIsNotNone(restoring)
+        retained = json.loads(restoring)['rollback_retained_generation_path']
+        receipt.write_bytes(restoring)
+        result = self.success(self.packaged_operation('rollback', digest))
+        self.assertEqual(result['rollback_retained_generation_path'], retained)
         self.success(self.packaged_operation('rollback', digest))
 
     def test_reviewed_usage_rollback_recovery_retains_original_receipt(self):
@@ -2375,6 +3890,9 @@ with installer.renameable_directories(state, staged, target):
         self.success(self.operation('apply', first_digest))
         first_state = self.state
         first_snapshot = self.snapshot()
+        first_inode = (self.runtime / 'config.toml').stat().st_ino
+        first_slot = Path(json.loads((first_state / 'result.json').read_bytes())['retained_generation_path'])
+        baseline_inode = first_slot.stat().st_ino
         self.second_installation()
         digest = self.success(self.prepare())['plan_digest']
         self.assertEqual(self.snapshot(), first_snapshot)
@@ -2388,7 +3906,12 @@ with installer.renameable_directories(state, staged, target):
                     if value[0] == 'retained_generation'}
         self.success(self.run_cli('check', '--state-dir', first_state, '--plan-digest', first_digest))
         self.success(self.run_cli('rollback', '--state-dir', first_state, '--plan-digest', first_digest))
+        # The predecessor rollback exchanges the config with its own slot.
+        # The successor's retained generation stays untouched.
+        retained[first_slot.parent.name] = ('retained_generation', first_slot.name, first_snapshot['config.toml'][1])
         self.assert_restored_snapshot(self.before | retained)
+        self.assertEqual(first_slot.stat().st_ino, first_inode)
+        self.assertEqual((self.runtime / 'config.toml').stat().st_ino, baseline_inode)
 
     def test_update_stops_on_directory_drift_and_keeps_private_state(self):
         digest = self.success(self.prepare())['plan_digest']
@@ -2519,8 +4042,19 @@ with installer.renameable_directories(state, staged, target):
             text=True, capture_output=True, timeout=30, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout), {})
+        scope = self.import_installer(self.payload).SCOPE
+        context = json.loads((self.payload / 'codex/.deployment.json').read_bytes())
+        with (mock.patch.object(scope, 'ROOT', self.payload),
+              mock.patch.object(scope, 'native_only_roots', return_value=(worktree,)),
+              self.assertRaisesRegex(ValueError, 'Native-only')):
+            scope.require_event_directory(worktree, data=context)
         nested = worktree / 'nested'
         nested.mkdir()
+        with (mock.patch.object(scope, 'ROOT', self.payload),
+              mock.patch.object(scope, 'native_only_roots', return_value=(nested,))):
+            self.assertEqual(scope.require_event_directory(worktree, data=context), worktree)
+            with self.assertRaisesRegex(ValueError, 'native-only project'):
+                scope.require_repository_path(worktree, nested, data=context)
         result = subprocess.run(['bash', str(self.runtime / 'hooks/pre-tool-use-dispatch.sh')],
             input=json.dumps(self.fixture.payload | {'cwd': str(nested)}),
             env=self.installed_env(), cwd=self.payload,
@@ -2691,8 +4225,10 @@ with installer.renameable_directories(state, staged, target):
         self.assertTrue((self.runtime / 'usage-data').is_symlink())
         self.assertNotIn(str(self.home / '.local/share/codex-storage/sessions'), roots)
         digest = prepared['plan_digest']
-        original_config = (self.runtime / 'config.toml').read_bytes()
+        config = self.runtime / 'config.toml'
+        original_config, original_inode = config.read_bytes(), config.stat().st_ino
         applied = self.success(self.operation('apply', digest))
+        installed_config, installed_inode = config.read_bytes(), config.stat().st_ino
         retained = Path(applied['retained_generation_path'])
         self.assertEqual(retained.read_bytes(), original_config)
         result_path = self.state / 'result.json'
@@ -2712,7 +4248,8 @@ with installer.renameable_directories(state, staged, target):
         self.assertFalse(session_root.exists(), 'Installation must not create or copy sessions')
         self.success(self.operation('rollback', digest))
         self.assert_restored_snapshot(self.before)
-        self.assertEqual(retained.read_bytes(), original_config)
+        self.assertEqual((config.read_bytes(), config.stat().st_ino), (original_config, original_inode))
+        self.assertEqual((retained.read_bytes(), retained.stat().st_ino), (installed_config, installed_inode))
 
     def test_bound_session_storage_cannot_escape_rehearsal_home(self):
         values = json.loads(self.bindings.read_text())
@@ -2839,9 +4376,28 @@ except ValueError:
         original = (self.state / 'backups/config.toml').read_bytes()
         stale_stage.write_bytes(original)
         result_path = self.state / 'result.json'
-        result = json.loads(result_path.read_text())
-        result['status'] = 'restoring'
-        result_path.write_text(json.dumps(result))
+        installer = self.import_installer(self.payload)
+        load_module = installer.module
+
+        def interrupt_restoration(name, path):
+            if name == 'restoration_exchange':
+                raise OSError('synthetic interruption before exchange')
+            return load_module(name, path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'module', side_effect=interrupt_restoration),
+              self.assertRaisesRegex(OSError, 'interruption before exchange')):
+            sys.modules.pop('migration_scope', None)
+            installer.restore(self.state, digest)
+        raw = result_path.read_bytes()
+        incomplete = json.loads(raw)
+        del incomplete['inverse_copies']
+        result_path.write_text(json.dumps(incomplete))
+        snapshot = self.snapshot()
+        self.assertNotEqual(self.operation('rollback', digest).returncode, 0)
+        self.assertEqual(self.snapshot(), snapshot)
+        result_path.write_bytes(raw)
         self.success(self.operation('rollback', digest))
         self.assert_restored_snapshot(self.before)
         self.assertEqual(stale_stage.read_bytes(), original, 'Prior recovery material must be retained')
@@ -2898,7 +4454,7 @@ except ValueError:
         self.assertFalse(marker.exists())
         self.assert_restored_snapshot(self.before)
 
-    def check_failed_apply_generation_retry(self, internal_failure):
+    def check_failed_apply_generation_retry(self, internal_failure, *, changed_retained=False):
         original = (self.runtime / 'config.toml').read_bytes()
         digest = self.success(self.prepare())['plan_digest']
         installer = self.import_installer(self.payload)
@@ -2927,12 +4483,118 @@ except ValueError:
         self.assertEqual(failed['status'], 'failed')
         retained = Path(failed['retained_generation_path'])
         self.assertEqual(retained.read_bytes(), original)
+        if changed_retained:
+            mode = retained.lstat().st_mode & 0o7777
+            retained.chmod(0o400)
+            refused = self.packaged_operation('apply', digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('Retained runtime configuration differs', refused.stdout)
+            self.assertEqual(json.loads((self.state / 'result.json').read_text()), failed)
+            retained.chmod(mode)
+            project = installer.projector
+
+            def change_during_project(*args, **kwargs):
+                project(*args, **kwargs)
+                retained.chmod(0o400)
+
+            with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+                  mock.patch.dict(sys.modules),
+                  mock.patch.object(installer, 'projector', side_effect=change_during_project),
+                  self.assertRaisesRegex(ValueError, 'Retained runtime configuration differs')):
+                sys.modules.pop('migration_scope', None)
+                installer.apply(self.state, digest)
+            self.assertEqual(json.loads((self.state / 'result.json').read_text()), failed)
+            self.assertEqual(retained.read_bytes(), original)
+            return
         retried = self.success(self.operation('apply', digest))
         self.assertEqual(retried['retained_generation_path'], str(retained))
         self.assertEqual(self.success(self.operation('check', digest))['retained_generation_path'], str(retained))
         self.assertEqual(retained.read_bytes(), original)
 
-    def check_interrupted_apply_generation(self, after_exchange):
+    def check_config_exchange_dispute(self, changed_generation):
+        config = self.runtime / 'config.toml'
+        original = config.read_bytes()
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        original_load = installer.module
+
+        def inject_native_save(name, path):
+            loaded = original_load(name, path)
+            if name != 'installation_repair':
+                return loaded
+            exchange = loaded._exchange_paths
+            snapshot = loaded._repair_file_snapshot
+
+            def replace_same_content(target):
+                replacement = self.home / 'identical-config.toml'
+                replacement.write_bytes(target.read_bytes())
+                replacement.chmod(0o600)
+                replacement.replace(target)
+
+            def exchange_during_native_save(staged, target):
+                if target == config and changed_generation == 'original':
+                    with target.open('ab') as writer:
+                        writer.write(b'\n# concurrent original config save\n')
+                exchange(staged, target)
+                if target == config and changed_generation == 'live':
+                    replace_same_content(target)
+
+            replaced_staging = False
+
+            def substitute_after_snapshot(path):
+                nonlocal replaced_staging
+                recorded = snapshot(path)
+                if changed_generation == 'staged' and not replaced_staging and path.name.startswith('generation-'):
+                    replace_same_content(path)
+                    replaced_staging = True
+                return recorded
+
+            loaded._exchange_paths = exchange_during_native_save
+            loaded._repair_file_snapshot = substitute_after_snapshot
+            return loaded
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'module', side_effect=inject_native_save),
+              self.assertRaisesRegex(ValueError, 'retained generation remains at')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        failed = json.loads((self.state / 'result.json').read_bytes())
+        self.assertEqual(failed['status'], 'failed')
+        retained = Path(failed['retained_generation_path'])
+        config_before_retry = config.read_bytes()
+        if changed_generation != 'original':
+            self.assertNotEqual(failed['staged_config_identity'][1], config.stat().st_ino)
+            if changed_generation == 'staged':
+                self.assertEqual(config_before_retry, original)
+                self.assertNotEqual(failed['staged_config_identity'][1], retained.stat().st_ino)
+            else:
+                self.assertEqual(retained.read_bytes(), original)
+            message = 'Staged runtime configuration identity differs'
+        else:
+            self.assertEqual(failed['staged_config_identity'][1], config.stat().st_ino)
+            self.assertIn(b'# concurrent original config save', retained.read_bytes())
+            message = 'Retained runtime configuration differs'
+        retained_bytes = retained.read_bytes()
+        for action in ('apply', 'rollback'):
+            refused = self.packaged_operation(action, digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn(message, refused.stdout)
+            self.assertIn(str(retained), refused.stdout)
+            self.assertEqual(config.read_bytes(), config_before_retry)
+            self.assertEqual(retained.read_bytes(), retained_bytes)
+            self.assertEqual(json.loads((self.state / 'result.json').read_bytes()), failed)
+
+    def test_config_retry_rejects_same_content_replacement_inode(self):
+        self.check_config_exchange_dispute('live')
+
+    def test_config_rollback_rejects_disputed_displaced_original(self):
+        self.check_config_exchange_dispute('original')
+
+    def test_config_retry_rejects_replaced_staging_after_publication_snapshot(self):
+        self.check_config_exchange_dispute('staged')
+
+    def check_interrupted_apply_generation(self, after_exchange, *, action='apply'):
         config = self.runtime / 'config.toml'
         original = config.read_bytes()
         digest = self.success(self.prepare())['plan_digest']
@@ -2970,16 +4632,948 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
                 self.assertEqual(slot.read_bytes(), original)
             else:
                 self.assertEqual(config.read_bytes(), original)
-            retried = self.success(self.operation('apply', digest))
+            retried = self.success(self.operation(action, digest))
             retained = Path(retried['retained_generation_path'])
+            if action == 'rollback':
+                self.assertEqual(retried['status'], 'rolled_back')
+                self.assertEqual(retained, slot)
+                self.assertEqual(config.read_bytes(), original)
+                self.assertTrue(slot.is_file())
+                return
             if after_exchange:
                 self.assertEqual(retained, slot)
             self.assertEqual(retained.read_bytes(), original)
             os.write(writer, b'\n# late held native writer\n')
             self.assertTrue(retained.read_bytes().endswith(b'# late held native writer\n'))
             self.assertNotIn(b'# late held native writer', config.read_bytes())
+            for operation in ('check', 'apply'):
+                refused = self.operation(operation, digest)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('Retained runtime configuration differs', (self.state / 'diagnostic.json').read_text())
         finally:
             os.close(writer)
+
+    def test_instruction_tree_sync_precedes_applied_receipt(self):
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        original_sync, original_save = installer.sync_installation_directory, installer.save
+        original_load, original_install, original_unlink = installer.module, installer.rename_absent, Path.unlink
+        synced, instruction_exchange = [], []
+        fail_parent_sync = True
+        original_seal = installer.seal_copy_directory
+
+        def record_seal(path, mode):
+            original_seal(path, mode)
+            synced.append(path)
+
+        def record_publication(operation, staged, target):
+            operation(staged, target)
+            if target.name == 'instructions':
+                instruction_exchange.append((len(synced), staged.parent, target.parent))
+
+        def record_exchange(name, path):
+            loaded = original_load(name, path)
+            if name == 'installation_repair':
+                exchange = loaded._exchange_paths
+                loaded._exchange_paths = lambda staged, target: record_publication(exchange, staged, target)
+            return loaded
+
+        def record_sync(path):
+            if fail_parent_sync and instruction_exchange and path == instruction_exchange[0][1]:
+                raise OSError('synthetic staging parent sync failure')
+            original_sync(path)
+            synced.append(path)
+
+        def verify_journal_removal(path, *args, **kwargs):
+            if path == self.state / 'rename-modes.json' and instruction_exchange and path.exists():
+                journal = json.loads(path.read_bytes())
+                if any(Path(name).name == 'instructions' for row in journal['entries'] for name in row['paths']):
+                    start, staging, runtime = instruction_exchange[0]
+                    self.assertIn(staging, synced[start:])
+                    self.assertIn(runtime, synced[start:])
+            return original_unlink(path, *args, **kwargs)
+
+        def check_sync_order(path, value):
+            if path == self.state / 'result.json' and value['status'] == 'applied':
+                self.assertEqual(len(instruction_exchange), 1)
+                start, staging, runtime = instruction_exchange[0]
+                copied = staging / 'instructions'
+                self.assertLess(synced.index(copied / 'agents'), synced.index(copied))
+                self.assertIn(staging, synced[start:])
+                self.assertIn(runtime, synced[start:])
+            original_save(path, value)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=record_sync),
+              mock.patch.object(installer, 'seal_copy_directory', side_effect=record_seal),
+              mock.patch.object(Path, 'unlink', autospec=True, side_effect=verify_journal_removal),
+              mock.patch.object(installer, 'save', side_effect=check_sync_order),
+              mock.patch.object(installer, 'module', side_effect=record_exchange),
+              mock.patch.object(installer, 'rename_absent',
+                                side_effect=lambda src, dst: record_publication(original_install, src, dst))):
+            sys.modules.pop('migration_scope', None)
+            with self.assertRaisesRegex(ValueError, 'staging parent sync failure'):
+                installer.apply(self.state, digest)
+            self.assertTrue((self.state / 'rename-modes.json').exists())
+            self.assertTrue((self.runtime / 'instructions/agents').is_dir())
+            fail_parent_sync = False
+            self.assertEqual(installer.apply(self.state, digest)['status'], 'applied')
+        self.assertFalse((self.state / 'rename-modes.json').exists())
+        self.success(self.operation('check', digest))
+
+    def test_disputed_regular_copy_remains_failed_on_retry(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        target.write_text('previous managed instructions\n')
+        target.chmod(0o600)
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        original_load = installer.module
+        foreign = b'concurrent local instructions\n'
+        sync = installer.sync_installation_directory
+        exchanged = False
+        synced_after_exchange = set()
+
+        def track_sync(path):
+            sync(path)
+            if exchanged:
+                synced_after_exchange.add(path)
+                if path == self.runtime:
+                    writer.write(foreign)
+                    writer.truncate()
+                    writer.flush()
+                    os.fsync(writer.fileno())
+
+        def load_with_racing_writer(name, path):
+            loaded = original_load(name, path)
+            if name == 'installation_repair':
+                exchange = loaded._exchange_paths
+
+                def observe_exchange(staged, destination):
+                    nonlocal exchanged
+                    exchange(staged, destination)
+                    if destination == target:
+                        exchanged = True
+
+                loaded._exchange_paths = observe_exchange
+            return loaded
+
+        with (target.open('r+b') as writer,
+              mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'module', side_effect=load_with_racing_writer),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=track_sync),
+              self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        journal = self.state / 'copy-publication.json'
+        parked = Path(json.loads(journal.read_bytes())['staging']) / 'AGENTS.md'
+        self.assertTrue({parked.parent, self.runtime} <= synced_after_exchange)
+        self.assertEqual(parked.read_bytes(), foreign)
+        refused = self.packaged_operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Managed copy conflict preserved', refused.stdout)
+        self.assertTrue(journal.is_file())
+        self.assertEqual(parked.read_bytes(), foreign)
+        applied = target.read_bytes()
+        blocked_rollback = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(blocked_rollback.returncode, 0)
+        self.assertIn('Managed copy conflict preserved', blocked_rollback.stdout)
+        self.assertIn(str(parked.parent), blocked_rollback.stdout)
+        self.assertEqual(target.read_bytes(), applied)
+        self.assertEqual(parked.read_bytes(), foreign)
+        self.assertTrue(journal.is_file())
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+
+    def test_rollback_recovers_undisputed_copy_exchange(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        original = b'previous managed instructions\n'
+        target.write_bytes(original)
+        target.chmod(0o600)
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        journal = self.state / 'copy-publication.json'
+        sync = installer.sync_installation_directory
+
+        def interrupt_after_exchange(path):
+            if (path.name.startswith('.copy-') and journal.is_file()
+                    and json.loads(journal.read_bytes())['name'] == target.name):
+                self.assertNotEqual(target.read_bytes(), original)
+                raise OSError('synthetic interruption after managed copy exchange')
+            sync(path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=interrupt_after_exchange),
+              self.assertRaisesRegex((OSError, ValueError), 'interruption after managed copy exchange')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        parked = Path(json.loads(journal.read_bytes())['staging']) / target.name
+        self.assertEqual(parked.read_bytes(), original)
+        load_module = installer.module
+
+        def interrupt_restoration(name, path):
+            if name == 'restoration_exchange':
+                raise OSError('synthetic interruption after restoring receipt')
+            return load_module(name, path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'module', side_effect=interrupt_restoration),
+              self.assertRaisesRegex(OSError, 'interruption after restoring receipt')):
+            sys.modules.pop('migration_scope', None)
+            installer.restore(self.state, digest)
+        published = self.home / 'published-agents.md'
+        replacement = self.home / 'foreign-agents.md'
+        shutil.copy2(target, replacement)
+        target.rename(published)
+        replacement.rename(target)
+        foreign_inode = target.stat().st_ino
+        blocked = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn('Managed copy conflict preserved', blocked.stdout)
+        self.assertEqual(target.stat().st_ino, foreign_inode)
+        published.replace(target)
+        self.assertEqual(self.success(self.operation('rollback', digest))['status'], 'rolled_back')
+        self.assertFalse(journal.exists())
+        self.assertEqual(target.read_bytes(), original)
+        self.assertEqual(parked.read_bytes(), original)
+
+    def test_apply_rechecks_the_displaced_copy_after_projection(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        target.write_bytes(b'previous instructions\n')
+        target.chmod(0o600)
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        projector = installer.projector
+        receipt = self.state / 'copy-publication-AGENTS.md.json'
+
+        def project_then_edit(*args, **kwargs):
+            projector(*args, **kwargs)
+            parked = Path(json.loads(receipt.read_bytes())['staging']) / target.name
+            parked.write_bytes(b'late local edit\n')
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'projector', side_effect=project_then_edit),
+              self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        self.assertTrue(receipt.is_file())
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+
+    def test_applied_check_requires_changed_copy_journal(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        target.write_text('prior instructions')
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('check', digest))
+        journal = self.state / 'copy-publication-AGENTS.md.json'
+        parked = journal.rename(self.state / 'held-copy-journal')
+        for action in ('check', 'rollback'):
+            refused = self.packaged_operation(action, digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('Missing managed copy journal', refused.stdout)
+        parked.rename(journal)
+        self.success(self.operation('check', digest))
+        self.success(self.operation('rollback', digest))
+        journal.rename(parked)
+        refused = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Missing managed copy journal', refused.stdout)
+        parked.rename(journal)
+        self.success(self.operation('rollback', digest))
+
+    def test_ordinary_rollback_retains_the_equivalent_live_generation(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        target.write_bytes(b'prior instructions')
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        equivalent = self.home / 'equivalent.md'
+        shutil.copy2(target, equivalent)
+        inode = equivalent.stat().st_ino
+        equivalent.replace(target)
+        self.success(self.operation('rollback', digest))
+        journal = self.state / 'rollback-copy-publication-AGENTS.md.json'
+        parked = Path(json.loads(journal.read_bytes())['staging']) / target.name
+        self.assertEqual(parked.stat().st_ino, inode)
+        self.assertEqual(target.read_bytes(), b'prior instructions')
+        held = journal.rename(self.state / 'held-inverse-journal')
+        refused = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Missing managed copy journal', refused.stdout)
+        self.assertEqual(parked.stat().st_ino, inode)
+        held.rename(journal)
+        self.success(self.operation('rollback', digest))
+
+    def test_applied_rollback_preserves_an_edited_displaced_copy(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        target.write_text('previous instructions')
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        before = self.snapshot()
+        receipt = self.state / 'copy-publication-AGENTS.md.json'
+        parked = Path(json.loads(receipt.read_bytes())['staging']) / target.name
+        parked.write_text('caller edit')
+        self.assertNotEqual(self.operation('apply', digest).returncode, 0)
+        self.assertNotEqual(self.operation('check', digest).returncode, 0)
+        refused = self.operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(parked.read_text(), 'caller edit')
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'applied')
+
+    def test_rollback_rechecks_completed_inverse_journal_on_retry(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        target.write_text('prior instructions')
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        published = target.read_bytes()
+        mode = target.stat().st_mode & 0o777
+        target.chmod(mode | 0o200)
+        writer = self.enterContext(target.open('r+b', buffering=0))
+        target.chmod(mode)
+
+        def save_through_open_inode(content):
+            writer.seek(0)
+            writer.write(content)
+            writer.truncate()
+
+        installer = self.import_installer(self.payload)
+        recover = installer.recover_copied_publication
+        journal = installer.completed_copy_journal(self.state, target.name, rollback=True)
+        parked = None
+
+        def edit_displaced_after_exchange(*args, **kwargs):
+            nonlocal parked
+            result = recover(*args, **kwargs)
+            if parked is None and journal.is_file():
+                parked = Path(json.loads(journal.read_bytes())['staging']) / target.name
+                save_through_open_inode(b'late caller edit')
+            return result
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'recover_copied_publication', side_effect=edit_displaced_after_exchange),
+              self.assertRaisesRegex(ValueError, 'Managed copy conflict preserved')):
+            sys.modules.pop('migration_scope', None)
+            installer.restore(self.state, digest)
+        self.assertEqual(parked.read_text(), 'late caller edit')
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'restoring')
+        self.assertNotEqual(self.operation('rollback', digest).returncode, 0)
+        save_through_open_inode(published)
+        self.success(self.operation('rollback', digest))
+        self.assertEqual(target.read_text(), 'prior instructions')
+        completed = (self.state / 'result.json').read_bytes()
+        save_through_open_inode(b'edit after completed rollback')
+        refused = self.operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Managed copy conflict preserved', (self.state / 'diagnostic.json').read_text())
+        self.assertEqual((self.state / 'result.json').read_bytes(), completed)
+        self.assertEqual(parked.read_bytes(), b'edit after completed rollback')
+        self.assertEqual(target.read_text(), 'prior instructions')
+        save_through_open_inode(published)
+        self.success(self.operation('rollback', digest))
+        forward = installer.completed_copy_journal(self.state, target.name)
+        original = Path(json.loads(forward.read_bytes())['staging']) / target.name
+        original.write_bytes(b'forward edit after completed rollback')
+        refused = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn(str(original.parent), refused.stdout)
+        self.assertEqual((self.state / 'result.json').read_bytes(), completed)
+        self.assertEqual(original.read_bytes(), b'forward edit after completed rollback')
+
+    def test_directory_rollback_preserves_changed_displaced_tree(self):
+        target = self.runtime / 'instructions'
+        self.assertTrue(target.is_symlink())
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        self.assertFalse(target.is_symlink())
+        installer = self.import_installer(self.payload)
+        journal = self.state / 'rollback-copy-publication.json'
+        sync = installer.sync_installation_directory
+
+        def interrupt_directory_rollback(path):
+            if (path.name.startswith('.restore-') and journal.is_file()
+                    and json.loads(journal.read_bytes())['name'] == target.name):
+                self.assertTrue(target.is_symlink())
+                raise OSError('synthetic rollback parent sync failure')
+            sync(path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=interrupt_directory_rollback),
+              self.assertRaisesRegex(OSError, 'rollback parent sync failure')):
+            sys.modules.pop('migration_scope', None)
+            installer.restore(self.state, digest)
+        parked = Path(json.loads(journal.read_bytes())['staging']) / target.name / 'compact-prompt.md'
+        original = parked.read_bytes()
+        mode = parked.stat().st_mode & 0o777
+        parked.chmod(mode | 0o200)
+        parked.write_bytes(original + b'\nA concurrent save.\n')
+        parked.chmod(mode)
+        refused = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Managed copy conflict preserved', refused.stdout)
+        self.assertIn('A concurrent save.', parked.read_text())
+        self.assertTrue(target.is_symlink())
+        self.assertTrue(journal.is_file())
+        parked.chmod(mode | 0o200)
+        parked.write_bytes(original)
+        parked.chmod(mode)
+        self.assertEqual(self.success(self.operation('rollback', digest))['status'], 'rolled_back')
+        self.assertFalse(journal.exists())
+
+    def test_packaged_projector_rejects_invalid_inherited_installation_lock(self):
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        before = self.snapshot()
+        rejected = subprocess.run(['/bin/bash', str(self.payload / 'scripts/link-configs.sh'),
+                                   '--repair', '--scope', 'codex'],
+                                  cwd=self.payload, env=self.installed_env() | {'DOTS_INSTALLATION_LOCK_FD': '999'},
+                                  text=True, capture_output=True, timeout=30, check=False)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('Invalid inherited installation lock', rejected.stdout + rejected.stderr)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_standalone_deployed_commands_preserve_installation_evidence(self):
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        installer = self.import_installer(self.payload)
+        with installer.installation_lock(self.home):
+            self.assertNotEqual(self.operation('check', digest).returncode, 0)
+        self.success(self.operation('check', digest))
+
+        config = self.runtime / 'config.toml'
+        original = config.read_bytes()
+        inode = config.stat().st_ino
+        observed = tomllib.loads(original.decode())
+        observed['notify'] = ['/synthetic/SkyComputerUseClient']
+        config.write_text(GEN.toml_document(observed))
+        drifted = config.read_bytes()
+        scrub = subprocess.run([sys.executable, '-B',
+            str(self.payload / 'codex/scripts/scrub-computer-use-config.py'),
+            '--config-path', str(config), '--repair', '--json'],
+            cwd=self.payload, env=self.installed_env(), capture_output=True, text=True, timeout=60, check=False)
+        self.assertNotEqual(scrub.returncode, 0)
+        self.assertEqual(json.loads(scrub.stdout)["reason"], "config_parser_failed")
+        self.assertEqual(config.read_bytes(), drifted)
+        self.assertEqual(config.stat().st_ino, inode)
+        config.write_bytes(original)
+
+        parked = config.with_suffix('.parked')
+        config.rename(parked)
+        try:
+            projection = subprocess.run(['/bin/bash', str(self.payload / 'scripts/link-configs.sh'),
+                '--repair', '--scope', 'codex', '--codex-home', str(self.runtime)], cwd=self.payload, env=self.installed_env(),
+                capture_output=True, text=True, timeout=60, check=False)
+            self.assertNotEqual(projection.returncode, 0)
+            self.assertIn('missing deployed config requires installer recovery', projection.stdout + projection.stderr)
+            self.assertFalse(config.exists())
+            direct = subprocess.run([sys.executable, '-B', str(self.payload / 'codex/scripts/admit-policy-fixture.py'),
+                '--map', str(self.payload / 'codex/projection-map.json'), '--publish-initial-config'],
+                cwd=self.payload, env=self.installed_env(), capture_output=True, text=True, timeout=60, check=False)
+            self.assertNotEqual(direct.returncode, 0)
+            self.assertIn('Deployed config publication requires installer apply or recovery', direct.stdout + direct.stderr)
+            self.assertFalse(config.exists())
+        finally:
+            parked.rename(config)
+        self.success(self.operation('check', digest))
+        self.success(self.operation('rollback', digest))
+
+    def test_config_exchange_stops_if_journal_cannot_be_synced(self):
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        target = self.runtime / 'config.toml'
+        before, original = target.lstat(), target.read_bytes()
+        sync_directory = installer.sync_installation_directory
+
+        def fail_receipt_sync(path):
+            if path == self.state:
+                journal = json.loads((self.state / 'result.json').read_bytes())
+                if 'retained_generation_path' in journal:
+                    self.assertEqual(journal['status'], 'applying')
+                    self.assertTrue(Path(journal['retained_generation_path']).is_file())
+                    raise OSError('synthetic state directory sync failure')
+            sync_directory(path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=fail_receipt_sync),
+              self.assertRaisesRegex(ValueError, 'retained generation remains at')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        self.assertEqual(target.read_bytes(), original)
+        self.assertEqual(target.lstat().st_ino, before.st_ino)
+        failed = json.loads((self.state / 'result.json').read_bytes())
+        self.assertEqual(failed['status'], 'failed')
+        self.assertTrue(Path(failed['retained_generation_path']).is_file())
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('check', digest))
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', wraps=sync_directory) as synced):
+            sys.modules.pop('migration_scope', None)
+            self.assertEqual(installer.apply(self.state, digest)['status'], 'applied')
+        synced.assert_called_once_with(self.state)
+
+    def test_first_config_install_waits_for_durable_applying_receipt(self):
+        config = self.runtime / 'config.toml'
+        hook = self.runtime / 'hooks.json'
+        config.unlink()
+        hook.unlink()
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        sync = installer.sync_installation_directory
+
+        def fail_applying_sync(path):
+            if path == self.state:
+                receipt = json.loads((self.state / 'result.json').read_bytes())
+                self.assertEqual(receipt['status'], 'applying')
+                self.assertFalse(config.exists())
+                raise OSError('synthetic initial applying receipt sync failure')
+            sync(path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=fail_applying_sync),
+              self.assertRaisesRegex(OSError, 'initial applying receipt sync failure')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        self.assertFalse(config.exists())
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+        self.success(self.operation('apply', digest))
+        hook_inode = hook.stat().st_ino
+        publisher = self.state / 'publisher-backups'
+        self.assertEqual(json.loads((publisher / 'hooks-generation-identity.json').read_bytes())[1], hook_inode)
+        self.success(self.operation('rollback', digest))
+        self.assertFalse(config.exists())
+        self.assertFalse(hook.exists())
+        self.assertEqual((publisher / 'hooks-generation.json').stat().st_ino, hook_inode)
+
+    def test_first_config_retry_rejects_foreign_canonical_inode(self):
+        config = self.runtime / 'config.toml'
+        config.unlink()
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        original_load = installer.module
+
+        def load_with_racing_writer(name, path):
+            loaded = original_load(name, path)
+            if name == 'installation_repair':
+                original_installer = loaded._installer
+
+                def wrap_absent_rename():
+                    repaired = original_installer()
+                    rename = repaired.rename_absent
+
+                    def race(source, target):
+                        if target == config:
+                            config.write_bytes(source.read_bytes())
+                            config.chmod(0o600)
+                        rename(source, target)
+
+                    repaired.rename_absent = race
+                    return repaired
+                loaded._installer = wrap_absent_rename
+            return loaded
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'module', side_effect=load_with_racing_writer),
+              self.assertRaisesRegex(ValueError, 'retained generation remains at')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        failed = json.loads((self.state / 'result.json').read_bytes())
+        self.assertEqual(failed['status'], 'failed')
+        slot = Path(failed['retained_generation_path'])
+        live = installer.describe(config)
+        self.assertEqual(config.read_bytes(), slot.read_bytes())
+        self.assertNotEqual(live['inode'], failed['staged_config_identity'][1])
+        for action in ('apply', 'rollback'):
+            refused = self.packaged_operation(action, digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertEqual(installer.describe(config), live)
+            self.assertEqual(json.loads((self.state / 'result.json').read_bytes()), failed)
+
+    def test_successor_rollback_restores_predecessor_hook_and_config_inodes(self):
+        config = self.runtime / 'config.toml'
+        config.unlink()
+        hook = self.runtime / 'hooks.json'
+        hook.write_bytes(hook.read_bytes() + b'\n')
+        original = hook.read_bytes()
+        original_inode = hook.stat().st_ino
+        first_state, first_payload = self.state, self.payload
+        first = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', first))
+        first_bytes, first_inode = hook.read_bytes(), hook.stat().st_ino
+        first_config, first_config_inode = config.read_bytes(), config.stat().st_ino
+        self.assertNotEqual(first_inode, original_inode)
+        self.second_installation()
+        with (self.fixture.bin / 'braid').open('ab') as stream:
+            stream.write(b'\n# reviewed successor fixture adapter\n')
+        second = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', second))
+        self.assertNotEqual(hook.read_bytes(), first_bytes)
+        self.assertNotEqual(hook.stat().st_ino, first_inode)
+        self.assertNotEqual(config.stat().st_ino, first_config_inode)
+        second_slot = self.state / 'publisher-backups/hooks-generation.json'
+        parked_live = self.home / 'temporary-successor-hooks.json'
+        hook.rename(parked_live)
+        hook.write_bytes(first_bytes)
+        hook.chmod(0o600)
+        try:
+            refused = self.packaged_operation('rollback', second)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('Hook generation conflict preserved', refused.stdout)
+            self.assertEqual(second_slot.stat().st_ino, first_inode)
+        finally:
+            parked_live.replace(hook)
+        parked_config = self.home / 'temporary-successor-config.toml'
+        successor_config = config.read_bytes()
+        config.rename(parked_config)
+        try:
+            for alternative in (first_config, successor_config):
+                config.write_bytes(alternative)
+                config.chmod(0o600)
+                snapshot = self.snapshot()
+                refused = self.packaged_operation('rollback', second)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('Staged runtime configuration identity differs', refused.stdout)
+                self.assertEqual(self.snapshot(), snapshot)
+        finally:
+            parked_config.replace(config)
+        self.success(self.operation('rollback', second))
+        self.assertEqual(hook.read_bytes(), first_bytes)
+        self.assertEqual(hook.stat().st_ino, first_inode)
+        self.assertEqual(config.read_bytes(), first_config)
+        self.assertEqual(config.stat().st_ino, first_config_inode)
+        pin = second_slot.with_name('hooks-generation-identity.json')
+        journal = self.state / 'rollback-copy-publication-hooks.json.json'
+        saved = [(path, self.home / path.name) for path in (second_slot, pin, journal)]
+        for path, held in saved:
+            path.rename(held)
+        refused = self.packaged_operation('rollback', second)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Missing displaced hook identity', refused.stdout)
+        self.assertEqual(hook.stat().st_ino, first_inode)
+        for path, held in saved:
+            held.rename(path)
+        self.success(self.operation('rollback', second))
+        self.state, self.payload = first_state, first_payload
+        self.success(self.operation('check', first))
+        self.success(self.operation('rollback', first))
+        self.assertEqual(hook.read_bytes(), original)
+        self.assertEqual(hook.stat().st_ino, original_inode)
+        self.assertFalse(config.exists())
+
+    def test_failure_receipt_error_preserves_projector_error_and_recovery_path(self):
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        save = installer.save
+
+        def save_except_failed(path, record):
+            if record.get('status') == 'failed':
+                raise OSError('fixture receipt failure')
+            save(path, record)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'save', side_effect=save_except_failed),
+              mock.patch.object(installer, 'projector', side_effect=ValueError('fixture projector failure')),
+              self.assertRaises(ValueError) as failure):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        receipt = json.loads((self.state / 'result.json').read_bytes())
+        self.assertEqual(receipt['status'], 'applying')
+        self.assertTrue(Path(receipt['retained_generation_path']).is_file())
+        for detail in ('fixture projector failure', receipt['retained_generation_path'], 'fixture receipt failure'):
+            self.assertIn(detail, str(failure.exception))
+
+    def test_instruction_freshness_accepts_applied_installation_inventory(self):
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        result = subprocess.run(
+            [sys.executable, '-B', str(self.source_root / 'scripts/check-public-guidance.py'), '--runtime-home', str(self.runtime)],
+            cwd=self.source_root, capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_unsynced_config_slot_is_diagnostic_only(self):
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        target = self.runtime / 'config.toml'
+        original = installer.describe(target)
+        sync = installer.sync_installation_directory
+        failed_slots = []
+
+        def fail_slot_sync(path):
+            if path.name.startswith('.config.toml.recovery-'):
+                failed_slots.extend(path.iterdir())
+                raise OSError('synthetic config slot sync failure')
+            sync(path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=fail_slot_sync),
+              self.assertRaisesRegex(ValueError, 'retained generation remains at')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        self.assertEqual(installer.describe(target), original)
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes()), {'status': 'failed', 'after': {}})
+        self.assertEqual(len(failed_slots), 1)
+        failed_slots[0].unlink()  # Rehearse the unsynced staging name being lost.
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('check', digest))
+
+    def test_regular_config_rollback_retries_parent_sync(self):
+        target = self.runtime / 'config.toml'
+        original = target.read_bytes()
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        installer = self.import_installer(self.payload)
+        journal = self.state / 'rollback-copy-publication.json'
+        sync = installer.sync_installation_directory
+        fail = True
+        synced = set()
+
+        def sync_after_exchange(path):
+            if journal.is_file():
+                record = json.loads(journal.read_bytes())
+                if record['name'] != target.name:
+                    return sync(path)
+                if fail and path == Path(record['staging']):
+                    self.assertEqual(target.read_bytes(), original)
+                    raise OSError('synthetic regular-file rollback sync failure')
+                synced.add(path)
+            sync(path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'sync_installation_directory', side_effect=sync_after_exchange)):
+            sys.modules.pop('migration_scope', None)
+            with self.assertRaisesRegex(OSError, 'regular-file rollback sync failure'):
+                installer.restore(self.state, digest)
+            staging = Path(json.loads(journal.read_bytes())['staging'])
+            self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'restoring')
+            fail = False
+            self.assertEqual(installer.restore(self.state, digest)['status'], 'rolled_back')
+            self.assertTrue({staging, self.runtime} <= synced)
+        self.assertFalse(journal.exists())
+        self.assertEqual(target.read_bytes(), original)
+
+    def test_live_and_retained_snapshots_remain_current_through_final_readback(self):
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        load = installer.module
+        config = self.runtime / 'config.toml'
+        hook = self.runtime / 'hooks.json'
+
+        with config.open('ab') as writer:
+            def inject_writer(name, path):
+                loaded = load(name, path)
+                if name == 'installation_repair':
+                    snapshot = loaded._repair_file_snapshot
+
+                    def save_during_hook_readback(target):
+                        if target == hook:
+                            writer.write(b'\n# retained config saved during hook readback\n')
+                            writer.flush()
+                        return snapshot(target)
+
+                    loaded._repair_file_snapshot = save_during_hook_readback
+                return loaded
+
+            with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+                  mock.patch.dict(sys.modules),
+                  mock.patch.object(installer, 'module', side_effect=inject_writer),
+                  self.assertRaisesRegex(ValueError, 'Runtime file changed after verified readback')):
+                sys.modules.pop('migration_scope', None)
+                installer.apply(self.state, digest)
+        failed = json.loads((self.state / 'result.json').read_bytes())
+        self.assertEqual(failed['status'], 'failed')
+        retained = Path(failed['retained_generation_path'])
+        self.assertIn(b'# retained config saved during hook readback', retained.read_bytes())
+        self.assertNotIn(b'# retained config saved during hook readback', config.read_bytes())
+
+    def test_final_readback_rejects_changed_config_mode(self):
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        config = self.runtime / 'config.toml'
+        project = installer.projector
+
+        def change_published_mode(*args, **kwargs):
+            project(*args, **kwargs)
+            config.chmod(0o644)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'projector', side_effect=change_published_mode),
+              self.assertRaisesRegex(ValueError, 'Published runtime configuration mode differs')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+        refused = self.packaged_operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+
+    def test_unchanged_hook_replacement_blocks_before_any_publication(self):
+        hook = self.runtime / 'hooks.json'
+        digest = self.success(self.prepare())['plan_digest']
+        expected = json.loads((self.state / 'plan.json').read_bytes())['expected']['hooks.json']
+        self.assertEqual(hashlib.sha256(hook.read_bytes()).hexdigest(), expected['sha256'])
+        replacement = self.home / 'identical-hooks.json'
+        shutil.copy2(hook, replacement)
+        replacement.replace(hook)
+        before = self.snapshot()
+        refused = self.operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Target changed after preparation', (self.state / 'diagnostic.json').read_text())
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'prepared')
+
+    def test_first_hook_readback_requires_an_empty_recovery_slot(self):
+        (self.runtime / 'hooks.json').unlink()
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        project = installer.projector
+        slot = self.state / 'publisher-backups/hooks-generation.json'
+
+        def project_then_fill_slot(*args, **kwargs):
+            project(*args, **kwargs)
+            slot.write_bytes(b'foreign')
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'projector', side_effect=project_then_fill_slot),
+              self.assertRaisesRegex(ValueError, 'Retained runtime hooks')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        self.assertEqual(slot.read_bytes(), b'foreign')
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+        slot.unlink()
+        self.success(self.operation('apply', digest))
+
+    def test_hook_retry_rejects_byte_identical_live_replacement(self):
+        hook = self.runtime / 'hooks.json'
+        hook.write_bytes(hook.read_bytes() + b'\n')
+        original = hook.read_bytes()
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        project = installer.projector
+
+        def replace_hook_after_publication(*args, **kwargs):
+            project(*args, **kwargs)
+            replacement = self.home / 'identical-hooks.json'
+            replacement.write_bytes(hook.read_bytes())
+            replacement.chmod(0o600)
+            replacement.replace(hook)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'projector', side_effect=replace_hook_after_publication),
+              self.assertRaisesRegex(ValueError, 'Published runtime hook identity differs')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        slot = self.state / 'publisher-backups/hooks-generation.json'
+        self.assertEqual(slot.read_bytes(), original)
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+        for action in ('apply', 'rollback'):
+            refused = self.packaged_operation(action, digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertEqual(slot.read_bytes(), original)
+        retained = slot.with_name('removed-slot-for-rehearsal.json')
+        slot.rename(retained)
+        try:
+            refused = self.packaged_operation('rollback', digest)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn('Pinned hook recovery slot is missing', refused.stdout)
+            self.assertEqual(retained.read_bytes(), original)
+            pin = slot.with_name('hooks-generation-identity.json')
+            parked_pin = pin.with_name('removed-pin-for-rehearsal.json')
+            pin.rename(parked_pin)
+            try:
+                refused = self.packaged_operation('rollback', digest)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('Pinned hook recovery slot is missing', refused.stdout)
+            finally:
+                parked_pin.rename(pin)
+        finally:
+            retained.rename(slot)
+
+    def test_applied_check_preserves_late_write_to_displaced_hook(self):
+        hook = self.runtime / 'hooks.json'
+        hook.write_bytes(hook.read_bytes() + b'\n')
+        digest = self.success(self.prepare())['plan_digest']
+        with hook.open('ab', buffering=0) as writer:
+            self.success(self.operation('apply', digest))
+            self.success(self.operation('check', digest))
+            live = hook.read_bytes()
+            writer.write(b'late native save')
+            for action in ('check', 'apply'):
+                refused = self.packaged_operation(action, digest)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('Hook generation conflict preserved', refused.stdout)
+            self.assertEqual(hook.read_bytes(), live)
+            slot = self.state / 'publisher-backups/hooks-generation.json'
+            self.assertTrue(slot.read_bytes().endswith(b'late native save'))
+            self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'applied')
+
+    def test_hook_exchange_journal_preserves_conflict_on_retry(self):
+        hook = self.runtime / 'hooks.json'
+        hook.write_bytes(hook.read_bytes() + b'\n')
+        old_hook = hook.read_bytes()
+        old_mode = hook.lstat().st_mode & 0o7777
+        digest = self.success(self.prepare())['plan_digest']
+        slot = self.state / 'publisher-backups/hooks-generation.json'
+        staged = (self.payload / 'codex/hooks/hooks.json').read_bytes()
+        slot.write_bytes(staged)
+        slot.chmod(0o400)
+        refused = self.packaged_operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(hook.read_bytes(), old_hook)
+        self.assertEqual(slot.read_bytes(), staged)
+        self.assertEqual(slot.lstat().st_mode & 0o7777, 0o400)
+        slot.chmod(0o600)
+        installer = self.import_installer(self.payload)
+        project = installer.projector
+
+        def change_retained_hook(*args, **kwargs):
+            project(*args, **kwargs)
+            self.assertEqual(slot.read_bytes(), old_hook)
+            slot.chmod(0o400)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'projector', side_effect=change_retained_hook),
+              self.assertRaisesRegex(ValueError, 'Retained runtime hooks differ')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        result_file = self.state / 'result.json'
+        self.assertEqual(json.loads(result_file.read_bytes())['status'], 'failed')
+        refused = self.packaged_operation('apply', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(json.loads(result_file.read_bytes())['status'], 'failed')
+        self.assertEqual(slot.read_bytes(), old_hook)
+        self.assertEqual(slot.lstat().st_mode & 0o7777, 0o400)
+        live_hook = hook.read_bytes()
+        rollback = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(rollback.returncode, 0)
+        self.assertIn(f'Hook generation conflict preserved at {slot}', rollback.stdout)
+        self.assertEqual(hook.read_bytes(), live_hook)
+        self.assertEqual(slot.read_bytes(), old_hook)
+        slot.chmod(old_mode)
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('check', digest))
+        self.assertEqual(slot.read_bytes(), old_hook)
+
+    def test_retry_rejects_changed_retained_configuration(self):
+        self.check_failed_apply_generation_retry(internal_failure=True, changed_retained=True)
 
     def test_interruption_before_exchange_keeps_recoverable_slot(self):
         self.check_interrupted_apply_generation(after_exchange=False)
@@ -2987,11 +5581,57 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
     def test_interruption_after_exchange_keeps_recoverable_slot(self):
         self.check_interrupted_apply_generation(after_exchange=True)
 
+    def test_config_rollback_recovers_undisputed_pre_exchange_interruption(self):
+        self.check_interrupted_apply_generation(after_exchange=False, action='rollback')
+
+    def test_config_rollback_recovers_undisputed_post_exchange_interruption(self):
+        self.check_interrupted_apply_generation(after_exchange=True, action='rollback')
+
     def test_failed_apply_keeps_generation_across_successful_retry(self):
         self.check_failed_apply_generation_retry(internal_failure=False)
 
     def test_failed_exchange_keeps_generation_across_successful_retry(self):
         self.check_failed_apply_generation_retry(internal_failure=True)
+
+    def test_standalone_repair_cannot_replace_installer_pinned_config(self):
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        config = self.runtime / 'config.toml'
+        approved = config.read_bytes()
+        inode = config.stat().st_ino
+        receipt = self.state / 'result.json'
+        applied = receipt.read_bytes()
+        self.assertIn('staged_config_identity', json.loads(applied))
+        observed = tomllib.loads(approved.decode())
+        observed['approval_policy'] = 'never'
+        config.write_text(GEN.toml_document(observed))
+        drifted = config.read_bytes()
+        backup = self.home / 'tmp/repair-backup.toml'
+        command = [sys.executable, '-B', str(self.payload / 'codex/scripts/repair-runtime-config-drift.py'),
+                   '--config-path', config.name, '--repair', '--json', '--backup-path', str(backup)]
+        result = subprocess.run(command, env=self.installed_env(), cwd=self.runtime,
+            capture_output=True, text=True, timeout=60, check=False)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('installation_config_recovery_required', result.stdout)
+        self.assertFalse(backup.exists())
+        self.assertEqual(config.read_bytes(), drifted)
+        self.assertEqual(config.stat().st_ino, inode)
+        self.assertEqual(receipt.read_bytes(), applied)
+        config.write_bytes(approved)
+        self.success(self.operation('check', digest))
+        self.success(self.operation('rollback', digest))
+
+    def test_partial_rollback_preserves_unjournalled_config(self):
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        receipt = self.state / 'result.json'
+        receipt.write_text(json.dumps({'status': 'failed', 'after': {}}))
+        current = self.snapshot()
+        self.assertNotEqual(current['config.toml'], self.before['config.toml'])
+        self.assertNotEqual(self.operation('rollback', digest).returncode, 0)
+        self.assertIn('without a staged generation receipt', (self.state / 'diagnostic.json').read_text())
+        self.assertEqual(self.snapshot(), current)
+        self.assertEqual(json.loads(receipt.read_text())['status'], 'failed')
 
     def test_partial_cutover_rolls_back_without_resuming_activation(self):
         digest = self.success(self.prepare())['plan_digest']
@@ -3009,6 +5649,32 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             sys.modules.pop('migration_scope', None)
             installer.restore(self.state, digest)
         self.assert_restored_snapshot(self.before)
+
+    def test_partial_rollback_requires_published_forward_journal_on_retry(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        target.write_text('prior instructions')
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'projector', side_effect=ValueError('synthetic refusal')),
+              self.assertRaisesRegex(ValueError, 'synthetic refusal')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        journal = installer.completed_copy_journal(self.state, target.name)
+        self.assertTrue(journal.is_file())
+        self.success(self.operation('rollback', digest))
+        self.assertEqual(target.read_text(), 'prior instructions')
+        parked = journal.with_suffix('.parked')
+        journal.rename(parked)
+        try:
+            self.assertNotEqual(self.operation('rollback', digest).returncode, 0)
+            self.assertIn('Missing managed copy journal', (self.state / 'diagnostic.json').read_text())
+            self.assertEqual(target.read_text(), 'prior instructions')
+        finally:
+            parked.rename(journal)
+        self.success(self.operation('rollback', digest))
 
     def test_rehearsal_refuses_credentials_and_nested_auth_alias(self):
         self.success(self.prepare())
@@ -3111,9 +5777,9 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
                     path.write_bytes(original)
                     path.chmod(mode)
         local_additions = {name: value for name, value in self.snapshot().items()
-                           if name not in self.before and name != '.dots-package.json'}
+                           if name not in self.before and name != '.dots-package.json' and value[0] != 'retained_generation'}
         self.success(self.operation('rollback', digest))
-        self.assertEqual(self.snapshot(), self.before | local_additions)
+        self.assert_restored_snapshot(self.before | local_additions)
 
     @unittest.skipUnless(os.environ.get('DOTS_CODEX_BIN'), 'Installed CLI required for native installation proof')
     def test_native_loading_and_hook_discovery_after_installation(self):
@@ -3153,7 +5819,10 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
                 self.assertEqual(profile['default_permissions'], 'readonly-net')
                 if 'model_catalog_json' in profile:
                     self.assertTrue(Path(profile['model_catalog_json']).is_file())
+        # Native Codex may start its OAuth lock store asynchronously. Materialize
+        # that caller-owned path before taking the rollback baseline.
+        (self.runtime / 'mcp-oauth-locks').mkdir(mode=0o700, exist_ok=True)
         local_additions = {name: value for name, value in self.snapshot().items()
-                           if name not in self.before and name != '.dots-package.json'}
+                           if name not in self.before and name != '.dots-package.json' and value[0] != 'retained_generation'}
         self.success(self.operation('rollback', digest))
-        self.assertEqual(self.snapshot(), self.before | local_additions)
+        self.assert_restored_snapshot(self.before | local_additions)

@@ -414,6 +414,65 @@ need owner-write permission; an inode-bound journal is flushed before that chang
 and recovers the original modes after interruption. Recovery refuses replaced or
 ambiguous inodes rather than changing an unrelated directory.
 
+### Adopt a completed helper overlay
+
+Use the reviewed source entrypoint and the ordinary `prepare` arguments with
+`--helper-adoption PRIVATE_PINS_JSON`. Select the exact SHA-256 of the active
+`helper-plan.json`, `helper-result.json`, live `config.toml`, and private
+bindings file as `plan_sha256`, `result_sha256`, `config_sha256`, and
+`bindings_sha256`. Supply the reviewed filesystem mapping as
+`"devices": {"recorded": OLD_DEVICE, "observed": CURRENT_DEVICE}`. Use the same
+device on both sides when it has not changed. A device remap must preserve the
+recorded inode, mode, timestamp, and content evidence for active and parked
+helper resources. The old full installation is not assumed recoverable.
+
+The pins file requires the boolean `retire_legacy_notifier`. Set it to
+`false` when `notify` is absent. Use `true` only for a reviewed retirement of
+the old `SkyComputerUseClient` notification command. The rollback backup retains
+the original config. Other notifier changes block this route. Supply `reviewed_machine_policy` in the pinned private bindings, with exact
+`mcp_servers` and `projects` tables approved for this machine. A missing live
+projects table means an empty selection. Both tables must match the observed
+state, and the installer renders from the reviewed bindings. Pinned Desktop
+Computer Use tables retain their explicit `enabled` booleans and all settings,
+including nested settings on disabled registrations. These tables and the bounded
+Desktop registration slots remain outside canonical validation and are checked
+through Desktop readback. Helper adoption stops if persisted hook consent is
+present or the runtime `hooks.json` is a symlink. Preserving existing consent requires
+a separate reviewed migration. An Aikido registration that still selects the
+helper package launcher requires the same protected hook toolchain. Sessions,
+auth, and other retained stores stay in place.
+
+Review the sealed plan digest before `apply`, run `check` after apply, and use
+that same digest for `rollback`. Rollback restores the pre-cutover files and
+reference by content and mode. It does not repair historical helper inode
+receipts. To prepare a retry after rollback, add a `rollback` object to the
+private pins with the previous `state_dir`, `plan_sha256` and `result_sha256`.
+The old plan must match the original helper inventory. The current files must
+match the completed rollback records, with only explicitly pinned additions to
+project trust allowed in the live config. Managed directory records attest
+their file inventories and modes. Verify the loaded Codex configuration and
+the configured MCP inventory separately on the target machine.
+
+After a manual installation, run the instruction freshness check
+from a checkout of the reviewed revision against the target runtime:
+
+```sh
+python3 -B scripts/check-public-guidance.py --runtime-home "$HOME/.codex"
+```
+
+This read-only check compares installed `AGENTS.md`, the instruction documents,
+the compact prompt selected in the active package, and instruction-related settings
+against the selected checkout's committed Git tree. Each comparison describes the input
+when it was read. The installer lock serializes Dots deployments, but Desktop or
+an editor can change a file between reads. Rerun the check after such edits finish.
+The compact prompt path must
+be absolute so it resolves to the active package from any working directory.
+Investigate any mismatch
+before considering the deployment current.
+Use the reviewed installation sequence below and repeat the freshness check
+after the installer's readback. For an already open Codex thread, also verify the loaded configuration through the
+app server where applicable.
+
 Updates use the same `prepare`, `apply`, `check` and `rollback` commands with a fresh
 state directory and bindings rendered for that package. Preparation refuses managed
 runtime drift; review intentional edits before updating rather than overwriting or
@@ -484,6 +543,51 @@ Entries must be unique, must not replace an existing template binding, and add
 only `trust_level = "trusted"`. The exact runtime comparison still rejects
 unselected project registrations and any change to existing trust. With no list,
 all generated policy remains byte-for-byte unchanged.
+
+For an installation-local policy created by helper adoption, use source
+`prepare --reviewed-project-trust PROOF` to reconcile only additive native
+project trust. Supply the usual prepare inputs and a private JSON proof naming
+`reference_sha256`, `plan_sha256`, `observed_config_sha256`,
+`bindings_sha256`, `baseline_config`, `additional_projects` and `source_revision`.
+Pin `source_revision` to the exact reviewed commit passed as `--source-revision`.
+The trust-only route keeps the predecessor's sealed source inventory. For a
+separately reviewed installation replacement that also changes source, include
+its exact Git tree ID as `reviewed_source_tree`. This explicitly admits the
+whole replacement tree alongside the native trust additions.
+`baseline_config` is the exact previously applied config bound to the
+predecessor plan. Review the new project paths explicitly and add precisely
+those paths to the private `reviewed_machine_policy.projects` table. Existing
+MCP, project and other settings must match the applied baseline. The new
+trusted projects keep their native trust without widening helper I/O.
+Use the ordinary digest-bound apply, check and rollback sequence. Rollback
+restores the observed config, including the approved native additions.
+
+For Studio's combined update, the same proof may include a private `studio`
+object. List only the changed `desktop_paths` in the order shown below.
+
+1. `["model"]`
+2. `["model_reasoning_effort"]`
+3. `["mcp_servers", "node_repl"]`
+4. `["plugins", "computer-history@openai-bundled"]`
+
+The exact observed config digest binds their values. The existing Node REPL launcher and its other
+environment variables must match the applied baseline.
+
+The `catalogs` object selects `openai-bundled` and `openai-primary-runtime`
+with a `source` and `last_revision` SHA-256 tree pin for each. Select the same
+pins in the private bindings. On Studio, use the catalog in the signed
+ChatGPT app for the bundled source. Verify the current primary-runtime source
+against the vendor archive before recording its pin. Preparation verifies the
+app signature and both catalog trees. It refuses changes outside the selected
+settings and the two catalogs' revision and timestamp metadata.
+
+The required boolean `retire_legacy_notifier` is `false` when no notifier is
+being retired. Select `true` only after reviewing the exact observed
+`SkyComputerUseClient` turn-ended command. The new config omits that retired
+command. Rollback restores every original config byte, including the notifier.
+The combined route requires `hooks.state` to be absent. A host with that
+table, including an empty one, needs the installation-bound consent review
+before using a different update path. Rehearse before applying the digest-bound plan.
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -881,6 +985,12 @@ it back through reconciliation, and check that projected hooks begin untrusted.
 Fresh consent remains an explicit native runtime action and is never imported
 from policy bindings or copied from a live config into Git.
 
+When a full installation pins the live config generation for rollback, the
+standalone drift repair reports that installation recovery is required before
+it creates a backup or replaces the file. Installer apply and recovery also own
+writes to the deployed hook manifest. Inspect the live and retained generations
+using the installation receipt.
+
 Config replacement retains the displaced inode in an adjacent private
 `.config.toml.recovery-*` directory, including after a successful repair. The
 repair JSON and successful installation result identify `retained_generation_path`;
@@ -902,8 +1012,11 @@ Once a config generation is displaced, retries that skip publication preserve
 its recorded `retained_generation_path`. A never-published inspection candidate
 may be superseded by a newly allocated slot on retry; neither recorded slot
 proves that an exchange occurred. Rollback reports
-`rollback_retained_generation_path` for the config parked in the private
-installation state directory. These fields are
+`rollback_retained_generation_path` for the displaced config. Use the reported path: it may
+be inside the private installation state directory or in a recovery directory
+beside the runtime config when rollback restores the original inode. On a completed rollback retry, a later save to the same
+retained config inode is reported as `rollback_retained_generation_changed: true`.
+A missing or replaced journalled inode blocks the retry. These fields are
 observational locations and grant no recovery authority. This bookkeeping is
 tested for process interruption; power-loss durability has not been verified.
 

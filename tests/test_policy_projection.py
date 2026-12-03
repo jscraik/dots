@@ -299,6 +299,23 @@ enabled = false
         self.assertTrue(backup.is_relative_to(fixture.home))
         self.assertEqual(backup.read_bytes(), previous.encode())
 
+    def test_canonical_snapshot_requires_both_instruction_fallbacks(self):
+        fixture = self.fixture
+        config = (fixture.codex / 'config.toml').read_text()
+        command = [sys.executable, '-B', str(fixture.codex / 'scripts/validate-codex-config.py'), '--config-stdin']
+        key = 'project_doc_fallback_filenames'
+        line = next(line for line in config.splitlines() if line.startswith(key + ' = '))
+        for fallbacks, status in ((['AGENT.md', 'CONTRIBUTING.md'], 0), (['AGENT.md'], 65),
+                                  (['CONTRIBUTING.md'], 65)):
+            with self.subTest(fallbacks=fallbacks):
+                candidate = config.replace(line, f'{key} = {json.dumps(fallbacks)}', 1)
+                result = subprocess.run(command, input=candidate, env=fixture.env, cwd=fixture.repo,
+                                        text=True, capture_output=True, timeout=45, check=False)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                if status != 0:
+                    self.assertIn('project_doc_fallback_filenames must contain the canonical fallback names in order',
+                                  result.stdout)
+
     def test_drift_repair_rejects_desktop_plugin_authority(self):
         fixture = self.fixture
         self.success(fixture.project())

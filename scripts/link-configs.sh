@@ -47,6 +47,12 @@ DEPLOYMENT_STATE=""
 if [[ -f "$dots_package_root/codex/.deployment.json" ]]; then
   "$PROJECTOR_PYTHON" "$dots_package_root/codex/scripts/deployment_scope.py"
   DEPLOYMENT_STATE="$("$PROJECTOR_PYTHON" "$dots_package_root/codex/scripts/deployment_scope.py" --state-dir)"
+  if [[ -n "${DOTS_INSTALLATION_LOCK_FD+x}" ]] &&
+      ! "$PROJECTOR_PYTHON" "$dots_package_root/codex/scripts/install-codex.py" \
+        check-projector-lock --state-dir "$DEPLOYMENT_STATE" >/dev/null; then
+    printf 'FAIL  Invalid inherited installation lock\n' >&2
+    exit 78
+  fi
 else
 "$PROJECTOR_PYTHON" -I -S - "$HOME" <<'PYHOME'
 import os
@@ -599,7 +605,11 @@ raise SystemExit(not (isinstance(value, dict) and value.get("status") == "fail")
     return 0
   fi
 
-  if [[ "${DOTS_PROJECTION_FIXTURE:-}" == "full-policy-v1" || -n "$DEPLOYMENT_STATE" ]]; then
+  if [[ -n "$DEPLOYMENT_STATE" ]]; then
+    mark_fail "${name}: missing deployed config requires installer recovery"
+    return 1
+  fi
+  if [[ "${DOTS_PROJECTION_FIXTURE:-}" == "full-policy-v1" ]]; then
     if [[ "$DRY_RUN" -eq 1 ]]; then
       mark_plan "create validated runtime config ${target_abs}"
     elif "$PROJECTOR_PYTHON" "${PROJECTION_SOURCE_ROOT}/codex/scripts/admit-policy-fixture.py" --map "$PROJECTION_MAP" --publish-initial-config; then
@@ -673,7 +683,7 @@ run_projection_entry() {
       if [[ -n "$DEPLOYMENT_STATE" ]]; then
         hook_args+=(--backup-dir "$DEPLOYMENT_STATE/publisher-backups")
       fi
-      if [[ "$MODE" == "check" ]]; then
+      if [[ "$MODE" == "check" || ( "$DRY_RUN" -eq 1 && -n "$DEPLOYMENT_STATE" && -z "${DOTS_INSTALLATION_LOCK_FD:-}" ) ]]; then
         hook_args+=(--check)
       elif [[ "$DRY_RUN" -eq 1 ]]; then
         mark_plan "publish validated regular hook copy ${target_abs}"
@@ -707,7 +717,7 @@ run_projection_entry() {
       fi
       ;;
     copy-runtime)
-      if [[ "$MODE" == "check" ]]; then
+      if [[ "$MODE" == "check" || ( -n "$DEPLOYMENT_STATE" && -n "${DOTS_INSTALLATION_LOCK_FD:-}" ) ]]; then
         check_projection_runtime_copy "$name" "$source_abs" "$target_abs" "$optional"
       else
         repair_projection_runtime_copy "$name" "$source_abs" "$target_abs" "$optional"

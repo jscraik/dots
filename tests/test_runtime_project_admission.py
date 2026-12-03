@@ -1,5 +1,7 @@
 """Runtime project trust admits event directories, never helper resources."""
+import hashlib
 import importlib.util
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,6 +38,10 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         child = self.project / 'src'
         child.mkdir()
         self.assertEqual(self.admit(child), child)
+        with mock.patch.object(self.scope, 'native_only_roots', return_value=(child,)):
+            self.assertEqual(self.admit(self.project), self.project)
+            with self.assertRaisesRegex(ValueError, 'Native-only project'):
+                self.admit(child)
 
     def test_untrusted_missing_and_rehearsal_rejected(self):
         self.config.write_text(f'[projects."{self.project}"]\ntrust_level = "untrusted"\n')
@@ -65,6 +71,132 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
                 self.scope.require_path(self.project, data=self.data)
             with self.assertRaises(ValueError):
                 self.scope.require_path(self.project, data=self.data, output=True)
+
+    def test_sealed_project_access_requires_trust_or_explicit_workspace_read_scope(self):
+        self.data['package_digest'] = 'test'
+        trusted = self.home / 'Trusted project'
+        workspace = self.home / 'Workspace root'
+        native_only = trusted / 'Native-only project'
+        native_only.mkdir(parents=True)
+        payload = self.home / 'installation/payload'
+        machine_policy = payload / 'codex/.machine-policy.json'
+        machine_policy.parent.mkdir(parents=True)
+        raw = json.dumps({'native_only_projects': [str(native_only) + '/']}).encode()
+        machine_policy.write_bytes(raw)
+        machine_policy.chmod(0o400)
+        self.data['files'] = [{'path': 'codex/.machine-policy.json',
+                               'sha256': hashlib.sha256(raw).hexdigest()}]
+        policy = {
+            'projects': {str(self.project): {'trust_level': 'untrusted'},
+                         str(trusted): {'trust_level': 'trusted'},
+                         str(workspace): {'trust_level': 'untrusted'},
+                         str(native_only): {'trust_level': 'trusted'}},
+            'default_permissions': 'fixture',
+            'permissions': {'fixture': {'workspace_roots': {str(workspace): True}}},
+        }
+        with (mock.patch.object(self.scope, 'ROOT', payload),
+              mock.patch.object(self.scope, '_read_policy', return_value=policy),
+              mock.patch.object(self.scope, 'native_temp_roots', return_value=[])):
+            for output in (False, True):
+                with self.subTest(output=output):
+                    self.assertEqual(self.scope.require_path(trusted, data=self.data, output=output), trusted)
+                    for excluded in (self.project, native_only, native_only / 'child.md'):
+                        with self.assertRaisesRegex(ValueError, 'leaves the deployment policy scope'):
+                            self.scope.require_path(excluded, data=self.data, output=output)
+                    alternate_case = trusted / native_only.name.lower()
+                    if alternate_case.exists():
+                        self.assertEqual(alternate_case.stat().st_ino, native_only.stat().st_ino)
+                        with self.assertRaisesRegex(ValueError, 'native-only project'):
+                            self.scope.require_path(alternate_case / 'new.txt', data=self.data, output=output)
+            alias = trusted / 'distinct-spelling'
+            alias.mkdir()
+            original_stat = Path.stat
+
+            def stat_with_alias(path, *args, **kwargs):
+                return original_stat(native_only if path == alias else path, *args, **kwargs)
+
+            with mock.patch.object(Path, 'stat', stat_with_alias):
+                self.assertTrue(self.scope.native_only_path(alias, alias, self.data))
+            self.assertEqual(self.scope.require_path(workspace, data=self.data), workspace)
+            with self.assertRaisesRegex(ValueError, 'leaves the deployment policy scope'):
+                self.scope.require_path(workspace, data=self.data, output=True)
+            self.data['files'][0]['sha256'] = '0' * 64
+            with self.assertRaisesRegex(ValueError, 'Deployment machine policy changed'):
+                self.scope.require_path(trusted, data=self.data)
+
+    def test_native_only_probes_handle_non_directory_ancestors(self):
+        file = self.home / 'archived'
+        file.touch()
+        missing = file / 'project'
+        with mock.patch.object(self.scope, 'native_only_roots', return_value=(missing,)):
+            self.assertFalse(self.scope.native_only_path(self.project, self.project, self.data))
+            self.assertTrue(self.scope.native_only_path(missing, missing, self.data))
+        with mock.patch.object(self.scope, 'native_only_roots', return_value=(self.project,)):
+            self.assertFalse(self.scope.native_only_path(missing, missing, self.data))
+
+    def test_missing_native_root_is_still_reserved(self):
+        root = self.project / 'Reserved'
+        with mock.patch.object(self.scope, 'native_only_roots', return_value=(root,)):
+            folded = self.project / 'reserved' / 'report'
+            self.assertTrue(self.scope.native_only_path(folded, folded, self.data))
+            folded.parent.mkdir()
+            if not root.exists():
+                self.assertFalse(self.scope.native_only_path(folded, folded, self.data))
+            sibling = self.project / 'reserved-other'
+            self.assertFalse(self.scope.native_only_path(sibling, sibling, self.data))
+
+    def test_missing_native_symlink_target_is_reserved(self):
+        alias = self.project / 'Native'
+        alias.symlink_to(self.project / 'Reserved', target_is_directory=True)
+        alternate = self.project / 'reserved' / 'report'
+        with mock.patch.object(self.scope, 'native_only_roots', return_value=(alias,)):
+            self.assertTrue(self.scope.native_only_path(alternate, alternate, self.data))
+
+    def test_output_admission_rechecks_retargeted_native_boundary(self):
+        native = self.project / 'Native'
+        original = self.project / 'Original'
+        original.mkdir()
+        native.symlink_to(original, target_is_directory=True)
+        output = self.home / '.codex/state'
+        output.mkdir()
+        calls = 0
+
+        def context():
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                native.unlink()
+                native.symlink_to(output, target_is_directory=True)
+            return self.data
+
+        def record_output(path, *, _resolved_outputs=None, **_):
+            if _resolved_outputs is not None:
+                _resolved_outputs.setdefault(path, path.resolve())
+            return path
+
+        with (mock.patch.object(self.scope, 'context', side_effect=context),
+              mock.patch.object(self.scope, 'require_environment'),
+              mock.patch.object(self.scope, 'resource_roots'),
+              mock.patch.object(self.scope, 'require_path', side_effect=record_output),
+              mock.patch.object(self.scope, 'native_only_roots', return_value=(native,)),
+              self.assertRaisesRegex(ValueError, 'Native-only output boundary changed')):
+            self.scope.admit_event({})
+
+    def test_inaccessible_native_only_identity_refuses_unrelated_session(self):
+        session = Path(self.data['session_evidence_root'])
+        session.mkdir()
+        root = self.home / 'unsearchable' / 'project'
+        stat = Path.stat
+
+        def enforce_permissions(path, *args, **kwargs):
+            if path == root:
+                raise PermissionError('unsearchable ancestor')
+            return stat(path, *args, **kwargs)
+
+        with (mock.patch.object(Path, 'stat', enforce_permissions),
+              mock.patch.object(self.scope, 'native_only_roots', return_value=(root,)),
+              self.assertRaisesRegex(ValueError, 'Cannot verify native-only project identity')):
+            self.scope.native_only_path(session, session, self.data)
 
     def test_unsafe_directory_and_broad_trust_rejected(self):
         self.project.chmod(0o777)

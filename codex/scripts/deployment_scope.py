@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tomllib
 import secrets
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,6 +73,14 @@ def unique(pairs):
             raise ValueError('Duplicate deployment field')
         result[key] = value
     return result
+
+
+def validate_marker_shape(data):
+    if (not isinstance(data, dict) or set(data) != {'schema_version', 'mode', 'home',
+            'state_dir', 'files', 'package_digest', 'retained', 'before', 'session_evidence_root'}
+            or type(data['schema_version']) is not int
+            or data['schema_version'] != 2 or not isinstance(data['files'], list)):
+        raise ValueError('Invalid deployment context')
 
 
 def physical(path):
@@ -286,42 +295,8 @@ def exchange_usage_directory(home, proof):
 _ROLLBACK_ADMISSION = None
 
 
-def context(*, retained_usage_repair=None):
-    global _CHECKED_MARKER, ROOT, MARKER
-    code_root = Path(__file__).resolve().parents[1]
-    reference = code_root / '.dots-package.json'
-    copied = code_root == Path(os.environ.get('HOME', '')) / '.codex'
-    if copied:
-        data = json.loads(read_regular(reference), object_pairs_hook=unique)
-        if (not isinstance(data, dict) or set(data) != {'schema_version', 'state_dir'}
-                or type(data['schema_version']) is not int or data['schema_version'] != 1):
-            raise ValueError('Invalid runtime package reference')
-        state = physical(Path(data['state_dir']))
-        home = physical(Path(os.environ['HOME']))
-        if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
-            raise ValueError('Runtime package reference leaves its private state boundary')
-        ROOT = state / 'payload'
-        MARKER = ROOT / 'codex/.deployment.json'
-        if read_regular(reference) != read_regular(ROOT / 'codex/.runtime-source.json'):
-            raise ValueError('Runtime reference differs from its package')
-    marker_bytes = read_regular(MARKER, 2 * 1024 * 1024)
-    data = json.loads(marker_bytes, object_pairs_hook=unique)
-    if (not isinstance(data, dict) or set(data) != {'schema_version', 'mode', 'home',
-            'state_dir', 'files', 'package_digest', 'retained', 'before', 'session_evidence_root'}
-            or type(data['schema_version']) is not int
-            or data['schema_version'] != 2 or not isinstance(data['files'], list)):
-        raise ValueError('Invalid deployment context')
-    if any(os.environ.get(name) for name in ('DOTS_TEST_HOME', 'DOTS_FIXTURE_ROOT', 'DOTS_PROJECTION_FIXTURE')):
-        raise ValueError('Deployment context cannot reuse fixture admission flags')
-    home = target_home(data['home'], data['mode'])
-    state = physical(Path(data['state_dir']))
-    if (os.environ.get('HOME') != str(home) or not state.is_relative_to(home)
-            or state == home or state.is_relative_to(home / '.codex')
-            or ROOT != state / 'payload'):
-        raise ValueError('Deployment source, state and HOME disagree')
-    physical(home / '.codex')
-    names = {row['name'] for row in json.loads(read_regular(
-        ROOT / 'codex/projection-map.json'))['codex_projection']}
+def validate_inventory(data, projection):
+    names = {row['name'] for row in projection['codex_projection']}
     if not isinstance(data['before'], dict) or set(data['before']) != names:
         raise ValueError('Incomplete managed-target inventory')
     for name, record in data['before'].items():
@@ -352,6 +327,47 @@ def context(*, retained_usage_repair=None):
                 raise ValueError('Invalid managed directory inventory')
         if set(record) != fields:
             raise ValueError('Unexpected managed-target fields')
+    if not isinstance(data['retained'], dict) or set(data['retained']) != {'automations', 'usage-data', 'browser', 'pets'}:
+        raise ValueError('Incomplete retained-state boundary')
+    for record in data['retained'].values():
+        if record in ({'type': 'absent'}, {'type': 'directory'}, {'type': 'conflict'}):
+            continue
+        if (not isinstance(record, dict) or set(record) != {'type', 'target'} or record['type'] != 'symlink'
+                or not isinstance(record['target'], str) or not record['target'] or '\0' in record['target']):
+            raise ValueError('Invalid retained-state record')
+
+
+def context(*, retained_usage_repair=None):
+    global _CHECKED_MARKER, ROOT, MARKER
+    code_root = Path(__file__).resolve().parents[1]
+    reference = code_root / '.dots-package.json'
+    copied = code_root == Path(os.environ.get('HOME', '')) / '.codex'
+    if copied:
+        data = json.loads(read_regular(reference), object_pairs_hook=unique)
+        if (not isinstance(data, dict) or set(data) != {'schema_version', 'state_dir'}
+                or type(data['schema_version']) is not int or data['schema_version'] != 1):
+            raise ValueError('Invalid runtime package reference')
+        state = physical(Path(data['state_dir']))
+        home = physical(Path(os.environ['HOME']))
+        if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
+            raise ValueError('Runtime package reference leaves its private state boundary')
+        ROOT = state / 'payload'
+        MARKER = ROOT / 'codex/.deployment.json'
+        if read_regular(reference) != read_regular(ROOT / 'codex/.runtime-source.json'):
+            raise ValueError('Runtime reference differs from its package')
+    marker_bytes = read_regular(MARKER, 2 * 1024 * 1024)
+    data = json.loads(marker_bytes, object_pairs_hook=unique)
+    validate_marker_shape(data)
+    if any(os.environ.get(name) for name in ('DOTS_TEST_HOME', 'DOTS_FIXTURE_ROOT', 'DOTS_PROJECTION_FIXTURE')):
+        raise ValueError('Deployment context cannot reuse fixture admission flags')
+    home = target_home(data['home'], data['mode'])
+    state = physical(Path(data['state_dir']))
+    if (os.environ.get('HOME') != str(home) or not state.is_relative_to(home)
+            or state == home or state.is_relative_to(home / '.codex')
+            or ROOT != state / 'payload'):
+        raise ValueError('Deployment source, state and HOME disagree')
+    physical(home / '.codex')
+    validate_inventory(data, json.loads(read_regular(ROOT / 'codex/projection-map.json')))
     marker_digest = hashlib.sha256(marker_bytes).hexdigest()
     if marker_digest != _CHECKED_MARKER:
         files = fingerprint(ROOT)
@@ -367,8 +383,6 @@ def context(*, retained_usage_repair=None):
                         or stat.S_IMODE((code_root / name).stat().st_mode) != stat.S_IMODE((ROOT / 'codex' / name).stat().st_mode)):
                     raise ValueError('Installed runtime resources differ from their package')
         _CHECKED_MARKER = marker_digest
-    if not isinstance(data['retained'], dict) or set(data['retained']) != {'automations', 'usage-data', 'browser', 'pets'}:
-        raise ValueError('Incomplete retained-state boundary')
     for name, expected in data['retained'].items():
         path = home / '.codex' / name
         actual = {'type': 'symlink', 'target': os.readlink(path)} if path.is_symlink() else {
@@ -436,6 +450,81 @@ def native_temp_roots(data, policy):
     return list(dict.fromkeys((path, resolved)))
 
 
+def trusted_project_roots(policy):
+    for value, settings in policy.get('projects', {}).items():
+        root = Path(value)
+        if (isinstance(settings, dict) and settings.get('trust_level') == 'trusted'
+                and root.is_absolute() and root != Path('/') and '..' not in root.parts):
+            yield root
+
+
+@functools.lru_cache(maxsize=16)
+def _native_only_projects(digest):
+    raw = read_regular(ROOT / 'codex/.machine-policy.json', 2 * 1024 * 1024)
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError('Deployment machine policy changed')
+    projects = json.loads(raw, object_pairs_hook=unique).get('native_only_projects', [])
+    return validate_native_only_projects(projects)
+
+
+def validate_native_only_projects(projects):
+    if (type(projects) is not list or any(type(name) is not str or not Path(name).is_absolute()
+            or Path(name).parent == Path(name) or '..' in Path(name).parts for name in projects)):
+        raise ValueError('Invalid native project boundary')
+    return frozenset(str(Path(name)) for name in projects)
+
+
+def native_only_roots(data):
+    # Bind the exclusion to the same sealed inventory that admitted the policy.
+    digest = next((row['sha256'] for row in data.get('files', ())
+                   if row['path'] == 'codex/.machine-policy.json'), None)
+    return tuple(map(Path, _native_only_projects(digest))) if digest is not None else ()
+
+
+def native_only_path(path, resolved, data):
+    roots = native_only_roots(data)
+    resolved_roots = tuple(root.resolve() for root in roots)
+    if any(_within(path, root) or _within(resolved, physical)
+           for root, physical in zip(roots, resolved_roots)):
+        return True
+    if not roots:
+        return False
+    # Alternate case and native aliases can name the same filesystem directory.
+    # Check existing ancestors as an output may not have been created yet.
+    def identity(candidate):
+        try:
+            info = candidate.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        except PermissionError as error:
+            # An inaccessible root can still alias an otherwise readable path.
+            raise ValueError('Cannot verify native-only project identity') from error
+        return info.st_dev, info.st_ino
+
+    ancestors = (resolved, *resolved.parents)
+    for root in dict.fromkeys((*roots, *resolved_roots)):
+        parent = root
+        missing = []
+        while (key := identity(parent)) is None:
+            missing.append(unicodedata.normalize('NFD', parent.name).casefold())
+            parent = parent.parent
+        for ancestor in ancestors:
+            if identity(ancestor) == key:
+                suffix = resolved.relative_to(ancestor).parts[:len(missing)]
+                if [unicodedata.normalize('NFD', part).casefold() for part in reversed(suffix)] != missing:
+                    continue
+                # The original component is missing, so this existing spelling is distinct.
+                if not missing or identity(ancestor / suffix[0]) is None:
+                    return True
+    return False
+
+
+def helper_project_roots(policy, data):
+    excluded = native_only_roots(data)
+    return (root for root in trusted_project_roots(policy)
+            if not any(_within(root, path) for path in excluded))
+
+
 def resource_roots(data):
     home = Path(data['home'])
     policy = _read_policy(data['package_digest'])
@@ -445,7 +534,7 @@ def resource_roots(data):
              home / '.codex/.tmp', home / '.codex/usage-data', home / '.codex/agents',
              home / '.codex/sessions']
     roots.extend(native_temp_roots(data, policy))
-    for value in (*settings.get('workspace_roots', {}), *policy.get('projects', {})):
+    for value in (*settings.get('workspace_roots', {}), *helper_project_roots(policy, data)):
         candidate = Path(value)
         if candidate.is_absolute() and candidate != Path('/') and '..' not in candidate.parts:
             if data['mode'] == 'rehearsal' and not candidate.is_relative_to(home):
@@ -483,6 +572,8 @@ def _require_managed_event_directory(value, *, data):
         return require_path(path, data=data)
     if not path.is_absolute() or '..' in path.parts or not _within(path, base):
         raise ValueError('Event directory leaves deployment scope')
+    if native_only_path(path, path.resolve(), data):
+        raise ValueError('Native-only project is not a helper event directory')
     relative = path.relative_to(base)
     if len(relative.parts) < 2:
         raise ValueError('Managed worktree directory is incomplete')
@@ -500,14 +591,11 @@ def _require_managed_event_directory(value, *, data):
         raise ValueError('Managed worktree Git metadata is invalid')
     repository = gitdir.parent.parent.parent
     policy = _read_policy(data['package_digest'])
-    trusted = []
-    for value, settings in policy.get('projects', {}).items():
-        root = Path(value)
-        if (isinstance(settings, dict) and settings.get('trust_level') == 'trusted'
-                and root.is_absolute() and '..' not in root.parts
-                and root not in {home, Path('/')} and not _within(root, home / '.codex')):
-            trusted.append(root)
-    if not any(_within(repository, root) and _within(repository.resolve(), root.resolve()) for root in trusted):
+    trusted = [root for root in helper_project_roots(policy, data)
+               if root != home and not _within(root, home / '.codex')]
+    resolved_repository = repository.resolve()
+    if (native_only_path(repository, resolved_repository, data)
+            or not any(_within(repository, root) and _within(resolved_repository, root.resolve()) for root in trusted)):
         raise ValueError('Managed worktree source is not a trusted project')
     source_ancestors = []
     current = repository
@@ -546,7 +634,10 @@ def require_event_directory(value, *, data):
         if data['mode'] != 'machine':
             raise
     home = Path(data['home'])
-    path = physical(Path(value).absolute())
+    requested = Path(value).absolute()
+    path = physical(requested)
+    if native_only_path(requested, path, data):
+        raise ValueError('Native-only project is not a helper event directory')
     protected = (home / '.codex', home / '.config', home / '.ssh', home / '.aws',
                  home / 'Library', Path(data['state_dir']), Path(data['session_evidence_root']))
     if any(_within(path, root.resolve()) for root in protected):
@@ -612,6 +703,8 @@ def require_repository_path(repository, value, *, output=False, data=None):
         if path.exists() and path.is_file() and path.stat().st_nlink != 1:
             raise ValueError('Readiness resource shares an inode')
         require_event_directory(root, data=data)
+        if native_only_path(path, path.resolve(), data):
+            raise ValueError('Readiness resource leaves the deployment policy scope: native-only project')
         return path
     return require_path(path, output=output, data=data)
 
@@ -703,7 +796,7 @@ def _write_contained_receipt(path, raw, recheck):
         os.close(descriptor)
 
 
-def require_path(value, *, output=False, data=None, _root_resolver=None):
+def require_path(value, *, output=False, data=None, _root_resolver=None, _resolved_outputs=None):
     data = context() if data is None else data
     home = Path(data['home'])
     path = Path(value).absolute()
@@ -713,6 +806,8 @@ def require_path(value, *, output=False, data=None, _root_resolver=None):
     roots = resource_roots(data) if _root_resolver is None else []
     resolve_root = Path.resolve if _root_resolver is None else _root_resolver
     resolved_path = path.resolve()
+    if native_only_path(path, resolved_path, data):
+        raise ValueError('Resource leaves the deployment policy scope: native-only project')
     exact = {home, home / '.codex', home / '.cache', home / '.config', home / '.local/share'}
     exact.update(home / '.codex' / name for name in ('config.toml', 'hooks.json', 'AGENTS.md', 'automations', '.dots-package.json',
         'docs.config.toml', 'oss-local.config.toml', 'oss-local-code.config.toml',
@@ -732,8 +827,7 @@ def require_path(value, *, output=False, data=None, _root_resolver=None):
         policy = _read_policy(data['package_digest'])
         runtime_outputs = [home / 'tmp', *native_temp_roots(data, policy), *[home / '.codex' / name
             for name in ('state', 'reports', '.tmp', 'usage-data')]]
-        projects = [Path(value) for value in policy.get('projects', {})
-                    if Path(value).is_absolute() and Path(value) not in {home, Path('/')}]
+        projects = [root for root in helper_project_roots(policy, data) if root != home]
         roots = runtime_outputs + projects
         # A broad project entry must not turn local app/session/auth stores into
         # report destinations. Only these named runtime outputs are writable.
@@ -747,6 +841,8 @@ def require_path(value, *, output=False, data=None, _root_resolver=None):
         return path
     if ('..' in path.parts or not any(_within(path, root) and _within(resolved_path, resolve_root(root)) for root in roots)):
         raise ValueError('Resource leaves the deployment policy scope: ' + path.name)
+    if output and _resolved_outputs is not None:
+        _resolved_outputs.setdefault(path, resolved_path)
     return path
 
 
@@ -834,6 +930,9 @@ def admit_event(event):
     _checked('environment', 'configuration', require_environment, data)
     _checked('deployment', 'policy_roots', resource_roots, data)
     resolved_roots = {}
+    native_roots = native_only_roots(data)
+    resolved_native_roots = tuple(path.resolve() for path in native_roots)
+    admitted_outputs = {} if native_roots else None
 
     def resolve_root(path):
         if path not in resolved_roots:
@@ -863,20 +962,27 @@ def admit_event(event):
             field = name if name in _DIAGNOSTIC_FIELDS['environment'] else (
                 'other_CODEX_path' if name.startswith('CODEX_') else 'other_DOTS_path')
             for item in value.split(os.pathsep):
-                _checked('environment', field, require_path, Path(item), data=data, output=name in {
-                    'CODEX_HOOK_USAGE_ROOT', 'CODEX_COMPACT_HOOK_LOG', 'CODEX_SUBAGENT_HOOK_LOG',
-                    'CODEX_HOOK_BYPASS_LOG', 'CODEX_RUNTIME_CARD_PATH'})
+                output = name in {'CODEX_HOOK_USAGE_ROOT', 'CODEX_COMPACT_HOOK_LOG', 'CODEX_SUBAGENT_HOOK_LOG',
+                                  'CODEX_HOOK_BYPASS_LOG', 'CODEX_RUNTIME_CARD_PATH'}
+                _checked('environment', field, require_path, Path(item), data=data, output=output,
+                         _resolved_outputs=admitted_outputs)
     # Only own output trees are traversed. Auth/session/plugin state remains local.
     home = Path(data['home'])
     for relative in ('.codex/state', '.codex/usage-data', '.codex/.tmp'):
-        root = _checked('outputs', relative, require_path, home / relative, data=data, output=True)
+        root = _checked('outputs', relative, require_path, home / relative, data=data, output=True,
+                        _resolved_outputs=admitted_outputs)
         if root.exists():
             for child in root.rglob('*'):
                 _checked('outputs', relative, require_path, child, data=data, output=True,
-                         _root_resolver=resolve_root)
+                         _root_resolver=resolve_root, _resolved_outputs=admitted_outputs)
     if any(path.resolve() != resolved for path, resolved in resolved_roots.items()):
         raise ValueError('Output resource alias changed during admission')
-    _checked('deployment', 'final_context', context)
+    final = _checked('deployment', 'final_context', context)
+    if (native_only_roots(final) != native_roots
+            or any(path.resolve() != resolved or native_only_path(path, resolved, final)
+                   for path, resolved in (admitted_outputs or {}).items())
+            or tuple(path.resolve() for path in native_roots) != resolved_native_roots):
+        raise ValueError('Native-only output boundary changed during admission')
     return home
 
 

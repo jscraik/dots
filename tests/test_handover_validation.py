@@ -51,11 +51,12 @@ def intercept(name,path,*args,**kwargs):
     if name=="scrub_retained_publication":
         execute=selected.loader.exec_module
         def load(loaded):
-            execute(loaded);write=loaded._write_repair
-            def racing_write(path,text,**options):
-                options["before_exchange"]=lambda slot: target.write_text(native)
-                return write(path,text,**options)
-            loaded._write_repair=racing_write
+            execute(loaded)
+            exchange=loaded._exchange_paths
+            def racing_exchange(staged,live):
+                live.write_text(native)
+                return exchange(staged,live)
+            loaded._exchange_paths=racing_exchange
         selected.loader.exec_module=load
     return selected
 importlib.util.spec_from_file_location=intercept

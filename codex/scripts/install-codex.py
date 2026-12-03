@@ -115,11 +115,46 @@ def save(path, value):
         Path(name).unlink(missing_ok=True)
 
 
+def sync_installation_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def sync_prepared_state(state, home, lock_fd):
+    def cannot_walk(error):
+        raise error
+
+    for directory, _, _ in os.walk(state / 'payload', topdown=False, onerror=cannot_walk):
+        sync_installation_directory(Path(directory))
+    # copy_resource already seals nested backup trees and all files are synced on write.
+    for directory in (state / 'backups', state / 'publisher-backups', state):
+        sync_installation_directory(directory)
+    # Check opens the lock read-only. Flush its entry and ancestors even
+    # when the plan lives elsewhere, including after interrupted preparation.
+    os.fsync(lock_fd)
+    lock_directory = Path('.local/state/dots')
+    parents = (*state.relative_to(home).parents, lock_directory, *lock_directory.parents)
+    for parent in sorted(set(parents), key=lambda path: (-len(path.parts), path)):
+        sync_installation_directory(home / parent)
+
+
+def seal_copy_directory(path, mode):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fchmod(fd, mode)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def read_json(path):
     return json.loads(SCOPE.read_regular(path, 2 * 1024 * 1024), object_pairs_hook=SCOPE.unique)
 
 
-def describe(path):
+def describe(path, *, read_file=None):
     """Read only a managed leaf, never the contents behind an old link."""
     SCOPE.physical(path.parent)
     try:
@@ -137,7 +172,10 @@ def describe(path):
                'device': info.st_dev, 'mtime_ns': info.st_mtime_ns}
     if stat.S_ISLNK(info.st_mode):
         return details | {'kind': 'symlink', 'link': os.readlink(path)}
-    raw = SCOPE.read_regular(path)
+    raw = (read_file or SCOPE.read_regular)(path)
+    if file_generation(path) != (info.st_dev, info.st_ino, info.st_mode,
+                                 info.st_size, info.st_mtime_ns, info.st_ctime_ns):
+        raise ValueError(f'Managed file changed during read: {path}')
     return details | {'kind': 'file', 'sha256': hashlib.sha256(raw).hexdigest(), 'size': len(raw)}
 
 
@@ -165,12 +203,13 @@ def copy_resource(source, target):
         # Preserve sealed code directories: imports must not create bytecode
         # inside the managed tree and turn the next hook into drift.
         for row in reversed(before['directories']):
-            (target / row['path']).chmod(row['mode'])
-        target.chmod(before['mode'])
+            seal_copy_directory(target / row['path'], row['mode'])
+        seal_copy_directory(target, before['mode'])
     else:
         raise ValueError('Only managed regular resources may be copied')
     if semantic(describe(source)) != semantic(before) or semantic(describe(target)) != semantic(before):
         raise ValueError('Resource changed during copy')
+    sync_installation_directory(target.parent)
 
 
 def packaged_braid(payload):
@@ -205,11 +244,6 @@ def store_braid(payload, home, source):
     return home / '.codex/hooks' / destination.relative_to(payload / 'codex/hooks')
 
 
-def remove_resource(path):
-    # Displaced directory trees always remain in private recovery storage.
-    path.unlink()
-
-
 def recover_rename_permissions(state, runtime):
     """Recover only inode-bound temporary modes from an interrupted rename."""
     journal = state / 'rename-modes.json'
@@ -220,7 +254,7 @@ def recover_rename_permissions(state, runtime):
             or data['schema_version'] != 1 or not isinstance(data['entries'], list)
             or not 1 <= len(data['entries']) <= 2):
         raise ValueError('Invalid directory rename journal')
-    opened = []
+    opened, parents = [], []
     try:
         for entry in data['entries']:
             if (not isinstance(entry, dict) or set(entry) != {'device', 'inode', 'mode', 'paths'}
@@ -236,6 +270,8 @@ def recover_rename_permissions(state, runtime):
                 if not allowed or path.name not in COPY_DIRECTORIES:
                     raise ValueError('Directory recovery path is not managed')
                 SCOPE.physical(path.parent)
+                if path.parent not in parents:
+                    parents.append(path.parent)
                 try:
                     info = path.lstat()
                 except FileNotFoundError:
@@ -256,7 +292,11 @@ def recover_rename_permissions(state, runtime):
             opened.append((matched[0], entry['mode']))
         for fd, mode in opened:
             os.fchmod(fd, mode)
+            os.fsync(fd)
+        for parent in parents:
+            sync_installation_directory(parent)
         journal.unlink()
+        sync_installation_directory(state)
     finally:
         for fd, _ in opened:
             os.close(fd)
@@ -270,6 +310,7 @@ def renameable_directories(state, *paths):
     if os.path.lexists(journal):
         raise ValueError('Recover the previous directory rename before continuing')
     saved = False
+    exchange_error = None
     try:
         if sys.platform == 'darwin' or sys.platform.startswith('linux'):
             for path in paths:
@@ -290,50 +331,59 @@ def renameable_directories(state, *paths):
             if entries:
                 save(journal, {'schema_version': 1, 'entries': entries})
                 saved = True
-                directory_fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(directory_fd)
-                finally:
-                    os.close(directory_fd)
+                sync_installation_directory(state)
                 for fd, mode in opened:
                     os.fchmod(fd, mode | 0o200)
         yield
+    except Exception as error:
+        exchange_error = error
+        raise
     finally:
-        restored = True
-        error = None
-        for fd, mode in reversed(opened):
-            try:
-                os.fchmod(fd, mode)
-            except OSError as caught:
-                restored, error = False, caught
-            finally:
-                os.close(fd)
-        if saved and restored:
-            journal.unlink()
-        if error is not None:
-            raise error
+        try:
+            restored = True
+            error = None
+            for fd, mode in reversed(opened):
+                try:
+                    os.fchmod(fd, mode)
+                    os.fsync(fd)
+                except OSError as caught:
+                    restored, error = False, caught
+                finally:
+                    os.close(fd)
+            if saved and restored:
+                for parent in dict.fromkeys(path.parent for path in paths):
+                    sync_installation_directory(parent)
+                journal.unlink()
+                sync_installation_directory(state)
+            if error is not None:
+                raise error
+        except OSError as cleanup_error:
+            if exchange_error is not None:
+                raise ValueError(f'{exchange_error}; directory rename cleanup failed: {cleanup_error}') from exchange_error
+            raise
 
 
-def retire_created_target(target, state, expected, *, before_move=None):
+def retire_created_target(target, state, expected, *, identity=None, before_move=None, recovery_slot=None):
     """Retain newly installed resources rather than recursively delete in place."""
-    recovery = Path(tempfile.mkdtemp(prefix='.restore-created-', dir=state))
-    displaced = recovery / target.name
+    name = target.name
+    original = copy_identity(target)
+    if (original is None or identity is not None and original != identity
+            or describe(target) != expected or copy_identity(target) != original):
+        raise ValueError('Target changed before retirement')
+    if recovery_slot is None:
+        recovery = Path(tempfile.mkdtemp(prefix='.restore-created-', dir=state))
+        displaced = recovery / name
+    else:
+        displaced = recovery_slot
+        recovery = displaced.parent
     if before_move is not None:
         before_move(displaced)
+    record_copied_publication(state, recovery, name, original, None, rollback=True)
     with renameable_directories(state, target, displaced):
-        os.rename(target, displaced)
-    if describe(displaced) != expected:
-        raise ValueError('Concurrent replacement preserved in private recovery directory')
+        rename_absent(target, displaced)
+    recover_copied_publication(state, target.parent, {name: expected}, {name: {'kind': 'absent'}},
+                              rollback=True)
     return displaced
-
-
-def install_absent(staged, target):
-    """Publish without replacing a concurrently created destination."""
-    if staged.is_file():
-        os.link(staged, target, follow_symlinks=False)
-        staged.unlink()
-        return
-    rename_absent(staged, target)
 
 
 def rename_absent(staged, target):
@@ -354,36 +404,221 @@ def rename_absent(staged, target):
         raise OSError(number, os.strerror(number), target)
 
 
-def publish_copy(state, row, expected, prepared_before, repair):
-    target = Path(SCOPE.context()['home']) / '.codex' / row['name']
-    before = describe(target)
-    if same(before, expected):
+def copy_identity(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    return [info.st_dev, info.st_ino]
+
+
+def file_generation(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def capture_copy_generations(path, record, generations):
+    if generations is None:
         return
-    if before != prepared_before:
-        raise ValueError('Managed target changed after preparation')
-    staging = Path(tempfile.mkdtemp(prefix='.copy-', dir=state))
-    staged = staging / row['name']
-    copy_resource(ROOT / row['source'], staged)
-    if not same(describe(staged), expected) or describe(target) != before:
-        raise ValueError('Managed copy changed before publication')
-    if before['kind'] == 'absent':
-        with renameable_directories(state, staged, target):
-            install_absent(staged, target)
+    paths = [path, *(path / row['path'] for row in record.get('files', ())),
+            *(path / row['path'] for row in record.get('directories', ()))]
+    for leaf in paths:
+        generation = file_generation(leaf)
+        if (generation is None) != (leaf == path and record['kind'] == 'absent'):
+            raise ValueError(f'Managed copy generation changed at {leaf}')
+        generations[leaf] = generation
+
+
+
+def copy_journal(state, rollback):
+    return state / ('rollback-copy-publication.json' if rollback else 'copy-publication.json')
+
+
+def completed_copy_journal(state, name, *, rollback=False):
+    direction = 'rollback-' if rollback else ''
+    return state / f'{direction}copy-publication-{name}.json'
+
+
+def record_copied_publication(state, staging, name, original, replacement, *, rollback=False, config_slot=None):
+    journal = copy_journal(state, rollback)
+    if os.path.lexists(journal):
+        raise ValueError('Recover the previous managed copy before continuing')
+    record = {'name': name, 'staging': str(staging),
+              'before_identity': original, 'staged_identity': replacement}
+    if config_slot is not None:
+        record['config_slot'] = config_slot
+    save(journal, record)
+    sync_installation_directory(state)
+
+
+def recover_copied_publication(state, runtime, before, expected, *, rollback=False, completed_name=None,
+                               parked_only=False, generations=None, completed_rollback=False, retained_path=None,
+                               require_journal=False):
+    journal = (copy_journal(state, rollback) if completed_name is None
+               else completed_copy_journal(state, completed_name, rollback=rollback))
+    if not os.path.lexists(journal):
+        if retained_path is not None:
+            raise ValueError(f'Missing config rollback journal for {retained_path}')
+        if require_journal:
+            raise ValueError(f'Missing managed copy journal: {journal}')
+        return
+    record = read_json(journal)
+    fields = {'name', 'staging', 'before_identity', 'staged_identity'}
+    if (not isinstance(record, dict) or set(record) not in (fields, fields | {'config_slot'})
+            or type(record['name']) is not str or type(record['staging']) is not str):
+        raise ValueError('Invalid managed copy journal')
+    name = record['name']
+    staging = Path(record['staging'])
+    if (Path(name).name != name or name not in before or name not in expected
+            or completed_name is not None and name != completed_name):
+        raise ValueError('Invalid managed copy recovery target')
+    has_original = before[name]['kind'] != 'absent'
+    has_replacement = expected[name]['kind'] != 'absent'
+    if rollback and not has_replacement:
+        prefix = 'restore-created'
     else:
-        with renameable_directories(state, staged, target):
+        prefix = 'restore' if rollback else 'copy'
+        allowed_kinds = {'file', 'directory', 'symlink'} if rollback else {'file', 'directory'}
+        if expected[name]['kind'] not in allowed_kinds or type(expected[name].get('mode')) is not int:
+            raise ValueError('Invalid managed copy replacement')
+    hook_exchange = (rollback and name == 'hooks.json' and staging == state / 'publisher-backups'
+                     and before[name]['kind'] == 'file' and expected[name]['kind'] in {'file', 'absent'})
+    config_slot = record.get('config_slot')
+    if 'config_slot' in record:
+        if (not rollback or name != 'config.toml' or staging.parent != runtime
+                or not re.fullmatch(r'\.config\.toml\.recovery-[A-Za-z0-9_-]+', staging.name)
+                or type(config_slot) is not str or not re.fullmatch(r'generation-[A-Za-z0-9_-]+\.toml', config_slot)
+                or before[name]['kind'] != 'file' or expected[name]['kind'] != 'file'):
+            raise ValueError('Invalid config rollback recovery slot')
+    elif not hook_exchange and (
+            staging.parent != state or not re.fullmatch(rf'\.{prefix}-[A-Za-z0-9_-]+', staging.name)):
+        raise ValueError('Invalid managed copy recovery path')
+    original, replacement = record['before_identity'], record['staged_identity']
+    for identity, required in ((original, has_original), (replacement, has_replacement)):
+        if required != (identity is not None) or (required and (
+                not isinstance(identity, list) or len(identity) != 2
+                or any(type(number) is not int or number < 0 for number in identity))):
+            raise ValueError('Invalid managed copy generation')
+    SCOPE.physical(staging)
+    target = runtime / name
+    displaced = staging / (config_slot or ('hooks-generation.json' if hook_exchange else name))
+
+    if retained_path is not None and str(displaced) != retained_path:
+        raise ValueError(f'Config rollback journal differs from recorded path: {retained_path}')
+
+    if parked_only:
+        if completed_name is None:
+            raise ValueError('Displaced copy validation requires a completed journal')
+        if ((rollback and not completed_rollback and (copy_identity(target) != replacement
+                           or not same(describe(target), expected[name])
+                           or copy_identity(target) != replacement))
+                or copy_identity(displaced) != original):
+            raise ValueError(f'Managed copy conflict preserved in {staging}')
+        parked = describe(displaced)
+        if copy_identity(displaced) != original:
+            raise ValueError(f'Managed copy conflict preserved in {staging}')
+        if not same(parked, before[name]):
+            metadata = {key: value for key, value in before[name].items() if key not in {'sha256', 'size'}}
+            if (completed_rollback and name == 'config.toml' and parked['kind'] == 'file'
+                    and same(parked, metadata)):
+                return displaced
+            raise ValueError(f'Managed copy conflict preserved in {staging}')
+        return
+    capture_copy_generations(displaced, before[name], generations)
+
+    def snapshot():
+        observed = (copy_identity(target), copy_identity(displaced))
+        return observed, describe(target), describe(displaced)
+
+    sync_installation_directory(staging)
+    sync_installation_directory(runtime)
+    sync_installation_directory(state)
+    observed, current, parked = snapshot()
+    awaiting_exchange = (observed == (original, replacement)
+                         and current == before[name] and same(parked, expected[name]))
+    exchanged = (observed == (replacement, original)
+                 and same(current, expected[name]) and parked == before[name])
+    # Open writers can change a parked file or tree during or after verification.
+    # Keep private staging even after verified journal removal.
+    if (not (exchanged or awaiting_exchange and completed_name is None)
+            or snapshot() != (observed, current, parked)):
+        raise ValueError(f'Managed copy conflict preserved in {staging}')
+    if completed_name is None:
+        if exchanged:
+            rename_absent(journal, completed_copy_journal(state, name, rollback=rollback))
+        else:
+            journal.unlink()
+        sync_installation_directory(state)
+    return observed[0], current
+
+
+def verify_parked_copies(state, runtime, plan, names, *, rollback=False, completed_rollback=False,
+                         retained_config=None, require_forward_journals=False, inverse_copies=(), required_forward_copies=()):
+    changed_config = None
+    for name in names:
+        original = plan['expected'][name] if rollback else plan['before'][name]
+        if completed_rollback and name == 'config.toml':
+            original = {'mode': 0o600, **original}
+        replacement = semantic(plan['before'][name]) if rollback else plan['expected'][name]
+        changed = recover_copied_publication(state, runtime, {name: original}, {name: replacement},
+            rollback=rollback, completed_name=name, parked_only=True, completed_rollback=completed_rollback,
+            retained_path=retained_config if name == 'config.toml' else None,
+            require_journal=(name in inverse_copies if rollback else name in required_forward_copies
+                             or require_forward_journals and not same(original, replacement)))
+        if changed is not None:
+            changed_config = changed
+    return changed_config
+
+
+def verify_copy_generation(state, target, before, expected, *, prepared_identity=None, generations=None):
+    name = target.name
+    capture_copy_generations(target, expected, generations)
+    completed = recover_copied_publication(state, target.parent, {name: before}, {name: expected},
+                                          completed_name=name, generations=generations)
+    if completed is not None:
+        return completed
+    identity, observed = copy_identity(target), describe(target)
+    if (observed != before or copy_identity(target) != identity
+            or prepared_identity is not None and identity != prepared_identity):
+        raise ValueError(f'Managed target changed after preparation: {name}')
+    return identity, observed
+
+
+def publish_copy(state, row, expected, prepared_before, repair, *, admitted=None):
+    name = row['name']
+    target = Path(SCOPE.context()['home']) / '.codex' / name
+    original, before = verify_copy_generation(state, target, prepared_before, expected)
+    if admitted is not None and (original, before) != admitted:
+        raise ValueError(f'Managed copy changed after preflight: {name}')
+    if same(before, expected):
+        return original, before
+    staging = Path(tempfile.mkdtemp(prefix='.copy-', dir=state))
+    staged = staging / name
+    copy_resource(ROOT / row['source'], staged)
+    replacement = copy_identity(staged)
+    if (not same(describe(staged), expected) or describe(target) != before
+            or copy_identity(target) != original):
+        raise ValueError('Managed copy changed before publication')
+    record_copied_publication(state, staging, name, original, replacement)
+    with renameable_directories(state, staged, target):
+        if before['kind'] == 'absent':
+            rename_absent(staged, target)
+        else:
             repair._exchange_paths(staged, target)
-        if describe(staged) != before:
-            raise ValueError('Concurrent replacement retained in private recovery directory')
-        if before['kind'] == 'directory':
-            return  # Retain the displaced tree as private recovery material.
-        remove_resource(staged)
-    staging.rmdir()
+    return recover_copied_publication(state, target.parent, {name: before}, {name: expected})
+
+
+def managed_copy_rows(admission):
+    return {row['name']: row for row in admission.expected_map(deployed=True)['codex_projection']
+            if row.get('strategy') == 'copy-managed'}
 
 
 def check_copy(name):
     admission = module('installation_copy_map', ROOT / 'codex/scripts/admit-policy-fixture.py')
-    rows = {row['name']: row for row in admission.expected_map(deployed=True)['codex_projection']
-            if row.get('strategy') == 'copy-managed'}
+    rows = managed_copy_rows(admission)
     if name not in rows:
         raise ValueError('Unknown managed copy')
     target = Path(SCOPE.context()['home']) / '.codex' / name
@@ -484,6 +719,463 @@ def rebase_reviewed_hook_keys(text, review):
                                  'after': {'present': True, 'value': rebased}}])
 
 
+HELPER_ADOPTION = 'codex/.helper-adoption.json'
+MACHINE_POLICY = 'codex/.machine-policy.json'
+HELPER_SCHEMA = 'dots-helper-update/v1'
+LOCAL_POLICY_TABLES = ('mcp_servers', 'projects')
+LOCAL_DESKTOP_PLUGINS = {'computer-use@openai-bundled', 'unified-computer-use@openai-bundled'}
+LOCAL_DESKTOP_PATHS = (
+    ('mcp_servers', 'node_repl'), ('desktop', 'codex-micro-layout'),
+    ('plugins', 'computer-history@openai-bundled'), ('plugins', 'codex-app-tools@openai-bundled'),
+    *(('plugins', plugin) for plugin in sorted(LOCAL_DESKTOP_PLUGINS)),
+)
+STUDIO_MODEL_PATHS = (('model',), ('model_reasoning_effort',))
+STUDIO_DESKTOP_PATHS = STUDIO_MODEL_PATHS + (
+    ('mcp_servers', 'node_repl'), ('plugins', 'computer-history@openai-bundled'),
+)
+STUDIO_CATALOGS = ('openai-bundled', 'openai-primary-runtime')
+STUDIO_NODE_ENV = {'BROWSER_USE_CODEX_APP_VERSION', 'NODE_REPL_TRUSTED_SERVICES'}
+SIGNED_BUNDLED_CATALOG = Path('/Applications/ChatGPT.app/Contents/Resources/plugins/openai-bundled')
+
+
+
+def studio_baseline_preferences(compat):
+    return tuple(path for path in compat.PATHS if path in STUDIO_MODEL_PATHS
+                 or (path[0] == 'desktop' and path not in LOCAL_DESKTOP_PATHS))
+
+
+def installation_projection(mapping):
+    for row in mapping['codex_projection']:
+        strategy = row.get('strategy', 'symlink')
+        if strategy == 'runtime-directory':
+            row['strategy'] = 'preserve'
+        elif strategy == 'symlink':
+            row['strategy'] = 'copy-managed'
+    mapping['codex_projection'].append({'name': '.dots-package.json',
+        'source': 'codex/.runtime-source.json', 'target': '{CODEX_HOME}/.dots-package.json',
+        'strategy': 'copy-managed'})
+    return mapping
+
+
+def sealed_state(state, home, *, package_digest=None, marker_digest=None):
+    """Authenticate an existing data package using current code only."""
+    if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
+        raise ValueError('Installation state leaves its private boundary')
+    payload = state / 'payload'
+    raw = SCOPE.read_regular(payload / 'codex/.deployment.json')
+    marker = json.loads(raw, object_pairs_hook=SCOPE.unique)
+    SCOPE.validate_marker_shape(marker)
+    files = SCOPE.fingerprint(payload)
+    if (marker_digest is not None and hashlib.sha256(raw).hexdigest() != marker_digest
+            or package_digest is not None and marker['package_digest'] != package_digest
+            or marker['home'] != str(home) or marker['state_dir'] != str(state)
+            or files != marker['files'] or SCOPE.identity(files) != marker['package_digest']
+            or payload.stat().st_mode & 0o222 or any(row['mode'] & 0o222 for row in files)
+            or any(row['mode'] & 0o222 for row in SCOPE.directory_modes(payload))):
+        raise ValueError('Existing installation package changed or is not sealed')
+    return marker
+
+
+
+def helper_record_matches(path, expected, devices):
+    description = describe(path)
+    identity = None
+    if description['kind'] != 'absent':
+        info = path.lstat()
+        identity = [info.st_dev, info.st_ino, stat.S_IMODE(info.st_mode)]
+    old = expected['description']
+    old_identity = expected['identity']
+    if old_identity is not None:
+        if old_identity[0] != devices['recorded']:
+            return False
+        old_identity = [devices['observed'], *old_identity[1:]]
+    if 'device' in old:
+        if old['device'] != devices['recorded']:
+            return False
+        old = dict(old, device=devices['observed'])
+    return identity == old_identity and description == old
+
+
+def verify_helper_rollback(home, mode, pins, reference, helper_targets, config):
+    """Authenticate the specific restoration of the same helper baseline."""
+    proof = pins['rollback']
+    if (type(proof) is not dict or set(proof) != {'state_dir', 'plan_sha256', 'result_sha256'}
+            or not all(type(proof[key]) is str and re.fullmatch('[0-9a-f]{64}', proof[key])
+                       for key in ('plan_sha256', 'result_sha256'))):
+        raise ValueError('Helper retry requires exact rollback plan and result pins')
+    state = SCOPE.physical(Path(proof['state_dir']))
+    marker = sealed_state(state, home)
+    if marker['mode'] != mode:
+        raise ValueError('Helper retry rollback is for a different installation mode')
+    payload = state / 'payload'
+    previous = read_json(payload / HELPER_ADOPTION)
+    if any(previous[key] != pins[key] for key in
+           ('plan_sha256', 'result_sha256', 'devices', 'retire_legacy_notifier')):
+        raise ValueError('Rollback did not restore the selected helper baseline')
+    plan = load_plan(state, proof['plan_sha256'], verified_context=marker, package_root=payload)
+    if (set(plan['before']) != set(helper_targets)
+            or SCOPE.read_regular(state / 'backups/.dots-package.json') != reference
+            or plan['before']['.dots-package.json']['sha256'] != hashlib.sha256(reference).hexdigest()
+            or plan['before']['config.toml']['sha256'] != previous['config_sha256']):
+        raise ValueError('Rollback baseline does not match the helper reference and configuration')
+    for name, record in helper_targets.items():
+        if name != 'config.toml' and semantic(plan['before'][name]) != semantic(record['description']):
+            raise ValueError('Rollback baseline differs from the original helper target: ' + name)
+    result = load_result(state, plan, expected_digest=proof['result_sha256'])
+    if result['status'] != 'rolled_back':
+        raise ValueError('Helper retry needs a completed rollback')
+    runtime = home / '.codex'
+    native_only = set(read_json(payload / MACHINE_POLICY).get('native_only_projects', []))
+    for name, restored in result['after'].items():
+        if Path(name).name != name or name in {'.', '..'}:
+            raise ValueError('Invalid target in the pinned rollback receipt')
+        current = describe(runtime / name)
+        if name == 'config.toml' and current.get('sha256') != hashlib.sha256(config).hexdigest():
+            raise ValueError('Pinned live configuration changed during rollback verification')
+        if current == restored:
+            continue
+        if (name != 'config.toml' or current['kind'] != 'file'
+                or current['mode'] != restored['mode'] or current['device'] != restored['device']):
+            raise ValueError('Live target differs from the pinned rollback receipt: ' + name)
+        baseline = SCOPE.read_regular(state / 'backups/config.toml')
+        if hashlib.sha256(baseline).hexdigest() != plan['before'][name]['sha256']:
+            raise ValueError('Pinned rollback configuration backup changed')
+        old = tomllib.loads(baseline.decode())
+        live = tomllib.loads(config.decode())
+        old_projects = old.pop('projects', {})
+        live_projects = live.pop('projects', {})
+        compat = module('retry_project_trust', ROOT / 'codex/scripts/desktop_compatibility.py')
+        if (not compat.equal(old, live) or type(old_projects) is not dict or type(live_projects) is not dict
+                or any(not compat.equal(value, live_projects.get(key)) for key, value in old_projects.items())):
+            raise ValueError('Only new project trust records may follow helper rollback')
+        new_projects = live_projects.keys() - old_projects.keys()
+        if not new_projects:
+            raise ValueError('Config identity changed without new project trust records')
+        for key in new_projects:
+            path = Path(key)
+            if (not path.is_absolute() or '..' in path.parts or path.as_posix() != key
+                    or live_projects[key] not in ({'trust_level': 'trusted'}, {'trust_level': 'untrusted'})):
+                raise ValueError('Invalid project trust record added after helper rollback')
+            if live_projects[key] == {'trust_level': 'trusted'}:
+                native_only.add(key)
+    return native_only
+
+
+def verify_preserved_aikido(config, home, toolchain):
+    servers = config.get('mcp_servers', {})
+    aikido = servers.get('aikido') if isinstance(servers, dict) else None
+    command = aikido.get('command') if isinstance(aikido, dict) else None
+    if not isinstance(command, str) or not Path(command).is_absolute():
+        return
+    path = Path(command).resolve()
+    if not path.is_relative_to(home) or path.parts[-4:] != ('payload', 'codex', 'scripts', 'aikido-mcp.sh'):
+        return
+    if not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError('Preserved helper Aikido launcher must be executable')
+    if read_json(path.with_name('.hook-toolchain.json')) != toolchain:
+        raise ValueError('Preserved helper Aikido launcher requires its selected hook toolchain')
+
+
+def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
+    keys = {'plan_sha256', 'result_sha256', 'config_sha256', 'bindings_sha256'}
+    if (type(pins) is not dict or set(pins) - {'rollback'} != keys | {'devices', 'retire_legacy_notifier'}
+            or any(type(pins[key]) is not str or not re.fullmatch('[0-9a-f]{64}', pins[key])
+                   for key in keys)):
+        raise ValueError('Helper adoption requires four exact SHA-256 pins')
+    devices = pins['devices']
+    if (type(devices) is not dict or set(devices) != {'recorded', 'observed'}
+            or any(type(value) is not int or value <= 0 for value in devices.values())):
+        raise ValueError('Helper adoption requires the reviewed device identities')
+    runtime = home / '.codex'
+    if (runtime / 'hooks.json').is_symlink():
+        raise ValueError('Helper adoption requires a regular or absent runtime hooks.json')
+    reference = (SCOPE.read_regular(runtime / '.dots-package.json')
+                 if backed_up_reference is None else backed_up_reference)
+    selected = json.loads(reference, object_pairs_hook=SCOPE.unique)
+    if (type(selected) is not dict or set(selected) != {'schema_version', 'state_dir'}
+            or type(selected['schema_version']) is not int or selected['schema_version'] != 1):
+        raise ValueError('Invalid helper package reference')
+    state = SCOPE.physical(Path(selected['state_dir']))
+    if state == home or not state.is_relative_to(home) or state.is_relative_to(runtime):
+        raise ValueError('Helper state leaves its private boundary')
+    evidence = {}
+    for kind in ('plan', 'result'):
+        raw = SCOPE.read_regular(state / f'helper-{kind}.json')
+        if hashlib.sha256(raw).hexdigest() != pins[kind + '_sha256']:
+            raise ValueError('Pinned helper evidence changed')
+        evidence[kind] = json.loads(raw, object_pairs_hook=SCOPE.unique)
+    plan = evidence['plan']
+    if (plan['schema_version'] != HELPER_SCHEMA or plan['mode'] != mode
+            or plan['home'] != str(home) or plan['state_dir'] != str(state)
+            or os.path.lexists(state / 'rename-modes.json')
+            or (state / 'helper-plan.json').stat().st_mode & 0o222
+            or evidence['result'] != {'schema_version': HELPER_SCHEMA, 'status': 'helper_updated',
+                'normal_installation_lifecycle': 'blocked_helper_overlay',
+                'full_runtime_acceptance': False, 'policy_drift': 'not_accepted'}):
+        raise ValueError('A completed helper overlay is required')
+    marker = sealed_state(state, home, package_digest=plan['package_sha256'], marker_digest=plan['marker_sha256'])
+    if marker['mode'] != mode or reference != SCOPE.read_regular(state / 'payload/codex/.runtime-source.json'):
+        raise ValueError('Helper runtime reference differs from its sealed package')
+    capsule = state / 'recovery/source'
+    inventory = SCOPE.fingerprint(capsule)
+    if (not inventory or inventory != plan['capsule_files']
+            or capsule.stat().st_mode & 0o222 or any(row['mode'] & 0o222 for row in inventory)
+            or any(row['mode'] & 0o222 for row in SCOPE.directory_modes(capsule))):
+        raise ValueError('Helper recovery capsule changed or is not sealed')
+    if set(plan['pairs']) != {'scripts', 'reference'}:
+        raise ValueError('Invalid helper publication inventory')
+    targets = plan['other_targets']
+    if set(targets) != set(marker['before']) - {'scripts', '.dots-package.json'}:
+        raise ValueError('Helper managed inventory differs from its sealed package')
+    check_helper_inodes = backed_up_reference is None and 'rollback' not in pins
+    raw = None
+    if backed_up_reference is None:
+        raw = SCOPE.read_regular(runtime / 'config.toml')
+        if (hashlib.sha256(raw).hexdigest() != pins['config_sha256']
+                or (runtime / 'config.toml').lstat().st_dev != devices['observed']):
+            raise ValueError('Pinned live configuration changed')
+    native_only = []
+    if backed_up_reference is None and 'rollback' in pins:
+        helper_targets = targets | {'scripts': plan['pairs']['scripts']['new'],
+                                    '.dots-package.json': plan['pairs']['reference']['new']}
+        native_only = verify_helper_rollback(home, mode, pins, reference, helper_targets, raw)
+    for name, leaf in (('scripts', 'scripts'), ('reference', '.dots-package.json')):
+        pair = plan['pairs'][name]
+        if (set(pair) != {'new', 'old'}
+                or (check_helper_inodes and not helper_record_matches(runtime / leaf, pair['new'], devices))
+                or not helper_record_matches(state / '.copy-helper' / name, pair['old'], devices)):
+            raise ValueError('Helper publication or parked original changed: ' + name)
+    for name, record in targets.items():
+        if Path(name).name != name or name in {'.', '..'}:
+            raise ValueError('Invalid helper managed target')
+        if (check_helper_inodes and name != 'config.toml'
+                and not helper_record_matches(runtime / name, record, devices)):
+            raise ValueError('Helper managed target changed: ' + name)
+    if marker['retained'] != plan['retained']:
+        raise ValueError('Helper retained inventory differs from its sealed package')
+    for name, record in marker['retained'].items():
+        if name not in {'automations', 'usage-data', 'browser', 'pets'}:
+            raise ValueError('Invalid retained helper target')
+        path = runtime / name
+        current = ({'type': 'symlink', 'target': os.readlink(path)} if path.is_symlink() else
+                   {'type': 'directory' if path.is_dir() else 'absent' if not path.exists() else 'conflict'})
+        if current != record:
+            raise ValueError('Retained resource changed: ' + name)
+    if backed_up_reference is not None:
+        return None
+    if os.path.lexists(runtime / 'AGENTS.override.md'):
+        raise ValueError('Global instruction override needs review before adoption')
+    observed = tomllib.loads(raw.decode())
+    if 'rollback' not in pins:
+        baseline = tomllib.loads(SCOPE.read_regular(state / 'payload/codex/config.toml').decode())
+        old_projects = baseline.get('projects', {})
+        projects = observed.get('projects', {})
+        if any(not isinstance(table, dict) or any(not isinstance(row, dict) for row in table.values())
+               for table in (projects, old_projects)):
+            raise ValueError('Invalid helper project trust table')
+        native_only = [name for name, record in projects.items()
+                       if record.get('trust_level') == 'trusted'
+                       and old_projects.get(name, {}).get('trust_level') != 'trusted']
+    verify_preserved_aikido(observed, home, hook_toolchain_snapshot())
+    notifier = observed.get('notify')
+    retired = (type(notifier) is list and len(notifier) == 2
+               and all(type(part) is str for part in notifier)
+               and Path(notifier[0]).is_absolute() and Path(notifier[0]).name == 'SkyComputerUseClient')
+    if (type(pins['retire_legacy_notifier']) is not bool or pins['retire_legacy_notifier'] != retired
+            or 'notify' in observed and not retired):
+        raise ValueError('Notifier needs an explicitly reviewed retirement or separate preservation route')
+    if 'state' in observed.get('hooks', {}):
+        raise ValueError('Helper adoption requires separate native hook consent evidence')
+    return observed, native_only
+
+
+LOCAL_PACKAGE_BINDINGS = {
+    'value_0002': 'instructions/compact-prompt.md',
+    'value_0070': 'scripts/aikido-mcp.sh',
+    'value_0134': 'model-catalogs/oss-local-qwen35.json',
+    'value_0137': 'model-catalogs/oss-security-h4rithd-coder.json',
+    'value_0142': 'model-catalogs/oss-inspect-gemma4-12b-mlx.json',
+}
+
+
+def installed_machine_policy(home, *, verified_reference=None):
+    reference = home / '.codex/.dots-package.json'
+    if not os.path.lexists(reference):
+        if verified_reference is not None:
+            raise ValueError('Previous installation reference disappeared during preparation')
+        return None
+    raw = SCOPE.read_regular(reference)
+    if verified_reference is not None and raw != verified_reference:
+        raise ValueError('Previous installation reference changed during preparation')
+    state = SCOPE.physical(Path(json.loads(raw, object_pairs_hook=SCOPE.unique)['state_dir']))
+    if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
+        raise ValueError('Installation-local policy state leaves its private boundary')
+    plan_raw = SCOPE.read_regular(state / 'plan.json')
+    previous = json.loads(plan_raw, object_pairs_hook=SCOPE.unique)
+    marker = sealed_state(state, home, package_digest=previous['package_digest'])
+    files = {row['path']: row['sha256'] for row in marker['files']}
+    if MACHINE_POLICY not in files:
+        return None
+
+    def read_pinned(name, limit=None):
+        raw = SCOPE.read_regular(state / 'payload' / name, limit)
+        if hashlib.sha256(raw).hexdigest() != files[name]:
+            raise ValueError(f'Predecessor package changed during policy read: {name}')
+        return raw
+
+    predecessor = {'reference_sha256': hashlib.sha256(raw).hexdigest(),
+                   'plan_sha256': hashlib.sha256(plan_raw).hexdigest()}
+    policy = json.loads(read_pinned(MACHINE_POLICY, 2 * 1024 * 1024), object_pairs_hook=SCOPE.unique) | {'predecessor': predecessor}
+    return policy, tomllib.loads(read_pinned('codex/config.toml').decode())
+
+
+def verify_machine_predecessor(home, context, *, backed_up_reference=None):
+    path = ROOT / MACHINE_POLICY
+    if not path.exists():
+        return
+    predecessor = read_json(path)['predecessor']
+    if predecessor is None:
+        if not (ROOT / HELPER_ADOPTION).exists():
+            raise ValueError('Installation-local policy lacks a predecessor')
+        return
+    reference = (SCOPE.read_regular(home / '.codex/.dots-package.json')
+                 if backed_up_reference is None else backed_up_reference)
+    if (hashlib.sha256(reference).hexdigest() != predecessor['reference_sha256']
+            or context['before']['.dots-package.json']['sha256'] != predecessor['reference_sha256']):
+        raise ValueError('Installation-local policy predecessor reference changed')
+    state = SCOPE.physical(Path(json.loads(reference, object_pairs_hook=SCOPE.unique)['state_dir']))
+    if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
+        raise ValueError('Installation-local policy predecessor leaves its private boundary')
+    raw = SCOPE.read_regular(state / 'plan.json')
+    if hashlib.sha256(raw).hexdigest() != predecessor['plan_sha256']:
+        raise ValueError('Installation-local policy predecessor plan changed')
+    sealed_state(state, home, package_digest=json.loads(raw, object_pairs_hook=SCOPE.unique)['package_digest'])
+
+
+def verify_managed_backup(state, name, before):
+    if before['kind'] == 'file' or before['kind'] == 'directory' and 'files' in before:
+        if semantic(describe(state / 'backups' / name)) != semantic(before):
+            raise ValueError('Managed rollback backup changed: ' + name)
+
+
+def validate_rollback_predecessor(state, plan):
+    if not (ROOT / MACHINE_POLICY).exists():
+        return
+    raw = SCOPE.read_regular(state / 'backups/.dots-package.json')
+    if hashlib.sha256(raw).hexdigest() != plan['before']['.dots-package.json']['sha256']:
+        raise ValueError('Installation-local predecessor reference backup changed')
+    home = Path(plan['home'])
+    context = SCOPE.context()
+    if (ROOT / HELPER_ADOPTION).exists():
+        checked_helper_overlay(home, context['mode'], read_json(ROOT / HELPER_ADOPTION),
+                               backed_up_reference=raw)
+    else:
+        verify_machine_predecessor(home, context, backed_up_reference=raw)
+
+
+def relocate_package_bindings(bindings, home, payload):
+    for key, name in LOCAL_PACKAGE_BINDINGS.items():
+        current = Path(bindings[key])
+        suffix = Path('payload/codex') / name
+        if (not current.is_relative_to(home) or '..' in current.parts
+                or current.parts[-len(suffix.parts):] != suffix.parts
+                or not (payload / 'codex' / name).is_file()):
+            raise ValueError('Reviewed package resource binding differs: ' + key)
+        bindings[key] = str(payload / 'codex' / name)
+
+
+def selected_machine_policy(generated, template, observed, previous, approved,
+                            project_review=None, native_only=(), *, desktop_review=None):
+    compat = module('local_installation_policy', ROOT / 'codex/scripts/desktop_compatibility.py')
+    upstream = {key: hashlib.sha256(json.dumps(template[key], sort_keys=True).encode()).hexdigest()
+                for key in LOCAL_POLICY_TABLES}
+    if observed is not None:
+        desktop = []
+        for path in LOCAL_DESKTOP_PATHS:
+            value = compat.get(observed, path)
+            if value['present']:
+                compat.validate_desktop_change(path, value)
+                desktop.append({'path': list(path), 'after': value})
+        policy = {'schema_version': 1, 'upstream': upstream, 'desktop': desktop, 'predecessor': None}
+        expected = {name: observed.get(name, {}) for name in LOCAL_POLICY_TABLES}
+    else:
+        policy, old = previous
+        if policy['upstream'] != upstream:
+            raise ValueError('Reviewed source changed controls for preserved MCP or project trust policy')
+        expected = {name: copy.deepcopy(old.get(name, {})) for name in LOCAL_POLICY_TABLES}
+        desktop = {tuple(row['path']): row for row in policy['desktop']}
+        if desktop_review:
+            studio = project_review is not None and 'studio' in project_review
+            paths = LOCAL_DESKTOP_PATHS + (STUDIO_DESKTOP_PATHS if studio else ())
+            baseline_paths = studio_baseline_preferences(compat)
+            for row in desktop_review['changes']:
+                path = tuple(row['path'])
+                if (path in paths or (path in baseline_paths and path in desktop)
+                        or (studio and path in baseline_paths and 'before' in row)):
+                    prior_row = desktop.get(path, {})
+                    desktop[path] = {'path': row['path'], 'after': row['after']}
+                    if path in baseline_paths:
+                        # Keep the canonical anchor when the same preference is reviewed again.
+                        desktop[path]['before'] = prior_row.get('before', row.get('before', compat.get(old, path)))
+            policy['desktop'] = list(desktop.values())
+        node_repl = desktop.get(('mcp_servers', 'node_repl'))
+        if node_repl:
+            if node_repl['after']['present']:
+                expected['mcp_servers']['node_repl'] = node_repl['after']['value']
+            else:
+                expected['mcp_servers'].pop('node_repl', None)
+    policy.pop('project_review', None)
+    if native_only:
+        policy['native_only_projects'] = sorted(native_only)
+    if project_review is not None:
+        additions = project_review['additional_projects']
+        expected['projects'].update({name: {'trust_level': 'trusted'} for name in additions})
+        policy['native_only_projects'] = sorted(set(policy.get('native_only_projects', [])) | set(additions))
+        policy['project_review'] = project_review
+    if (type(approved) is not dict or set(approved) != set(LOCAL_POLICY_TABLES)
+            or any(type(value) is not dict for value in approved.values())
+            or not compat.equal(expected, approved)):
+        raise ValueError('Explicit reviewed machine policy must match the pinned MCP and project trust tables')
+    selected = copy.deepcopy(approved)
+    selected['mcp_servers'].pop('node_repl', None)
+    changes = [{'path': [key], 'after': {'present': True, 'value': value}}
+               for key, value in selected.items()]
+    return compat.overlay(generated, changes), policy
+
+
+def machine_desktop_review():
+    path = ROOT / MACHINE_POLICY
+    if not path.exists():
+        return None
+    policy = read_json(path)
+    if (type(policy) is not dict or set(policy) - {'instruction_update', 'project_review', 'native_only_projects'} != {'schema_version', 'upstream', 'desktop', 'predecessor'}
+            or type(policy['schema_version']) is not int or policy['schema_version'] != 1
+            or type(policy['desktop']) is not list):
+        raise ValueError('Invalid installation-local policy')
+    compat = module('local_desktop_validation', ROOT / 'codex/scripts/desktop_compatibility.py')
+    canonical = tomllib.loads(SCOPE.read_regular(ROOT / 'codex/config.toml').decode())
+    rows = {}
+    baseline_paths = studio_baseline_preferences(compat)
+    for row in policy['desktop']:
+        key = tuple(row['path'])
+        fields = {'path', 'after', 'before'} if key in baseline_paths else {'path', 'after'}
+        if set(row) != fields or key not in LOCAL_DESKTOP_PATHS + baseline_paths or key in rows:
+            raise ValueError('Unexpected preserved Desktop setting')
+        compat.validate_desktop_change(key, row['after'])
+        before = row.get('before', compat.get(canonical, key))
+        if key in baseline_paths:
+            if (type(before) is not dict or type(before.get('present')) is not bool
+                    or set(before) != ({'present', 'value'} if before['present'] else {'present'})):
+                raise ValueError('Invalid Studio Desktop policy baseline')
+            compat.validate_desktop_change(key, before)
+        if key[0] == 'plugins' and key[1] in LOCAL_DESKTOP_PLUGINS and row['after']['present']:
+            value = row['after']['value']
+            if type(value) is not dict or type(value.get('enabled')) is not bool:
+                raise ValueError('Desktop-owned plugin registration needs an explicit enabled boolean')
+        rows[key] = dict(row, before=before)
+    return {'state_dir': str(ROOT.parent), 'changes': list(rows.values())}
+
+
 def effective_previous_review():
     review = packaged_previous_review()
     if review:
@@ -538,7 +1230,17 @@ def effective_previous_review():
         review = dict(review, changes=list(changes.values()))
     if review and policy_transition():
         review = dict(review, changes=[row for row in review['changes'] if tuple(row['path']) not in THEME_PATHS | TRANSITION_PRESERVED_PATHS | {('desktop', 'autoArchiveAfterDays')}])
-    return review
+    local = machine_desktop_review()
+    if local and review:
+        compat = module('merge_desktop_reviews', ROOT / 'codex/scripts/desktop_compatibility.py')
+        changes = {tuple(row['path']): row for row in review['changes']}
+        for row in local['changes']:
+            path = tuple(row['path'])
+            if path in changes and not compat.equal(changes[path]['after'], row['after']):
+                raise ValueError('Desktop review differs from preserved installation-local policy')
+            changes[path] = row
+        return dict(review, changes=list(changes.values()))
+    return review or local
 
 
 def reviewed_plugin_validation_text(text, review):
@@ -550,7 +1252,7 @@ def reviewed_plugin_validation_text(text, review):
     changes = []
     for row in review['changes']:
         path = tuple(row['path'])
-        if len(path) != 2 or path[0] != 'plugins' or path[1] not in compat.DESKTOP_OWNED_COMPUTER_USE_PLUGIN_IDS:
+        if len(path) != 2 or path[0] != 'plugins' or path[1] not in LOCAL_DESKTOP_PLUGINS:
             continue
         if not compat.equal(compat.get(parsed, path), row['after']):
             raise ValueError('Pinned Desktop plugin registration changed')
@@ -587,7 +1289,7 @@ def update_desktop_text(canonical, original):
         parsed = tomllib.loads(canonical)
         for row in review['changes']:
             path = tuple(row['path'])
-            if path[:1] == ('plugins',) and path[1] in repair.DESKTOP_OWNED_PLUGIN_IDS:
+            if len(path) == 2 and path[0] == 'plugins' and path[1] in LOCAL_DESKTOP_PLUGINS:
                 continue
             if path[:2] == ('hooks', 'state') and len(path) >= 3:
                 previous = tomllib.loads(review['canonical'])
@@ -696,14 +1398,142 @@ def normalized_desktop_update(original, canonical):
     return normalized, changes
 
 
-def verify_previous(home, descriptor=None):
+def studio_config_delta(expected, observed, studio, home, *, mode):
+    """Validate the exact, bounded Desktop half of a combined trust review."""
+    if (type(studio) is not dict or set(studio) != {'desktop_paths', 'catalogs', 'retire_legacy_notifier'}
+            or type(studio['retire_legacy_notifier']) is not bool
+            or type(studio['desktop_paths']) is not list):
+        raise ValueError('Invalid Studio combined review selection')
+    compat = module('studio_desktop_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
+    normalized = copy.deepcopy(observed)
+    if any(compat.get(config, ('hooks', 'state'))['present'] for config in (expected, normalized)):
+        raise ValueError('Studio combined update requires a separate native hook consent review')
+    if studio['retire_legacy_notifier']:
+        notifier = normalized.get('notify')
+        if ('notify' in expected or type(notifier) is not list or len(notifier) != 2
+                or type(notifier[0]) is not str or not Path(notifier[0]).is_absolute()
+                or '..' in Path(notifier[0]).parts or Path(notifier[0]).name != 'SkyComputerUseClient'
+                or notifier[1] != 'turn-ended'):
+            raise ValueError('Studio notifier does not match the reviewed retirement')
+        del normalized['notify']
+    catalogs = studio['catalogs']
+    if type(catalogs) is not dict or set(catalogs) != set(STUDIO_CATALOGS):
+        raise ValueError('Studio review requires both marketplace pins')
+    for name, selection in catalogs.items():
+        if (type(selection) is not dict or set(selection) != {'source', 'last_revision'}
+                or type(selection['source']) is not str or type(selection['last_revision']) is not str):
+            raise ValueError('Invalid Studio marketplace selection')
+        source = Path(selection['source'])
+        before = expected.get('marketplaces', {}).get(name)
+        live = observed.get('marketplaces', {}).get(name)
+        if (not source.is_absolute() or str(source) != selection['source'] or '..' in source.parts
+                or type(before) is not dict or type(live) is not dict
+                or not compat.equal({k: v for k, v in before.items() if k not in {'last_revision', 'last_updated'}},
+                                    {k: v for k, v in live.items() if k not in {'last_revision', 'last_updated'}})
+                or live.get('source_type') != 'local'):
+            raise ValueError('Studio marketplace drift exceeds revision and timestamp metadata')
+        if (name == 'openai-primary-runtime' and selection['source'] != live.get('source')
+                or mode == 'machine' and name == 'openai-bundled' and source != SIGNED_BUNDLED_CATALOG
+                or mode == 'rehearsal' and not source.is_relative_to(home)):
+            raise ValueError('Studio marketplace source differs from its admitted location')
+        # Canonical preflight rehashes both selected trees before publication.
+        if not re.fullmatch(r'sha256:[0-9a-f]{64}', selection['last_revision']):
+            raise ValueError('Studio marketplace selection requires a SHA-256 content pin')
+        normalized['marketplaces'][name] = before
+
+    changes = []
+    for path in STUDIO_DESKTOP_PATHS:
+        before, live = compat.get(expected, path), compat.get(normalized, path)
+        if compat.equal(before, live):
+            continue
+        if not live['present']:
+            raise ValueError('Studio review cannot remove a preserved Desktop setting')
+        compat.validate_desktop_change(path, live)
+        if path == ('mcp_servers', 'node_repl'):
+            old_repl, new_repl = before.get('value'), live['value']
+            if (type(old_repl) is not dict or type(new_repl) is not dict
+                    or not compat.equal({k: v for k, v in old_repl.items() if k != 'env'},
+                                        {k: v for k, v in new_repl.items() if k != 'env'})):
+                raise ValueError('Studio node_repl review admits only the existing launcher environment')
+            old_env, new_env = old_repl.get('env'), new_repl.get('env')
+            if (type(old_env) is not dict or type(new_env) is not dict or old_env.keys() != new_env.keys()
+                    or any(type(value) is not str or k not in STUDIO_NODE_ENV and value != old_env[k]
+                           for k, value in new_env.items())):
+                raise ValueError('Studio node_repl review admits only the known Desktop environment values')
+        if path[0] == 'plugins' and (type(live['value']) is not dict
+                or set(live['value']) != {'enabled'} or type(live['value']['enabled']) is not bool):
+            raise ValueError('Studio Computer History preference needs an explicit enabled boolean')
+        changes.append({'path': list(path), 'after': live})
+        compat.put(normalized, path, before)
+    if ([row['path'] for row in changes] != studio['desktop_paths']
+            or not compat.equal(expected, normalized)):
+        raise ValueError('Studio config differs from the exact selected Desktop and trust changes')
+    return changes
+
+
+def reviewed_project_config(home, state, reference, proof):
+    pins = {'reference_sha256', 'plan_sha256', 'observed_config_sha256', 'bindings_sha256'}
+    if (type(proof) is not dict
+            or set(proof) - {'reviewed_source_tree', 'studio'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
+            or any(type(proof[key]) is not str or not re.fullmatch('[0-9a-f]{64}', proof[key]) for key in pins)
+            or not git_object_id(proof['source_revision'])
+            or 'reviewed_source_tree' in proof and not git_object_id(proof['reviewed_source_tree'])
+            or type(proof['baseline_config']) is not str
+            or hashlib.sha256(reference).hexdigest() != proof['reference_sha256']):
+        raise ValueError('Invalid reviewed project trust proof or changed package reference')
+    additions = proof['additional_projects']
+    if (type(additions) is not list or not additions or any(type(name) is not str for name in additions)
+            or len(additions) != len(set(additions))):
+        raise ValueError('Reviewed project additions must be explicit and unique')
+    private_runtime = home / '.codex'
+    workspace_paths = []
+    for name in additions:
+        path = SCOPE.physical(Path(name))
+        if (str(path) != name or not path.is_dir() or not path.is_relative_to(home)
+                or path.samefile(home) or any(part.samefile(private_runtime) for part in (path, *path.parents))):
+            raise ValueError('Reviewed project trust must name an existing canonical home workspace')
+        workspace_paths.append(path)
+    package = state / 'payload'
+    marker = sealed_state(state, home)
+    if not (package / MACHINE_POLICY).is_file():
+        raise ValueError('Reviewed project trust requires an installation-local predecessor')
+    plan = load_plan(state, proof['plan_sha256'], verified_context=marker, package_root=package)
+    result = load_result(state, plan)
+    baseline = proof['baseline_config'].encode()
+    if hashlib.sha256(baseline).hexdigest() != plan['expected']['config.toml']['sha256']:
+        raise ValueError('Reviewed project trust baseline differs from the sealed predecessor')
+    observed = SCOPE.read_regular(home / '.codex/config.toml', 2 * 1024 * 1024)
+    if hashlib.sha256(observed).hexdigest() != proof['observed_config_sha256']:
+        raise ValueError('Reviewed project trust config changed')
+    expected = tomllib.loads(baseline.decode())
+    projects = expected.setdefault('projects', {})
+    if not isinstance(projects, dict) or any(name in projects for name in additions):
+        raise ValueError('Reviewed project trust cannot replace an existing entry')
+    old_workspaces = [Path(name) for name in projects if Path(name).is_absolute() and Path(name).is_dir()]
+    for path in workspace_paths:
+        if any(path.samefile(existing) for existing in old_workspaces):
+            raise ValueError('Reviewed project trust cannot replace or alias an existing entry')
+        old_workspaces.append(path)
+    projects.update({name: {'trust_level': 'trusted'} for name in additions})
+    compat = module('reviewed_project_comparison', ROOT / 'codex/scripts/desktop_compatibility.py')
+    observed_config = tomllib.loads(observed.decode())
+    changes = []
+    if 'studio' in proof:
+        changes = studio_config_delta(expected, observed_config, proof['studio'], home, mode=marker['mode'])
+    elif not compat.equal(expected, observed_config):
+        raise ValueError('Runtime changes exceed the reviewed project additions')
+    return plan, result, {'sha256': proof['observed_config_sha256'], 'size': len(observed)}, changes
+
+
+def verify_previous(home, descriptor=None, *, project_review=None):
     """Refuse automatic promotion of changed runtime bytes into an update."""
     reference = home / '.codex/.dots-package.json'
     if not os.path.lexists(reference):
-        if descriptor:
+        if descriptor or project_review is not None:
             raise ValueError('Previous installation reference disappeared')
         return
-    data = read_json(reference)
+    reference_bytes = SCOPE.read_regular(reference)
+    data = json.loads(reference_bytes, object_pairs_hook=SCOPE.unique)
     if not isinstance(data, dict) or set(data) != {'schema_version', 'state_dir'} or data['schema_version'] != 1:
         raise ValueError('Invalid previous installation reference')
     previous = SCOPE.physical(Path(data['state_dir']))
@@ -712,9 +1542,11 @@ def verify_previous(home, descriptor=None):
         if descriptor['state_dir'] != str(previous):
             raise ValueError('Previous installation reference changed')
         review, plan, result = load_previous_review(descriptor, home)
-    if not previous.is_relative_to(home) or previous.is_relative_to(home / '.codex'):
+    if previous == home or not previous.is_relative_to(home) or previous.is_relative_to(home / '.codex'):
         raise ValueError('Previous installation state leaves its private boundary')
-    if not descriptor:
+    if project_review is not None:
+        plan, result, reviewed_config, _ = reviewed_project_config(home, previous, reference_bytes, project_review)
+    elif not descriptor:
         plan = read_json(previous / 'plan.json')
         result = read_json(previous / 'result.json')
     if (plan.get('home') != str(home) or result.get('status') != 'applied'
@@ -724,11 +1556,16 @@ def verify_previous(home, descriptor=None):
         if Path(name).name != name or name in {'.', '..'}:
             raise ValueError('Invalid previous managed path')
         expected = record
-        if review and name == 'config.toml':
+        if project_review is not None and name == 'config.toml':
+            expected = record | reviewed_config
+        elif review and name == 'config.toml':
             expected = dict(record, sha256=hashlib.sha256(review['observed'].encode()).hexdigest(),
                             size=len(review['observed'].encode()))
-        if not same(record, plan['expected'][name]) or semantic(describe(home / '.codex' / name)) != semantic(expected):
+        path = home / '.codex' / name
+        actual = describe(path)
+        if not same(record, plan['expected'][name]) or semantic(actual) != semantic(expected):
             raise ValueError('Runtime drift must be reviewed before update')
+    return reference_bytes
 
 
 def git_output(root, *arguments, text=True, stdin=None):
@@ -1103,12 +1940,14 @@ def clean_environment(home, payload, *, toolchain=None):
 
 
 @contextlib.contextmanager
-def installation_lock(home, *, inherited_fd=None):
+def installation_lock(home, *, inherited_fd=None, existing_only=False):
     directory = SCOPE.physical(home / '.local/state/dots')
-    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not existing_only:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = SCOPE.physical(directory / 'installation.lock')
     if inherited_fd is None:
-        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        flags = os.O_RDONLY | os.O_NONBLOCK if existing_only else os.O_RDWR | os.O_CREAT
+        fd = os.open(path, flags | os.O_NOFOLLOW, 0o600)
     else:
         if type(inherited_fd) is not int or inherited_fd < 3:
             raise ValueError('Invalid inherited installation lock')
@@ -1139,8 +1978,11 @@ def projector(state, *args, lock_fd=None):
     result = subprocess.run(command, env=env, cwd=ROOT, capture_output=True, text=True,
         timeout=120, check=False, pass_fds=() if lock_fd is None else (lock_fd,))
     if result.returncode:
-        save(state / 'projector-diagnostic.json', {'exit_code': result.returncode,
-            'stdout': result.stdout, 'stderr': result.stderr})
+        try:
+            save(state / 'projector-diagnostic.json', {'exit_code': result.returncode,
+                'stdout': result.stdout, 'stderr': result.stderr})
+        except OSError as exc:
+            raise ValueError(f'Projector exited with status {result.returncode}; private diagnostic could not be saved') from exc
         raise ValueError('Projector refused; see the private diagnostic')
 
 
@@ -1170,6 +2012,27 @@ def verify_hook_toolchain(plan):
         raise ValueError('Prepared hook toolchain changed or was not bound; prepare a new plan')
 
 
+def previous_desktop_descriptor(home, review_sha):
+    if not review_sha:
+        return None
+    reference = read_json(home / '.codex/.dots-package.json')
+    previous = SCOPE.physical(Path(reference['state_dir']))
+    if previous == home or not previous.is_relative_to(home) or previous.is_relative_to(home / '.codex'):
+        raise ValueError('Previous Desktop review leaves private state')
+    return {'state_dir': str(previous), 'home': str(home),
+            'plan_digest': hashlib.sha256(SCOPE.read_regular(previous / 'plan.json')).hexdigest(),
+            'review_sha256': review_sha}
+
+
+def native_project_overlap(boundary, root):
+    if boundary.is_relative_to(root) or root.is_relative_to(boundary):
+        return True
+    for ancestor, child in ((root, boundary), (boundary, root)):
+        if ancestor.exists() and any(path.exists() and path.samefile(ancestor) for path in (child, *child.parents)):
+            return True
+    return False
+
+
 def assemble(args, *, policy_update=False):
     toolchain = hook_toolchain_snapshot()
     home = SCOPE.target_home(args.home, args.mode)
@@ -1183,7 +2046,22 @@ def assemble(args, *, policy_update=False):
         raise ValueError('An existing Codex home and a fresh installation state are required')
     previous_descriptor = None
     transition = None
-    if policy_update:
+    adoption_path = getattr(args, 'helper_adoption', None)
+    adoption = read_json(adoption_path) if adoption_path is not None else None
+    if adoption_path is not None and adoption is None:
+        raise ValueError('Helper adoption evidence must be a JSON object')
+    project_path = getattr(args, 'reviewed_project_trust', None)
+    project_review = read_json(project_path) if project_path is not None else None
+    if project_path is not None and project_review is None:
+        raise ValueError('Reviewed project trust evidence must be a JSON object')
+    if project_review is not None and (not isinstance(project_review, dict)
+            or project_review.get('source_revision') != args.source_revision):
+        raise ValueError('Reviewed project trust must pin the exact source revision')
+    observed, native_only = None, []
+    if adoption is not None:
+        with installation_lock(home):
+            observed, native_only = checked_helper_overlay(home, args.mode, adoption)
+    elif policy_update:
         if args.previous_desktop_review_sha256:
             raise ValueError('Policy transition cannot also select an ordinary Desktop review')
         generator = module('transition_generator', ROOT / 'scripts/generate-codex-policy.py')
@@ -1195,15 +2073,76 @@ def assemble(args, *, policy_update=False):
             transition = build_policy_transition(args, home, preview, binding_bytes)
         previous_descriptor = transition['previous']['overlay']
     elif args.previous_desktop_review_sha256:
-        reference = read_json(home / '.codex/.dots-package.json')
-        previous = SCOPE.physical(Path(reference['state_dir']))
-        previous_descriptor = {'state_dir': str(previous), 'home': str(home),
-            'plan_digest': hashlib.sha256(SCOPE.read_regular(previous / 'plan.json')).hexdigest(),
-            'review_sha256': args.previous_desktop_review_sha256}
-    if not transition:
-        verify_previous(home, previous_descriptor)
+        previous_descriptor = previous_desktop_descriptor(home, args.previous_desktop_review_sha256)
+    verified_reference = None
+    if not transition and adoption is None:
+        verified_reference = verify_previous(home, previous_descriptor, project_review=project_review)
+    local_policy = (installed_machine_policy(home, verified_reference=verified_reference)
+                    if adoption is None else None)
+    if project_review is not None and local_policy is None:
+        raise ValueError('Reviewed project trust requires an installation-local predecessor')
+    if local_policy and policy_update:
+        raise ValueError('Installation-local MCP and trust changes need separate review')
+    if local_policy:
+        verify_preserved_aikido(local_policy[1], home, toolchain)
     source = source_candidate(ROOT, args.source_revision)
     files = source['files']
+    if project_review is not None:
+        previous = Path(json.loads(verified_reference, object_pairs_hook=SCOPE.unique)['state_dir'])
+        previous_marker = sealed_state(previous, home)
+        previous_files = read_json(previous / 'payload/codex/.public-source.json')
+        source_tree = project_review.get('reviewed_source_tree')
+        if source_tree != source['tree'] and (source_tree is not None or files != previous_files):
+            raise ValueError('Project trust requires the predecessor source or an explicitly reviewed replacement tree')
+    excluded = set(native_only)
+    if local_policy:
+        excluded.update(local_policy[0].get('native_only_projects', []))
+    if project_review is not None:
+        excluded.update(project_review['additional_projects'])
+    binding_bytes = SCOPE.read_regular(args.bindings)
+    if adoption is not None and hashlib.sha256(binding_bytes).hexdigest() != adoption['bindings_sha256']:
+        raise ValueError('Helper adoption bindings changed')
+    if project_review is not None and hashlib.sha256(binding_bytes).hexdigest() != project_review['bindings_sha256']:
+        raise ValueError('Reviewed project trust bindings changed')
+    effective_bindings = json.loads(binding_bytes, object_pairs_hook=SCOPE.unique)
+    session_root = effective_bindings['value_0006']
+    if project_review is not None and session_root != previous_marker['session_evidence_root']:
+        raise ValueError('Reviewed project trust cannot change the session evidence root')
+    session_path = Path(session_root)
+    if not session_path.is_absolute() or '..' in session_path.parts or session_path.name != 'sessions':
+        raise ValueError('Invalid bound session-evidence root')
+    session_paths = {session_path, session_path.resolve()}
+    for name in SCOPE.validate_native_only_projects(list(excluded)):
+        configured_root = Path(name)
+        project_paths = {configured_root, configured_root.resolve()}
+        if any(native_project_overlap(state, root) for root in project_paths):
+            raise ValueError('Select an installation state outside every native-only project')
+        if any(native_project_overlap(path, root) for path in session_paths for root in project_paths):
+            raise ValueError('Bound session-evidence root overlaps a native-only project')
+    desktop_review = (load_previous_review(previous_descriptor, home)[0]
+                      if local_policy and previous_descriptor else None)
+    if project_review is not None and 'studio' in project_review:
+        _, _, _, changes = reviewed_project_config(home, previous, verified_reference, project_review)
+        compat = module('studio_predecessor_preferences', ROOT / 'codex/scripts/desktop_compatibility.py')
+        baseline = tomllib.loads(project_review['baseline_config'])
+        selected = {tuple(row['path']) for row in changes}
+        for path in studio_baseline_preferences(compat):
+            if path in selected:
+                continue
+            before, after = compat.get(local_policy[1], path), compat.get(baseline, path)
+            if not compat.equal(before, after):
+                compat.validate_desktop_change(path, after)
+                changes.append({'path': list(path), 'before': before, 'after': after})
+        if args.mode == 'machine':
+            signed_app = SIGNED_BUNDLED_CATALOG.parents[3]
+            signature = subprocess.run([
+                '/usr/bin/codesign', '--verify', '--strict',
+                '-R=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2" and identifier "com.openai.codex"',
+                signed_app,
+            ], capture_output=True, check=False, timeout=30)
+            if signature.returncode:
+                raise ValueError('Studio bundled marketplace requires a verified signed ChatGPT app')
+        desktop_review = {'changes': changes}
     state.mkdir(mode=0o700, parents=True)
     payload = state / 'payload'
     payload.mkdir(mode=0o700)
@@ -1219,8 +2158,11 @@ def assemble(args, *, policy_update=False):
     if transition:
         write(payload / 'codex/.policy-transition.json', json.dumps(transition, sort_keys=True).encode())
     generator = module('installation_generator', payload / 'scripts/generate-codex-policy.py')
-    binding_bytes = SCOPE.read_regular(args.bindings)
-    effective_bindings = json.loads(binding_bytes, object_pairs_hook=SCOPE.unique)
+    if adoption is not None:
+        write(payload / HELPER_ADOPTION, json.dumps(adoption, sort_keys=True).encode())
+    approved_machine_policy = effective_bindings.pop('reviewed_machine_policy', None)
+    if approved_machine_policy is not None and adoption is None and not local_policy:
+        raise ValueError('Reviewed machine policy requires helper adoption or an installation-local predecessor')
     # Seatbelt rejects symlink components in writable roots. Bind the existing
     # evidence directory's physical target; keep its user-facing alias intact.
     usage_root = Path(effective_bindings['value_0007'])
@@ -1230,6 +2172,8 @@ def assemble(args, *, policy_update=False):
     # in both preflight and payload; resolving them here changes pinned policy.
     if not policy_update:
         effective_bindings['value_0007'] = str(usage_root.resolve())
+    if adoption is not None or local_policy:
+        relocate_package_bindings(effective_bindings, home, payload)
     effective_path = state / 'effective-bindings.json'
     write(effective_path, json.dumps(effective_bindings).encode())
     generated = generator.render(effective_path)
@@ -1237,12 +2181,21 @@ def assemble(args, *, policy_update=False):
         raise ValueError('Private bindings changed during generation')
     if transition and hashlib.sha256(binding_bytes).hexdigest() != transition['bindings_sha256']:
         raise ValueError('Private policy binding identity changed after transition review')
-    session_root = json.loads(binding_bytes, object_pairs_hook=SCOPE.unique)['value_0006']
+    if adoption is not None or local_policy:
+        template = read_json(payload / 'codex/templates/policy-bundle.json')['config']
+        generated['config'], machine = selected_machine_policy(
+            generated['config'], template, observed, local_policy, approved_machine_policy,
+            project_review, native_only, desktop_review=desktop_review)
+        machine.pop('instruction_update', None)
+        write(payload / MACHINE_POLICY, json.dumps(machine, sort_keys=True).encode())
+    if project_review is not None:
+        studio = project_review.get('studio', {})
+        verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'],
+                                  studio_catalogs=studio.get('catalogs'))
     for name, text in generated.items():
         filename = 'config.toml' if name == 'config' else name + '.config.toml'
         write(payload / 'codex' / filename, text.encode())
     controls = module('installation_controls', payload / 'scripts/generate-codex-controls.py')
-    import tomllib
     rules, requirements = controls.render_controls(tomllib.loads(generated['config']), payload / 'codex', home)
     for name, text in rules.items():
         target = payload / 'codex/rules' / name
@@ -1251,19 +2204,15 @@ def assemble(args, *, policy_update=False):
         write(target, text.encode())
     write(payload / 'codex/requirements.toml', requirements.encode())
     braid = store_braid(payload, home, args.braid_bin)
+    if project_review is not None:
+        prior_payload = previous / 'payload'
+        if (packaged_braid(prior_payload).parent.name != packaged_braid(payload).parent.name
+                or read_json(prior_payload / 'codex/scripts/.hook-toolchain.json') != toolchain):
+            raise ValueError('Reviewed update cannot replace the packaged Braid or protected toolchain')
     manifest = (payload / 'codex/templates/hooks.json').read_text().replace(
         '@BRAID_COMMAND@', shlex.quote(str(braid)))
     write(payload / 'codex/hooks/hooks.json', manifest.encode())
-    mapping = read_json(payload / 'codex/templates/projection-map.json')
-    for row in mapping['codex_projection']:
-        strategy = row.get('strategy', 'symlink')
-        if strategy == 'runtime-directory':
-            row['strategy'] = 'preserve'
-        elif strategy == 'symlink':
-            row['strategy'] = 'copy-managed'
-    mapping['codex_projection'].append({'name': '.dots-package.json',
-        'source': 'codex/.runtime-source.json', 'target': '{CODEX_HOME}/.dots-package.json',
-        'strategy': 'copy-managed'})
+    mapping = installation_projection(read_json(payload / 'codex/templates/projection-map.json'))
     write(payload / 'codex/.runtime-source.json', json.dumps(
         {'schema_version': 1, 'state_dir': str(state)}, sort_keys=True).encode())
     write(payload / 'codex/projection-map.json', json.dumps(mapping, indent=2).encode())
@@ -1277,7 +2226,13 @@ def assemble(args, *, policy_update=False):
     write(payload / 'codex/scripts/.hook-toolchain.json', json.dumps(toolchain, sort_keys=True).encode())
     for path in payload.rglob('*'):
         if path.is_file():
-            path.chmod(0o500 if path.stat().st_mode & 0o111 else 0o400)
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                mode = os.fstat(fd).st_mode
+                os.fchmod(fd, 0o500 if mode & 0o111 else 0o400)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
     frozen = SCOPE.fingerprint(payload)
     marker = {'schema_version': 2, 'mode': args.mode, 'home': str(home), 'state_dir': str(state),
               'files': frozen, 'package_digest': SCOPE.identity(frozen), 'retained': retained,
@@ -1302,28 +2257,54 @@ def finish_prepare(state):
     context = SCOPE.context()
     home = Path(context['home'])
     admission = module('installation_preflight', ROOT / 'codex/scripts/admit-policy-fixture.py')
-    with installation_lock(home):
+    with installation_lock(home) as lock_fd:
         toolchain = read_json(ROOT / 'codex/scripts/.hook-toolchain.json')
         verify_hook_toolchain({'hook_toolchain': toolchain})
         descriptor_path = ROOT / 'codex/.previous-desktop-review.json'
         descriptor = read_json(descriptor_path) if descriptor_path.exists() else None
         transition = policy_transition()
+        adoption_path = ROOT / HELPER_ADOPTION
+        adoption = read_json(adoption_path) if adoption_path.exists() else None
         if transition:
             validate_policy_transition(home, transition, SCOPE.read_regular(ROOT / 'codex/config.toml').decode())
+        elif adoption is not None:
+            checked_helper_overlay(home, context['mode'], adoption)
         else:
-            verify_previous(home, descriptor)
+            project_review = (read_json(ROOT / MACHINE_POLICY).get('project_review')
+                              if (ROOT / MACHINE_POLICY).exists() else None)
+            verify_previous(home, descriptor, project_review=project_review)
+            if project_review is not None and context['before']['config.toml'].get('sha256') != project_review['observed_config_sha256']:
+                raise ValueError('Prepared config differs from the reviewed project trust snapshot')
+        verify_machine_predecessor(home, context)
         admission.preflight(ROOT / 'codex/projection-map.json')
         canonical = SCOPE.read_regular(ROOT / 'codex/config.toml').decode()
         old = context['before']['config.toml']
         runtime = home / '.codex'
-        original = SCOPE.read_regular(runtime / 'config.toml').decode() if old['kind'] == 'file' else canonical
+        original_bytes = SCOPE.read_regular(runtime / 'config.toml') if old['kind'] == 'file' else None
+        if original_bytes is not None and hashlib.sha256(original_bytes).hexdigest() != old['sha256']:
+            raise ValueError('Managed file changed before config merge: config.toml')
+        if adoption is not None and (original_bytes is None or old['sha256'] != adoption['config_sha256']):
+            raise ValueError('Prepared helper config differs from the adoption pin')
+        original = original_bytes.decode() if original_bytes is not None else canonical
         import tomllib
         parsed_original = tomllib.loads(original)
         desktop = module('desktop_preparation_guard', ROOT / 'codex/scripts/desktop_compatibility.py')
-        if desktop.requires_preservation(parsed_original) and not descriptor:
+        admission_view = copy.deepcopy(parsed_original)
+        if ((adoption is not None and adoption['retire_legacy_notifier'])
+                or (adoption is None and not transition and project_review is not None
+                    and project_review.get('studio', {}).get('retire_legacy_notifier') is True)):
+            admission_view.pop('notify')
+        local_review = machine_desktop_review()
+        if local_review:
+            for row in local_review['changes']:
+                path = tuple(row['path'])
+                if not desktop.equal(desktop.get(admission_view, path), row['after']):
+                    raise ValueError('Preserved Desktop state changed before preparation')
+                desktop.put(admission_view, path, {'present': False})
+        if desktop.requires_preservation(admission_view) and not descriptor:
             raise ValueError('Desktop registration needs preservation review before preparation')
         merged = update_desktop_text(canonical, original)
-        after = {}
+        after, directory_identities = {}, {}
         backup = state / 'backups'
         backup.mkdir(mode=0o700)
         for row in admission.expected_map(deployed=True)['codex_projection']:
@@ -1342,17 +2323,26 @@ def finish_prepare(state):
                 raw = merged.encode() if name == 'config.toml' else SCOPE.read_regular(ROOT / row['source'])
                 after[name] = {'kind': 'file', 'sha256': hashlib.sha256(raw).hexdigest(), 'size': len(raw)}
             if before['kind'] == 'file':
-                write(backup / name, SCOPE.read_regular(runtime / name), before['mode'])
+                raw = original_bytes if name == 'config.toml' else SCOPE.read_regular(runtime / name)
+                if hashlib.sha256(raw).hexdigest() != before['sha256'] or describe(runtime / name) != before:
+                    raise ValueError('Managed file changed during backup: ' + name)
+                write(backup / name, raw, before['mode'])
             elif before['kind'] == 'directory' and 'files' in before:
+                identity = copy_identity(runtime / name)
                 copy_resource(runtime / name, backup / name)
-                if describe(backup / name) != before:
+                if (identity is None or copy_identity(runtime / name) != identity
+                        or describe(backup / name) != before):
                     raise ValueError('Managed directory changed during backup')
+                directory_identities[name] = identity
         (state / 'publisher-backups').mkdir(mode=0o700)
         plan = {'schema_version': 1, 'home': str(home), 'package_digest': context['package_digest'],
-                'before': context['before'], 'expected': after, 'hook_toolchain': toolchain}
+                'before': context['before'], 'expected': after, 'hook_toolchain': toolchain,
+                'directory_identities': directory_identities}
         save(state / 'plan.json', plan)
         digest = hashlib.sha256(SCOPE.read_regular(state / 'plan.json')).hexdigest()
+        sync_prepared_state(state, home, lock_fd)
         save(state / 'result.json', {'status': 'prepared', 'after': {}})
+        sync_installation_directory(state)
     return {'schema_version': 1, 'status': 'prepared', 'plan_digest': digest, 'targets': len(after)}
 
 
@@ -1365,11 +2355,19 @@ def load_plan(state, digest, *, verified_context=None, package_root=None):
         raise ValueError('Plan digest mismatch')
     plan = json.loads(raw, object_pairs_hook=SCOPE.unique)
     fields = {'schema_version', 'home', 'package_digest', 'before', 'expected'}
-    if (not isinstance(plan, dict) or set(plan) not in (fields, fields | {'hook_toolchain'})
+    if (not isinstance(plan, dict) or not fields <= set(plan)
+            or set(plan) - fields - {'hook_toolchain', 'directory_identities'}
             or type(plan['schema_version']) is not int or plan['schema_version'] != 1
             or plan['package_digest'] != context['package_digest'] or plan['home'] != context['home']
             or plan['before'] != context['before'] or set(plan['expected']) != set(plan['before'])):
         raise ValueError('Plan and package disagree')
+    if 'directory_identities' in plan:
+        pins = plan['directory_identities']
+        managed = {name for name in COPY_DIRECTORIES if plan['before'].get(name, {}).get('kind') == 'directory'}
+        if (type(pins) is not dict or set(pins) != managed
+                or any(not isinstance(pin, list) or len(pin) != 2
+                       or any(type(value) is not int or value < 0 for value in pin) for pin in pins.values())):
+            raise ValueError('Invalid prepared directory identities')
     package_root = ROOT if package_root is None else package_root
     if 'hook_toolchain' in plan and plan['hook_toolchain'] != read_json(package_root / 'codex/scripts/.hook-toolchain.json'):
         raise ValueError('Plan and packaged hook toolchain identity disagree')
@@ -1378,6 +2376,14 @@ def load_plan(state, digest, *, verified_context=None, package_root=None):
 
 def validate_recovery_metadata(result, state, plan):
     """Validate output-only recovery locations; never select an action from them."""
+    if result['status'] == 'restoring' and 'inverse_copies' not in result:
+        raise ValueError('Interrupted rollback lacks its copy inventory')
+    if 'inverse_copies' in result:
+        names = result['inverse_copies']
+        if (result['status'] not in {'restoring', 'rolled_back'} or not isinstance(names, list)
+                or any(type(name) is not str or name not in plan['before'] for name in names)
+                or names != sorted(set(names))):
+            raise ValueError('Invalid rollback copy inventory')
     for field, parent, directory_pattern, file_pattern in (
         ('retained_generation_path', Path(plan['home']) / '.codex',
          r'\.config\.toml\.recovery-[A-Za-z0-9_-]+', r'generation-[A-Za-z0-9_-]+\.toml'),
@@ -1386,6 +2392,9 @@ def validate_recovery_metadata(result, state, plan):
         if field not in result:
             continue
         raw = result[field]
+        if (field == 'rollback_retained_generation_path' and isinstance(raw, str)
+                and raw == result.get('retained_generation_path')):
+            continue  # Already validated against the forward slot boundary above.
         if not isinstance(raw, str):
             raise ValueError('Invalid retained generation path')
         path = Path(raw)
@@ -1393,17 +2402,33 @@ def validate_recovery_metadata(result, state, plan):
                 or not re.fullmatch(directory_pattern, path.parent.name)
                 or not re.fullmatch(file_pattern, path.name)):
             raise ValueError('Invalid retained generation path')
+    staged = result.get('staged_config_identity')
+    if 'staged_config_identity' in result and ('retained_generation_path' not in result
+            or not isinstance(staged, list) or len(staged) != 2
+            or any(type(value) is not int or value < 0 for value in staged)):
+        raise ValueError('Invalid staged configuration identity')
 
 
-def load_result(state, plan):
-    result = read_json(state / 'result.json')
+def load_result(state, plan, *, expected_digest=None, require_config_evidence=False):
+    raw = SCOPE.read_regular(state / 'result.json')
+    if expected_digest is not None and hashlib.sha256(raw).hexdigest() != expected_digest:
+        raise ValueError('Rollback result digest mismatch')
+    result = json.loads(raw, object_pairs_hook=SCOPE.unique)
     fields = {'status', 'after'}
-    optional = {'retained_generation_path', 'rollback_retained_generation_path'}
+    optional = {'retained_generation_path', 'rollback_retained_generation_path',
+                'staged_config_identity', 'recovering_partial_copies', 'inverse_copies'}
     if (not isinstance(result, dict) or not fields <= set(result) or set(result) - fields - optional
             or not isinstance(result['after'], dict)
             or result['status'] not in {'prepared', 'applying', 'failed', 'applied', 'restoring', 'rolled_back'}):
         raise ValueError('Invalid installation result')
     validate_recovery_metadata(result, state, plan)
+    if (require_config_evidence and result['status'] == 'applied'
+            and not same(plan['before']['config.toml'], plan['expected']['config.toml'])
+            and not {'retained_generation_path', 'staged_config_identity'} <= result.keys()):
+        raise ValueError('Applied config exchange lacks its recovery evidence')
+    if 'recovering_partial_copies' in result and (
+            result['status'] not in {'restoring', 'rolled_back'} or result['recovering_partial_copies'] is not True):
+        raise ValueError('Invalid partial copy recovery marker')
     complete = result['status'] in {'applied', 'restoring', 'rolled_back'}
     if set(result['after']) != (set(plan['before']) if complete else set()):
         raise ValueError('Incomplete installation result')
@@ -1491,19 +2516,77 @@ def reviewed_desktop(state, digest, plan, review_digest):
                        state=state, plan_digest=digest, plan=plan)
 
 
+def verify_config_recovery(runtime, plan, result, *, rollback=False):
+    retained = result.get('retained_generation_path')
+    before = plan['before']['config.toml']
+    if retained is None:
+        if before['kind'] != 'absent':
+            if not rollback or result.get('status') not in {'applying', 'failed'}:
+                return None
+            live = describe(runtime / 'config.toml')
+            if live != before:
+                raise ValueError('Runtime configuration changed without a staged generation receipt')
+            return live, before
+        live = describe(runtime / 'config.toml')
+        if live != before:
+            raise ValueError('First runtime configuration has no staged generation receipt')
+        return live, before
+    slot = Path(retained)
+    staged = result.get('staged_config_identity')
+    expected = dict(plan['expected']['config.toml'], mode=0o600)
+    live = describe(runtime / 'config.toml')
+    parked = describe(slot)
+
+    def is_staged(record):
+        return (staged is not None and [record.get('device'), record.get('inode')] == staged
+                and same(record, expected))
+
+    if live == before and is_staged(parked):
+        return live, parked
+    if is_staged(live) and parked == before:
+        return live, parked
+    restored_slot = result.get('rollback_retained_generation_path')
+    if (rollback and restored_slot and semantic(live) == semantic(before) and parked == before
+            and is_staged(describe(Path(restored_slot)))):
+        return live, parked
+    if same(live, expected) and parked != before:
+        raise ValueError(f'Retained runtime configuration differs from the prepared generation: {slot}')
+    raise ValueError(f'Staged runtime configuration identity differs; retained generation remains at {slot}')
+
+
 def apply(state, digest):
     plan = load_plan(state, digest)
     verify_hook_toolchain(plan)
     runtime = Path(plan['home']) / '.codex'
     with installation_lock(Path(plan['home'])) as fd:
         recover_rename_permissions(state, runtime)
+        recover_copied_publication(state, runtime, plan['before'], plan['expected'])
         result = load_result(state, plan)
         if result['status'] == 'applied':
-            return check(state, digest)
+            checked = check(state, digest)
+            sync_installation_directory(state)
+            return checked
         if result['status'] not in {'prepared', 'applying', 'failed'}:
             raise ValueError('Prepare a new plan after restoration')
         descriptor_path = ROOT / 'codex/.previous-desktop-review.json'
         transition = policy_transition()
+        if (ROOT / MACHINE_POLICY).exists() and os.path.lexists(runtime / 'AGENTS.override.md'):
+            raise ValueError('Global instruction override needs review before applying')
+        if result['status'] == 'prepared':
+            context = SCOPE.context()
+            if (ROOT / HELPER_ADOPTION).exists():
+                checked_helper_overlay(Path(plan['home']), context['mode'], read_json(ROOT / HELPER_ADOPTION))
+            verify_machine_predecessor(Path(plan['home']), context)
+            if (ROOT / MACHINE_POLICY).exists():
+                project_review = read_json(ROOT / MACHINE_POLICY).get('project_review')
+                if project_review is not None:
+                    origin = read_json(state / 'origin.json')
+                    if (origin['revision'] != project_review['source_revision']
+                            or project_review.get('reviewed_source_tree', origin['tree']) != origin['tree']):
+                        raise ValueError('Reviewed project trust source differs from its prepared revision')
+                    verify_previous(Path(plan['home']), project_review=project_review)
+        else:
+            validate_rollback_predecessor(state, plan)
         if transition:
             validate_policy_transition(Path(plan['home']), transition,
                 SCOPE.read_regular(ROOT / 'codex/config.toml').decode(),
@@ -1513,74 +2596,172 @@ def apply(state, digest):
             load_previous_review(descriptor, Path(plan['home']))
             if result['status'] == 'prepared' and not transition:
                 verify_previous(Path(plan['home']), descriptor)
+        admission = module('installation_preflight', ROOT / 'codex/scripts/admit-policy-fixture.py')
+        copy_rows = managed_copy_rows(admission)
+        admitted_copies = {}
         for name, before in plan['before'].items():
-            actual = describe(runtime / name)
-            # Already-correct partial results are no-ops in the existing projector.
-            if actual != before and not same(actual, plan['expected'][name]):
-                raise ValueError('Target changed after preparation; no repair attempted')
+            if name in copy_rows:
+                admitted_copies[name] = verify_copy_generation(
+                    state, runtime / name, before, plan['expected'][name],
+                    prepared_identity=plan.get('directory_identities', {}).get(name))
+            else:
+                actual = describe(runtime / name)
+                # Config and hooks have dedicated recovery receipts.
+                expected = plan['expected'][name]
+                unchanged_hook = name == 'hooks.json' and same(before, expected)
+                if actual != before and (unchanged_hook or not same(actual, expected)):
+                    raise ValueError('Target changed after preparation; no repair attempted')
+            verify_managed_backup(state, name, before)
+        config_recovery = verify_config_recovery(runtime, plan, result)
+        verify_hook_recovery(state, runtime, plan)
         retained_generation = (Path(result['retained_generation_path'])
             if 'retained_generation_path' in result else None)
+        staged_config_identity = result.get('staged_config_identity')
+        diagnostic_slot = None
         applying_result = {'status': 'applying', 'after': {}}
-        if retained_generation is not None:
-            applying_result['retained_generation_path'] = str(retained_generation)
-        save(state / 'result.json', applying_result)
+
+        def config_recovery_metadata():
+            return ({'retained_generation_path': str(retained_generation),
+                     'staged_config_identity': staged_config_identity}
+                    if retained_generation is not None else {})
+
+        save(state / 'result.json', applying_result | config_recovery_metadata())
         try:
+            sync_installation_directory(state)
             # A migration changes canonical resource paths; it is not a
             # selective drift repair. Reuse its validated atomic publisher.
-            admission = module('installation_preflight', ROOT / 'codex/scripts/admit-policy-fixture.py')
             canonical = admission.preflight(ROOT / 'codex/projection-map.json')
             repair = module('installation_repair', ROOT / 'codex/scripts/repair-runtime-config-drift.py')
             target = runtime / 'config.toml'
-            original = SCOPE.read_regular(target) if target.exists() else None
-            error = None
+            config_before = describe(target)
+            initial_config = plan['before']['config.toml']
+            if config_before != initial_config and (config_recovery is None or config_before != config_recovery[0]):
+                raise ValueError('Runtime configuration changed without a staged generation receipt')
+            original = SCOPE.read_regular(target) if config_before['kind'] == 'file' else None
+            if (original is not None and hashlib.sha256(original).hexdigest() != config_before['sha256']
+                    or describe(target) != config_before):
+                raise ValueError('Runtime configuration changed before publication')
             merged = update_desktop_text(canonical.decode(),
                 canonical.decode() if original is None else original.decode())
             if merged is None or not same({'kind': 'file', 'sha256': hashlib.sha256(
                     merged.encode()).hexdigest(), 'size': len(merged.encode())}, plan['expected']['config.toml']):
-                raise ValueError('Prepared canonical policy or Desktop state changed: ' + str(error))
+                raise ValueError('Prepared canonical policy or Desktop state changed')
             repair._validate_canonical_snapshot(canonical.decode())
             validation_text, _ = normalized_desktop_update(merged, canonical.decode())
             repair._validate_runtime_snapshot(validation_text)
             verify_hook_toolchain(plan)
-            if original != merged.encode():
-                def record_exchange_slot(path):
-                    save(state / 'result.json', dict(applying_result,
-                        retained_generation_path=str(path)))
+            resuming_exchange = original == merged.encode() and retained_generation is not None
 
-                try:
-                    retained_generation = repair._write_repair(target, merged, expected=original,
-                        unchanged=((ROOT / 'codex/config.toml', canonical),),
-                        before_exchange=record_exchange_slot)
-                except repair.RepairPublicationError as exc:
-                    retained_generation = exc.recovery_path
-                    raise
-            for row in admission.expected_map(deployed=True)['codex_projection']:
-                if row.get('strategy') == 'copy-managed':
-                    publish_copy(state, row, plan['expected'][row['name']], plan['before'][row['name']], repair)
+            verified_generations = {}
+
+            def stable_file_record(path):
+                actual = describe(path)
+                generation, content = repair._repair_file_snapshot(path)
+                device, inode, mode, size, mtime, _ = generation
+                pinned = {'kind': 'file', 'device': device, 'inode': inode, 'mode': stat.S_IMODE(mode),
+                          'size': size, 'mtime_ns': mtime, 'sha256': hashlib.sha256(content).hexdigest()}
+                if actual != pinned:
+                    raise ValueError('Runtime file generation changed during readback')
+                verified_generations[path] = generation
+                return pinned
+
+            def verify_retained(path, name, label):
+                before = plan['before'][name]
+                if before['kind'] == 'absent':
+                    parked = describe(path)
+                    verified_generations[path] = None
+                else:
+                    parked = stable_file_record(path)
+                if parked != before:
+                    raise ValueError(f'Retained runtime {label} differs from the prepared generation')
+
+            if original != merged.encode():
+                def record_exchange_slot(path, identity):
+                    nonlocal retained_generation, staged_config_identity, diagnostic_slot
+                    diagnostic_slot = path
+                    sync_installation_directory(path.parent)
+                    sync_installation_directory(target.parent)
+                    retained_generation, staged_config_identity = path, list(identity)
+                    save(state / 'result.json', applying_result | config_recovery_metadata())
+                    sync_installation_directory(state)
+
+                expected_identity = (tuple(config_before[key] for key in
+                    ('device', 'inode', 'mode', 'mtime_ns')) if original is not None else None)
+                retained_generation = repair._write_repair(target, merged, expected=original,
+                    expected_identity=expected_identity, unchanged=((ROOT / 'codex/config.toml', canonical),),
+                    record_staged_identity=record_exchange_slot)
+            elif resuming_exchange:
+                verify_retained(retained_generation, 'config.toml', 'configuration')
+            if retained_generation is not None:
+                sync_installation_directory(retained_generation.parent)
+                sync_installation_directory(target.parent)
+            copied = {name: publish_copy(state, row, plan['expected'][name], plan['before'][name], repair,
+                                         admitted=admitted_copies[name])
+                      for name, row in copy_rows.items()}
+            sync_installation_directory(runtime)
             projector(state, '--repair', lock_fd=fd)
-            observed = {name: describe(runtime / name) for name in plan['expected']}
+            stable_names = ('config.toml', 'hooks.json')
+            if retained_generation is not None:
+                verify_retained(retained_generation, 'config.toml', 'configuration')
+            previous_hooks = plan['before']['hooks.json']
+            exchanged_hooks = previous_hooks['kind'] == 'file' and not same(previous_hooks, plan['expected']['hooks.json'])
+            if exchanged_hooks or previous_hooks['kind'] == 'absent':
+                verify_retained(state / 'publisher-backups/hooks-generation.json', 'hooks.json', 'hooks')
+            observed = {name: stable_file_record(runtime / name) for name in stable_names}
+            observed.update({name: describe(runtime / name) for name in plan['expected'] if name not in stable_names})
+            if exchanged_hooks or previous_hooks['kind'] == 'absent':
+                hook_identity = read_json(state / 'publisher-backups/hooks-generation-identity.json')
+                if ([observed['hooks.json'][key] for key in ('device', 'inode')] != hook_identity
+                        or observed['hooks.json']['mode'] != 0o600):
+                    raise ValueError('Published runtime hook identity differs after exchange')
+            elif observed['hooks.json'] != previous_hooks:
+                raise ValueError('Unchanged runtime hook generation differs from preparation')
+            if (retained_generation is not None or initial_config['kind'] == 'absent') and [
+                    observed['config.toml'][key] for key in ('device', 'inode')] != staged_config_identity:
+                raise ValueError('Staged runtime configuration identity differs after exchange')
+            if staged_config_identity is None and observed['config.toml'] != initial_config:
+                raise ValueError('Unchanged runtime configuration generation differs from preparation')
+            expected_mode = (initial_config['mode'] if same(initial_config, plan['expected']['config.toml'])
+                             else 0o600)
+            if observed['config.toml']['mode'] != expected_mode:
+                raise ValueError('Published runtime configuration mode differs from the prepared mode')
             if any(not same(observed[name], expected) for name, expected in plan['expected'].items()):
                 raise ValueError('Managed readback failed')
-            applied_result = {'status': 'applied', 'after': observed}
-            if retained_generation is not None:
-                applied_result['retained_generation_path'] = str(retained_generation)
+            for name, generation in copied.items():
+                stamps = {}
+                verified = verify_copy_generation(state, runtime / name, plan['before'][name], plan['expected'][name],
+                                                  prepared_identity=generation[0], generations=stamps)
+                if (verified != generation or observed[name] != generation[1]
+                        or list(stamps[runtime / name][:2]) != verified[0]
+                        or any(file_generation(path) != stamp for path, stamp in stamps.items())):
+                    raise ValueError(f'Managed copy changed before readback: {name}')
+                verified_generations.update(stamps)
+            for path, generation in verified_generations.items():
+                if file_generation(path) != generation:
+                    raise ValueError('Runtime file changed after verified readback: ' + path.name)
+            applied_result = {'status': 'applied', 'after': observed} | config_recovery_metadata()
             save(state / 'result.json', applied_result)
+            sync_installation_directory(state)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
-            failed_result = {'status': 'failed', 'after': {}}
-            if retained_generation is not None:
-                failed_result['retained_generation_path'] = str(retained_generation)
-            save(state / 'result.json', failed_result)
-            if retained_generation is not None:
-                raise ValueError(f'Installation failed; retained generation remains at {retained_generation}: {exc}') from exc
+            failed_result = {'status': 'failed', 'after': {}} | config_recovery_metadata()
+            recovery_path = diagnostic_slot or retained_generation
+            try:
+                save(state / 'result.json', failed_result)
+            except OSError as receipt_error:
+                location = f'; recovery file: {recovery_path}' if recovery_path is not None else ''
+                raise ValueError(f'Installation failed: {exc}{location}; failed receipt could not be saved: {receipt_error}') from exc
+            if recovery_path is not None:
+                raise ValueError(f'Installation failed; retained generation remains at {recovery_path}: {exc}') from exc
             raise
     return {'schema_version': 1, 'status': 'applied', 'plan_digest': digest,
-        'retained_generation_path': str(retained_generation) if retained_generation is not None else None}
+        'retained_generation_path': (str(retained_generation)
+            if retained_generation is not None and plan['before']['config.toml']['kind'] != 'absent' else None)}
 
 
 def check(state, digest, review_digest=None):
     plan = load_plan(state, digest)
     verify_hook_toolchain(plan)
-    result = load_result(state, plan)
+    result = load_result(state, plan, require_config_evidence=True)
     runtime = Path(plan['home']) / '.codex'
     review = reviewed_desktop(state, digest, plan, review_digest)
     after = dict(result['after'])
@@ -1598,8 +2779,17 @@ def check(state, digest, review_digest=None):
             projector(state, '--check')
     else:
         projector(state, '--check')
+    if 'staged_config_identity' in result:
+        if not review:
+            verify_config_recovery(runtime, plan, result)
+        else:
+            verify_reviewed_config_slot(result, plan)
+    verify_hook_recovery(state, runtime, plan)
+    admission = module('checked_copy_map', ROOT / 'codex/scripts/admit-policy-fixture.py')
+    verify_parked_copies(state, runtime, plan, managed_copy_rows(admission), require_forward_journals=True)
     return {'schema_version': 1, 'status': 'applied', 'plan_digest': digest,
-        'retained_generation_path': result.get('retained_generation_path')}
+        'retained_generation_path': (result.get('retained_generation_path')
+            if plan['before']['config.toml']['kind'] != 'absent' else None)}
 
 
 def restore(state, digest, review_digest=None):
@@ -1617,11 +2807,51 @@ def restore(state, digest, review_digest=None):
             sys.modules['migration_scope'] = previous_scope
 
 
+def verify_reviewed_config_slot(result, plan):
+    if ('staged_config_identity' in result
+            and describe(Path(result['retained_generation_path'])) != plan['before']['config.toml']):
+        raise ValueError('Retained runtime configuration differs from the prepared generation')
+
+
+def verify_hook_recovery(state, runtime, plan, *, require_pin=False):
+    slot = state / 'publisher-backups/hooks-generation.json'
+    pin_path = slot.with_name('hooks-generation-identity.json')
+    before = plan['before']['hooks.json']
+    expected = plan['expected']['hooks.json']
+    live, parked = describe(runtime / 'hooks.json'), describe(slot)
+    pin = None
+    if os.path.lexists(pin_path):
+        pin = read_json(pin_path)
+        if type(pin) is not list or len(pin) != 2 or any(type(value) is not int or value < 0 for value in pin):
+            raise ValueError(f'Invalid staged hook identity at {pin_path}')
+    if require_pin and pin is None:
+        raise ValueError(f'Missing displaced hook identity at {pin_path}')
+    if parked['kind'] == 'absent' and before['kind'] != 'absent':
+        required = before['kind'] == 'file' and not same(before, expected) and same(live, expected)
+        if pin is not None or required:
+            raise ValueError(f'Pinned hook recovery slot is missing: {slot}')
+        return None
+    if before['kind'] == 'absent' and live == parked == before and pin is None:
+        return live, parked
+    expected = dict(expected, mode=0o600)
+
+    def is_staged(record):
+        return same(record, expected) and [record.get('device'), record.get('inode')] == pin
+
+    if live == before and (is_staged(parked) or pin is None and same(parked, expected)):
+        return live, parked
+    if parked == before and is_staged(live):
+        return live, parked
+    raise ValueError(f'Hook generation conflict preserved at {slot}')
+
+
 def restore_selected(state, digest, review_digest=None):
     plan = load_plan(state, digest)
     runtime = Path(plan['home']) / '.codex'
     with installation_lock(Path(plan['home'])):
         recover_rename_permissions(state, runtime)
+        recover_copied_publication(state, runtime, plan['before'], plan['expected'])
+        hook_recovery = verify_hook_recovery(state, runtime, plan)
         transition = policy_transition()
         usage_repair = transition.get('usage_directory_repair') if transition else None
         prepared_before = plan['before']
@@ -1629,12 +2859,22 @@ def restore_selected(state, digest, review_digest=None):
             # Preflight the exact inverse before restoring ANY managed target.
             SCOPE.usage_directory_pair(Path(plan['home']), usage_repair)
             plan = dict(plan, before=dict(plan['before'], **{'usage-data': usage_repair['old_link']}))
-        result = load_result(state, plan)
+        result = load_result(state, plan, require_config_evidence=True)
+        config_recovery = None
+        status = result['status']
+        verify_applied_config = (review_digest is None and
+            (plan['before']['config.toml']['kind'] == 'absent' or 'staged_config_identity' in result))
+        if (status in {'applying', 'failed'}
+                or status == 'restoring' and 'staged_config_identity' in result
+                or verify_applied_config and status in {'applied', 'restoring'}):
+            config_recovery = verify_config_recovery(runtime, plan, result, rollback=True)
+        validate_rollback_predecessor(state, plan)
         review = reviewed_desktop(state, digest, plan, review_digest)
         result_path = state / 'result.json'
         if review:
             if result['status'] != 'applied':
                 raise ValueError('Desktop restoration needs the original applied receipt')
+            verify_reviewed_config_slot(result, plan)
             result_path = state / ('desktop-' + review_digest + '-result.json')
             before = dict(plan['before'])
             before['config.toml'] = dict(before['config.toml'],
@@ -1652,35 +2892,121 @@ def restore_selected(state, digest, review_digest=None):
                 result = load_desktop_result(result_path, plan)
             else:
                 result = {'status': 'applied', 'after': after}
+        admission = module('rollback_copy_map', ROOT / 'codex/scripts/admit-policy-fixture.py')
+        copy_rows = managed_copy_rows(admission)
+        if os.path.lexists(copy_journal(state, True)):
+            if result['status'] != 'restoring':
+                raise ValueError('Managed copy recovery needs the original rollback receipt')
+            recover_copied_publication(state, runtime, result['after'],
+                {name: semantic(record) for name, record in plan['before'].items()}, rollback=True)
         recovery_metadata = {key: result[key] for key in (
             'retained_generation_path', 'rollback_retained_generation_path') if key in result}
+        if config_recovery is not None and 'staged_config_identity' in result:
+            recovery_metadata['staged_config_identity'] = result['staged_config_identity']
         if result['status'] == 'prepared':
             observed = {name: describe(runtime / name) for name in plan['before']}
             if observed != prepared_before:
                 raise ValueError('Prepared targets changed; no restoration attempted')
             if usage_repair is None:
-                save(state / 'result.json', {'status': 'rolled_back', 'after': observed})
+                save(state / 'result.json', {'status': 'rolled_back', 'after': observed, 'recovering_partial_copies': True, 'inverse_copies': []})
+                sync_installation_directory(state)
                 return {'schema_version': 1, 'status': 'rolled_back', 'writes': 0}
-            result = {'status': 'restoring', 'after': observed}
+            result = {'status': 'restoring', 'after': observed, 'recovering_partial_copies': True}
         if result['status'] not in {'applied', 'restoring', 'rolled_back', 'applying', 'failed'}:
             raise ValueError('Invalid rollback state')
         observed = result['after']
-        if result['status'] in {'applying', 'failed'}:
-            observed = {name: describe(runtime / name) for name in plan['before']}
+        partial_apply = result['status'] in {'applying', 'failed'}
+        recovering_partial_copies = partial_apply or result.get('recovering_partial_copies', False)
+        verified_copies = {}
+        inverse_copies = result.get('inverse_copies')
+        if result['status'] == 'rolled_back':
+            if inverse_copies is None:
+                raise ValueError('Completed rollback lacks its copy inventory')
+            if 'hooks.json' in inverse_copies:
+                verify_hook_recovery(state, runtime, plan, require_pin=True)
+            changed = verify_parked_copies(state, runtime, plan, plan['before'], rollback=True,
+                completed_rollback=True, retained_config=recovery_metadata.get('rollback_retained_generation_path'),
+                inverse_copies=inverse_copies)
+            if changed is not None:
+                if str(changed) != recovery_metadata.get('rollback_retained_generation_path'):
+                    raise ValueError(f'Unrecorded changed config generation: {changed}')
+                recovery_metadata['rollback_retained_generation_changed'] = True
+        if result['status'] in {'applied', 'restoring', 'rolled_back'}:
+            verify_parked_copies(state, runtime, plan, copy_rows,
+                require_forward_journals=not recovering_partial_copies, required_forward_copies=inverse_copies or ())
+        if partial_apply:
+            verified_copies = {name: verify_copy_generation(
+                state, runtime / name, plan['before'][name], plan['expected'][name],
+                prepared_identity=plan.get('directory_identities', {}).get(name)) for name in copy_rows}
+            observed = {name: (verified_copies[name][1] if name in verified_copies else describe(runtime / name))
+                        for name in plan['before']}
             if any(semantic(record) != semantic(plan['before'][name]) and
                    not same(record, plan['expected'][name]) for name, record in observed.items()):
                 raise ValueError('Interrupted targets changed; backup retained')
         current = {name: describe(runtime / name) for name in plan['before']}
+        if result['status'] == 'restoring':
+            already_restored = {name for name in inverse_copies or ()
+                                if semantic(current[name]) == semantic(plan['before'][name])}
+            verify_parked_copies(state, runtime, plan, plan['before'], rollback=True, inverse_copies=already_restored)
+        if recovering_partial_copies and result['status'] == 'restoring':
+            # Only copies that still need restoration must retain their exact forward generation.
+            verified_copies = {name: verify_copy_generation(
+                state, runtime / name, plan['before'][name], plan['expected'][name]) for name in copy_rows
+                if semantic(current[name]) != semantic(plan['before'][name])}
+        for name, generation in verified_copies.items():
+            if (copy_identity(runtime / name), current[name]) != generation:
+                raise ValueError(f'Managed copy changed before restoration: {name}')
+        if config_recovery is not None and current['config.toml'] != config_recovery[0]:
+            raise ValueError('Staged runtime configuration changed before restoration')
+        if hook_recovery is not None and current['hooks.json'] != hook_recovery[0]:
+            raise ValueError('Hook generation changed before restoration')
+        forward_config = recovery_metadata.get('retained_generation_path')
+        original_config = plan['before']['config.toml']
+        parked_predecessor = (forward_config is not None and original_config['kind'] == 'file' and not review
+                              and describe(Path(forward_config)) == original_config)
+        if (parked_predecessor and current['config.toml'] != original_config
+                and semantic(current['config.toml']) == semantic(original_config)):
+            raise ValueError(f'Predecessor config inode remains parked at {forward_config}')
         for name, before in plan['before'].items():
             if semantic(current[name]) != semantic(before) and semantic(current[name]) != semantic(observed[name]):
                 raise ValueError('Newer managed state detected; backup retained')
+        for name, before in plan['before'].items():
+            if semantic(current[name]) != semantic(before) and not (review and name == 'config.toml'):
+                verify_managed_backup(state, name, before)
+        if result['status'] == 'rolled_back':
+            sync_installation_directory(state)
+            return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}
+        if inverse_copies is None:
+            # Capture only copies this rollback must displace. Keep this intent across interruptions.
+            journalled = set(copy_rows) | ({'config.toml', 'hooks.json'} & plan['before'].keys())
+            inverse_copies = sorted(name for name in journalled
+                if semantic(current[name]) != semantic(plan['before'][name]))
         observed = current  # Bind exchanges to this verified generation, including prior rollback copies.
-        save(result_path, {'status': 'restoring', 'after': observed, **recovery_metadata})
+
+        def save_restoring():
+            record = {'status': 'restoring', 'after': observed, 'inverse_copies': inverse_copies, **recovery_metadata}
+            if recovering_partial_copies:
+                record['recovering_partial_copies'] = True
+            save(result_path, record)
+            sync_installation_directory(state)
+
+        save_restoring()
         repair = module('restoration_exchange', ROOT / 'codex/scripts/repair-runtime-config-drift.py')
         for name, before in reversed(list(plan['before'].items())):
             target = runtime / name
+            original = copy_identity(target)
             actual = describe(target)
+            if name in verified_copies and (original, actual) != verified_copies[name]:
+                raise ValueError(f'Managed copy changed during restoration: {name}')
+            if name == 'hooks.json' and hook_recovery is not None and verify_hook_recovery(state, runtime, plan) != hook_recovery:
+                raise ValueError('Hook generation changed during restoration')
+            if name == 'config.toml' and config_recovery is not None:
+                if verify_config_recovery(runtime, plan, result, rollback=True) != config_recovery:
+                    raise ValueError('Staged runtime configuration changed during restoration')
+            reuse_config = name == 'config.toml' and parked_predecessor
             if semantic(actual) == semantic(before):
+                if reuse_config and actual != before:
+                    raise ValueError(f'Predecessor config inode remains parked at {forward_config}')
                 continue
             if actual != observed[name]:
                 raise ValueError('Target changed during restoration')
@@ -1688,10 +3014,14 @@ def restore_selected(state, digest, review_digest=None):
                 if name == 'config.toml':
                     def record_retired_config(path):
                         recovery_metadata['rollback_retained_generation_path'] = str(path)
-                        save(result_path, {'status': 'restoring', 'after': observed, **recovery_metadata})
-                    retire_created_target(target, state, observed[name], before_move=record_retired_config)
+                        save_restoring()
+                    retire_created_target(target, state, observed[name], identity=original,
+                                          before_move=record_retired_config)
+                elif name == 'hooks.json' and hook_recovery is not None:
+                    retire_created_target(target, state, observed[name], identity=original,
+                                          recovery_slot=state / 'publisher-backups/hooks-generation.json')
                 else:
-                    retire_created_target(target, state, observed[name])
+                    retire_created_target(target, state, observed[name], identity=original)
                 continue
             if name == 'usage-data' and usage_repair is not None:
                 if SCOPE.usage_directory_pair(Path(plan['home']), usage_repair) != 'migrated':
@@ -1700,44 +3030,79 @@ def restore_selected(state, digest, review_digest=None):
                 if SCOPE.usage_directory_pair(Path(plan['home']), usage_repair) != 'original':
                     raise ValueError('Usage restoration readback failed')
                 continue
-            staging = Path(tempfile.mkdtemp(prefix='.restore-', dir=state))
-            staged = staging / name
-            if before['kind'] == 'symlink':
-                staged.symlink_to(before['link'])
-            elif before['kind'] == 'file':
-                raw = (review['rollback'].encode() if review and name == 'config.toml'
-                       else SCOPE.read_regular(state / 'backups' / name))
-                if hashlib.sha256(raw).hexdigest() != before['sha256']:
-                    raise ValueError('Managed backup changed')
-                write(staged, raw, before['mode'])
-            elif before['kind'] == 'directory' and 'files' in before:
-                copy_resource(state / 'backups' / name, staged)
-                if describe(staged) != before:
-                    raise ValueError('Managed directory backup changed')
+            reuse_hook = name == 'hooks.json' and hook_recovery is not None and hook_recovery[1] == before
+            if reuse_hook:
+                staging = state / 'publisher-backups'
+                staged = staging / 'hooks-generation.json'
+            elif reuse_config:
+                staged = Path(forward_config)
+                staging = staged.parent
             else:
-                raise ValueError('Runtime directories are never replaced')
+                staging = Path(tempfile.mkdtemp(prefix='.restore-', dir=state))
+                staged = staging / name
+                if before['kind'] == 'symlink':
+                    staged.symlink_to(before['link'])
+                elif before['kind'] == 'file':
+                    raw = (review['rollback'].encode() if review and name == 'config.toml'
+                           else SCOPE.read_regular(state / 'backups' / name))
+                    if hashlib.sha256(raw).hexdigest() != before['sha256']:
+                        raise ValueError('Managed backup changed')
+                    write(staged, raw, before['mode'])
+                elif before['kind'] == 'directory' and 'files' in before:
+                    copy_resource(state / 'backups' / name, staged)
+                    if describe(staged) != before:
+                        raise ValueError('Managed directory backup changed')
+                else:
+                    raise ValueError('Runtime directories are never replaced')
             retain_config = name == 'config.toml' and actual['kind'] == 'file'
             if retain_config:
                 recovery_metadata['rollback_retained_generation_path'] = str(staged)
-                save(result_path, {'status': 'restoring', 'after': observed, **recovery_metadata})
+                save_restoring()
+            if copy_identity(target) != original or describe(target) != actual:
+                raise ValueError('Target changed before restoration exchange')
+            replacement = ([before['device'], before['inode']] if reuse_config or reuse_hook
+                           else copy_identity(staged))
+            sync_installation_directory(staging)
+            record_copied_publication(state, staging, name, original, replacement, rollback=True,
+                                      config_slot=staged.name if reuse_config else None)
             with renameable_directories(state, staged, target):
+                if (reuse_config or reuse_hook) and describe(staged) != before:
+                    raise ValueError(f'Parked predecessor changed before restoration: {staged}')
+                if name == 'config.toml' and config_recovery is not None:
+                    if verify_config_recovery(runtime, plan, result, rollback=True) != config_recovery:
+                        raise ValueError('Staged runtime configuration changed before exchange')
+                if name == 'hooks.json' and hook_recovery is not None and verify_hook_recovery(state, runtime, plan) != hook_recovery:
+                    raise ValueError('Hook generation changed before restoration exchange')
                 repair._exchange_paths(staged, target)
-            if describe(staged) != observed[name]:
-                raise ValueError('Concurrent replacement preserved in private recovery file')
-            if actual['kind'] != 'directory' and not retain_config:
-                remove_resource(staged)
-                staging.rmdir()
-        if any(semantic(describe(runtime / name)) != semantic(before) for name, before in plan['before'].items()):
+            if name == 'config.toml' and config_recovery is not None:
+                verify_config_recovery(runtime, plan, recovery_metadata, rollback=True)
+            recover_copied_publication(state, runtime, {name: observed[name]},
+                                      {name: semantic(before)}, rollback=True)
+        if config_recovery is not None:
+            verify_config_recovery(runtime, plan, recovery_metadata, rollback=True)
+        if hook_recovery is not None or 'hooks.json' in inverse_copies:
+            verify_hook_recovery(state, runtime, plan, require_pin='hooks.json' in inverse_copies)
+        restored = {name: describe(runtime / name) for name in plan['before']}
+        if any(semantic(restored[name]) != semantic(before) for name, before in plan['before'].items()):
             raise ValueError('Restoration readback failed')
-        save(result_path, {'status': 'rolled_back', 'after': {
-            name: describe(runtime / name) for name in plan['before']}, **recovery_metadata})
+        verify_parked_copies(state, runtime, plan, copy_rows,
+            require_forward_journals=not recovering_partial_copies, required_forward_copies=inverse_copies)
+        verify_parked_copies(state, runtime, plan, plan['before'], rollback=True,
+                             retained_config=recovery_metadata.get('rollback_retained_generation_path'),
+                             inverse_copies=inverse_copies)
+        completed = {'status': 'rolled_back', 'after': restored, 'inverse_copies': inverse_copies, **recovery_metadata}
+        if recovering_partial_copies:
+            completed['recovering_partial_copies'] = True
+        save(result_path, completed)
+        sync_installation_directory(state)
     return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}
 
 
 def load_desktop_result(path, plan):
     result = read_json(path)
     fields = {'status', 'after'}
-    if (not isinstance(result, dict) or set(result) not in (fields, fields | {'rollback_retained_generation_path'})
+    if (not isinstance(result, dict) or not fields <= set(result)
+            or set(result) - fields - {'rollback_retained_generation_path', 'inverse_copies'}
             or result['status'] not in {'restoring', 'rolled_back'}
             or not isinstance(result['after'], dict) or set(result['after']) != set(plan['before'])):
         raise ValueError('Invalid Desktop recovery receipt')
@@ -1792,6 +3157,7 @@ def verified_public_payload(state, *, formatting_review=False):
         generated.add('codex/.previous-desktop-review.json')
     if (payload / 'codex/.policy-transition.json').exists():
         generated.add('codex/.policy-transition.json')
+    generated.update(name for name in (HELPER_ADOPTION, MACHINE_POLICY) if (payload / name).exists())
     generated.update('codex/' + name + '.config.toml' for name in (
         'docs', 'oss-local', 'oss-local-code', 'oss-local-fallback', 'oss-security', 'oss-cloud', 'oss-inspect'))
     generated.update('codex/rules/' + name for name in (
@@ -1978,7 +3344,77 @@ def repair_usage_directory(args):
         return {'schema_version': 1, 'status': status, 'proof': str(proof_path)}
 
 
+INSTRUCTION_PROMPTS = (
+    ('developer_instructions',), ('project_doc_max_bytes',), ('project_doc_fallback_filenames',),
+    ('project_root_markers',),
+    ('desktop', 'git-commit-instructions'), ('desktop', 'git-pr-instructions'),
+    ('desktop', 'git-pr-watch-instructions'),
+)
+
+
+def verify_instruction_policy(generated, previous, payload, *, project_additions=(), studio_catalogs=None):
+    """Block changed private bindings outside the guidance delta."""
+    compat = module('installed_instruction_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
+    previous_payload = previous / 'payload'
+    model_catalogs = {'oss-local': 'value_0134', 'oss-security': 'value_0137', 'oss-inspect': 'value_0142'}
+    for name, text in generated.items():
+        filename = 'config.toml' if name == 'config' else name + '.config.toml'
+        old = tomllib.loads(SCOPE.read_regular(previous_payload / 'codex' / filename).decode())
+        new = tomllib.loads(text)
+        relocations = {('mcp_servers', 'aikido', 'command'): 'value_0070'}
+        if name == 'config':
+            relocations[('experimental_compact_prompt_file',)] = 'value_0002'
+        if name in model_catalogs:
+            relocations[('model_catalog_json',)] = model_catalogs[name]
+        for path, binding in relocations.items():
+            relative = 'codex/' + LOCAL_PACKAGE_BINDINGS[binding]
+            before = {'present': True, 'value': str(previous_payload / relative)}
+            after = {'present': True, 'value': str(payload / relative)}
+            if compat.equal(compat.get(old, path), before) and compat.equal(compat.get(new, path), after):
+                compat.put(new, path, before)
+        if name == 'config':
+            if studio_catalogs is not None:
+                for catalog, selection in studio_catalogs.items():
+                    prior = old['marketplaces'][catalog]
+                    if not compat.equal(new['marketplaces'][catalog], prior | selection):
+                        raise ValueError('Generated Studio marketplace differs from its exact reviewed pin')
+                    new['marketplaces'][catalog] = prior
+            if project_additions:
+                old.setdefault('projects', {}).update(
+                    {path: {'trust_level': 'trusted'} for path in project_additions})
+            else:
+                for path in INSTRUCTION_PROMPTS:
+                    compat.put(new, path, compat.get(old, path))
+        if not compat.equal(old, new):
+            raise ValueError('Rendered policy changed beyond reviewed settings')
+
+def selected_compact_prompt(value, package):
+    if not isinstance(value, str) or not value.strip():
+        return None
+    expected = package / 'instructions/compact-prompt.md'
+    path = Path(value)
+    if not path.is_absolute():
+        return None
+    if path == expected:
+        return path
+    if str(path).casefold() == str(expected).casefold():
+        try:
+            if path.samefile(expected):
+                return path
+        except OSError:
+            pass
+    return None
+
+
 def dispatch(args):
+    if getattr(args, 'reviewed_project_trust', None) and (
+            args.operation != 'prepare' or getattr(args, 'helper_adoption', None)
+            or args.previous_desktop_review_sha256 or (ROOT / 'codex/.deployment.json').exists()):
+        raise ValueError('Reviewed project trust requires standalone source preparation')
+    if getattr(args, 'helper_adoption', None) and (
+            args.operation != 'prepare' or args.previous_desktop_review_sha256
+            or (ROOT / 'codex/.deployment.json').exists()):
+        raise ValueError('Helper adoption is valid only for source preparation')
     if args.previous_desktop_review_sha256 and args.operation != 'prepare':
         raise ValueError('Previous Desktop review is valid only for preparation')
     state = SCOPE.physical(args.state_dir)
@@ -2031,6 +3467,16 @@ def dispatch(args):
     if (ROOT / 'codex/.deployment.json').exists():
         if args.operation == 'check-copy':
             return check_copy(args.name)
+        if args.operation == 'check-projector-lock':
+            context = SCOPE.context()
+            value = os.environ.get('DOTS_INSTALLATION_LOCK_FD', '')
+            if state != Path(context['state_dir']) or re.fullmatch(r'[0-9]+', value) is None:
+                raise ValueError('Invalid inherited installation lock')
+            try:
+                with installation_lock(Path(context['home']), inherited_fd=int(value), existing_only=True):
+                    return {'status': 'locked'}
+            except (OSError, ValueError) as exc:
+                raise ValueError('Invalid inherited installation lock') from exc
         if args.operation == 'prepare':
             return finish_prepare(state)
         if not args.plan_digest:
@@ -2039,9 +3485,11 @@ def dispatch(args):
             return prepare_desktop_review(state, args.plan_digest)
         if args.desktop_review_sha256 and args.operation not in {'check', 'rollback'}:
             raise ValueError('Desktop review is only valid for explicit check or rollback')
-        if args.operation in {'check', 'rollback'}:
-            return {'check': check, 'rollback': restore}[args.operation](
-                state, args.plan_digest, args.desktop_review_sha256)
+        if args.operation == 'check':
+            with installation_lock(Path(SCOPE.context()['home']), existing_only=True):
+                return check(state, args.plan_digest, args.desktop_review_sha256)
+        if args.operation == 'rollback':
+            return restore(state, args.plan_digest, args.desktop_review_sha256)
         return apply(state, args.plan_digest)
     if args.operation == 'prepare':
         if not all((args.home, args.bindings, args.braid_bin, args.mode, args.source_revision)):
@@ -2079,13 +3527,15 @@ def dispatch(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=('prepare', 'apply', 'check', 'rollback', 'check-copy',
+    parser.add_argument('operation', choices=('prepare', 'apply', 'check', 'rollback', 'check-copy', 'check-projector-lock',
                                             'prepare-desktop-review', 'prepare-formatting-review',
                                             'prepare-presentation-review', 'prepare-policy-update',
                                             'repair-usage-directory', 'restore-usage-directory'))
     parser.add_argument('--state-dir', type=Path, required=True)
     parser.add_argument('--home', type=Path)
     parser.add_argument('--bindings', type=Path)
+    parser.add_argument('--helper-adoption', type=Path)
+    parser.add_argument('--reviewed-project-trust', type=Path)
     parser.add_argument('--braid-bin', type=Path)
     parser.add_argument('--mode', choices=('rehearsal', 'machine'))
     parser.add_argument('--source-revision')
