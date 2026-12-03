@@ -715,6 +715,14 @@ LOCAL_DESKTOP_PATHS = (
     ('plugins', 'computer-history@openai-bundled'), ('plugins', 'codex-app-tools@openai-bundled'),
     *(('plugins', plugin) for plugin in sorted(LOCAL_DESKTOP_PLUGINS)),
 )
+STUDIO_MODEL_PATHS = (('model',), ('model_reasoning_effort',))
+STUDIO_DESKTOP_PATHS = STUDIO_MODEL_PATHS + (
+    ('mcp_servers', 'node_repl'), ('plugins', 'computer-history@openai-bundled'),
+)
+STUDIO_CATALOGS = ('openai-bundled', 'openai-primary-runtime')
+STUDIO_NODE_ENV = {'BROWSER_USE_CODEX_APP_VERSION', 'NODE_REPL_TRUSTED_SERVICES'}
+SIGNED_BUNDLED_CATALOG = Path('/Applications/ChatGPT.app/Contents/Resources/plugins/openai-bundled')
+
 
 
 def installation_projection(mapping):
@@ -1078,10 +1086,15 @@ def selected_machine_policy(generated, template, observed, previous, approved,
         expected = {name: copy.deepcopy(old.get(name, {})) for name in LOCAL_POLICY_TABLES}
         desktop = {tuple(row['path']): row for row in policy['desktop']}
         if desktop_review:
+            paths = LOCAL_DESKTOP_PATHS + (STUDIO_DESKTOP_PATHS if project_review and 'studio' in project_review else ())
             for row in desktop_review['changes']:
                 path = tuple(row['path'])
-                if path in LOCAL_DESKTOP_PATHS:
+                if path in paths or (path in STUDIO_MODEL_PATHS and path in desktop):
                     desktop[path] = {'path': row['path'], 'after': row['after']}
+                    if path in STUDIO_MODEL_PATHS:
+                        # A later source policy change must still conflict with
+                        # this approved Desktop preference.
+                        desktop[path]['before'] = compat.get(old, path)
             policy['desktop'] = list(desktop.values())
         node_repl = desktop.get(('mcp_servers', 'node_repl'))
         if node_repl:
@@ -1122,14 +1135,21 @@ def machine_desktop_review():
     rows = {}
     for row in policy['desktop']:
         key = tuple(row['path'])
-        if set(row) != {'path', 'after'} or key not in LOCAL_DESKTOP_PATHS or key in rows:
+        fields = {'path', 'after', 'before'} if key in STUDIO_MODEL_PATHS else {'path', 'after'}
+        if set(row) != fields or key not in LOCAL_DESKTOP_PATHS + STUDIO_MODEL_PATHS or key in rows:
             raise ValueError('Unexpected preserved Desktop setting')
         compat.validate_desktop_change(key, row['after'])
+        before = row.get('before', compat.get(canonical, key))
+        if key in STUDIO_MODEL_PATHS:
+            if (type(before) is not dict or type(before.get('present')) is not bool
+                    or set(before) != ({'present', 'value'} if before['present'] else {'present'})):
+                raise ValueError('Invalid Studio model policy baseline')
+            compat.validate_desktop_change(key, before)
         if key[0] == 'plugins' and key[1] in LOCAL_DESKTOP_PLUGINS and row['after']['present']:
             value = row['after']['value']
             if type(value) is not dict or type(value.get('enabled')) is not bool:
                 raise ValueError('Desktop-owned plugin registration needs an explicit enabled boolean')
-        rows[key] = dict(row, before=compat.get(canonical, key))
+        rows[key] = dict(row, before=before)
     return {'state_dir': str(ROOT.parent), 'changes': list(rows.values())}
 
 
@@ -1355,10 +1375,83 @@ def normalized_desktop_update(original, canonical):
     return normalized, changes
 
 
+def studio_config_delta(expected, observed, studio, home, *, mode):
+    """Validate the exact, bounded Desktop half of a combined trust review."""
+    if (type(studio) is not dict or set(studio) != {'desktop_paths', 'catalogs', 'retire_legacy_notifier'}
+            or type(studio['retire_legacy_notifier']) is not bool
+            or type(studio['desktop_paths']) is not list):
+        raise ValueError('Invalid Studio combined review selection')
+    compat = module('studio_desktop_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
+    normalized = copy.deepcopy(observed)
+    if any(compat.get(config, ('hooks', 'state'))['present'] for config in (expected, normalized)):
+        raise ValueError('Studio combined update requires a separate native hook consent review')
+    if studio['retire_legacy_notifier']:
+        notifier = normalized.get('notify')
+        if ('notify' in expected or type(notifier) is not list or len(notifier) != 2
+                or type(notifier[0]) is not str or not Path(notifier[0]).is_absolute()
+                or '..' in Path(notifier[0]).parts or Path(notifier[0]).name != 'SkyComputerUseClient'
+                or notifier[1] != 'turn-ended'):
+            raise ValueError('Studio notifier does not match the reviewed retirement')
+        del normalized['notify']
+    catalogs = studio['catalogs']
+    if type(catalogs) is not dict or set(catalogs) != set(STUDIO_CATALOGS):
+        raise ValueError('Studio review requires both marketplace pins')
+    for name, selection in catalogs.items():
+        if (type(selection) is not dict or set(selection) != {'source', 'last_revision'}
+                or type(selection['source']) is not str or type(selection['last_revision']) is not str):
+            raise ValueError('Invalid Studio marketplace selection')
+        source = Path(selection['source'])
+        before = expected.get('marketplaces', {}).get(name)
+        live = observed.get('marketplaces', {}).get(name)
+        if (not source.is_absolute() or str(source) != selection['source'] or '..' in source.parts
+                or type(before) is not dict or type(live) is not dict
+                or not compat.equal({k: v for k, v in before.items() if k not in {'last_revision', 'last_updated'}},
+                                    {k: v for k, v in live.items() if k not in {'last_revision', 'last_updated'}})
+                or live.get('source_type') != 'local'):
+            raise ValueError('Studio marketplace drift exceeds revision and timestamp metadata')
+        if (name == 'openai-primary-runtime' and selection['source'] != live.get('source')
+                or mode == 'machine' and name == 'openai-bundled' and source != SIGNED_BUNDLED_CATALOG
+                or mode == 'rehearsal' and not source.is_relative_to(home)):
+            raise ValueError('Studio marketplace source differs from its admitted location')
+        # Canonical preflight rehashes both selected trees before publication.
+        if not re.fullmatch(r'sha256:[0-9a-f]{64}', selection['last_revision']):
+            raise ValueError('Studio marketplace selection requires a SHA-256 content pin')
+        normalized['marketplaces'][name] = before
+
+    changes = []
+    for path in STUDIO_DESKTOP_PATHS:
+        before, live = compat.get(expected, path), compat.get(normalized, path)
+        if compat.equal(before, live):
+            continue
+        if not live['present']:
+            raise ValueError('Studio review cannot remove a preserved Desktop setting')
+        compat.validate_desktop_change(path, live)
+        if path == ('mcp_servers', 'node_repl'):
+            old_repl, new_repl = before.get('value'), live['value']
+            if (type(old_repl) is not dict or type(new_repl) is not dict
+                    or not compat.equal({k: v for k, v in old_repl.items() if k != 'env'},
+                                        {k: v for k, v in new_repl.items() if k != 'env'})):
+                raise ValueError('Studio node_repl review admits only the existing launcher environment')
+            old_env, new_env = old_repl.get('env'), new_repl.get('env')
+            if (type(old_env) is not dict or type(new_env) is not dict or old_env.keys() != new_env.keys()
+                    or any(type(value) is not str or k not in STUDIO_NODE_ENV and value != old_env[k]
+                           for k, value in new_env.items())):
+                raise ValueError('Studio node_repl review admits only the known Desktop environment values')
+        if path[0] == 'plugins' and (type(live['value']) is not dict
+                or set(live['value']) != {'enabled'} or type(live['value']['enabled']) is not bool):
+            raise ValueError('Studio Computer History preference needs an explicit enabled boolean')
+        changes.append({'path': list(path), 'after': live})
+        compat.put(normalized, path, before)
+    if ([row['path'] for row in changes] != studio['desktop_paths']
+            or not compat.equal(expected, normalized)):
+        raise ValueError('Studio config differs from the exact selected Desktop and trust changes')
+    return changes
+
+
 def reviewed_project_config(home, state, reference, proof):
     pins = {'reference_sha256', 'plan_sha256', 'observed_config_sha256', 'bindings_sha256'}
     if (type(proof) is not dict
-            or set(proof) - {'reviewed_source_tree'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
+            or set(proof) - {'reviewed_source_tree', 'studio'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
             or any(type(proof[key]) is not str or not re.fullmatch('[0-9a-f]{64}', proof[key]) for key in pins)
             or not git_object_id(proof['source_revision'])
             or 'reviewed_source_tree' in proof and not git_object_id(proof['reviewed_source_tree'])
@@ -1400,9 +1493,13 @@ def reviewed_project_config(home, state, reference, proof):
         old_workspaces.append(path)
     projects.update({name: {'trust_level': 'trusted'} for name in additions})
     compat = module('reviewed_project_comparison', ROOT / 'codex/scripts/desktop_compatibility.py')
-    if not compat.equal(expected, tomllib.loads(observed.decode())):
+    observed_config = tomllib.loads(observed.decode())
+    changes = []
+    if 'studio' in proof:
+        changes = studio_config_delta(expected, observed_config, proof['studio'], home, mode=marker['mode'])
+    elif not compat.equal(expected, observed_config):
         raise ValueError('Runtime changes exceed the reviewed project additions')
-    return plan, result, {'sha256': proof['observed_config_sha256'], 'size': len(observed)}
+    return plan, result, {'sha256': proof['observed_config_sha256'], 'size': len(observed)}, changes
 
 
 def verify_previous(home, descriptor=None, *, project_review=None):
@@ -1425,7 +1522,7 @@ def verify_previous(home, descriptor=None, *, project_review=None):
     if previous == home or not previous.is_relative_to(home) or previous.is_relative_to(home / '.codex'):
         raise ValueError('Previous installation state leaves its private boundary')
     if project_review is not None:
-        plan, result, reviewed_config = reviewed_project_config(home, previous, reference_bytes, project_review)
+        plan, result, reviewed_config, _ = reviewed_project_config(home, previous, reference_bytes, project_review)
     elif not descriptor:
         plan = read_json(previous / 'plan.json')
         result = read_json(previous / 'result.json')
@@ -2001,6 +2098,18 @@ def assemble(args, *, policy_update=False):
             raise ValueError('Bound session-evidence root overlaps a native-only project')
     desktop_review = (load_previous_review(previous_descriptor, home)[0]
                       if local_policy and previous_descriptor else None)
+    if project_review is not None and 'studio' in project_review:
+        _, _, _, changes = reviewed_project_config(home, previous, verified_reference, project_review)
+        if args.mode == 'machine':
+            signed_app = SIGNED_BUNDLED_CATALOG.parents[3]
+            signature = subprocess.run([
+                '/usr/bin/codesign', '--verify', '--strict',
+                '-R=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2" and identifier "com.openai.codex"',
+                signed_app,
+            ], capture_output=True, check=False, timeout=30)
+            if signature.returncode:
+                raise ValueError('Studio bundled marketplace requires a verified signed ChatGPT app')
+        desktop_review = {'changes': changes}
     state.mkdir(mode=0o700, parents=True)
     payload = state / 'payload'
     payload.mkdir(mode=0o700)
@@ -2047,7 +2156,9 @@ def assemble(args, *, policy_update=False):
         machine.pop('instruction_update', None)
         write(payload / MACHINE_POLICY, json.dumps(machine, sort_keys=True).encode())
     if project_review is not None:
-        verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'])
+        studio = project_review.get('studio', {})
+        verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'],
+                                  studio_catalogs=studio.get('catalogs'))
     for name, text in generated.items():
         filename = 'config.toml' if name == 'config' else name + '.config.toml'
         write(payload / 'codex' / filename, text.encode())
@@ -2147,7 +2258,9 @@ def finish_prepare(state):
         parsed_original = tomllib.loads(original)
         desktop = module('desktop_preparation_guard', ROOT / 'codex/scripts/desktop_compatibility.py')
         admission_view = copy.deepcopy(parsed_original)
-        if adoption is not None and adoption['retire_legacy_notifier']:
+        if ((adoption is not None and adoption['retire_legacy_notifier'])
+                or (adoption is None and not transition and project_review is not None
+                    and project_review.get('studio', {}).get('retire_legacy_notifier') is True)):
             admission_view.pop('notify')
         local_review = machine_desktop_review()
         if local_review:
@@ -3207,7 +3320,7 @@ INSTRUCTION_PROMPTS = (
 )
 
 
-def verify_instruction_policy(generated, previous, payload, *, project_additions=()):
+def verify_instruction_policy(generated, previous, payload, *, project_additions=(), studio_catalogs=None):
     """Block changed private bindings outside the guidance delta."""
     compat = module('installed_instruction_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
     previous_payload = previous / 'payload'
@@ -3228,6 +3341,12 @@ def verify_instruction_policy(generated, previous, payload, *, project_additions
             if compat.equal(compat.get(old, path), before) and compat.equal(compat.get(new, path), after):
                 compat.put(new, path, before)
         if name == 'config':
+            if studio_catalogs is not None:
+                for catalog, selection in studio_catalogs.items():
+                    prior = old['marketplaces'][catalog]
+                    if not compat.equal(new['marketplaces'][catalog], prior | selection):
+                        raise ValueError('Generated Studio marketplace differs from its exact reviewed pin')
+                    new['marketplaces'][catalog] = prior
             if project_additions:
                 old.setdefault('projects', {}).update(
                     {path: {'trust_level': 'trusted'} for path in project_additions})

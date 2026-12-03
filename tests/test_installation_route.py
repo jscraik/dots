@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from policy_fixture import PolicyFixture
-from test_governance_port import ROOT, GEN
+from test_governance_port import ROOT, GEN, IDENTITY
 
 
 class DesktopProposalPublicationTests(unittest.TestCase):
@@ -2010,6 +2010,168 @@ raise SystemExit(module.main())
         sessions.mkdir(exist_ok=True)
         (sessions / 'fixture.jsonl').write_text('synthetic session')
         return proof, live
+
+    def test_studio_combined_update_interruption_rerun_and_rollback(self):
+        overlay, live = self.helper_overlay_fixture()
+        helper_state = self.state
+        config = self.runtime / 'config.toml'
+        live['mcp_servers']['node_repl']['env'] = {
+            'BROWSER_USE_CODEX_APP_VERSION': '1.0', 'NODE_REPL_TRUSTED_SERVICES': 'fixture-old',
+        }
+        config.write_text(GEN.toml_document(live))
+        self.second_installation()
+        adopted_state = self.state
+        bindings = json.loads(self.bindings.read_bytes())
+        bindings['reviewed_machine_policy'] = {key: live[key] for key in ('mcp_servers', 'projects')}
+        self.bindings.write_text(json.dumps(bindings))
+
+        def sha(path):
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+
+        pins = self.home / 'helper-adoption.json'
+        pins.write_text(json.dumps({
+            'devices': {'recorded': overlay['pairs']['reference']['new']['identity'][0],
+                        'observed': (self.runtime / '.dots-package.json').lstat().st_dev},
+            'retire_legacy_notifier': True, 'bindings_sha256': sha(self.bindings),
+            'plan_sha256': sha(helper_state / 'helper-plan.json'),
+            'result_sha256': sha(helper_state / 'helper-result.json'), 'config_sha256': sha(config),
+        }))
+        digest = self.success(self.run_cli('prepare', '--home', self.home, '--state-dir', self.state,
+            '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+            '--mode', 'rehearsal', '--helper-adoption', pins))['plan_digest']
+        self.success(self.operation('apply', digest))
+        baseline = config.read_text()
+        observed = tomllib.loads(baseline)
+        project = self.home / 'dev/native-studio'
+        project.mkdir()
+        observed['projects'][str(project)] = {'trust_level': 'trusted'}
+        observed['model'] = 'fixture-studio-model'
+        observed['model_reasoning_effort'] = 'low' if observed['model_reasoning_effort'] != 'low' else 'high'
+        observed['mcp_servers']['node_repl']['env']['BROWSER_USE_CODEX_APP_VERSION'] = '2.0'
+        observed['mcp_servers']['node_repl']['env']['NODE_REPL_TRUSTED_SERVICES'] = 'fixture-new'
+        observed['notify'] = ['/fixture/SkyComputerUseClient', 'turn-ended']
+        observed['plugins']['computer-history@openai-bundled'] = {'enabled': False}
+        old_catalog = Path(observed['marketplaces']['openai-bundled']['source'])
+        signed_catalog = self.home / 'signed-app-catalog'
+        shutil.copytree(old_catalog, signed_catalog)
+        (signed_catalog / 'fixture-update.txt').write_text('verified fixture catalog')
+        primary = Path(observed['marketplaces']['openai-primary-runtime']['source'])
+        (primary / 'fixture-update.txt').write_text('verified fixture primary runtime')
+        catalogs = {
+            'openai-bundled': {'source': str(signed_catalog), 'last_revision': IDENTITY.marketplace_tree_revision(signed_catalog)},
+            'openai-primary-runtime': {'source': str(primary), 'last_revision': IDENTITY.marketplace_tree_revision(primary)},
+        }
+        for name in catalogs:
+            observed['marketplaces'][name].pop('last_revision')
+        config.write_text(GEN.toml_document(observed))
+        observed_bytes = config.read_bytes()
+        bindings['reviewed_machine_policy'] = {key: observed[key] for key in ('mcp_servers', 'projects')}
+        bindings['value_0077'] = str(signed_catalog)
+        bindings['value_0178'] = catalogs['openai-bundled']['last_revision']
+        bindings['value_0180'] = catalogs['openai-primary-runtime']['last_revision']
+        self.bindings.write_text(json.dumps(bindings))
+        revision = subprocess.check_output(['git','rev-parse','HEAD'], cwd=self.source_root, env=self.env,
+                                           text=True).strip()
+        trust_proof = self.home / 'studio-review.json'
+        proof = {
+            'reference_sha256': sha(self.runtime / '.dots-package.json'), 'plan_sha256': digest,
+            'baseline_config': baseline, 'observed_config_sha256': sha(config), 'bindings_sha256': sha(self.bindings),
+            'additional_projects': [str(project)], 'source_revision': revision,
+            'studio': {'catalogs': catalogs, 'retire_legacy_notifier': True,
+                       'desktop_paths': [['model'], ['model_reasoning_effort'], ['mcp_servers', 'node_repl'],
+                                         ['plugins', 'computer-history@openai-bundled']]},
+        }
+        self.state = self.home / 'installation/studio-update'
+        self.payload = self.state / 'payload'
+        args = ('prepare', '--home', self.home, '--state-dir', self.state,
+                '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+                '--mode', 'rehearsal', '--reviewed-project-trust', trust_proof, '--source-revision', revision)
+        consent = tomllib.loads(observed_bytes.decode())
+        consent.setdefault('hooks', {})['state'] = {
+            str(self.runtime / 'hooks.json') + ':pre_tool_use:0:0': {'trusted_hash': 'sha256:' + 'a' * 64},
+        }
+        config.write_text(GEN.toml_document(consent))
+        trust_proof.write_text(json.dumps(proof | {'observed_config_sha256': sha(config)}))
+        refusal = self.run_cli(*args)
+        self.assertNotEqual(refusal.returncode, 0)
+        self.assertIn('separate native hook consent review', refusal.stdout)
+        self.assertFalse(self.state.exists())
+        self.assertEqual(tomllib.loads(config.read_text()), consent)
+        altered = tomllib.loads(observed_bytes.decode())
+        altered['mcp_servers']['node_repl']['env']['UNREVIEWED_ENV'] = 'fixture'
+        config.write_text(GEN.toml_document(altered))
+        trust_proof.write_text(json.dumps(proof | {'observed_config_sha256': sha(config)}))
+        refusal = self.run_cli(*args)
+        self.assertNotEqual(refusal.returncode, 0)
+        self.assertIn('only the known Desktop environment values', refusal.stdout)
+        self.assertFalse(self.state.exists())
+        config.write_bytes(observed_bytes)
+        trust_proof.write_text(json.dumps(proof))
+        before = self.snapshot()
+        combined = self.success(self.run_cli(*args))['plan_digest']
+        self.assert_restored_snapshot(before)
+        self.assertEqual((self.state / 'backups/config.toml').read_bytes(), observed_bytes)
+        self.assertEqual((self.state / 'backups/.dots-package.json').read_bytes(),
+                         before['.dots-package.json'][1])
+        catalog_file = signed_catalog / 'fixture-update.txt'
+        pinned_bytes = catalog_file.read_bytes()
+        catalog_file.write_text('changed after preparation')
+        refusal = self.operation('apply', combined)
+        self.assertNotEqual(refusal.returncode, 0)
+        self.assert_restored_snapshot(before)
+        self.assertIn('marketplace', (self.state / 'diagnostic.json').read_text())
+        catalog_file.write_bytes(pinned_bytes)
+        interruption = """
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+import os, sys
+spec = spec_from_file_location('interrupted_studio', Path(sys.argv[1]))
+installer = module_from_spec(spec)
+spec.loader.exec_module(installer)
+installer.publish_copy = lambda *args, **kwargs: os._exit(87)
+installer.apply(Path(sys.argv[2]), sys.argv[3])
+"""
+        stopped = subprocess.run([sys.executable, '-B', '-c', interruption,
+            str(self.payload / 'codex/scripts/install-codex.py'), str(self.state), combined],
+            cwd=self.payload, env=self.installed_env(), capture_output=True, text=True, timeout=90, check=False)
+        self.assertEqual(stopped.returncode, 87, stopped.stdout + stopped.stderr)
+        self.success(self.operation('apply', combined))
+        self.success(self.operation('apply', combined))
+        self.success(self.operation('check', combined))
+        installed = tomllib.loads(config.read_text())
+        for key in ('mcp_servers', 'projects', 'model', 'model_reasoning_effort'):
+            self.assertEqual(installed[key], observed[key])
+        for name, pin in catalogs.items():
+            self.assertEqual({k: installed['marketplaces'][name][k] for k in pin}, pin)
+        self.assertNotIn('notify', installed)
+        self.assertNotIn('state', installed.get('hooks', {}))
+        self.assertEqual((self.runtime / 'auth.json').read_bytes(), before['auth.json'][1])
+        self.assertEqual((self.runtime / 'sessions/fixture.jsonl').read_text(), 'synthetic session')
+        local_policy = json.loads((self.payload / 'codex/.machine-policy.json').read_bytes())
+        prior_model = tomllib.loads((adopted_state / 'payload/codex/config.toml').read_text())['model']
+        model_row = next(row for row in local_policy['desktop'] if row['path'] == ['model'])
+        self.assertEqual(model_row['before'], {'present': True, 'value': prior_model})
+        installer = self.import_installer(self.payload)
+        local_canonical = (self.payload / 'codex/config.toml').read_text()
+        parsed_canonical = tomllib.loads(local_canonical)
+        approved_model = 'fixture-next-approved-model'
+        template = json.loads((self.source_root / 'codex/templates/policy-bundle.json').read_text())['config']
+        approved = {name: installed[name] for name in ('mcp_servers', 'projects')}
+        _, refreshed = installer.selected_machine_policy(local_canonical, template, None,
+            (local_policy, parsed_canonical), approved, desktop_review={'changes': [
+                {'path': ['model'], 'after': {'present': True, 'value': approved_model}}]},
+        )
+        refreshed_model = next(row for row in refreshed['desktop'] if row['path'] == ['model'])
+        self.assertEqual(refreshed_model['after'], {'present': True, 'value': approved_model})
+        self.assertEqual(refreshed_model['before'], model_row['before'])
+        changed_canonical = parsed_canonical | {'model': 'fixture-conflicting-canonical-model'}
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              self.assertRaisesRegex(ValueError, 'New canonical policy conflicts with approved Desktop state')):
+            installer.update_desktop_text(GEN.toml_document(changed_canonical), config.read_text())
+        self.success(self.operation('rollback', combined))
+        self.success(self.operation('rollback', combined))
+        self.assert_restored_snapshot(before)
+        self.assertEqual(json.loads((self.runtime / '.dots-package.json').read_bytes())['state_dir'], str(adopted_state))
 
     def test_helper_adoption_preserves_policy_through_interruption_update_and_rollback(self):
         evidence, live = self.helper_overlay_fixture()

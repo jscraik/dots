@@ -562,6 +562,32 @@ trusted projects keep their native trust without widening helper I/O.
 Use the ordinary digest-bound apply, check and rollback sequence. Rollback
 restores the observed config, including the approved native additions.
 
+For Studio's combined update, the same proof may include a private `studio`
+object. List only the changed `desktop_paths` in the order shown below.
+
+1. `["model"]`
+2. `["model_reasoning_effort"]`
+3. `["mcp_servers", "node_repl"]`
+4. `["plugins", "computer-history@openai-bundled"]`
+
+The exact observed config digest binds their values. The existing Node REPL launcher and its other
+environment variables must match the applied baseline.
+
+The `catalogs` object selects `openai-bundled` and `openai-primary-runtime`
+with a `source` and `last_revision` SHA-256 tree pin for each. Select the same
+pins in the private bindings. On Studio, use the catalog in the signed
+ChatGPT app for the bundled source. Verify the current primary-runtime source
+against the vendor archive before recording its pin. Preparation verifies the
+app signature and both catalog trees. It refuses changes outside the selected
+settings and the two catalogs' revision and timestamp metadata.
+
+Select `retire_legacy_notifier: true` only after reviewing the exact observed
+`SkyComputerUseClient` turn-ended command. The new config omits that retired
+command. Rollback restores every original config byte, including the notifier.
+This combined route applies to a host without native hook-consent entries.
+A host with consent entries needs the installation-bound consent review before
+using a different update path. Rehearse before applying the digest-bound plan.
+
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:ace8d96a672cc207d19a867e439c04f7cd4abd5c316da51599d1997225313da1 -->
