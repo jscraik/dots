@@ -123,7 +123,7 @@ def sync_installation_directory(path):
         os.close(fd)
 
 
-def sync_prepared_state(state, home):
+def sync_prepared_state(state, home, lock_fd):
     def cannot_walk(error):
         raise error
 
@@ -132,7 +132,12 @@ def sync_prepared_state(state, home):
     # copy_resource already seals nested backup trees and all files are synced on write.
     for directory in (state / 'backups', state / 'publisher-backups', state):
         sync_installation_directory(directory)
-    for parent in state.relative_to(home).parents:
+    # Check opens the lock read-only. Flush its entry and ancestors even
+    # when the plan lives elsewhere, including after interrupted preparation.
+    os.fsync(lock_fd)
+    lock_directory = Path('.local/state/dots')
+    parents = (*state.relative_to(home).parents, lock_directory, *lock_directory.parents)
+    for parent in sorted(set(parents), key=lambda path: (-len(path.parts), path)):
         sync_installation_directory(home / parent)
 
 
@@ -305,6 +310,7 @@ def renameable_directories(state, *paths):
     if os.path.lexists(journal):
         raise ValueError('Recover the previous directory rename before continuing')
     saved = False
+    exchange_error = None
     try:
         if sys.platform == 'darwin' or sys.platform.startswith('linux'):
             for path in paths:
@@ -329,24 +335,32 @@ def renameable_directories(state, *paths):
                 for fd, mode in opened:
                     os.fchmod(fd, mode | 0o200)
         yield
+    except Exception as error:
+        exchange_error = error
+        raise
     finally:
-        restored = True
-        error = None
-        for fd, mode in reversed(opened):
-            try:
-                os.fchmod(fd, mode)
-                os.fsync(fd)
-            except OSError as caught:
-                restored, error = False, caught
-            finally:
-                os.close(fd)
-        if saved and restored:
-            for parent in dict.fromkeys(path.parent for path in paths):
-                sync_installation_directory(parent)
-            journal.unlink()
-            sync_installation_directory(state)
-        if error is not None:
-            raise error
+        try:
+            restored = True
+            error = None
+            for fd, mode in reversed(opened):
+                try:
+                    os.fchmod(fd, mode)
+                    os.fsync(fd)
+                except OSError as caught:
+                    restored, error = False, caught
+                finally:
+                    os.close(fd)
+            if saved and restored:
+                for parent in dict.fromkeys(path.parent for path in paths):
+                    sync_installation_directory(parent)
+                journal.unlink()
+                sync_installation_directory(state)
+            if error is not None:
+                raise error
+        except OSError as cleanup_error:
+            if exchange_error is not None:
+                raise ValueError(f'{exchange_error}; directory rename cleanup failed: {cleanup_error}') from exchange_error
+            raise
 
 
 def retire_created_target(target, state, expected, *, identity=None, before_move=None, recovery_slot=None):
@@ -2243,7 +2257,7 @@ def finish_prepare(state):
     context = SCOPE.context()
     home = Path(context['home'])
     admission = module('installation_preflight', ROOT / 'codex/scripts/admit-policy-fixture.py')
-    with installation_lock(home):
+    with installation_lock(home) as lock_fd:
         toolchain = read_json(ROOT / 'codex/scripts/.hook-toolchain.json')
         verify_hook_toolchain({'hook_toolchain': toolchain})
         descriptor_path = ROOT / 'codex/.previous-desktop-review.json'
@@ -2326,7 +2340,7 @@ def finish_prepare(state):
                 'directory_identities': directory_identities}
         save(state / 'plan.json', plan)
         digest = hashlib.sha256(SCOPE.read_regular(state / 'plan.json')).hexdigest()
-        sync_prepared_state(state, home)
+        sync_prepared_state(state, home, lock_fd)
         save(state / 'result.json', {'status': 'prepared', 'after': {}})
         sync_installation_directory(state)
     return {'schema_version': 1, 'status': 'prepared', 'plan_digest': digest, 'targets': len(after)}

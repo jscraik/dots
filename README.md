@@ -585,9 +585,9 @@ The required boolean `retire_legacy_notifier` is `false` when no notifier is
 being retired. Select `true` only after reviewing the exact observed
 `SkyComputerUseClient` turn-ended command. The new config omits that retired
 command. Rollback restores every original config byte, including the notifier.
-This combined route applies to a host without native hook-consent entries.
-A host with consent entries needs the installation-bound consent review before
-using a different update path. Rehearse before applying the digest-bound plan.
+The combined route requires `hooks.state` to be absent. A host with that
+table, including an empty one, needs the installation-bound consent review
+before using a different update path. Rehearse before applying the digest-bound plan.
 
 <!-- coderabbit-ai-generated:v1 -->
 

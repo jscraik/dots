@@ -73,6 +73,32 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(path.stat().st_nlink, 1)
 
+    def test_rename_cleanup_preserves_exchange_error_and_journal(self):
+        for failed_exchange in (False, True):
+            with self.subTest(failed_exchange=failed_exchange):
+                state = self.root / str(failed_exchange)
+                directory = state / 'runtime/scripts'
+                directory.mkdir(parents=True)
+                directory.chmod(0o500)
+                real_sync = self.installer.sync_installation_directory
+
+                def sync(path):
+                    if path == directory.parent:
+                        raise OSError('cleanup sync error')
+                    real_sync(path)
+
+                expected = 'exchange error; directory rename cleanup failed: cleanup sync error'
+                with mock.patch.object(self.installer, 'sync_installation_directory', side_effect=sync):
+                    with self.assertRaisesRegex(ValueError if failed_exchange else OSError,
+                                                expected if failed_exchange else 'cleanup sync error'):
+                        with self.installer.renameable_directories(state, directory):
+                            if failed_exchange:
+                                raise OSError('exchange error')
+                self.assertTrue((state / 'rename-modes.json').exists())
+                self.assertEqual(directory.stat().st_mode & 0o700, 0o500)
+                self.installer.recover_rename_permissions(state, directory.parent)
+                self.assertFalse((state / 'rename-modes.json').exists())
+
     def test_inherited_installation_lock_preserves_parent_ownership(self):
         home = self.root.resolve()
         with self.installer.installation_lock(home) as parent:
@@ -118,12 +144,19 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         deep.mkdir(parents=True)
         for name in ('backups', 'publisher-backups'):
             (state / name).mkdir()
-        with mock.patch.object(self.installer, 'sync_installation_directory') as sync:
-            self.installer.sync_prepared_state(state, home)
-        self.assertEqual([call.args[0] for call in sync.call_args_list],
+        with (self.installer.installation_lock(home) as lock_fd,
+              mock.patch.object(self.installer, 'sync_installation_directory') as sync,
+              mock.patch.object(self.installer.os, 'fsync') as fsync):
+            self.installer.sync_prepared_state(state, home, lock_fd)
+            fsync.assert_called_once_with(lock_fd)
+        paths = [call.args[0] for call in sync.call_args_list]
+        self.assertEqual([path for path in paths if path.is_relative_to(state.parent.parent)],
                          [deep, deep.parent, payload, state / 'backups',
-                          state / 'publisher-backups', state, state.parent,
-                          state.parent.parent, home])
+                          state / 'publisher-backups', state, state.parent, state.parent.parent])
+        lock_directory = home / '.local/state/dots'
+        self.assertEqual([path for path in paths if path in (lock_directory, *lock_directory.parents)],
+                         [lock_directory, lock_directory.parent, lock_directory.parent.parent, home])
+        self.assertEqual(paths[-1], home)
 
     def test_created_hooks_retry_directory_sync(self):
         hooks = self.load_disposable_publisher('project-codex-hooks.py')
@@ -1463,17 +1496,22 @@ raise SystemExit(module.main())
         self.success(self.operation('apply', digest))
         receipt = self.state / 'result.json'
         original = receipt.read_bytes()
-        record = json.loads(original)
-        for key in ('retained_generation_path', 'staged_config_identity'):
-            del record[key]
-        receipt.write_text(json.dumps(record))
+        fields = ('retained_generation_path', 'staged_config_identity')
         installer = self.import_installer(self.payload)
         plan = json.loads((self.state / 'plan.json').read_bytes())
-        self.assertEqual(installer.load_result(self.state, plan), record)  # Historical metadata inspection.
-        for action in ('check', 'rollback'):
-            refused = self.packaged_operation(action, digest)
-            self.assertNotEqual(refused.returncode, 0)
-            self.assertIn('Applied config exchange lacks', refused.stdout)
+        for missing in ((fields[0],), (fields[1],), fields):
+            with self.subTest(missing=missing):
+                record = json.loads(original)
+                for field in missing:
+                    del record[field]
+                receipt.write_text(json.dumps(record))
+                if missing == fields:
+                    # Historical receipts remain readable for inspection.
+                    self.assertEqual(installer.load_result(self.state, plan), record)
+                for action in ('check', 'rollback'):
+                    refused = self.packaged_operation(action, digest)
+                    self.assertNotEqual(refused.returncode, 0)
+                    self.assertRegex(refused.stdout, 'Applied config exchange lacks|Invalid staged config')
         receipt.write_bytes(original)
         self.success(self.operation('rollback', digest))
 
