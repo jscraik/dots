@@ -36,7 +36,7 @@
     {
       "path": "README.md",
       "prior_candidate_sha256": "ced157af36e675f8d6c890a5b04a70805e0835432efc957efc85c92f1e98ab01",
-      "candidate_sha256": "3e7e1844f40758a7d8e260135bf9c4f0d3d0e08583bb54172e04b8d3c84fe88c",
+      "candidate_sha256": "29fc45e810d50317aef062f734e55dc52e067b8ee178844f26f7012384256d77",
       "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks.; Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.; Document the native distinction between on-disk hook consent and loaded-thread acceptance, verified by a disposable native regression without a model turn. Document the two additional exact native app metadata names; preserve the existing installation and permission boundaries. Document app-bundled CLI validation and isolated pinned dependency setup. Require an exact reviewed source commit and document clean-checkout, immutable-tree packaging and private provenance receipts. Document complete discovered test-case CircleCI partitioning plus repeated diagnostic checks across three dated medium Linux VMs with protected pinned Python bootstrap, retained security checks and the separate hosted-timing acceptance requirement. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Document the version receipt and protected inventory required before machine-mode Aikido activation. Front-load the public scope and a complete macOS/Linux disposable-home staging example; retain the source identity, conflict refusal, no-install boundary and separate machine admission requirements."
     },
     {

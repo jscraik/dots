@@ -588,14 +588,15 @@ environment variables must match the applied baseline.
 The `catalogs` object selects `openai-bundled` and `openai-primary-runtime`
 with a `source` and `last_revision` SHA-256 tree pin for each. Select the same
 pins in the private bindings. On Studio, the bundled source must be
-`${CODEX_HOME}/.tmp/bundled-marketplaces/openai-bundled`, the location Codex
-uses for bundled plugin discovery. Materialize an exact copy of the signed
+`.codex/.tmp/bundled-marketplaces/openai-bundled` under the selected
+`--home` directory. Codex uses that native location for bundled plugin
+discovery. Materialize an exact copy of the signed
 ChatGPT app catalog there and retain the previous catalog for rollback.
 The installer rolls back managed files and the package reference. Restore the
 prior Codex-owned catalog separately if the cutover is rolled back.
-Preparation verifies the app signature and requires both copies to match the
-same SHA-256 tree pin. Verify the current primary-runtime source against the
-vendor archive before recording its separate pin. Preparation refuses drift
+In machine mode, preparation verifies the app signature and requires both
+copies to match the same SHA-256 tree pin. Verify the current primary-runtime
+source against the vendor archive before recording its separate pin. Preparation refuses drift
 outside the selected settings and both catalogs' revision and timestamp metadata.
 
 The required boolean `retire_legacy_notifier` is `false` when no notifier is
