@@ -343,7 +343,10 @@ def _publish(source, target, check, backup_dir, deployed, *, installed_write=Fal
         raise ValueError(f'Pinned hook recovery slot is missing: {slot}')
     if target.resolve() == source.resolve() and not target.is_symlink():
         raise ValueError("runtime target must be separate from canonical source")
-    target.parent.mkdir(parents=True, exist_ok=True)
+    if deployed is not None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    elif not target.parent.is_dir():
+        raise ValueError("Standalone hook publication requires an existing target directory")
 
     module = load_runtime_repair() if slot is not None else None
     installer = module._installer() if module is not None else None

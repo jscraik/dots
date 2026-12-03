@@ -796,7 +796,7 @@ def _write_contained_receipt(path, raw, recheck):
         os.close(descriptor)
 
 
-def require_path(value, *, output=False, data=None, _root_resolver=None):
+def require_path(value, *, output=False, data=None, _root_resolver=None, _resolved_outputs=None):
     data = context() if data is None else data
     home = Path(data['home'])
     path = Path(value).absolute()
@@ -841,6 +841,8 @@ def require_path(value, *, output=False, data=None, _root_resolver=None):
         return path
     if ('..' in path.parts or not any(_within(path, root) and _within(resolved_path, resolve_root(root)) for root in roots)):
         raise ValueError('Resource leaves the deployment policy scope: ' + path.name)
+    if output and _resolved_outputs is not None:
+        _resolved_outputs.setdefault(path, resolved_path)
     return path
 
 
@@ -928,6 +930,9 @@ def admit_event(event):
     _checked('environment', 'configuration', require_environment, data)
     _checked('deployment', 'policy_roots', resource_roots, data)
     resolved_roots = {}
+    native_roots = native_only_roots(data)
+    resolved_native_roots = tuple(path.resolve() for path in native_roots)
+    admitted_outputs = {} if native_roots else None
 
     def resolve_root(path):
         if path not in resolved_roots:
@@ -957,20 +962,27 @@ def admit_event(event):
             field = name if name in _DIAGNOSTIC_FIELDS['environment'] else (
                 'other_CODEX_path' if name.startswith('CODEX_') else 'other_DOTS_path')
             for item in value.split(os.pathsep):
-                _checked('environment', field, require_path, Path(item), data=data, output=name in {
-                    'CODEX_HOOK_USAGE_ROOT', 'CODEX_COMPACT_HOOK_LOG', 'CODEX_SUBAGENT_HOOK_LOG',
-                    'CODEX_HOOK_BYPASS_LOG', 'CODEX_RUNTIME_CARD_PATH'})
+                output = name in {'CODEX_HOOK_USAGE_ROOT', 'CODEX_COMPACT_HOOK_LOG', 'CODEX_SUBAGENT_HOOK_LOG',
+                                  'CODEX_HOOK_BYPASS_LOG', 'CODEX_RUNTIME_CARD_PATH'}
+                _checked('environment', field, require_path, Path(item), data=data, output=output,
+                         _resolved_outputs=admitted_outputs)
     # Only own output trees are traversed. Auth/session/plugin state remains local.
     home = Path(data['home'])
     for relative in ('.codex/state', '.codex/usage-data', '.codex/.tmp'):
-        root = _checked('outputs', relative, require_path, home / relative, data=data, output=True)
+        root = _checked('outputs', relative, require_path, home / relative, data=data, output=True,
+                        _resolved_outputs=admitted_outputs)
         if root.exists():
             for child in root.rglob('*'):
                 _checked('outputs', relative, require_path, child, data=data, output=True,
-                         _root_resolver=resolve_root)
+                         _root_resolver=resolve_root, _resolved_outputs=admitted_outputs)
     if any(path.resolve() != resolved for path, resolved in resolved_roots.items()):
         raise ValueError('Output resource alias changed during admission')
-    _checked('deployment', 'final_context', context)
+    final = _checked('deployment', 'final_context', context)
+    if (native_only_roots(final) != native_roots
+            or any(path.resolve() != resolved or native_only_path(path, resolved, final)
+                   for path, resolved in (admitted_outputs or {}).items())
+            or tuple(path.resolve() for path in native_roots) != resolved_native_roots):
+        raise ValueError('Native-only output boundary changed during admission')
     return home
 
 

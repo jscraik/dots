@@ -140,6 +140,10 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             with mock.patch.object(hooks, 'sync_directory', wraps=hooks.sync_directory) as sync:
                 self.assertEqual(hooks.publish(source, target), 'unchanged')
             sync.assert_called_once_with(target.parent)
+            missing = self.root / 'missing' / 'hooks.json'
+            with self.assertRaisesRegex(ValueError, 'existing target directory'):
+                hooks.publish(source, missing)
+            self.assertFalse(missing.parent.exists())
             self.assertEqual(target.stat().st_nlink, 1)
             self.assertEqual(list(self.root.glob(".hooks-backup-*")), [])
             alias = self.root / 'shared.json'
@@ -3427,16 +3431,29 @@ with installer.renameable_directories(state, staged, target):
         digest, before, repair_state = self.prepare_usage_policy_update()
         self.success(self.operation('apply', digest))
         self.success(self.operation('check', digest))
-        applied = json.loads((self.state / 'result.json').read_text())
-        self.success(self.packaged_operation('rollback', digest))
+        receipt = self.state / 'result.json'
+        installer = self.import_installer(self.payload)
+        write_receipt = installer.save
+        restoring = None
+
+        def preserve_restoring(path, record):
+            nonlocal restoring
+            if path == receipt and record['status'] == 'rolled_back':
+                restoring = receipt.read_bytes()
+            return write_receipt(path, record)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'save', side_effect=preserve_restoring)):
+            sys.modules.pop('migration_scope', None)
+            installer.restore(self.state, digest)
         self.assert_restored_snapshot(before)
         self.assertEqual((repair_state / 'usage-data/new-log').read_text(), 'retained after rollback')
-        # Crash after the inverse exchange but before the final journal write:
-        # the prior restoring snapshot still describes the applied generation.
-        receipt = self.state / 'result.json'
-        inverse_copies = json.loads(receipt.read_text())['inverse_copies']
-        receipt.write_text(json.dumps(dict(applied, status='restoring', inverse_copies=inverse_copies)))
-        self.success(self.packaged_operation('rollback', digest))
+        self.assertIsNotNone(restoring)
+        retained = json.loads(restoring)['rollback_retained_generation_path']
+        receipt.write_bytes(restoring)
+        result = self.success(self.packaged_operation('rollback', digest))
+        self.assertEqual(result['rollback_retained_generation_path'], retained)
         self.success(self.packaged_operation('rollback', digest))
 
     def test_reviewed_usage_rollback_recovery_retains_original_receipt(self):
