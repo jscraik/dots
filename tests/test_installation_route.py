@@ -602,6 +602,36 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.assertIn(str(parked), str(refused.exception))
         self.assertEqual(parked.read_bytes(), b'previous')
 
+    def test_hook_exchange_rechecks_live_after_reading_displaced_hook(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        target.write_bytes(b'previous')
+        replacement = self.root / 'native-replacement'
+        replacement.write_bytes(source.read_bytes())
+        replacement.chmod(0o600)
+        newer_inode = replacement.stat().st_ino
+        read_identity = hooks.identity
+
+        def native_save(path):
+            snapshot = read_identity(path)
+            if path.name.startswith('.hooks-backup-') and snapshot[4] == b'previous':
+                replacement.replace(target)
+            return snapshot
+
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=repair),
+              mock.patch.object(hooks, 'identity', side_effect=native_save),
+              self.assertRaisesRegex(ValueError, 'displaced file preserved') as refused):
+            hooks.publish(source, target)
+        parked, = self.root.glob('.hooks-backup-*')
+        self.assertIn(str(parked), str(refused.exception))
+        self.assertEqual(parked.read_bytes(), b'previous')
+        self.assertEqual(target.stat().st_ino, newer_inode)
+
     def test_hook_exchange_sync_error_names_displaced_file(self):
         hooks = self.load_disposable_publisher('project-codex-hooks.py')
         repair = self.load_disposable_publisher('repair-runtime-config-drift.py')

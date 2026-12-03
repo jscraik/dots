@@ -408,8 +408,8 @@ def _publish(source, target, check, backup_dir, deployed, *, installed_write=Fal
                 error.add_note(f'Inspect retained hook file at {staged}')
             raise
         try:
-            published = staged_hook(target, data)
-            stable = identity(staged) == previous and source.read_bytes() == data and published[:3] == prepared_slot[:3]
+            stable = (identity(staged) == previous and source.read_bytes() == data
+                      and staged_hook(target, data)[:3] == prepared_slot[:3])
         except (OSError, ValueError) as error:
             raise ValueError(f"{error}; inspect displaced hook at {staged}") from error
         if not stable:
