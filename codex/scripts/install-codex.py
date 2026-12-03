@@ -78,9 +78,15 @@ def module(name, path):
         sys.modules['migration_scope'] = module('installation_migration_scope', path.with_name('migration_scope.py'))
     spec = importlib.util.spec_from_file_location(name, path)
     result = importlib.util.module_from_spec(spec)
+    previous_module = sys.modules.get(name)
+    sys.modules[name] = result
     try:
         spec.loader.exec_module(result)
     finally:
+        if previous_module is None:
+            sys.modules.pop(name, None)
+        else:
+            sys.modules[name] = previous_module
         if replace_scope:
             if previous_scope is None:
                 sys.modules.pop('migration_scope', None)
@@ -736,6 +742,7 @@ STUDIO_DESKTOP_PATHS = STUDIO_MODEL_PATHS + (
 STUDIO_CATALOGS = ('openai-bundled', 'openai-primary-runtime')
 STUDIO_NODE_ENV = {'BROWSER_USE_CODEX_APP_VERSION', 'NODE_REPL_TRUSTED_SERVICES'}
 SIGNED_BUNDLED_CATALOG = Path('/Applications/ChatGPT.app/Contents/Resources/plugins/openai-bundled')
+NATIVE_BUNDLED_CATALOG = Path('.codex/.tmp/bundled-marketplaces/openai-bundled')
 
 
 
@@ -1404,6 +1411,22 @@ def normalized_desktop_update(original, canonical):
     return normalized, changes
 
 
+def verify_studio_bundled_catalog(home, revision):
+    """Require Codex's native catalog to match the tree signed by OpenAI."""
+    identity = module('studio_bundled_catalog', ROOT / 'codex/scripts/marketplace_identity.py')
+    before = identity.verify_marketplace_revision(SIGNED_BUNDLED_CATALOG, revision)
+    result = subprocess.run([
+        '/usr/bin/codesign', '--verify', '--strict',
+        '-R=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2" and identifier "com.openai.codex"',
+        SIGNED_BUNDLED_CATALOG.parents[3],
+    ], capture_output=True, check=False, timeout=30)
+    if result.returncode:
+        raise ValueError('Studio bundled marketplace requires a verified signed ChatGPT app')
+    if identity.verify_marketplace_revision(SIGNED_BUNDLED_CATALOG, revision) != before:
+        raise ValueError('Signed Studio bundled catalog changed during verification')
+    identity.verify_marketplace_revision(home / NATIVE_BUNDLED_CATALOG, revision)
+
+
 def studio_config_delta(expected, observed, studio, home, *, mode):
     """Validate the exact, bounded Desktop half of a combined trust review."""
     if (type(studio) is not dict or set(studio) != {'desktop_paths', 'catalogs', 'retire_legacy_notifier'}
@@ -1439,7 +1462,7 @@ def studio_config_delta(expected, observed, studio, home, *, mode):
                 or live.get('source_type') != 'local'):
             raise ValueError('Studio marketplace drift exceeds revision and timestamp metadata')
         if (name == 'openai-primary-runtime' and selection['source'] != live.get('source')
-                or mode == 'machine' and name == 'openai-bundled' and source != SIGNED_BUNDLED_CATALOG
+                or name == 'openai-bundled' and source != home / NATIVE_BUNDLED_CATALOG
                 or mode == 'rehearsal' and not source.is_relative_to(home)):
             raise ValueError('Studio marketplace source differs from its admitted location')
         # Canonical preflight rehashes both selected trees before publication.
@@ -2152,14 +2175,7 @@ def assemble(args, *, policy_update=False):
                 compat.validate_desktop_change(path, after)
                 changes.append({'path': list(path), 'before': before, 'after': after})
         if args.mode == 'machine':
-            signed_app = SIGNED_BUNDLED_CATALOG.parents[3]
-            signature = subprocess.run([
-                '/usr/bin/codesign', '--verify', '--strict',
-                '-R=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2" and identifier "com.openai.codex"',
-                signed_app,
-            ], capture_output=True, check=False, timeout=30)
-            if signature.returncode:
-                raise ValueError('Studio bundled marketplace requires a verified signed ChatGPT app')
+            verify_studio_bundled_catalog(home, project_review['studio']['catalogs']['openai-bundled']['last_revision'])
         desktop_review = {'changes': changes}
     state.mkdir(mode=0o700, parents=True)
     payload = state / 'payload'
