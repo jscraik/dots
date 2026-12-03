@@ -61,6 +61,26 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'requires a regular or absent runtime hooks.json'):
             self.installer.checked_helper_overlay(self.root, 'rehearsal', pins)
 
+    def test_studio_native_catalog_requires_the_signed_tree_and_signature(self):
+        signed = self.root / 'ChatGPT.app/Contents/Resources/plugins/openai-bundled'
+        signed.mkdir(parents=True)
+        (signed / 'manifest.json').write_text('signed catalog')
+        native = self.root / self.installer.NATIVE_BUNDLED_CATALOG
+        native.parent.mkdir(parents=True)
+        shutil.copytree(signed, native)
+        revision = IDENTITY.marketplace_tree_revision(signed)
+        with (mock.patch.object(self.installer, 'SIGNED_BUNDLED_CATALOG', signed),
+              mock.patch.object(self.installer.subprocess, 'run') as codesign):
+            codesign.return_value.returncode = 0
+            self.installer.verify_studio_bundled_catalog(self.root, revision)
+            self.assertEqual(codesign.call_args.args[0][-1], signed.parents[3])
+            (native / 'manifest.json').write_text('different catalog')
+            with self.assertRaisesRegex(ValueError, 'content does not match'):
+                self.installer.verify_studio_bundled_catalog(self.root, revision)
+            codesign.return_value.returncode = 1
+            with self.assertRaisesRegex(ValueError, 'requires a verified signed'):
+                self.installer.verify_studio_bundled_catalog(self.root, revision)
+
     def test_reviewed_instruction_delta_requires_canonical_fallbacks(self):
         template = 'codex/templates/policy-bundle.json'
         key = 'project_doc_fallback_filenames'
@@ -2118,7 +2138,13 @@ raise SystemExit(module.main())
         observed['notify'] = ['/fixture/SkyComputerUseClient', 'turn-ended']
         observed['plugins']['computer-history@openai-bundled'] = {'enabled': False}
         old_catalog = Path(observed['marketplaces']['openai-bundled']['source'])
-        signed_catalog = self.home / 'signed-app-catalog'
+        signed_catalog = self.home / '.codex/.tmp/bundled-marketplaces/openai-bundled'
+        signed_catalog.parent.mkdir(parents=True, exist_ok=True)
+        if signed_catalog.exists():
+            parked_catalog = self.home / 'prior-native-bundled-catalog'
+            signed_catalog.rename(parked_catalog)
+            if old_catalog == signed_catalog:
+                old_catalog = parked_catalog
         shutil.copytree(old_catalog, signed_catalog)
         (signed_catalog / 'fixture-update.txt').write_text('verified fixture catalog')
         primary = Path(observed['marketplaces']['openai-primary-runtime']['source'])
