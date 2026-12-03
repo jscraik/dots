@@ -1231,6 +1231,12 @@ def effective_previous_review():
     if review and policy_transition():
         review = dict(review, changes=[row for row in review['changes'] if tuple(row['path']) not in THEME_PATHS | TRANSITION_PRESERVED_PATHS | {('desktop', 'autoArchiveAfterDays')}])
     local = machine_desktop_review()
+    if review and local and read_json(ROOT / MACHINE_POLICY).get('instruction_update') is True:
+        compat = module('instruction_prompt_review', ROOT / 'codex/scripts/desktop_compatibility.py')
+        review = dict(review, changes=[
+            row for row in review['changes']
+            if not (tuple(row['path']) in INSTRUCTION_PROMPTS and compat.equal(row['before'], row['after']))])
+
     if local and review:
         compat = module('merge_desktop_reviews', ROOT / 'codex/scripts/desktop_compatibility.py')
         changes = {tuple(row['path']): row for row in review['changes']}
@@ -1525,7 +1531,7 @@ def reviewed_project_config(home, state, reference, proof):
     return plan, result, {'sha256': proof['observed_config_sha256'], 'size': len(observed)}, changes
 
 
-def verify_previous(home, descriptor=None, *, project_review=None):
+def verify_previous(home, descriptor=None, *, project_review=None, include_config=False):
     """Refuse automatic promotion of changed runtime bytes into an update."""
     reference = home / '.codex/.dots-package.json'
     if not os.path.lexists(reference):
@@ -1552,6 +1558,13 @@ def verify_previous(home, descriptor=None, *, project_review=None):
     if (plan.get('home') != str(home) or result.get('status') != 'applied'
             or set(result.get('after', {})) != set(plan.get('expected', {}))):
         raise ValueError('Previous installation is incomplete')
+    config_snapshot = None
+
+    def read_config(path):
+        nonlocal config_snapshot
+        config_snapshot = SCOPE.read_regular(path)
+        return config_snapshot
+
     for name, record in result['after'].items():
         if Path(name).name != name or name in {'.', '..'}:
             raise ValueError('Invalid previous managed path')
@@ -1562,10 +1575,11 @@ def verify_previous(home, descriptor=None, *, project_review=None):
             expected = dict(record, sha256=hashlib.sha256(review['observed'].encode()).hexdigest(),
                             size=len(review['observed'].encode()))
         path = home / '.codex' / name
-        actual = describe(path)
+        actual = (describe(path, read_file=read_config) if name == 'config.toml' and include_config
+                  else describe(path))
         if not same(record, plan['expected'][name]) or semantic(actual) != semantic(expected):
             raise ValueError('Runtime drift must be reviewed before update')
-    return reference_bytes
+    return (reference_bytes, config_snapshot) if include_config else reference_bytes
 
 
 def git_output(root, *arguments, text=True, stdin=None):
@@ -2079,6 +2093,10 @@ def assemble(args, *, policy_update=False):
         verified_reference = verify_previous(home, previous_descriptor, project_review=project_review)
     local_policy = (installed_machine_policy(home, verified_reference=verified_reference)
                     if adoption is None else None)
+    required_predecessor = getattr(args, 'instruction_predecessor', None)
+    if required_predecessor is not None and (
+            local_policy is None or local_policy[0]['predecessor'] != required_predecessor):
+        raise ValueError('Reviewed instruction update requires the pinned full machine installation')
     if project_review is not None and local_policy is None:
         raise ValueError('Reviewed project trust requires an installation-local predecessor')
     if local_policy and policy_update:
@@ -2186,8 +2204,13 @@ def assemble(args, *, policy_update=False):
         generated['config'], machine = selected_machine_policy(
             generated['config'], template, observed, local_policy, approved_machine_policy,
             project_review, native_only, desktop_review=desktop_review)
-        machine.pop('instruction_update', None)
+        if required_predecessor is not None:
+            machine['instruction_update'] = True
+        else:
+            machine.pop('instruction_update', None)
         write(payload / MACHINE_POLICY, json.dumps(machine, sort_keys=True).encode())
+    if required_predecessor is not None:
+        verify_instruction_policy(generated, args.instruction_state, payload)
     if project_review is not None:
         studio = project_review.get('studio', {})
         verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'],
@@ -2204,8 +2227,9 @@ def assemble(args, *, policy_update=False):
         write(target, text.encode())
     write(payload / 'codex/requirements.toml', requirements.encode())
     braid = store_braid(payload, home, args.braid_bin)
-    if project_review is not None:
-        prior_payload = previous / 'payload'
+    if required_predecessor is not None or project_review is not None:
+        prior_state = args.instruction_state if required_predecessor is not None else previous
+        prior_payload = prior_state / 'payload'
         if (packaged_braid(prior_payload).parent.name != packaged_braid(payload).parent.name
                 or read_json(prior_payload / 'codex/scripts/.hook-toolchain.json') != toolchain):
             raise ValueError('Reviewed update cannot replace the packaged Braid or protected toolchain')
@@ -2304,6 +2328,8 @@ def finish_prepare(state):
         if desktop.requires_preservation(admission_view) and not descriptor:
             raise ValueError('Desktop registration needs preservation review before preparation')
         merged = update_desktop_text(canonical, original)
+        if local_review and read_json(ROOT / MACHINE_POLICY).get('instruction_update') is True:
+            verify_instruction_prompts(tomllib.loads(canonical), tomllib.loads(merged), desktop)
         after, directory_identities = {}, {}
         backup = state / 'backups'
         backup.mkdir(mode=0o700)
@@ -3352,6 +3378,68 @@ INSTRUCTION_PROMPTS = (
 )
 
 
+GUIDANCE_METADATA = {
+    'codex/templates/guidance-provenance.json', 'codex/templates/reconciliation-provenance.json',
+}
+
+
+def instruction_delta(root, old, new):
+    """Admit only guidance changes across the entire installed-to-reviewed delta."""
+    changed = set(git_output(root, 'diff', '--name-only', '-z', '--no-renames', old, new,
+                             '--').split('\0')) - {''}
+    template = 'codex/templates/policy-bundle.json'
+    documents = {path for path in changed
+                 if path == 'codex/AGENTS.md' or path.startswith('codex/instructions/') and path.endswith('.md')}
+    if changed - documents - GUIDANCE_METADATA - {template}:
+        raise ValueError('Reviewed revision also changes files outside canonical instructions')
+    prompts_changed = False
+    if template in changed:
+        before, after = (json.loads(git_output(root, 'show', revision + ':' + template),
+                                    object_pairs_hook=SCOPE.unique) for revision in (old, new))
+        if after['config'].get('project_doc_fallback_filenames') != ['AGENT.md', 'CONTRIBUTING.md']:
+            raise ValueError('Reviewed instruction fallback names must preserve canonical order and membership')
+        compat = module('instruction_prompt_delta', root / 'codex/scripts/desktop_compatibility.py')
+        for path in INSTRUCTION_PROMPTS:
+            prior = compat.get(before['config'], path)
+            current = compat.get(after['config'], path)
+            if not compat.equal(prior, current):
+                if not prior['present'] or not current['present'] or type(prior['value']) is not type(current['value']):
+                    raise ValueError('Reviewed instruction prompt changed its type or shape')
+                prompts_changed = True
+                compat.put(after['config'], path, prior)
+        if not compat.equal(before, after):
+            raise ValueError('Reviewed revision also changes configuration outside canonical instructions')
+    return bool(documents or prompts_changed)
+
+
+def instruction_predecessor(home, revision):
+    reference = home / '.codex/.dots-package.json'
+    state = SCOPE.physical(Path(read_json(reference)['state_dir']))
+    if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
+        raise ValueError('Instruction update predecessor leaves its private boundary')
+    plan = read_json(state / 'plan.json')
+    sealed_state(state, home, package_digest=plan['package_digest'])
+    origin = read_json(state / 'origin.json')
+    files = read_json(state / 'payload/codex/.public-source.json')
+    old = origin['revision']
+    if not git_object_id(old) or files != origin['files']:
+        raise ValueError('Installed source origin does not match the sealed package')
+    records = git_output(ROOT, 'ls-tree', '-rz', '--full-tree', old, text=False).split(b'\0')
+    expected = sorted(
+        f"{'100755' if row['mode'] == 0o755 else '100644'} blob {row['git_object']}\t{row['path']}".encode()
+        for row in files)
+    if sorted(record for record in records if record) != expected:
+        raise ValueError('Installed commit differs from its sealed source inventory')
+    if git_output(ROOT, 'rev-parse', '--verify', 'refs/remotes/origin/main').strip() != revision:
+        raise ValueError('Instruction update requires the exact reviewed origin/main tip')
+    if git_output(ROOT, 'remote', 'get-url', 'origin').strip() not in {
+            'https://github.com/jscraik/dots', 'https://github.com/jscraik/dots.git', 'git@github.com:jscraik/dots.git'}:
+        raise ValueError('Instruction update origin must be the canonical Dots repository')
+    git_output(ROOT, 'merge-base', '--is-ancestor', old, revision)
+    return old, state
+
+
+
 def verify_instruction_policy(generated, previous, payload, *, project_additions=(), studio_catalogs=None):
     """Block changed private bindings outside the guidance delta."""
     compat = module('installed_instruction_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
@@ -3406,6 +3494,44 @@ def selected_compact_prompt(value, package):
     return None
 
 
+def verify_instruction_prompts(canonical, observed, compat):
+    if {'profile', 'profiles'} & observed.keys() or any(
+           not compat.equal(compat.get(canonical, path), compat.get(observed, path))
+           for path in INSTRUCTION_PROMPTS):
+        raise ValueError('Live instruction settings differ from reviewed source')
+
+
+def prepare_instruction_update(args):
+    home = SCOPE.target_home(args.home, args.mode)
+    source_candidate(ROOT, args.source_revision)
+    with installation_lock(home, existing_only=True):
+        old, state = instruction_predecessor(home, args.source_revision)
+        runtime = home / '.codex'
+        if os.path.lexists(runtime / 'AGENTS.override.md'):
+            raise ValueError('Global instruction override needs review')
+        if not instruction_delta(ROOT, old, args.source_revision):
+            descriptor = previous_desktop_descriptor(home, args.previous_desktop_review_sha256)
+            verified = verify_previous(home, descriptor, include_config=True)
+            if verified is None:
+                raise ValueError('Previous installation reference changed during instruction verification')
+            reference, config_snapshot = verified
+            if Path(json.loads(reference, object_pairs_hook=SCOPE.unique)['state_dir']) != state or config_snapshot is None:
+                raise ValueError('Previous installation reference changed during instruction verification')
+            compat = module('unchanged_instruction_gate', ROOT / 'codex/scripts/desktop_compatibility.py')
+            if installed_machine_policy(home, verified_reference=reference) is None:
+                raise ValueError('Reviewed instruction update requires the pinned full machine installation')
+            before = tomllib.loads(SCOPE.read_regular(state / 'payload/codex/config.toml').decode())
+            verify_instruction_prompts(before, tomllib.loads(config_snapshot.decode()), compat)
+            return {'schema_version': 1, 'status': 'unchanged', 'source_revision': args.source_revision}
+        raw = SCOPE.read_regular(state / 'plan.json')
+        args.instruction_state = state
+        args.instruction_predecessor = {
+            'reference_sha256': hashlib.sha256(SCOPE.read_regular(home / '.codex/.dots-package.json')).hexdigest(),
+            'plan_sha256': hashlib.sha256(raw).hexdigest(),
+        }
+    return assemble(args)
+
+
 def dispatch(args):
     if getattr(args, 'reviewed_project_trust', None) and (
             args.operation != 'prepare' or getattr(args, 'helper_adoption', None)
@@ -3415,7 +3541,7 @@ def dispatch(args):
             args.operation != 'prepare' or args.previous_desktop_review_sha256
             or (ROOT / 'codex/.deployment.json').exists()):
         raise ValueError('Helper adoption is valid only for source preparation')
-    if args.previous_desktop_review_sha256 and args.operation != 'prepare':
+    if args.previous_desktop_review_sha256 and args.operation not in {'prepare', 'prepare-instruction-update'}:
         raise ValueError('Previous Desktop review is valid only for preparation')
     state = SCOPE.physical(args.state_dir)
     if args.operation == 'rollback' and args.desktop_review_sha256:
@@ -3459,6 +3585,11 @@ def dispatch(args):
         raise ValueError('Policy transition inputs are valid only for prepare-policy-update')
     if args.usage_directory_repair:
         raise ValueError('Usage repair proof is valid only for prepare-policy-update')
+    if args.operation == 'prepare-instruction-update':
+        if ((ROOT / 'codex/.deployment.json').exists()
+                or not all((args.home, args.mode, args.bindings, args.braid_bin, args.source_revision))):
+            raise ValueError('Instruction updates require the reviewed source and explicit installation inputs')
+        return prepare_instruction_update(args)
     if args.operation in {'prepare-formatting-review', 'prepare-presentation-review'}:
         if (ROOT / 'codex/.deployment.json').exists():
             raise ValueError('Formatting recovery requires the reviewed source entrypoint')
@@ -3529,7 +3660,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=('prepare', 'apply', 'check', 'rollback', 'check-copy', 'check-projector-lock',
                                             'prepare-desktop-review', 'prepare-formatting-review',
-                                            'prepare-presentation-review', 'prepare-policy-update',
+                                            'prepare-presentation-review', 'prepare-policy-update', 'prepare-instruction-update',
                                             'repair-usage-directory', 'restore-usage-directory'))
     parser.add_argument('--state-dir', type=Path, required=True)
     parser.add_argument('--home', type=Path)

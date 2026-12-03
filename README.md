@@ -453,7 +453,19 @@ project trust allowed in the live config. Managed directory records attest
 their file inventories and modes. Verify the loaded Codex configuration and
 the configured MCP inventory separately on the target machine.
 
-After a manual installation, run the instruction freshness check
+For reviewed instruction-only changes, run `prepare-instruction-update` with
+the ordinary prepare arguments from a clean checkout at the exact
+`origin/main` revision. Start with a sealed full installation and reuse its
+reviewed private MCP and project trust bindings. The installer compares the
+whole revision range, rendered policy and profiles, Braid binary, and protected
+toolchain. Use a reviewed full update to install the first release containing
+this command, and whenever later releases include mixed policy changes.
+
+An unchanged result makes no writes. For a prepared plan, use the ordinary
+digest-bound apply and check commands, then run the instruction freshness check.
+A nonzero result means the update is blocked.
+
+Run the instruction freshness check
 from a checkout of the reviewed revision against the target runtime:
 
 ```sh

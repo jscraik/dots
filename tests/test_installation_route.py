@@ -61,6 +61,24 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'requires a regular or absent runtime hooks.json'):
             self.installer.checked_helper_overlay(self.root, 'rehearsal', pins)
 
+    def test_reviewed_instruction_delta_requires_canonical_fallbacks(self):
+        template = 'codex/templates/policy-bundle.json'
+        key = 'project_doc_fallback_filenames'
+        canonical = ['AGENT.md', 'CONTRIBUTING.md']
+        for prior, reviewed in (
+            (canonical, ['AGENT.md']),
+            (canonical, ['CONTRIBUTING.md']),
+            (canonical, canonical[::-1]),
+            (canonical, [*canonical, 'ARCHITECTURE.md']),
+            (['AGENT.md'], ['AGENT.md']),
+        ):
+            before = json.dumps({'config': {key: prior, 'project_doc_max_bytes': 1024}})
+            after = json.dumps({'config': {key: reviewed, 'project_doc_max_bytes': 2048}})
+            with (self.subTest(prior=prior, reviewed=reviewed),
+                  mock.patch.object(self.installer, 'git_output', side_effect=[template + '\0', before, after]),
+                  self.assertRaisesRegex(ValueError, 'fallback names must preserve canonical order and membership')):
+                self.installer.instruction_delta(ROOT, 'before', 'after')
+
     def test_failed_sync_leaves_final_absent_and_retry_succeeds(self):
         path = self.root / 'desktop-review.json'
         with mock.patch.object(self.installer.os, 'fsync', side_effect=OSError('injected sync failure')):
@@ -2380,6 +2398,27 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         old_revision = git('rev-parse', 'HEAD')
         git('remote', 'add', 'origin', 'https://github.com/jscraik/dots.git')
         git('update-ref', 'refs/remotes/origin/main', old_revision)
+        unchanged = ('prepare-instruction-update', '--home', self.home, '--state-dir', self.state,
+                     '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+                     '--mode', 'rehearsal', '--source-revision', old_revision)
+        with installer.installation_lock(self.home):
+            refused = self.run_cli(*unchanged)
+            self.assertNotEqual(refused.returncode, 0)
+        self.assertEqual(self.success(self.run_cli(*unchanged))['status'], 'unchanged')
+        git('remote', 'set-url', 'origin', 'https://github.com/jscraik/dots-fork')
+        self.assertNotEqual(self.run_cli(*unchanged).returncode, 0)
+        git('remote', 'set-url', 'origin', 'https://github.com/jscraik/dots')
+        self.assertEqual(self.success(self.run_cli(*unchanged))['status'], 'unchanged')
+        lock = self.home / '.local/state/dots/installation.lock'
+        parked_lock = lock.with_name('installation.lock.parked')
+        lock.rename(parked_lock)
+        try:
+            refused = self.run_cli(*unchanged)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertFalse(lock.exists())
+        finally:
+            parked_lock.rename(lock)
+        self.assertFalse(self.state.exists())
         config = self.runtime / 'config.toml'
         registered = config.read_bytes()
         revoked = tomllib.loads(registered.decode())
@@ -2412,6 +2451,26 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
             'commit', '-qm', 'reviewed fixture instructions')
         revision = git('rev-parse', 'HEAD')
         git('update-ref', 'refs/remotes/origin/main', revision)
+        update = self.success(self.run_cli('prepare-instruction-update', '--home', self.home,
+            '--state-dir', self.state, '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+            '--mode', 'rehearsal', '--source-revision', revision))['plan_digest']
+        self.success(self.operation('apply', update))
+        current = tomllib.loads((self.runtime / 'config.toml').read_text())
+        self.assertEqual(current['mcp_servers'], live['mcp_servers'])
+        self.assertEqual(current['projects'], live['projects'])
+        self.assertEqual(current['plugins']['computer-use@openai-bundled'],
+                         live['plugins']['computer-use@openai-bundled'])
+        self.assertIn('Reviewed fixture instruction update.',
+                      (self.runtime / 'instructions/compact-prompt.md').read_text())
+        self.success(self.operation('check', update))
+        freshness = subprocess.run(
+            [sys.executable, '-B', str(self.source_root / 'scripts/check-public-guidance.py'),
+             '--runtime-home', str(self.runtime)], cwd=self.source_root, capture_output=True,
+            text=True, timeout=60, check=False)
+        self.assertEqual(freshness.returncode, 0, freshness.stdout + freshness.stderr)
+        self.success(self.operation('rollback', update))
+        self.assertEqual((self.runtime / 'config.toml').read_bytes(), registered)
+
         config = self.runtime / 'config.toml'
         previous_config = config.read_bytes()
         project = self.home / 'dev/example/native-only'
