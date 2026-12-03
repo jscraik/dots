@@ -123,7 +123,7 @@ def sync_installation_directory(path):
         os.close(fd)
 
 
-def sync_prepared_state(state, home):
+def sync_prepared_state(state, home, lock_fd):
     def cannot_walk(error):
         raise error
 
@@ -132,7 +132,12 @@ def sync_prepared_state(state, home):
     # copy_resource already seals nested backup trees and all files are synced on write.
     for directory in (state / 'backups', state / 'publisher-backups', state):
         sync_installation_directory(directory)
-    for parent in state.relative_to(home).parents:
+    # Check opens the lock read-only. Flush its entry and ancestors even
+    # when the plan lives elsewhere, including after interrupted preparation.
+    os.fsync(lock_fd)
+    lock_directory = Path('.local/state/dots')
+    parents = (*state.relative_to(home).parents, lock_directory, *lock_directory.parents)
+    for parent in sorted(set(parents), key=lambda path: (-len(path.parts), path)):
         sync_installation_directory(home / parent)
 
 
@@ -305,6 +310,7 @@ def renameable_directories(state, *paths):
     if os.path.lexists(journal):
         raise ValueError('Recover the previous directory rename before continuing')
     saved = False
+    exchange_error = None
     try:
         if sys.platform == 'darwin' or sys.platform.startswith('linux'):
             for path in paths:
@@ -329,24 +335,32 @@ def renameable_directories(state, *paths):
                 for fd, mode in opened:
                     os.fchmod(fd, mode | 0o200)
         yield
+    except Exception as error:
+        exchange_error = error
+        raise
     finally:
-        restored = True
-        error = None
-        for fd, mode in reversed(opened):
-            try:
-                os.fchmod(fd, mode)
-                os.fsync(fd)
-            except OSError as caught:
-                restored, error = False, caught
-            finally:
-                os.close(fd)
-        if saved and restored:
-            for parent in dict.fromkeys(path.parent for path in paths):
-                sync_installation_directory(parent)
-            journal.unlink()
-            sync_installation_directory(state)
-        if error is not None:
-            raise error
+        try:
+            restored = True
+            error = None
+            for fd, mode in reversed(opened):
+                try:
+                    os.fchmod(fd, mode)
+                    os.fsync(fd)
+                except OSError as caught:
+                    restored, error = False, caught
+                finally:
+                    os.close(fd)
+            if saved and restored:
+                for parent in dict.fromkeys(path.parent for path in paths):
+                    sync_installation_directory(parent)
+                journal.unlink()
+                sync_installation_directory(state)
+            if error is not None:
+                raise error
+        except OSError as cleanup_error:
+            if exchange_error is not None:
+                raise ValueError(f'{exchange_error}; directory rename cleanup failed: {cleanup_error}') from exchange_error
+            raise
 
 
 def retire_created_target(target, state, expected, *, identity=None, before_move=None, recovery_slot=None):
@@ -542,7 +556,7 @@ def recover_copied_publication(state, runtime, before, expected, *, rollback=Fal
 
 
 def verify_parked_copies(state, runtime, plan, names, *, rollback=False, completed_rollback=False,
-                         retained_config=None, require_forward_journals=False, inverse_copies=()):
+                         retained_config=None, require_forward_journals=False, inverse_copies=(), required_forward_copies=()):
     changed_config = None
     for name in names:
         original = plan['expected'][name] if rollback else plan['before'][name]
@@ -552,7 +566,8 @@ def verify_parked_copies(state, runtime, plan, names, *, rollback=False, complet
         changed = recover_copied_publication(state, runtime, {name: original}, {name: replacement},
             rollback=rollback, completed_name=name, parked_only=True, completed_rollback=completed_rollback,
             retained_path=retained_config if name == 'config.toml' else None,
-            require_journal=(name in inverse_copies if rollback else require_forward_journals and not same(original, replacement)))
+            require_journal=(name in inverse_copies if rollback else name in required_forward_copies
+                             or require_forward_journals and not same(original, replacement)))
         if changed is not None:
             changed_config = changed
     return changed_config
@@ -714,6 +729,19 @@ LOCAL_DESKTOP_PATHS = (
     ('plugins', 'computer-history@openai-bundled'), ('plugins', 'codex-app-tools@openai-bundled'),
     *(('plugins', plugin) for plugin in sorted(LOCAL_DESKTOP_PLUGINS)),
 )
+STUDIO_MODEL_PATHS = (('model',), ('model_reasoning_effort',))
+STUDIO_DESKTOP_PATHS = STUDIO_MODEL_PATHS + (
+    ('mcp_servers', 'node_repl'), ('plugins', 'computer-history@openai-bundled'),
+)
+STUDIO_CATALOGS = ('openai-bundled', 'openai-primary-runtime')
+STUDIO_NODE_ENV = {'BROWSER_USE_CODEX_APP_VERSION', 'NODE_REPL_TRUSTED_SERVICES'}
+SIGNED_BUNDLED_CATALOG = Path('/Applications/ChatGPT.app/Contents/Resources/plugins/openai-bundled')
+
+
+
+def studio_baseline_preferences(compat):
+    return tuple(path for path in compat.PATHS if path in STUDIO_MODEL_PATHS
+                 or (path[0] == 'desktop' and path not in LOCAL_DESKTOP_PATHS))
 
 
 def installation_projection(mapping):
@@ -859,6 +887,8 @@ def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
             or any(type(value) is not int or value <= 0 for value in devices.values())):
         raise ValueError('Helper adoption requires the reviewed device identities')
     runtime = home / '.codex'
+    if (runtime / 'hooks.json').is_symlink():
+        raise ValueError('Helper adoption requires a regular or absent runtime hooks.json')
     reference = (SCOPE.read_regular(runtime / '.dots-package.json')
                  if backed_up_reference is None else backed_up_reference)
     selected = json.loads(reference, object_pairs_hook=SCOPE.unique)
@@ -1075,10 +1105,18 @@ def selected_machine_policy(generated, template, observed, previous, approved,
         expected = {name: copy.deepcopy(old.get(name, {})) for name in LOCAL_POLICY_TABLES}
         desktop = {tuple(row['path']): row for row in policy['desktop']}
         if desktop_review:
+            studio = project_review is not None and 'studio' in project_review
+            paths = LOCAL_DESKTOP_PATHS + (STUDIO_DESKTOP_PATHS if studio else ())
+            baseline_paths = studio_baseline_preferences(compat)
             for row in desktop_review['changes']:
                 path = tuple(row['path'])
-                if path in LOCAL_DESKTOP_PATHS:
+                if (path in paths or (path in baseline_paths and path in desktop)
+                        or (studio and path in baseline_paths and 'before' in row)):
+                    prior_row = desktop.get(path, {})
                     desktop[path] = {'path': row['path'], 'after': row['after']}
+                    if path in baseline_paths:
+                        # Keep the canonical anchor when the same preference is reviewed again.
+                        desktop[path]['before'] = prior_row.get('before', row.get('before', compat.get(old, path)))
             policy['desktop'] = list(desktop.values())
         node_repl = desktop.get(('mcp_servers', 'node_repl'))
         if node_repl:
@@ -1117,16 +1155,24 @@ def machine_desktop_review():
     compat = module('local_desktop_validation', ROOT / 'codex/scripts/desktop_compatibility.py')
     canonical = tomllib.loads(SCOPE.read_regular(ROOT / 'codex/config.toml').decode())
     rows = {}
+    baseline_paths = studio_baseline_preferences(compat)
     for row in policy['desktop']:
         key = tuple(row['path'])
-        if set(row) != {'path', 'after'} or key not in LOCAL_DESKTOP_PATHS or key in rows:
+        fields = {'path', 'after', 'before'} if key in baseline_paths else {'path', 'after'}
+        if set(row) != fields or key not in LOCAL_DESKTOP_PATHS + baseline_paths or key in rows:
             raise ValueError('Unexpected preserved Desktop setting')
         compat.validate_desktop_change(key, row['after'])
+        before = row.get('before', compat.get(canonical, key))
+        if key in baseline_paths:
+            if (type(before) is not dict or type(before.get('present')) is not bool
+                    or set(before) != ({'present', 'value'} if before['present'] else {'present'})):
+                raise ValueError('Invalid Studio Desktop policy baseline')
+            compat.validate_desktop_change(key, before)
         if key[0] == 'plugins' and key[1] in LOCAL_DESKTOP_PLUGINS and row['after']['present']:
             value = row['after']['value']
             if type(value) is not dict or type(value.get('enabled')) is not bool:
                 raise ValueError('Desktop-owned plugin registration needs an explicit enabled boolean')
-        rows[key] = dict(row, before=compat.get(canonical, key))
+        rows[key] = dict(row, before=before)
     return {'state_dir': str(ROOT.parent), 'changes': list(rows.values())}
 
 
@@ -1358,10 +1404,83 @@ def normalized_desktop_update(original, canonical):
     return normalized, changes
 
 
+def studio_config_delta(expected, observed, studio, home, *, mode):
+    """Validate the exact, bounded Desktop half of a combined trust review."""
+    if (type(studio) is not dict or set(studio) != {'desktop_paths', 'catalogs', 'retire_legacy_notifier'}
+            or type(studio['retire_legacy_notifier']) is not bool
+            or type(studio['desktop_paths']) is not list):
+        raise ValueError('Invalid Studio combined review selection')
+    compat = module('studio_desktop_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
+    normalized = copy.deepcopy(observed)
+    if any(compat.get(config, ('hooks', 'state'))['present'] for config in (expected, normalized)):
+        raise ValueError('Studio combined update requires a separate native hook consent review')
+    if studio['retire_legacy_notifier']:
+        notifier = normalized.get('notify')
+        if ('notify' in expected or type(notifier) is not list or len(notifier) != 2
+                or type(notifier[0]) is not str or not Path(notifier[0]).is_absolute()
+                or '..' in Path(notifier[0]).parts or Path(notifier[0]).name != 'SkyComputerUseClient'
+                or notifier[1] != 'turn-ended'):
+            raise ValueError('Studio notifier does not match the reviewed retirement')
+        del normalized['notify']
+    catalogs = studio['catalogs']
+    if type(catalogs) is not dict or set(catalogs) != set(STUDIO_CATALOGS):
+        raise ValueError('Studio review requires both marketplace pins')
+    for name, selection in catalogs.items():
+        if (type(selection) is not dict or set(selection) != {'source', 'last_revision'}
+                or type(selection['source']) is not str or type(selection['last_revision']) is not str):
+            raise ValueError('Invalid Studio marketplace selection')
+        source = Path(selection['source'])
+        before = expected.get('marketplaces', {}).get(name)
+        live = observed.get('marketplaces', {}).get(name)
+        if (not source.is_absolute() or str(source) != selection['source'] or '..' in source.parts
+                or type(before) is not dict or type(live) is not dict
+                or not compat.equal({k: v for k, v in before.items() if k not in {'last_revision', 'last_updated'}},
+                                    {k: v for k, v in live.items() if k not in {'last_revision', 'last_updated'}})
+                or live.get('source_type') != 'local'):
+            raise ValueError('Studio marketplace drift exceeds revision and timestamp metadata')
+        if (name == 'openai-primary-runtime' and selection['source'] != live.get('source')
+                or mode == 'machine' and name == 'openai-bundled' and source != SIGNED_BUNDLED_CATALOG
+                or mode == 'rehearsal' and not source.is_relative_to(home)):
+            raise ValueError('Studio marketplace source differs from its admitted location')
+        # Canonical preflight rehashes both selected trees before publication.
+        if not re.fullmatch(r'sha256:[0-9a-f]{64}', selection['last_revision']):
+            raise ValueError('Studio marketplace selection requires a SHA-256 content pin')
+        normalized['marketplaces'][name] = before
+
+    changes = []
+    for path in STUDIO_DESKTOP_PATHS:
+        before, live = compat.get(expected, path), compat.get(normalized, path)
+        if compat.equal(before, live):
+            continue
+        if not live['present']:
+            raise ValueError('Studio review cannot remove a preserved Desktop setting')
+        compat.validate_desktop_change(path, live)
+        if path == ('mcp_servers', 'node_repl'):
+            old_repl, new_repl = before.get('value'), live['value']
+            if (type(old_repl) is not dict or type(new_repl) is not dict
+                    or not compat.equal({k: v for k, v in old_repl.items() if k != 'env'},
+                                        {k: v for k, v in new_repl.items() if k != 'env'})):
+                raise ValueError('Studio node_repl review admits only the existing launcher environment')
+            old_env, new_env = old_repl.get('env'), new_repl.get('env')
+            if (type(old_env) is not dict or type(new_env) is not dict or old_env.keys() != new_env.keys()
+                    or any(type(value) is not str or k not in STUDIO_NODE_ENV and value != old_env[k]
+                           for k, value in new_env.items())):
+                raise ValueError('Studio node_repl review admits only the known Desktop environment values')
+        if path[0] == 'plugins' and (type(live['value']) is not dict
+                or set(live['value']) != {'enabled'} or type(live['value']['enabled']) is not bool):
+            raise ValueError('Studio Computer History preference needs an explicit enabled boolean')
+        changes.append({'path': list(path), 'after': live})
+        compat.put(normalized, path, before)
+    if ([row['path'] for row in changes] != studio['desktop_paths']
+            or not compat.equal(expected, normalized)):
+        raise ValueError('Studio config differs from the exact selected Desktop and trust changes')
+    return changes
+
+
 def reviewed_project_config(home, state, reference, proof):
     pins = {'reference_sha256', 'plan_sha256', 'observed_config_sha256', 'bindings_sha256'}
     if (type(proof) is not dict
-            or set(proof) - {'reviewed_source_tree'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
+            or set(proof) - {'reviewed_source_tree', 'studio'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
             or any(type(proof[key]) is not str or not re.fullmatch('[0-9a-f]{64}', proof[key]) for key in pins)
             or not git_object_id(proof['source_revision'])
             or 'reviewed_source_tree' in proof and not git_object_id(proof['reviewed_source_tree'])
@@ -1403,9 +1522,13 @@ def reviewed_project_config(home, state, reference, proof):
         old_workspaces.append(path)
     projects.update({name: {'trust_level': 'trusted'} for name in additions})
     compat = module('reviewed_project_comparison', ROOT / 'codex/scripts/desktop_compatibility.py')
-    if not compat.equal(expected, tomllib.loads(observed.decode())):
+    observed_config = tomllib.loads(observed.decode())
+    changes = []
+    if 'studio' in proof:
+        changes = studio_config_delta(expected, observed_config, proof['studio'], home, mode=marker['mode'])
+    elif not compat.equal(expected, observed_config):
         raise ValueError('Runtime changes exceed the reviewed project additions')
-    return plan, result, {'sha256': proof['observed_config_sha256'], 'size': len(observed)}
+    return plan, result, {'sha256': proof['observed_config_sha256'], 'size': len(observed)}, changes
 
 
 def verify_previous(home, descriptor=None, *, project_review=None, include_config=False):
@@ -1428,7 +1551,7 @@ def verify_previous(home, descriptor=None, *, project_review=None, include_confi
     if previous == home or not previous.is_relative_to(home) or previous.is_relative_to(home / '.codex'):
         raise ValueError('Previous installation state leaves its private boundary')
     if project_review is not None:
-        plan, result, reviewed_config = reviewed_project_config(home, previous, reference_bytes, project_review)
+        plan, result, reviewed_config, _ = reviewed_project_config(home, previous, reference_bytes, project_review)
     elif not descriptor:
         plan = read_json(previous / 'plan.json')
         result = read_json(previous / 'result.json')
@@ -2016,6 +2139,28 @@ def assemble(args, *, policy_update=False):
             raise ValueError('Bound session-evidence root overlaps a native-only project')
     desktop_review = (load_previous_review(previous_descriptor, home)[0]
                       if local_policy and previous_descriptor else None)
+    if project_review is not None and 'studio' in project_review:
+        _, _, _, changes = reviewed_project_config(home, previous, verified_reference, project_review)
+        compat = module('studio_predecessor_preferences', ROOT / 'codex/scripts/desktop_compatibility.py')
+        baseline = tomllib.loads(project_review['baseline_config'])
+        selected = {tuple(row['path']) for row in changes}
+        for path in studio_baseline_preferences(compat):
+            if path in selected:
+                continue
+            before, after = compat.get(local_policy[1], path), compat.get(baseline, path)
+            if not compat.equal(before, after):
+                compat.validate_desktop_change(path, after)
+                changes.append({'path': list(path), 'before': before, 'after': after})
+        if args.mode == 'machine':
+            signed_app = SIGNED_BUNDLED_CATALOG.parents[3]
+            signature = subprocess.run([
+                '/usr/bin/codesign', '--verify', '--strict',
+                '-R=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2" and identifier "com.openai.codex"',
+                signed_app,
+            ], capture_output=True, check=False, timeout=30)
+            if signature.returncode:
+                raise ValueError('Studio bundled marketplace requires a verified signed ChatGPT app')
+        desktop_review = {'changes': changes}
     state.mkdir(mode=0o700, parents=True)
     payload = state / 'payload'
     payload.mkdir(mode=0o700)
@@ -2067,12 +2212,13 @@ def assemble(args, *, policy_update=False):
     if required_predecessor is not None:
         verify_instruction_policy(generated, args.instruction_state, payload)
     if project_review is not None:
-        verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'])
+        studio = project_review.get('studio', {})
+        verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'],
+                                  studio_catalogs=studio.get('catalogs'))
     for name, text in generated.items():
         filename = 'config.toml' if name == 'config' else name + '.config.toml'
         write(payload / 'codex' / filename, text.encode())
     controls = module('installation_controls', payload / 'scripts/generate-codex-controls.py')
-    import tomllib
     rules, requirements = controls.render_controls(tomllib.loads(generated['config']), payload / 'codex', home)
     for name, text in rules.items():
         target = payload / 'codex/rules' / name
@@ -2135,7 +2281,7 @@ def finish_prepare(state):
     context = SCOPE.context()
     home = Path(context['home'])
     admission = module('installation_preflight', ROOT / 'codex/scripts/admit-policy-fixture.py')
-    with installation_lock(home):
+    with installation_lock(home) as lock_fd:
         toolchain = read_json(ROOT / 'codex/scripts/.hook-toolchain.json')
         verify_hook_toolchain({'hook_toolchain': toolchain})
         descriptor_path = ROOT / 'codex/.previous-desktop-review.json'
@@ -2168,7 +2314,9 @@ def finish_prepare(state):
         parsed_original = tomllib.loads(original)
         desktop = module('desktop_preparation_guard', ROOT / 'codex/scripts/desktop_compatibility.py')
         admission_view = copy.deepcopy(parsed_original)
-        if adoption is not None and adoption['retire_legacy_notifier']:
+        if ((adoption is not None and adoption['retire_legacy_notifier'])
+                or (adoption is None and not transition and project_review is not None
+                    and project_review.get('studio', {}).get('retire_legacy_notifier') is True)):
             admission_view.pop('notify')
         local_review = machine_desktop_review()
         if local_review:
@@ -2218,7 +2366,7 @@ def finish_prepare(state):
                 'directory_identities': directory_identities}
         save(state / 'plan.json', plan)
         digest = hashlib.sha256(SCOPE.read_regular(state / 'plan.json')).hexdigest()
-        sync_prepared_state(state, home)
+        sync_prepared_state(state, home, lock_fd)
         save(state / 'result.json', {'status': 'prepared', 'after': {}})
         sync_installation_directory(state)
     return {'schema_version': 1, 'status': 'prepared', 'plan_digest': digest, 'targets': len(after)}
@@ -2254,6 +2402,8 @@ def load_plan(state, digest, *, verified_context=None, package_root=None):
 
 def validate_recovery_metadata(result, state, plan):
     """Validate output-only recovery locations; never select an action from them."""
+    if result['status'] == 'restoring' and 'inverse_copies' not in result:
+        raise ValueError('Interrupted rollback lacks its copy inventory')
     if 'inverse_copies' in result:
         names = result['inverse_copies']
         if (result['status'] not in {'restoring', 'rolled_back'} or not isinstance(names, list)
@@ -2808,7 +2958,8 @@ def restore_selected(state, digest, review_digest=None):
                     raise ValueError(f'Unrecorded changed config generation: {changed}')
                 recovery_metadata['rollback_retained_generation_changed'] = True
         if result['status'] in {'applied', 'restoring', 'rolled_back'}:
-            verify_parked_copies(state, runtime, plan, copy_rows, require_forward_journals=not recovering_partial_copies)
+            verify_parked_copies(state, runtime, plan, copy_rows,
+                require_forward_journals=not recovering_partial_copies, required_forward_copies=inverse_copies or ())
         if partial_apply:
             verified_copies = {name: verify_copy_generation(
                 state, runtime / name, plan['before'][name], plan['expected'][name],
@@ -2853,7 +3004,7 @@ def restore_selected(state, digest, review_digest=None):
             return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}
         if inverse_copies is None:
             # Capture only copies this rollback must displace. Keep this intent across interruptions.
-            journalled = set(copy_rows) | ({'hooks.json'} & plan['before'].keys())
+            journalled = set(copy_rows) | ({'config.toml', 'hooks.json'} & plan['before'].keys())
             inverse_copies = sorted(name for name in journalled
                 if semantic(current[name]) != semantic(plan['before'][name]))
         observed = current  # Bind exchanges to this verified generation, including prior rollback copies.
@@ -2960,7 +3111,8 @@ def restore_selected(state, digest, review_digest=None):
         restored = {name: describe(runtime / name) for name in plan['before']}
         if any(semantic(restored[name]) != semantic(before) for name, before in plan['before'].items()):
             raise ValueError('Restoration readback failed')
-        verify_parked_copies(state, runtime, plan, copy_rows, require_forward_journals=not recovering_partial_copies)
+        verify_parked_copies(state, runtime, plan, copy_rows,
+            require_forward_journals=not recovering_partial_copies, required_forward_copies=inverse_copies)
         verify_parked_copies(state, runtime, plan, plan['before'], rollback=True,
                              retained_config=recovery_metadata.get('rollback_retained_generation_path'),
                              inverse_copies=inverse_copies)
@@ -3224,6 +3376,8 @@ INSTRUCTION_PROMPTS = (
     ('desktop', 'git-commit-instructions'), ('desktop', 'git-pr-instructions'),
     ('desktop', 'git-pr-watch-instructions'),
 )
+
+
 GUIDANCE_METADATA = {
     'codex/templates/guidance-provenance.json', 'codex/templates/reconciliation-provenance.json',
 }
@@ -3281,11 +3435,12 @@ def instruction_predecessor(home, revision):
     if git_output(ROOT, 'remote', 'get-url', 'origin').strip() not in {
             'https://github.com/jscraik/dots', 'https://github.com/jscraik/dots.git', 'git@github.com:jscraik/dots.git'}:
         raise ValueError('Instruction update origin must be the canonical Dots repository')
+    git_output(ROOT, 'merge-base', '--is-ancestor', old, revision)
     return old, state
 
 
 
-def verify_instruction_policy(generated, previous, payload, *, project_additions=()):
+def verify_instruction_policy(generated, previous, payload, *, project_additions=(), studio_catalogs=None):
     """Block changed private bindings outside the guidance delta."""
     compat = module('installed_instruction_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
     previous_payload = previous / 'payload'
@@ -3306,6 +3461,12 @@ def verify_instruction_policy(generated, previous, payload, *, project_additions
             if compat.equal(compat.get(old, path), before) and compat.equal(compat.get(new, path), after):
                 compat.put(new, path, before)
         if name == 'config':
+            if studio_catalogs is not None:
+                for catalog, selection in studio_catalogs.items():
+                    prior = old['marketplaces'][catalog]
+                    if not compat.equal(new['marketplaces'][catalog], prior | selection):
+                        raise ValueError('Generated Studio marketplace differs from its exact reviewed pin')
+                    new['marketplaces'][catalog] = prior
             if project_additions:
                 old.setdefault('projects', {}).update(
                     {path: {'trust_level': 'trusted'} for path in project_additions})
@@ -3345,6 +3506,9 @@ def prepare_instruction_update(args):
     source_candidate(ROOT, args.source_revision)
     with installation_lock(home, existing_only=True):
         old, state = instruction_predecessor(home, args.source_revision)
+        runtime = home / '.codex'
+        if os.path.lexists(runtime / 'AGENTS.override.md'):
+            raise ValueError('Global instruction override needs review')
         if not instruction_delta(ROOT, old, args.source_revision):
             descriptor = previous_desktop_descriptor(home, args.previous_desktop_review_sha256)
             verified = verify_previous(home, descriptor, include_config=True)
@@ -3354,9 +3518,8 @@ def prepare_instruction_update(args):
             if Path(json.loads(reference, object_pairs_hook=SCOPE.unique)['state_dir']) != state or config_snapshot is None:
                 raise ValueError('Previous installation reference changed during instruction verification')
             compat = module('unchanged_instruction_gate', ROOT / 'codex/scripts/desktop_compatibility.py')
-            runtime = home / '.codex'
-            if os.path.lexists(runtime / 'AGENTS.override.md'):
-                raise ValueError('Global instruction override needs review')
+            if installed_machine_policy(home, verified_reference=reference) is None:
+                raise ValueError('Reviewed instruction update requires the pinned full machine installation')
             before = tomllib.loads(SCOPE.read_regular(state / 'payload/codex/config.toml').decode())
             verify_instruction_prompts(before, tomllib.loads(config_snapshot.decode()), compat)
             return {'schema_version': 1, 'status': 'unchanged', 'source_revision': args.source_revision}
@@ -3453,9 +3616,11 @@ def dispatch(args):
             return prepare_desktop_review(state, args.plan_digest)
         if args.desktop_review_sha256 and args.operation not in {'check', 'rollback'}:
             raise ValueError('Desktop review is only valid for explicit check or rollback')
-        if args.operation in {'check', 'rollback'}:
-            return {'check': check, 'rollback': restore}[args.operation](
-                state, args.plan_digest, args.desktop_review_sha256)
+        if args.operation == 'check':
+            with installation_lock(Path(SCOPE.context()['home']), existing_only=True):
+                return check(state, args.plan_digest, args.desktop_review_sha256)
+        if args.operation == 'rollback':
+            return restore(state, args.plan_digest, args.desktop_review_sha256)
         return apply(state, args.plan_digest)
     if args.operation == 'prepare':
         if not all((args.home, args.bindings, args.braid_bin, args.mode, args.source_revision)):

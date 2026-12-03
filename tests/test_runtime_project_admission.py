@@ -152,6 +152,36 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         with mock.patch.object(self.scope, 'native_only_roots', return_value=(alias,)):
             self.assertTrue(self.scope.native_only_path(alternate, alternate, self.data))
 
+    def test_output_admission_rechecks_retargeted_native_boundary(self):
+        native = self.project / 'Native'
+        original = self.project / 'Original'
+        original.mkdir()
+        native.symlink_to(original, target_is_directory=True)
+        output = self.home / '.codex/state'
+        output.mkdir()
+        calls = 0
+
+        def context():
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                native.unlink()
+                native.symlink_to(output, target_is_directory=True)
+            return self.data
+
+        def record_output(path, *, _resolved_outputs=None, **_):
+            if _resolved_outputs is not None:
+                _resolved_outputs.setdefault(path, path.resolve())
+            return path
+
+        with (mock.patch.object(self.scope, 'context', side_effect=context),
+              mock.patch.object(self.scope, 'require_environment'),
+              mock.patch.object(self.scope, 'resource_roots'),
+              mock.patch.object(self.scope, 'require_path', side_effect=record_output),
+              mock.patch.object(self.scope, 'native_only_roots', return_value=(native,)),
+              self.assertRaisesRegex(ValueError, 'Native-only output boundary changed')):
+            self.scope.admit_event({})
+
     def test_inaccessible_native_only_identity_refuses_unrelated_session(self):
         session = Path(self.data['session_evidence_root'])
         session.mkdir()

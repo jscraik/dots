@@ -186,13 +186,15 @@ def validated_bytes(source: Path) -> bytes:
     return data
 
 
-def identity(path: Path) -> tuple:
+def identity(path: Path, *, require_single_link=False) -> tuple:
     """Snapshot the named inode without following a redirected runtime path."""
     def generation(info):
         return (info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid, info.st_nlink,
                 info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
     entry = path.lstat()
+    if require_single_link and entry.st_nlink != 1:
+        raise ValueError(f'Runtime hooks have a shared inode: {path}')
     expected = generation(entry)
     if stat.S_ISLNK(entry.st_mode):
         content = os.readlink(path)
@@ -277,6 +279,18 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
     require_policy_path(source)
     require_policy_path(target)
     deployed = deployment_module()
+    inherited = os.environ.get('DOTS_INSTALLATION_LOCK_FD')
+    if deployed is not None and not check and inherited is not None:
+        if not inherited.isascii() or not inherited.isdecimal():
+            raise ValueError('Invalid inherited installation lock')
+        installer = load_runtime_repair()._installer()
+        with installer.installation_lock(Path(deployed.context()['home']),
+                                         inherited_fd=int(inherited), existing_only=True):
+            return _publish(source, target, check, backup_dir, deployed, installed_write=True)
+    return _publish(source, target, check, backup_dir, deployed)
+
+
+def _publish(source, target, check, backup_dir, deployed, *, installed_write=False):
     if deployed is not None and target != Path(deployed.context()['home']) / '.codex/hooks.json':
         raise ValueError('Deployed hook publication requires its declared runtime target')
     if target.exists() and not target.is_symlink() and target.samefile(source):
@@ -294,7 +308,7 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             raise ValueError('Hook backup directory must belong to this installation')
         require_policy_path(backup_dir)
     before, slot = None, None
-    if deployed is not None and not check and os.environ.get('DOTS_INSTALLATION_LOCK_FD'):
+    if installed_write:
         before = deployed.context()['before']['hooks.json']
         if backup_dir is None:
             raise ValueError('Installation hook publication requires its private backup directory')
@@ -319,9 +333,14 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             sync_directory(target.parent)
             if backup_dir is not None and backup_dir != target.parent:
                 sync_directory(backup_dir)
+        if not check and (source.read_bytes() != data
+                          or identity(target, require_single_link=True) != previous):
+            raise ValueError(f'Hook files changed during unchanged publication: {target}')
         return "unchanged"
     if check:
         raise ValueError("runtime hooks must be a regular file matching canonical bytes")
+    if deployed is not None and before is None:
+        raise ValueError("Deployed hook changes require installer apply or recovery")
     if before is not None and not prepared_hook(previous, before):
         raise ValueError("runtime hooks changed after installation preparation")
     if (slot is not None and not os.path.lexists(slot)
@@ -329,7 +348,10 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
         raise ValueError(f'Pinned hook recovery slot is missing: {slot}')
     if target.resolve() == source.resolve() and not target.is_symlink():
         raise ValueError("runtime target must be separate from canonical source")
-    target.parent.mkdir(parents=True, exist_ok=True)
+    if deployed is not None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    elif not target.parent.is_dir():
+        raise ValueError("Standalone hook publication requires an existing target directory")
 
     module = load_runtime_repair() if slot is not None else None
     installer = module._installer() if module is not None else None
@@ -368,9 +390,8 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             (installer or load_runtime_repair()._installer()).rename_absent(staged, target)
             cleanup_staged = False
             sync_hook_exchange(target, staged)
-            published = staged_hook(target, data)
-            if published[:3] != prepared_slot[:3]:
-                raise ValueError(f'Live hook generation changed after creation: {target}')
+            if source.read_bytes() != data or staged_hook(target, data)[:3] != prepared_slot[:3]:
+                raise ValueError(f'Hook files changed after creation: {target}')
             return "created"
         # An exception can arrive after the atomic swap but before it returns.
         cleanup_staged = False
@@ -391,8 +412,8 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
                 error.add_note(f'Inspect retained hook file at {staged}')
             raise
         try:
-            published = staged_hook(target, data)
-            stable = identity(staged) == previous and source.read_bytes() == data and published[:3] == prepared_slot[:3]
+            stable = (identity(staged) == previous and source.read_bytes() == data
+                      and staged_hook(target, data)[:3] == prepared_slot[:3])
         except (OSError, ValueError) as error:
             raise ValueError(f"{error}; inspect displaced hook at {staged}") from error
         if not stable:

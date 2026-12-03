@@ -123,6 +123,8 @@ def preflight(map_path):
 
 
 def publish_initial(canonical):
+    if deployment_module() is not None:
+        raise ValueError('Deployed config publication requires installer apply or recovery')
     repo = Path(__file__).resolve().parents[2]
     home = ADMISSION.admit({'cwd': str(repo)})
     target = require_policy_path(home / '.codex/config.toml')

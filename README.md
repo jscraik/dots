@@ -453,21 +453,19 @@ project trust allowed in the live config. Managed directory records attest
 their file inventories and modes. Verify the loaded Codex configuration and
 the configured MCP inventory separately on the target machine.
 
-After a full installation with installation-local machine policy is verified,
-`prepare-instruction-update` is the entrypoint for a reviewed instruction-only
-update. Pass the ordinary prepare
-arguments using the clean checkout at the exact `origin/main` commit. When
-the source changes instructions, supply private bindings with the same reviewed
-`mcp_servers` and `projects` tables as the sealed predecessor under
-`reviewed_machine_policy`. Reuse the reviewed bindings from that installation.
-Live edits require separate review. The source gate checks the complete diff,
-and the installer compares the rendered policy, profiles and Braid identity with the previously sealed release. Mixed
-policy changes require a separately reviewed full installation. A successful
-preparation still needs `apply`, `check`, and instruction freshness readback.
-An unchanged result requires no writes. Report a nonzero result as a blocked
-deployment and retain any state needed to diagnose or recover it.
+For reviewed instruction-only changes, run `prepare-instruction-update` with
+the ordinary prepare arguments from a clean checkout at the exact
+`origin/main` revision. Start with a sealed full installation and reuse its
+reviewed private MCP and project trust bindings. The installer compares the
+whole revision range, rendered policy and profiles, Braid binary, and protected
+toolchain. Use a reviewed full update to install the first release containing
+this command, and whenever later releases include mixed policy changes.
 
-After every change to canonical Codex instructions, run the freshness check
+An unchanged result makes no writes. For a prepared plan, use the ordinary
+digest-bound apply and check commands, then run the instruction freshness check.
+A nonzero result means the update is blocked.
+
+Run the instruction freshness check
 from a checkout of the reviewed revision against the target runtime:
 
 ```sh
@@ -575,6 +573,33 @@ MCP, project and other settings must match the applied baseline. The new
 trusted projects keep their native trust without widening helper I/O.
 Use the ordinary digest-bound apply, check and rollback sequence. Rollback
 restores the observed config, including the approved native additions.
+
+For Studio's combined update, the same proof may include a private `studio`
+object. List only the changed `desktop_paths` in the order shown below.
+
+1. `["model"]`
+2. `["model_reasoning_effort"]`
+3. `["mcp_servers", "node_repl"]`
+4. `["plugins", "computer-history@openai-bundled"]`
+
+The exact observed config digest binds their values. The existing Node REPL launcher and its other
+environment variables must match the applied baseline.
+
+The `catalogs` object selects `openai-bundled` and `openai-primary-runtime`
+with a `source` and `last_revision` SHA-256 tree pin for each. Select the same
+pins in the private bindings. On Studio, use the catalog in the signed
+ChatGPT app for the bundled source. Verify the current primary-runtime source
+against the vendor archive before recording its pin. Preparation verifies the
+app signature and both catalog trees. It refuses changes outside the selected
+settings and the two catalogs' revision and timestamp metadata.
+
+The required boolean `retire_legacy_notifier` is `false` when no notifier is
+being retired. Select `true` only after reviewing the exact observed
+`SkyComputerUseClient` turn-ended command. The new config omits that retired
+command. Rollback restores every original config byte, including the notifier.
+The combined route requires `hooks.state` to be absent. A host with that
+table, including an empty one, needs the installation-bound consent review
+before using a different update path. Rehearse before applying the digest-bound plan.
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -974,7 +999,8 @@ from policy bindings or copied from a live config into Git.
 
 When a full installation pins the live config generation for rollback, the
 standalone drift repair reports that installation recovery is required before
-it creates a backup or replaces the file. Inspect the live and retained generations
+it creates a backup or replaces the file. Installer apply and recovery also own
+writes to the deployed hook manifest. Inspect the live and retained generations
 using the installation receipt.
 
 Config replacement retains the displaced inode in an adjacent private
