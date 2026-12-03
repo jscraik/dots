@@ -679,7 +679,7 @@ run_projection_entry() {
       if [[ -n "$DEPLOYMENT_STATE" ]]; then
         hook_args+=(--backup-dir "$DEPLOYMENT_STATE/publisher-backups")
       fi
-      if [[ "$MODE" == "check" ]]; then
+      if [[ "$MODE" == "check" || ( "$DRY_RUN" -eq 1 && -n "$DEPLOYMENT_STATE" && -z "${DOTS_INSTALLATION_LOCK_FD:-}" ) ]]; then
         hook_args+=(--check)
       elif [[ "$DRY_RUN" -eq 1 ]]; then
         mark_plan "publish validated regular hook copy ${target_abs}"

@@ -322,6 +322,8 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
         return "unchanged"
     if check:
         raise ValueError("runtime hooks must be a regular file matching canonical bytes")
+    if deployed is not None and before is None:
+        raise ValueError("Deployed hook changes require installer apply or recovery")
     if before is not None and not prepared_hook(previous, before):
         raise ValueError("runtime hooks changed after installation preparation")
     if (slot is not None and not os.path.lexists(slot)

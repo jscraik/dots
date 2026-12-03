@@ -453,21 +453,7 @@ project trust allowed in the live config. Managed directory records attest
 their file inventories and modes. Verify the loaded Codex configuration and
 the configured MCP inventory separately on the target machine.
 
-After a full installation with installation-local machine policy is verified,
-`prepare-instruction-update` is the entrypoint for a reviewed instruction-only
-update. Pass the ordinary prepare
-arguments using the clean checkout at the exact `origin/main` commit. When
-the source changes instructions, supply private bindings with the same reviewed
-`mcp_servers` and `projects` tables as the sealed predecessor under
-`reviewed_machine_policy`. Reuse the reviewed bindings from that installation.
-Live edits require separate review. The source gate checks the complete diff,
-and the installer compares the rendered policy, profiles and Braid identity with the previously sealed release. Mixed
-policy changes require a separately reviewed full installation. A successful
-preparation still needs `apply`, `check`, and instruction freshness readback.
-An unchanged result requires no writes. Report a nonzero result as a blocked
-deployment and retain any state needed to diagnose or recover it.
-
-After every change to canonical Codex instructions, run the freshness check
+After a manual installation, run the instruction freshness check
 from a checkout of the reviewed revision against the target runtime:
 
 ```sh
@@ -974,7 +960,8 @@ from policy bindings or copied from a live config into Git.
 
 When a full installation pins the live config generation for rollback, the
 standalone drift repair reports that installation recovery is required before
-it creates a backup or replaces the file. Inspect the live and retained generations
+it creates a backup or replaces the file. Installer apply and recovery also own
+writes to the deployed hook manifest. Inspect the live and retained generations
 using the installation receipt.
 
 Config replacement retains the displaced inode in an adjacent private

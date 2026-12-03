@@ -52,24 +52,6 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             self.installer.apply(self.root / 'installation', 'digest')
         mocked['save'].assert_not_called()
 
-    def test_reviewed_instruction_delta_requires_canonical_fallbacks(self):
-        template = 'codex/templates/policy-bundle.json'
-        key = 'project_doc_fallback_filenames'
-        canonical = ['AGENT.md', 'CONTRIBUTING.md']
-        for prior, reviewed in (
-            (canonical, ['AGENT.md']),
-            (canonical, ['CONTRIBUTING.md']),
-            (canonical, canonical[::-1]),
-            (canonical, [*canonical, 'ARCHITECTURE.md']),
-            (['AGENT.md'], ['AGENT.md']),
-        ):
-            before = json.dumps({'config': {key: prior, 'project_doc_max_bytes': 1024}})
-            after = json.dumps({'config': {key: reviewed, 'project_doc_max_bytes': 2048}})
-            with (self.subTest(prior=prior, reviewed=reviewed),
-                  mock.patch.object(self.installer, 'git_output', side_effect=[template + '\0', before, after]),
-                  self.assertRaisesRegex(ValueError, 'fallback names must preserve canonical order and membership')):
-                self.installer.instruction_delta(ROOT, 'before', 'after')
-
     def test_failed_sync_leaves_final_absent_and_retry_succeeds(self):
         path = self.root / 'desktop-review.json'
         with mock.patch.object(self.installer.os, 'fsync', side_effect=OSError('injected sync failure')):
@@ -155,6 +137,22 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             alias.hardlink_to(target)
             with self.assertRaisesRegex(ValueError, 'shared inode'):
                 hooks.publish(source, target)
+
+    def test_deployed_hook_drift_needs_installer_recovery(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source, target = self.root / 'source.json', self.root / '.codex/hooks.json'
+        source.write_bytes(b'canonical')
+        target.parent.mkdir()
+        target.write_bytes(b'drift')
+        inode = target.stat().st_ino
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=SimpleNamespace(context=lambda: {'home': str(self.root)})),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.dict(os.environ, {}, clear=True),
+              self.assertRaisesRegex(ValueError, 'require installer apply or recovery')):
+            hooks.publish(source, target)
+        self.assertEqual(target.stat().st_ino, inode)
+        self.assertEqual(target.read_bytes(), b'drift')
 
     def test_deployed_created_hooks_retry_both_directory_syncs(self):
         hooks = self.load_disposable_publisher('project-codex-hooks.py')
@@ -2062,27 +2060,6 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         old_revision = git('rev-parse', 'HEAD')
         git('remote', 'add', 'origin', 'https://github.com/jscraik/dots.git')
         git('update-ref', 'refs/remotes/origin/main', old_revision)
-        unchanged = ('prepare-instruction-update', '--home', self.home, '--state-dir', self.state,
-                     '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
-                     '--mode', 'rehearsal', '--source-revision', old_revision)
-        with installer.installation_lock(self.home):
-            refused = self.run_cli(*unchanged)
-            self.assertNotEqual(refused.returncode, 0)
-        self.assertEqual(self.success(self.run_cli(*unchanged))['status'], 'unchanged')
-        git('remote', 'set-url', 'origin', 'https://github.com/jscraik/dots-fork')
-        self.assertNotEqual(self.run_cli(*unchanged).returncode, 0)
-        git('remote', 'set-url', 'origin', 'https://github.com/jscraik/dots')
-        self.assertEqual(self.success(self.run_cli(*unchanged))['status'], 'unchanged')
-        lock = self.home / '.local/state/dots/installation.lock'
-        parked_lock = lock.with_name('installation.lock.parked')
-        lock.rename(parked_lock)
-        try:
-            refused = self.run_cli(*unchanged)
-            self.assertNotEqual(refused.returncode, 0)
-            self.assertFalse(lock.exists())
-        finally:
-            parked_lock.rename(lock)
-        self.assertFalse(self.state.exists())
         config = self.runtime / 'config.toml'
         registered = config.read_bytes()
         revoked = tomllib.loads(registered.decode())
@@ -2115,20 +2092,6 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
             'commit', '-qm', 'reviewed fixture instructions')
         revision = git('rev-parse', 'HEAD')
         git('update-ref', 'refs/remotes/origin/main', revision)
-        update = self.success(self.run_cli('prepare-instruction-update', '--home', self.home,
-            '--state-dir', self.state, '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
-            '--mode', 'rehearsal', '--source-revision', revision))['plan_digest']
-        self.success(self.operation('apply', update))
-        current = tomllib.loads((self.runtime / 'config.toml').read_text())
-        self.assertEqual(current['mcp_servers'], live['mcp_servers'])
-        self.assertEqual(current['projects'], live['projects'])
-        self.assertEqual(current['plugins']['computer-use@openai-bundled'],
-                         live['plugins']['computer-use@openai-bundled'])
-        self.assertIn('Reviewed fixture instruction update.',
-                      (self.runtime / 'instructions/compact-prompt.md').read_text())
-        self.success(self.operation('check', update))
-        self.success(self.operation('rollback', update))
-
         config = self.runtime / 'config.toml'
         previous_config = config.read_bytes()
         project = self.home / 'dev/example/native-only'
@@ -4939,8 +4902,8 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         digest = self.success(self.prepare())['plan_digest']
         self.success(self.operation('apply', digest))
         result = subprocess.run(
-            [sys.executable, '-B', str(ROOT / 'scripts/check-public-guidance.py'), '--runtime-home', str(self.runtime)],
-            cwd=ROOT, capture_output=True, text=True, timeout=60, check=False)
+            [sys.executable, '-B', str(self.source_root / 'scripts/check-public-guidance.py'), '--runtime-home', str(self.runtime)],
+            cwd=self.source_root, capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_unsynced_config_slot_is_diagnostic_only(self):
@@ -5287,6 +5250,32 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             sys.modules.pop('migration_scope', None)
             installer.restore(self.state, digest)
         self.assert_restored_snapshot(self.before)
+
+    def test_partial_rollback_requires_published_forward_journal_on_retry(self):
+        target = self.runtime / 'AGENTS.md'
+        target.unlink(missing_ok=True)
+        target.write_text('prior instructions')
+        digest = self.success(self.prepare())['plan_digest']
+        installer = self.import_installer(self.payload)
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'projector', side_effect=ValueError('synthetic refusal')),
+              self.assertRaisesRegex(ValueError, 'synthetic refusal')):
+            sys.modules.pop('migration_scope', None)
+            installer.apply(self.state, digest)
+        journal = installer.completed_copy_journal(self.state, target.name)
+        self.assertTrue(journal.is_file())
+        self.success(self.operation('rollback', digest))
+        self.assertEqual(target.read_text(), 'prior instructions')
+        parked = journal.with_suffix('.parked')
+        journal.rename(parked)
+        try:
+            self.assertNotEqual(self.operation('rollback', digest).returncode, 0)
+            self.assertIn('Missing managed copy journal', (self.state / 'diagnostic.json').read_text())
+            self.assertEqual(target.read_text(), 'prior instructions')
+        finally:
+            parked.rename(journal)
+        self.success(self.operation('rollback', digest))
 
     def test_rehearsal_refuses_credentials_and_nested_auth_alias(self):
         self.success(self.prepare())
