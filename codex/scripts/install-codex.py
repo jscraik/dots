@@ -2833,7 +2833,7 @@ def restore_selected(state, digest, review_digest=None):
             return {'schema_version': 1, 'status': 'rolled_back', 'plan_digest': digest, **recovery_metadata}
         if inverse_copies is None:
             # Capture only copies this rollback must displace. Keep this intent across interruptions.
-            journalled = set(copy_rows) | ({'hooks.json'} & plan['before'].keys())
+            journalled = set(copy_rows) | ({'config.toml', 'hooks.json'} & plan['before'].keys())
             inverse_copies = sorted(name for name in journalled
                 if semantic(current[name]) != semantic(plan['before'][name]))
         observed = current  # Bind exchanges to this verified generation, including prior rollback copies.

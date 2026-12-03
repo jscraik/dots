@@ -151,6 +151,50 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'shared inode'):
                 hooks.publish(source, target)
 
+    def test_hook_creation_rechecks_source_after_sync(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        sync = hooks.sync_hook_exchange
+
+        def edit_source_after_sync(live, staged):
+            sync(live, staged)
+            source.write_bytes(b'updated canonical')
+
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=SimpleNamespace(_installer=lambda: self.installer)),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'sync_hook_exchange', side_effect=edit_source_after_sync),
+              self.assertRaisesRegex(ValueError, 'Hook files changed after creation')):
+            hooks.publish(source, target)
+        self.assertEqual(target.read_bytes(), b'canonical')
+        self.assertEqual(source.read_bytes(), b'updated canonical')
+        self.assertEqual(list(self.root.glob('.hooks-backup-*')), [])
+
+    def test_unchanged_hooks_recheck_live_inode_after_sync(self):
+        hooks = self.load_disposable_publisher('project-codex-hooks.py')
+        source, target = self.root / 'source.json', self.root / 'hooks.json'
+        source.write_bytes(b'canonical')
+        shutil.copy2(source, target)
+        replacement = self.root / 'native-replacement'
+        shutil.copy2(target, replacement)
+        newer_inode = replacement.stat().st_ino
+        sync = hooks.sync_directory
+
+        def replace_after_sync(directory):
+            sync(directory)
+            replacement.replace(target)
+
+        with (mock.patch.object(hooks, 'require_policy_path'),
+              mock.patch.object(hooks, 'deployment_module', return_value=None),
+              mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
+              mock.patch.object(hooks, 'sync_directory', side_effect=replace_after_sync),
+              self.assertRaisesRegex(ValueError, 'Hook files changed during unchanged publication')):
+            hooks.publish(source, target)
+        self.assertEqual(target.stat().st_ino, newer_inode)
+        self.assertEqual(target.read_bytes(), source.read_bytes())
+
     def test_deployed_hook_drift_needs_installer_recovery(self):
         hooks = self.load_disposable_publisher('project-codex-hooks.py')
         source, target = self.root / 'source.json', self.root / '.codex/hooks.json'
@@ -1401,6 +1445,16 @@ raise SystemExit(module.main())
         refused = self.packaged_operation('rollback', digest)
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn('Missing config rollback journal', refused.stdout)
+        self.assertFalse(config.exists())
+
+        receipt = self.state / 'result.json'
+        record = json.loads(receipt.read_bytes())
+        del record['rollback_retained_generation_path']
+        self.assertIn('config.toml', record['inverse_copies'])
+        receipt.write_text(json.dumps(record))
+        refused = self.packaged_operation('rollback', digest)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Missing managed copy journal', refused.stdout)
         self.assertFalse(config.exists())
 
     def test_applied_config_exchange_requires_both_recovery_fields(self):

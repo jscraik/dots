@@ -186,13 +186,15 @@ def validated_bytes(source: Path) -> bytes:
     return data
 
 
-def identity(path: Path) -> tuple:
+def identity(path: Path, *, require_single_link=False) -> tuple:
     """Snapshot the named inode without following a redirected runtime path."""
     def generation(info):
         return (info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid, info.st_nlink,
                 info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
     entry = path.lstat()
+    if require_single_link and entry.st_nlink != 1:
+        raise ValueError(f'Runtime hooks have a shared inode: {path}')
     expected = generation(entry)
     if stat.S_ISLNK(entry.st_mode):
         content = os.readlink(path)
@@ -331,6 +333,9 @@ def _publish(source, target, check, backup_dir, deployed, *, installed_write=Fal
             sync_directory(target.parent)
             if backup_dir is not None and backup_dir != target.parent:
                 sync_directory(backup_dir)
+        if not check and (source.read_bytes() != data
+                          or identity(target, require_single_link=True) != previous):
+            raise ValueError(f'Hook files changed during unchanged publication: {target}')
         return "unchanged"
     if check:
         raise ValueError("runtime hooks must be a regular file matching canonical bytes")
@@ -385,9 +390,8 @@ def _publish(source, target, check, backup_dir, deployed, *, installed_write=Fal
             (installer or load_runtime_repair()._installer()).rename_absent(staged, target)
             cleanup_staged = False
             sync_hook_exchange(target, staged)
-            published = staged_hook(target, data)
-            if published[:3] != prepared_slot[:3]:
-                raise ValueError(f'Live hook generation changed after creation: {target}')
+            if source.read_bytes() != data or staged_hook(target, data)[:3] != prepared_slot[:3]:
+                raise ValueError(f'Hook files changed after creation: {target}')
             return "created"
         # An exception can arrive after the atomic swap but before it returns.
         cleanup_staged = False
