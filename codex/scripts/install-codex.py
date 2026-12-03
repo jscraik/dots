@@ -725,6 +725,11 @@ SIGNED_BUNDLED_CATALOG = Path('/Applications/ChatGPT.app/Contents/Resources/plug
 
 
 
+def studio_baseline_preferences(compat):
+    return tuple(path for path in compat.PATHS if path in STUDIO_MODEL_PATHS
+                 or (path[0] == 'desktop' and path not in LOCAL_DESKTOP_PATHS))
+
+
 def installation_projection(mapping):
     for row in mapping['codex_projection']:
         strategy = row.get('strategy', 'symlink')
@@ -1086,15 +1091,18 @@ def selected_machine_policy(generated, template, observed, previous, approved,
         expected = {name: copy.deepcopy(old.get(name, {})) for name in LOCAL_POLICY_TABLES}
         desktop = {tuple(row['path']): row for row in policy['desktop']}
         if desktop_review:
-            paths = LOCAL_DESKTOP_PATHS + (STUDIO_DESKTOP_PATHS if project_review and 'studio' in project_review else ())
+            studio = project_review is not None and 'studio' in project_review
+            paths = LOCAL_DESKTOP_PATHS + (STUDIO_DESKTOP_PATHS if studio else ())
+            baseline_paths = studio_baseline_preferences(compat)
             for row in desktop_review['changes']:
                 path = tuple(row['path'])
-                if path in paths or (path in STUDIO_MODEL_PATHS and path in desktop):
+                if (path in paths or (path in baseline_paths and path in desktop)
+                        or (studio and path in baseline_paths and 'before' in row)):
+                    prior_row = desktop.get(path, {})
                     desktop[path] = {'path': row['path'], 'after': row['after']}
-                    if path in STUDIO_MODEL_PATHS:
-                        # A later source policy change must still conflict with
-                        # this approved Desktop preference.
-                        desktop[path]['before'] = compat.get(old, path)
+                    if path in baseline_paths:
+                        # Keep the canonical anchor when the same preference is reviewed again.
+                        desktop[path]['before'] = prior_row.get('before', row.get('before', compat.get(old, path)))
             policy['desktop'] = list(desktop.values())
         node_repl = desktop.get(('mcp_servers', 'node_repl'))
         if node_repl:
@@ -1133,17 +1141,18 @@ def machine_desktop_review():
     compat = module('local_desktop_validation', ROOT / 'codex/scripts/desktop_compatibility.py')
     canonical = tomllib.loads(SCOPE.read_regular(ROOT / 'codex/config.toml').decode())
     rows = {}
+    baseline_paths = studio_baseline_preferences(compat)
     for row in policy['desktop']:
         key = tuple(row['path'])
-        fields = {'path', 'after', 'before'} if key in STUDIO_MODEL_PATHS else {'path', 'after'}
-        if set(row) != fields or key not in LOCAL_DESKTOP_PATHS + STUDIO_MODEL_PATHS or key in rows:
+        fields = {'path', 'after', 'before'} if key in baseline_paths else {'path', 'after'}
+        if set(row) != fields or key not in LOCAL_DESKTOP_PATHS + baseline_paths or key in rows:
             raise ValueError('Unexpected preserved Desktop setting')
         compat.validate_desktop_change(key, row['after'])
         before = row.get('before', compat.get(canonical, key))
-        if key in STUDIO_MODEL_PATHS:
+        if key in baseline_paths:
             if (type(before) is not dict or type(before.get('present')) is not bool
                     or set(before) != ({'present', 'value'} if before['present'] else {'present'})):
-                raise ValueError('Invalid Studio model policy baseline')
+                raise ValueError('Invalid Studio Desktop policy baseline')
             compat.validate_desktop_change(key, before)
         if key[0] == 'plugins' and key[1] in LOCAL_DESKTOP_PLUGINS and row['after']['present']:
             value = row['after']['value']
@@ -2100,6 +2109,16 @@ def assemble(args, *, policy_update=False):
                       if local_policy and previous_descriptor else None)
     if project_review is not None and 'studio' in project_review:
         _, _, _, changes = reviewed_project_config(home, previous, verified_reference, project_review)
+        compat = module('studio_predecessor_preferences', ROOT / 'codex/scripts/desktop_compatibility.py')
+        baseline = tomllib.loads(project_review['baseline_config'])
+        selected = {tuple(row['path']) for row in changes}
+        for path in studio_baseline_preferences(compat):
+            if path in selected:
+                continue
+            before, after = compat.get(local_policy[1], path), compat.get(baseline, path)
+            if not compat.equal(before, after):
+                compat.validate_desktop_change(path, after)
+                changes.append({'path': list(path), 'before': before, 'after': after})
         if args.mode == 'machine':
             signed_app = SIGNED_BUNDLED_CATALOG.parents[3]
             signature = subprocess.run([
@@ -2163,7 +2182,6 @@ def assemble(args, *, policy_update=False):
         filename = 'config.toml' if name == 'config' else name + '.config.toml'
         write(payload / 'codex' / filename, text.encode())
     controls = module('installation_controls', payload / 'scripts/generate-codex-controls.py')
-    import tomllib
     rules, requirements = controls.render_controls(tomllib.loads(generated['config']), payload / 'codex', home)
     for name, text in rules.items():
         target = payload / 'codex/rules' / name

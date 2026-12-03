@@ -581,7 +581,8 @@ against the vendor archive before recording its pin. Preparation verifies the
 app signature and both catalog trees. It refuses changes outside the selected
 settings and the two catalogs' revision and timestamp metadata.
 
-Select `retire_legacy_notifier: true` only after reviewing the exact observed
+The required boolean `retire_legacy_notifier` is `false` when no notifier is
+being retired. Select `true` only after reviewing the exact observed
 `SkyComputerUseClient` turn-ended command. The new config omits that retired
 command. Rollback restores every original config byte, including the notifier.
 This combined route applies to a host without native hook-consent entries.

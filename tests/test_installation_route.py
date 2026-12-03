@@ -2020,7 +2020,6 @@ raise SystemExit(module.main())
         }
         config.write_text(GEN.toml_document(live))
         self.second_installation()
-        adopted_state = self.state
         bindings = json.loads(self.bindings.read_bytes())
         bindings['reviewed_machine_policy'] = {key: live[key] for key in ('mcp_servers', 'projects')}
         self.bindings.write_text(json.dumps(bindings))
@@ -2040,8 +2039,19 @@ raise SystemExit(module.main())
             '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
             '--mode', 'rehearsal', '--helper-adoption', pins))['plan_digest']
         self.success(self.operation('apply', digest))
+        avatar = 'independently-reviewed-avatar'
+        avatar_config = tomllib.loads(config.read_text())
+        avatar_config.setdefault('desktop', {})['selected-avatar-id'] = avatar
+        config.write_text(GEN.toml_document(avatar_config))
+        pin = self.success(self.operation('prepare-desktop-review', digest))['review_sha256']
+        self.state = self.home / 'installation/with-reviewed-avatar'
+        self.payload = self.state / 'payload'
+        digest = self.success(self.prepare_reviewed_update(pin))['plan_digest']
+        self.success(self.operation('apply', digest))
+        adopted_state = self.state
         baseline = config.read_text()
         observed = tomllib.loads(baseline)
+        self.assertEqual(observed['desktop']['selected-avatar-id'], avatar)
         project = self.home / 'dev/native-studio'
         project.mkdir()
         observed['projects'][str(project)] = {'trust_level': 'trusted'}
@@ -2141,6 +2151,7 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         installed = tomllib.loads(config.read_text())
         for key in ('mcp_servers', 'projects', 'model', 'model_reasoning_effort'):
             self.assertEqual(installed[key], observed[key])
+        self.assertEqual(installed['desktop']['selected-avatar-id'], avatar)
         for name, pin in catalogs.items():
             self.assertEqual({k: installed['marketplaces'][name][k] for k in pin}, pin)
         self.assertNotIn('notify', installed)
@@ -2164,10 +2175,15 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         refreshed_model = next(row for row in refreshed['desktop'] if row['path'] == ['model'])
         self.assertEqual(refreshed_model['after'], {'present': True, 'value': approved_model})
         self.assertEqual(refreshed_model['before'], model_row['before'])
-        changed_canonical = parsed_canonical | {'model': 'fixture-conflicting-canonical-model'}
-        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
-              self.assertRaisesRegex(ValueError, 'New canonical policy conflicts with approved Desktop state')):
-            installer.update_desktop_text(GEN.toml_document(changed_canonical), config.read_text())
+        canonical_conflicts = (
+            parsed_canonical | {'model': 'fixture-conflicting-canonical-model'},
+            parsed_canonical | {'desktop': parsed_canonical['desktop'] | {
+                'selected-avatar-id': 'fixture-conflicting-canonical-avatar'}},
+        )
+        for conflicting in canonical_conflicts:
+            with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+                  self.assertRaisesRegex(ValueError, 'New canonical policy conflicts with approved Desktop state')):
+                installer.update_desktop_text(GEN.toml_document(conflicting), config.read_text())
         self.success(self.operation('rollback', combined))
         self.success(self.operation('rollback', combined))
         self.assert_restored_snapshot(before)
