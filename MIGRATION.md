@@ -1,8 +1,8 @@
 # Public configuration and local Codex state
 
-This repository is a candidate for public, reusable workstation defaults.
-The existing private Configs repository remains authoritative until its
-dependent configuration and checks have been reviewed and migrated.
+Dots holds the public, reusable workstation defaults ported from Configs.
+Use each machine’s installation receipt to identify its active policy source.
+See [Architecture](ARCHITECTURE.md) for the current installation paths.
 
 ## What belongs here
 
@@ -20,27 +20,25 @@ generated reports stay on each machine. They are not copied to this repository.
 
 ## Codex runtime boundary
 
-Codex owns its runtime state under `~/.codex`. The current installation still
-uses Configs for its managed configuration, instructions, hooks, rules and
-associated scripts. The full reusable policy and helper groups are now present
-in the isolated candidate, with disposable projection and validation routes.
-The short `codex/policy.md` remains an example, not the full control plane.
-Local proof does not authorise changing the active source. Desktop-owned
-preferences, consent, local sessions and credentials must be preserved during
-any separately approved cutover.
+Codex owns its runtime state under `~/.codex`. A Dots installation supplies
+managed configuration, instructions, hooks, rules and associated scripts from
+a reviewed revision. A disposable preview leaves the active source alone.
+Preserve Desktop-owned preferences, existing consent, local sessions and
+credentials during a separately approved cutover.
 
 | Surface | Destination and treatment |
 | --- | --- |
 | Reusable policy and non-sensitive templates | Review for the public repository; install only after checking parity with the current policy. |
-| Managed `config.toml`, hooks, rules and validators | Portable templates and code are staged here; machine bindings and consent remain local. Configs still owns the live installation. |
+| Managed `config.toml`, hooks, rules and validators | Dots packages the reviewed source. Machine bindings and consent remain local. |
 | Codex sessions, archived sessions and indexes | Keep on the machine where they were created; do not sync them through this repository. |
 | Authentication, secret values and sign-in state | Keep credentials in 1Password and runtime sign-in state local. |
 | Memories, runtime databases, logs and caches | Keep local; they are not workstation configuration to publish or project. |
 | Plugins, skills and automations | Retain their current provider- or application-managed installation and runtime state; do not copy caches into Git. |
 
-The staging script supports disposable temporary homes only. It does not install
-packages, activate runtimes, move credentials, sync sessions, or update the live
-Codex home. Review the staged result before designing a live installation path.
+The staging script writes to disposable temporary homes. Use the separately
+reviewed [installer](README.md#first-machine-installation-candidate) for live
+managed files. Verify Codex’s loaded configuration and discovered MCP servers
+on the target before accepting a cutover.
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -72,11 +70,10 @@ organisation.
 
 ## Plan to remove the Configs dependency
 
-Status: isolated implementation; live cutover and retirement remain planned
-and unauthorised. This candidate does not change the running Codex setup or
-its checks. Keep Configs available until
-all phases below have evidence. Maintain one authoritative policy source at
-each phase; do not allow two independently edited live copies.
+These are the original migration phases. Their completion is recorded per
+machine. Keep the relevant predecessor and recovery records available until
+the target passes acceptance. Maintain one authoritative policy source at each
+phase.
 
 1. **Inventory the dependency closure.** Map managed configuration, instructions,
    hooks, rules, schemas, validators and their imports, commands, manifests,

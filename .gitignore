@@ -6,6 +6,9 @@
 !/.gitignore
 !/README.md
 !/MIGRATION.md
+!/ARCHITECTURE.md
+!/GLOSSARY.md
+!/SECURITY.md
 !/Brewfile
 !/migration-sources.json
 !/.circleci/

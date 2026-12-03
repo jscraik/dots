@@ -1,13 +1,17 @@
 # dots
 
-Reusable workstation configuration prepared from the private Configs repository.
-Installation and activation require separate authority and verification on each
-machine. The local installation receipt records its active and rollback state;
-this repository does not install itself into the live home.
+Dots provides reusable Homebrew, mise, terminal and Codex defaults. Start with
+a disposable preview to see the layout and inspect eight files before deciding
+whether to use them. Installing Codex policy is a separate, reviewed operation
+with backup, verification and rollback on the target machine.
 
-Use it to inspect and adapt Homebrew, mise, terminal and Codex policy defaults.
-The quick start stages eight reviewed files in a disposable directory so you can
-see the proposed layout before considering any machine-specific installation.
+| I want to… | Start here |
+| --- | --- |
+| See what Dots provides | [Preview the defaults](#quick-start-preview-the-defaults) |
+| Understand what reaches my workstation | [Architecture](ARCHITECTURE.md) and [glossary](GLOSSARY.md) |
+| Validate a change | [Local checks](#local-checks) |
+| Install or update managed Codex policy | [Installation and recovery](#first-machine-installation-candidate), [instruction-only updates](#instruction-only-updates) and [migration boundaries](MIGRATION.md) |
+| Report a security issue | [Security policy](SECURITY.md#report-a-vulnerability) |
 
 ## Quick start: preview the defaults
 
@@ -32,11 +36,11 @@ inspect its files, including `.Brewfile`, `.config/mise/config.toml`, terminal
 defaults and `.codex/AGENTS.md`. The temporary path resolves correctly on both
 macOS and Linux. Keep it as a review fixture; do not use it as your live home.
 
-The target must already exist. The command refuses symlinks, source directories,
-the live home and conflicting files. Repeating it with identical files is safe.
-Existing machine-specific files are preserved; conflicting managed paths require
-manual review. No package installation, tool trust, shell activation, background
-updater, credential access or live projection occurs.
+The target must already exist under the system temporary directory. Staging
+refuses symlinks, the source checkout, the live home and managed files whose
+contents differ from the defaults. If a managed file conflicts, inspect it or
+create a fresh preview directory. Repeating the command with identical files is
+safe. The preview only writes files in the temporary target.
 
 For the next step, read the [migration boundaries](MIGRATION.md), run the
 [local checks](#local-checks), or review the separate
@@ -260,8 +264,8 @@ before their explicit test interpreter is used; that route grants no live-home
 installation or activation authority.
 
 Existing mise-only installations need this admin step before adopting these hook
-launchers. Full installation and Linux CI verification of this candidate are
-pending.
+launchers. Check the target machine after installation. The Linux CI job runs
+repository validation and cannot confirm what macOS Codex loads.
 
 LifeOS retrieval needs an optional Bun executable in the protected toolchain
 and a separately admitted private retriever. Before calculating the payload's
@@ -452,6 +456,8 @@ match the completed rollback records, with only explicitly pinned additions to
 project trust allowed in the live config. Managed directory records attest
 their file inventories and modes. Verify the loaded Codex configuration and
 the configured MCP inventory separately on the target machine.
+
+### Instruction-only updates
 
 For reviewed instruction-only changes, run `prepare-instruction-update` with
 the ordinary prepare arguments from a clean checkout at the exact
@@ -725,9 +731,9 @@ live-cutover readiness. Do not run the imported installer against a real home.
 
 1Password owns credentials and signing secrets. Authentication state and Codex
 sessions stay on each machine.
-Do not add tokens, `.env` values, sessions, caches, logs, generated reports or plugin
-caches. Private machine inventory and operational evidence remain in Configs for
-now. Ignore rules protect future additions; they do not prove absence of secrets.
+Keep tokens, `.env` values, sessions, caches, logs and generated reports outside
+Git. Keep machine inventory and operational evidence in private storage. The
+repository allowlist and secret scans help catch accidental publication.
 
 ## Full policy generation candidate
 
