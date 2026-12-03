@@ -191,6 +191,106 @@ class PrReadinessTests(unittest.TestCase):
                 result = MODULE.phase_checks_lane(pr, head, 'review_reconciliation')
                 self.assertEqual(result['status'], expected)
 
+    def test_coderabbit_unavailable_attempts_need_a_verified_later_success(self):
+        head = "a" * 40
+        app = {"id": 347564, "slug": "coderabbitai"}
+        conclusions = ("skipped", "neutral", "success")
+        titles = ("Review paused", "Review rate limited", "Finished")
+        rest_runs, nodes = [], []
+        for number, (conclusion, title) in enumerate(zip(conclusions, titles, strict=True), 1):
+            start = f"2026-12-03T1{number}:00:00Z"
+            end = f"2026-12-03T1{number}:01:00Z"
+            node_id = f"check-{number}"
+            rest_runs.append({"id": number, "node_id": node_id, "name": "CodeRabbit",
+                              "head_sha": head, "app": app, "check_suite": {"id": 1234},
+                              "pull_requests": [{"number": 7, "url": "https://api.github.com/repos/o/r/pulls/7",
+                                                 "head": {"sha": head}, "base": {"sha": "b" * 40}}],
+                              "external_id": f"coderabbit-review-progress-v1:{number:064x}",
+                              "output": {"title": title}, "status": "completed",
+                              "conclusion": conclusion, "started_at": start, "completed_at": end})
+            nodes.append({"__typename": "CheckRun", "id": node_id, "databaseId": number,
+                          "name": "CodeRabbit", "status": "COMPLETED", "conclusion": conclusion.upper(),
+                          "startedAt": start, "completedAt": end, "isRequired": True,
+                          "checkSuite": {"databaseId": 1234, "app": {"databaseId": 347564, "slug": "coderabbitai"},
+                                         "commit": {"oid": head}, "repository": {"nameWithOwner": "o/r"},
+                                         "matchingPullRequests": {"totalCount": 1, "nodes": [
+                                             {"number": 7, "headRefOid": head, "baseRefOid": "b" * 40,
+                                              "baseRepository": {"nameWithOwner": "o/r"}}]},
+                                         "workflowRun": None}})
+
+        def collect(check_nodes):
+            values = [{"check_runs": rest_runs}], [[]], {"data": {"nodes": check_nodes}}
+            with patch.object(MODULE, "run_command", side_effect=[
+                subprocess.CompletedProcess([], 0, json.dumps(value), "") for value in values
+            ]) as command:
+                evidence, error = MODULE._current_check_inventory(Path.cwd(), "o/r", head, "github.com", pr_number=7)
+            self.assertIn("checkSuite{databaseId app{databaseId slug}", command.call_args.args[0][6])
+            return evidence, error
+
+        evidence, error = collect(nodes)
+        self.assertIsNone(error)
+        self.assertEqual([row["coderabbitSuite"] for row in evidence], [1234] * 3)
+
+        def checks(rows, *, rollup=None):
+            pr = required_check_pr(rows, head, required=[{"context": "CodeRabbit", "app_id": 347564}])
+            pr["statusCheckRollup"] = [{"name": "CodeRabbit", "state": "success"}] if rollup is None else rollup
+            return MODULE.checks_lane(pr, head)
+
+        paused, limited, success = evidence
+        result = checks(evidence)
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(MODULE._current_check_attempts(evidence, head, 7, "b" * 40), [success])
+        self.assertEqual(checks(evidence, rollup=[{"name": "CodeRabbit", "state": "failure"}])["status"], "fail")
+
+        for changes in (
+            {"coderabbitSuite": 1235}, {"app": {"id": 987, "slug": "coderabbitai"}},
+            {"coderabbitAttempt": "unbound"}, {"coderabbitAttempt": limited["coderabbitAttempt"]},
+            {"coderabbitTitle": "Different check"}, {"status": "in_progress", "conclusion": None},
+            {"startedAt": limited["completedAt"]}, {"startedAt": None},
+            {"isRequired": False, "required_for_pr": None}, {"coderabbitPullRequest": 8},
+            {"coderabbitBase": "d" * 40}, {"coderabbitPullRequest": None},
+        ):
+            with self.subTest(changes=changes):
+                self.assertEqual(checks([paused, limited, {**success, **changes}])["status"], "blocked")
+        for changes, expected in (
+            ({"conclusion": "failure"}, "fail"),
+            ({"coderabbitTitle": "Unrecognized neutral result"}, "blocked"),
+            ({"startedAt": "2026-12-03T14:00:00Z", "completedAt": "2026-12-03T14:01:00Z"}, "blocked"),
+        ):
+            with self.subTest(earlier_attempt=changes):
+                self.assertEqual(checks([paused, {**limited, **changes}, success])["status"], expected)
+        self.assertEqual(checks(evidence + [{**success, "id": 4, "status": "queued",
+                                             "conclusion": None, "coderabbitAttempt": ""}])["status"], "blocked")
+        self.assertEqual(MODULE.checks_lane(required_check_pr(evidence, "b" * 40)
+                         | {"requiredCheckEvidence": evidence}, "b" * 40)["status"], "blocked")
+        self.assertEqual(MODULE.reviews_lane(Path.cwd(), {}, head)["status"], "blocked")
+
+        association = rest_runs[-1]["pull_requests"][0]
+        for rows in ([], [association, {**association, "number": 8}],
+                     [{**association, "head": {"sha": "d" * 40}}],
+                     [{**association, "url": "https://api.github.com/repos/other/r/pulls/7"}]):
+            with self.subTest(associations=rows), patch.dict(rest_runs[-1], {"pull_requests": rows}):
+                joined, error = collect(nodes)
+                self.assertIsNone(error)
+                self.assertNotIn("coderabbitSuite", joined[-1])
+                self.assertEqual(checks(joined)["status"], "blocked")
+
+        match = nodes[-1]["checkSuite"]["matchingPullRequests"]["nodes"][0]
+        for matches in ({"totalCount": 0, "nodes": []}, {"totalCount": 2, "nodes": [match, {**match, "number": 8}]},
+                        {"totalCount": 1, "nodes": [{**match, "baseRefOid": "d" * 40}]}):
+            with self.subTest(graphql_associations=matches):
+                wrong_suite = {**nodes[-1]["checkSuite"], "matchingPullRequests": matches}
+                joined, error = collect([*nodes[:-1], {**nodes[-1], "checkSuite": wrong_suite}])
+                self.assertIsNone(error)
+                self.assertEqual(checks(joined)["status"], "blocked")
+
+        for mismatch in ({"databaseId": 1235}, {"app": {"databaseId": 987, "slug": "coderabbitai"}}):
+            with self.subTest(suite_mismatch=mismatch):
+                wrong_suite = {**nodes[-1]["checkSuite"], **mismatch}
+                joined, error = collect([*nodes[:-1], {**nodes[-1], "checkSuite": wrong_suite}])
+                self.assertEqual(joined, [])
+                self.assertIn("malformed or unstable", error)
+
     def test_required_execution_collection_failure_has_a_bounded_category(self):
         pr = {'requiredCheckPolicy': {},
               'requiredCheckPolicyError': 'current-head check-run inventory unavailable'}
