@@ -94,6 +94,9 @@ REPLY_TIMEOUT = 30
 SUCCESS_CHECKS = {"success", "successful"}
 PENDING_CHECKS = {"queued", "pending", "in_progress", "requested", "waiting", "expected"}
 FAILED_CHECKS = {"failure", "failed", "error", "cancelled", "timed_out", "startup_failure", "action_required"}
+CODERABBIT_CHECK_APP = {"id": 347564, "slug": "coderabbitai"}
+CODERABBIT_CHECK_ATTEMPT = re.compile(r"coderabbit-review-progress-v1:[0-9a-f]{64}")
+CODERABBIT_UNAVAILABLE_ATTEMPTS = {"neutral": "Review rate limited", "skipped": "Review paused"}
 BOT_REVIEWERS = {
     "coderabbitai": "CodeRabbit",
     "chatgpt-codex-connector": "Codex",
@@ -1079,20 +1082,39 @@ def _current_check_inventory(
                 or (app.get("slug") is not None and not isinstance(app["slug"], str))
             ):
                 raise ValueError("check-run identity or lifecycle is malformed")
-            evidence.append(
-                {
-                    "__typename": "CheckRun",
-                    "id": check["id"],
-                    "node_id": check["node_id"],
-                    "name": check["name"],
-                    "head_sha": head_sha,
-                    "status": check["status"],
-                    "conclusion": check.get("conclusion"),
-                    "startedAt": check.get("started_at"),
-                    "completedAt": check.get("completed_at"),
-                    "app": {"id": app["id"], "slug": app.get("slug")},
-                }
-            )
+            record = {
+                "__typename": "CheckRun",
+                "id": check["id"],
+                "node_id": check["node_id"],
+                "name": check["name"],
+                "head_sha": head_sha,
+                "status": check["status"],
+                "conclusion": check.get("conclusion"),
+                "startedAt": check.get("started_at"),
+                "completedAt": check.get("completed_at"),
+                "app": {"id": app["id"], "slug": app.get("slug")},
+            }
+            if (hostname == "github.com" and record["app"] == CODERABBIT_CHECK_APP
+                    and record["name"] == "CodeRabbit"):
+                external_id, suite, output = check.get("external_id"), check.get("check_suite"), check.get("output")
+                associations = check.get("pull_requests")
+                association = associations[0] if isinstance(associations, list) and len(associations) == 1 else None
+                if (isinstance(association, dict) and type(association.get("number")) is int
+                        and association["number"] == pr_number
+                        and association.get("url") == f"https://api.github.com/repos/{slug}/pulls/{pr_number}"
+                        and isinstance(association.get("head"), dict) and association["head"].get("sha") == head_sha
+                        and isinstance(association.get("base"), dict)
+                        and isinstance(association["base"].get("sha"), str)
+                        and SHA_RE.fullmatch(association["base"]["sha"])
+                        and isinstance(external_id, str) and CODERABBIT_CHECK_ATTEMPT.fullmatch(external_id)
+                        and isinstance(suite, dict) and type(suite.get("id")) is int and suite["id"] > 0
+                        and isinstance(output, dict)):
+                    record["coderabbitAttempt"] = external_id
+                    record["coderabbitReportedSuite"] = suite["id"]
+                    record["coderabbitTitle"] = output.get("title")
+                    record["coderabbitPullRequest"] = pr_number
+                    record["coderabbitBase"] = association["base"]["sha"]
+            evidence.append(record)
         circleci_statuses = []
         for status in (status for page in status_pages for status in page):
             if (
@@ -1143,7 +1165,8 @@ def _enrich_check_workflows(
     query = ('query($ids:[ID!]!,$pr:Int!){nodes(ids:$ids){__typename ... on CheckRun{'
              'id databaseId name status conclusion startedAt completedAt '
              'isRequired(pullRequestNumber:$pr) '
-             'checkSuite{commit{oid} repository{nameWithOwner} '
+             'checkSuite{databaseId app{databaseId slug} commit{oid} repository{nameWithOwner} '
+             'matchingPullRequests(first:2){totalCount nodes{number headRefOid baseRefOid baseRepository{nameWithOwner}}} '
              'workflowRun{id}}}}}')
     joined = {}
     for start in range(0, len(checks), 100):
@@ -1192,6 +1215,18 @@ def _enrich_check_workflows(
                 joined[identity] = {**record, 'workflowRunId': run_id,
                                     'isRequired': node['isRequired'],
                                     'required_for_pr': pr_number if node['isRequired'] else None}
+                reported_suite = record.get('coderabbitReportedSuite')
+                if hostname == 'github.com' and reported_suite is not None:
+                    if (run_id is not None or type(suite.get('databaseId')) is not int
+                            or suite['databaseId'] != reported_suite
+                            or suite.get('app') != {'databaseId': CODERABBIT_CHECK_APP['id'],
+                                                    'slug': CODERABBIT_CHECK_APP['slug']}):
+                        raise ValueError('CodeRabbit check suite changed during identity join')
+                    matching_prs = suite.get('matchingPullRequests')
+                    expected_pr = {'number': pr_number, 'headRefOid': head_sha,
+                                   'baseRefOid': record['coderabbitBase'], 'baseRepository': {'nameWithOwner': slug}}
+                    if matching_prs == {'totalCount': 1, 'nodes': [expected_pr]}:
+                        joined[identity]['coderabbitSuite'] = reported_suite
         except (KeyError, TypeError, AttributeError, ValueError, json.JSONDecodeError):
             return [], 'required-check workflow identity inventory malformed or unstable'
     # REST pages are newest first; increasing IDs make same-second ordering
@@ -1433,6 +1468,47 @@ def _check_matches_requirement(
     )
 
 
+def _current_check_attempts(
+    evidence: list[dict[str, Any]], head_sha: str, pr_number: Any, base_sha: Any,
+) -> list[dict[str, Any]]:
+    """Retire only documented CodeRabbit availability outcomes after a verified success."""
+    if type(pr_number) is not int or pr_number <= 0 or not isinstance(base_sha, str) or not SHA_RE.fullmatch(base_sha):
+        return evidence
+    groups: dict[tuple[int, bool], list[tuple[int, datetime, datetime]]] = {}
+    for index, item in enumerate(evidence):
+        suite = item.get("coderabbitSuite")
+        attempt = item.get("coderabbitAttempt")
+        started, completed = (_codex_event_time(item.get(key)) for key in ("startedAt", "completedAt"))
+        if (item.get("__typename") == "CheckRun" and item.get("name") == "CodeRabbit"
+                and item.get("app") == CODERABBIT_CHECK_APP and item.get("head_sha") == head_sha
+                and type(suite) is int and suite > 0 and item.get("workflowRunId") is None
+                and isinstance(attempt, str) and CODERABBIT_CHECK_ATTEMPT.fullmatch(attempt)
+                and type(item.get("id")) is int and item["id"] > 0
+                and type(item.get("coderabbitPullRequest")) is int and item["coderabbitPullRequest"] == pr_number
+                and item.get("coderabbitBase") == base_sha
+                and type(item.get("isRequired")) is bool
+                and (type(item.get("required_for_pr")) is int and item["required_for_pr"] == pr_number
+                     if item["isRequired"] else item.get("required_for_pr") is None)
+                and started is not None and completed is not None and started <= completed):
+            key = suite, item["isRequired"]
+            groups.setdefault(key, []).append((index, started, completed))
+
+    retired = set()
+    for attempts in groups.values():
+        if (len({evidence[i]["id"] for i, _, _ in attempts}) != len(attempts)
+                or len({evidence[i]["coderabbitAttempt"] for i, _, _ in attempts}) != len(attempts)):
+            continue
+        successes = [(started, evidence[i]["id"]) for i, started, _ in attempts
+                     if _check_lifecycle(evidence[i]) == "success" and evidence[i].get("coderabbitTitle") == "Finished"]
+        for index, _, completed in attempts:
+            item = evidence[index]
+            unavailable_title = CODERABBIT_UNAVAILABLE_ATTEMPTS.get(_check_lifecycle(item))
+            if (unavailable_title is not None and item.get("coderabbitTitle") == unavailable_title
+                    and any(completed < started and item["id"] < check_id for started, check_id in successes)):
+                retired.add(index)
+    return [item for index, item in enumerate(evidence) if index not in retired]
+
+
 def checks_lane(pr: dict[str, Any], head_sha: str) -> dict[str, Any]:
     """Require the provider's complete policy and retain every observed check gate."""
     collection_error = pr.get('requiredCheckPolicyError')
@@ -1481,8 +1557,9 @@ def checks_lane(pr: dict[str, Any], head_sha: str) -> dict[str, Any]:
     if not evidence or any(item.get("head_sha") != head_sha for item in evidence):
         return lane("blocked", "authenticated execution inventory lacks current-head evidence",
                     head_sha=head_sha, policy_digest=policy["digest"])
-    inventory = observed_checks_lane({'statusCheckRollup': evidence}, head_sha, attempt_order=True)
-    required_attempts = [item for item in evidence if any(
+    current_attempts = _current_check_attempts(evidence, head_sha, pr.get("number"), pr.get("baseRefOid"))
+    inventory = observed_checks_lane({'statusCheckRollup': current_attempts}, head_sha, attempt_order=True)
+    required_attempts = [item for item in current_attempts if any(
         _check_matches_requirement(item, requirement, head_sha, pr.get('number'))
         for requirement in policy['required_checks'])]
     required_outcome = (observed_checks_lane({'statusCheckRollup': required_attempts},

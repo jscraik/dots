@@ -37,10 +37,13 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         }:
             self.head = "4d940dd7d9d74459cbea0da683814fe218330e21"
             self.slug = "jscraik/rSearch"
+        number = 7
+        if self._testMethodName == "test_exact_dots_rollup_note_is_scoped_to_the_reviewed_candidate":
+            self.head, self.slug, number = "a8c0d2b3335c178592adb7584fe7fff0f3e8be72", "jscraik/dots", 51
         self.run_id = "11111111-2222-4333-8444-555555555555"
-        self.pr = {"number": 7, "url": f"https://github.com/{self.slug}/pull/7", "headRefOid": self.head,
+        self.pr = {"number": number, "url": f"https://github.com/{self.slug}/pull/{number}", "headRefOid": self.head,
                    "baseRefOid": self.base, "headRefName": "codex/test", "reviews": [], "author": {"login": "owner"}}
-        self.review_url = f"https://app.coderabbit.ai/change-stack/{self.slug}/pull/7?scope=fixture"
+        self.review_url = f"https://app.coderabbit.ai/change-stack/{self.slug}/pull/{number}?scope=fixture"
         self.config = (f"- **Configuration used**: Repository: {self.slug}/.coderabbit.yaml\n"
                        "- **Review profile**: ASSERTIVE\n- **Plan**: Essentials\n"
                        f"- **Run ID**: `{self.run_id}`\n")
@@ -88,7 +91,7 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         self.check = {"id": 50, "name": "CodeRabbit", "head_sha": self.head, "app": {"id": 347564, "slug": "coderabbitai"},
                       "status": "completed", "conclusion": "success", "started_at": "2026-11-01T10:00:02Z",
                       "completed_at": "2026-11-01T10:02:03Z", "details_url": self.review_url,
-                      "pull_requests": [{"number": 7, "url": f"https://api.github.com/repos/{self.slug}/pulls/7",
+                      "pull_requests": [{"number": number, "url": f"https://api.github.com/repos/{self.slug}/pulls/{number}",
                                          "head": {"sha": self.head, "ref": "codex/test", "repo": {"url": f"https://api.github.com/repos/{self.slug}"}},
                                          "base": {"sha": self.base, "repo": {"url": f"https://api.github.com/repos/{self.slug}"}}}],
                       "output": {"title": "Finished", "summary": check_summary, "text": None, "annotations_count": 0}}
@@ -131,6 +134,81 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         self.assertEqual(result["completion_evidence"]["summary_body"], self.body)
         picture = f'<picture><img src="{ASSETS}review-stack-buttons-v1/explain-change.svg" alt="Explain Change →" height="32"></picture>'
         self.assertIsNotNone(self.candidate(body=self.body.replace('>Explain Change →</a>', '>' + picture + '</a>'))[0])
+
+    def test_native_completed_check_can_include_exact_elapsed_telemetry(self):
+        footer = (
+            "\n| Recorded elapsed | | 6m 22s 275ms |\n\n"
+            "Recorded elapsed is measured from the earliest recorded dispatch or receipt of this review request "
+            "until this status was prepared. It includes earlier attempts and waits, but excludes time before "
+            "that point and delivery of this update."
+        )
+        summary = self.check["output"]["summary"] + footer
+        check = {**self.check, "output": {**self.check["output"], "summary": summary}}
+        result, error = self.candidate(checks=[check])
+        self.assertIsNone(error)
+        self.assertEqual(result["completion_evidence"]["check_run_id"], check["id"])
+        for changed in (
+            summary.replace("| Recorded elapsed | |", "| Recorded elapsed | Skipped |"),
+            summary.replace("Generate review feedback | Completed", "Generate review feedback | Failed"),
+            summary + "\nThe review did not complete.",
+            summary.replace("It includes earlier attempts", "It excludes earlier attempts"),
+        ):
+            with self.subTest(summary=changed):
+                self.assertIsNone(self.candidate(
+                    checks=[{**check, "output": {**check["output"], "summary": changed}}])[0])
+
+    def test_passing_governance_explanation_may_quote_check_titles(self):
+        titles = 'The change retires attempts titled "Review rate limited" or "Review paused".'
+        body = self.body.replace("Safety", "Governance Parity").replace(
+            "**Explanation**\nContract preserved.", "**Explanation**\n" + titles)
+        result, error = self.candidate(body=body)
+        self.assertIsNone(error)
+        self.assertEqual(result["completion_evidence"]["summary_body"], body)
+        self.assertIsNone(self.candidate(body=body, checks=[])[0])
+
+        for unchanged_gate in (
+            body.replace("Governance Parity", "Safety"),
+            body.replace("Contract preserved.", titles),
+            body.replace(titles, titles + " The current review paused."),
+            body.replace(titles, titles + " Actionable comments posted: 1"),
+            body.replace(titles, titles + " " + titles),
+            body.replace("![Passed]", "![Failed]"),
+        ):
+            with self.subTest(body=unchanged_gate):
+                self.assertIsNone(self.candidate(body=unchanged_gate)[0])
+
+    def test_exact_dots_rollup_note_is_scoped_to_the_reviewed_candidate(self):
+        adapter = MODULE._coderabbit_summary_adapter()
+        note = (
+            "`1561-1561`: **Functional Correctness**\n\n"
+            "Not a supported finding. The raw rollup for the replay commit d30afe7 does not contain the neutral or "
+            "skipped CodeRabbit CheckRun rows that the comment says keep a verified retry blocked. The only CodeRabbit "
+            "row there is the successful run 144399323687. Every other row is also SUCCESS, so the raw observation for "
+            "that commit does not block. The blocking mechanism in `checks_lane` exists in the source, but its trigger "
+            "is not observed in the producer output. The comment's `gh pr view` shape (`app` omitted, CLI 2.83.2) was not "
+            "inspected and does not change this result.\n\n<!-- cr-comment:v1:7dea57b28bff096062dd4761 -->"
+        )
+        path = "codex/scripts/pr-readiness.py"
+        selected = f"* `{path}`"
+        content = details(path + ": 1", note)
+        context = details("Additional comments: 1", content)
+        body = self.body.replace("code.py", path).replace(
+            "\n</dd></dl></details>\n<!-- review_details_end -->",
+            "\n" + context + "\n</dd></dl></details>\n<!-- review_details_end -->")
+        result, error = self.candidate(body=body, paths=[path])
+        self.assertIsNone(error)
+        self.assertEqual(result["completion_evidence"]["summary_body"], body)
+        self.assertIsNone(self.candidate(body=body, paths=[path], checks=[])[0])
+        self.assertIsNone(adapter.structured_summary(
+            body.replace("/pull/51", "/pull/52"), self.slug, 52, self.head))
+        for report, paths, slug, revision in (
+            (content, selected, "example/dots", self.head),
+            (content, selected, self.slug, self.base),
+            (content, "", self.slug, self.head),
+            (content.replace("Functional Correctness", "Security"), selected, self.slug, self.head),
+        ):
+            self.assertFalse(adapter._known_provider_assertion(
+                "Additional comments: 1", report, paths, slug=slug, head=revision, number=51))
 
     def test_empty_native_pr_list_uses_one_independently_bound_pull(self):
         check = {**self.check, "pull_requests": []}
