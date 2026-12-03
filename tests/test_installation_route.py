@@ -4726,6 +4726,51 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertIn('Invalid inherited installation lock', rejected.stdout + rejected.stderr)
         self.assertEqual(self.snapshot(), before)
 
+    def test_standalone_deployed_commands_preserve_installation_evidence(self):
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        installer = self.import_installer(self.payload)
+        with installer.installation_lock(self.home):
+            self.assertNotEqual(self.operation('check', digest).returncode, 0)
+        self.success(self.operation('check', digest))
+
+        config = self.runtime / 'config.toml'
+        original = config.read_bytes()
+        inode = config.stat().st_ino
+        observed = tomllib.loads(original.decode())
+        observed['notify'] = ['/synthetic/SkyComputerUseClient']
+        config.write_text(GEN.toml_document(observed))
+        drifted = config.read_bytes()
+        scrub = subprocess.run([sys.executable, '-B',
+            str(self.payload / 'codex/scripts/scrub-computer-use-config.py'),
+            '--config-path', str(config), '--repair', '--json'],
+            cwd=self.payload, env=self.installed_env(), capture_output=True, text=True, timeout=60, check=False)
+        self.assertNotEqual(scrub.returncode, 0)
+        self.assertEqual(json.loads(scrub.stdout)["reason"], "config_parser_failed")
+        self.assertEqual(config.read_bytes(), drifted)
+        self.assertEqual(config.stat().st_ino, inode)
+        config.write_bytes(original)
+
+        parked = config.with_suffix('.parked')
+        config.rename(parked)
+        try:
+            projection = subprocess.run(['/bin/bash', str(self.payload / 'scripts/link-configs.sh'),
+                '--repair', '--scope', 'codex', '--codex-home', str(self.runtime)], cwd=self.payload, env=self.installed_env(),
+                capture_output=True, text=True, timeout=60, check=False)
+            self.assertNotEqual(projection.returncode, 0)
+            self.assertIn('missing deployed config requires installer recovery', projection.stdout + projection.stderr)
+            self.assertFalse(config.exists())
+            direct = subprocess.run([sys.executable, '-B', str(self.payload / 'codex/scripts/admit-policy-fixture.py'),
+                '--map', str(self.payload / 'codex/projection-map.json'), '--publish-initial-config'],
+                cwd=self.payload, env=self.installed_env(), capture_output=True, text=True, timeout=60, check=False)
+            self.assertNotEqual(direct.returncode, 0)
+            self.assertIn('Deployed config publication requires installer apply or recovery', direct.stdout + direct.stderr)
+            self.assertFalse(config.exists())
+        finally:
+            parked.rename(config)
+        self.success(self.operation('check', digest))
+        self.success(self.operation('rollback', digest))
+
     def test_config_exchange_stops_if_journal_cannot_be_synced(self):
         digest = self.success(self.prepare())['plan_digest']
         installer = self.import_installer(self.payload)

@@ -283,6 +283,18 @@ class PublicGuidanceTests(unittest.TestCase):
             spec.loader.exec_module(installer)
             mapping = subprocess.check_output(
                 ["git", "show", "HEAD:codex/templates/projection-map.json"], cwd=ROOT)
+            read_blobs = installer.source_blobs
+
+            def duplicate_map_key(root, rows):
+                return [
+                    raw.replace(b'{', b'{"codex_projection": [],', 1)
+                    if row["path"] == "codex/templates/projection-map.json" else raw
+                    for row, raw in zip(rows, read_blobs(root, rows))
+                ]
+
+            with (mock.patch.object(installer, "source_blobs", side_effect=duplicate_map_key),
+                  self.assertRaisesRegex(ValueError, "Duplicate JSON key")):
+                GUIDANCE.reviewed_instructions(ROOT, installer)
             projection = installer.installation_projection(json.loads(mapping))
             map_path = package / "projection-map.json"
             map_path.write_text(json.dumps(projection))

@@ -154,7 +154,8 @@ def reviewed_instructions(root: Path, installer) -> tuple[dict[str, bytes], dict
     if (not isinstance(bundle, dict) or set(bundle) != set(renderer.NAMES)
             or any(not isinstance(profile, dict) for profile in bundle.values())):
         raise ValueError("Incomplete reviewed policy/profile bundle")
-    projection = installer.installation_projection(json.loads(contents.pop(map_name)))
+    projection = installer.installation_projection(
+        json.loads(contents.pop(map_name), object_pairs_hook=renderer.unique_object))
     return {name.removeprefix("codex/"): data for name, data in contents.items()}, bundle, projection
 
 

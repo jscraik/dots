@@ -3334,9 +3334,11 @@ def dispatch(args):
             return prepare_desktop_review(state, args.plan_digest)
         if args.desktop_review_sha256 and args.operation not in {'check', 'rollback'}:
             raise ValueError('Desktop review is only valid for explicit check or rollback')
-        if args.operation in {'check', 'rollback'}:
-            return {'check': check, 'rollback': restore}[args.operation](
-                state, args.plan_digest, args.desktop_review_sha256)
+        if args.operation == 'check':
+            with installation_lock(Path(SCOPE.context()['home']), existing_only=True):
+                return check(state, args.plan_digest, args.desktop_review_sha256)
+        if args.operation == 'rollback':
+            return restore(state, args.plan_digest, args.desktop_review_sha256)
         return apply(state, args.plan_digest)
     if args.operation == 'prepare':
         if not all((args.home, args.bindings, args.braid_bin, args.mode, args.source_revision)):
