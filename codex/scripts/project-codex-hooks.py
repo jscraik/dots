@@ -277,6 +277,18 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
     require_policy_path(source)
     require_policy_path(target)
     deployed = deployment_module()
+    inherited = os.environ.get('DOTS_INSTALLATION_LOCK_FD')
+    if deployed is not None and not check and inherited is not None:
+        if not inherited.isascii() or not inherited.isdecimal():
+            raise ValueError('Invalid inherited installation lock')
+        installer = load_runtime_repair()._installer()
+        with installer.installation_lock(Path(deployed.context()['home']),
+                                         inherited_fd=int(inherited), existing_only=True):
+            return _publish(source, target, check, backup_dir, deployed, installed_write=True)
+    return _publish(source, target, check, backup_dir, deployed)
+
+
+def _publish(source, target, check, backup_dir, deployed, *, installed_write=False):
     if deployed is not None and target != Path(deployed.context()['home']) / '.codex/hooks.json':
         raise ValueError('Deployed hook publication requires its declared runtime target')
     if target.exists() and not target.is_symlink() and target.samefile(source):
@@ -294,7 +306,7 @@ def publish(source: Path, target: Path, check: bool = False, backup_dir: Path | 
             raise ValueError('Hook backup directory must belong to this installation')
         require_policy_path(backup_dir)
     before, slot = None, None
-    if deployed is not None and not check and os.environ.get('DOTS_INSTALLATION_LOCK_FD'):
+    if installed_write:
         before = deployed.context()['before']['hooks.json']
         if backup_dir is None:
             raise ValueError('Installation hook publication requires its private backup directory')

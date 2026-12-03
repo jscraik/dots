@@ -52,6 +52,15 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             self.installer.apply(self.root / 'installation', 'digest')
         mocked['save'].assert_not_called()
 
+    def test_helper_adoption_rejects_symlinked_runtime_hooks(self):
+        runtime = self.root / '.codex'
+        runtime.mkdir()
+        (runtime / 'hooks.json').symlink_to(self.root / 'old-hooks.json')
+        pins = {name + '_sha256': '0' * 64 for name in ('plan', 'result', 'config', 'bindings')}
+        pins.update(devices={'recorded': 1, 'observed': 1}, retire_legacy_notifier=False)
+        with self.assertRaisesRegex(ValueError, 'requires a regular or absent runtime hooks.json'):
+            self.installer.checked_helper_overlay(self.root, 'rehearsal', pins)
+
     def test_failed_sync_leaves_final_absent_and_retry_succeeds(self):
         path = self.root / 'desktop-review.json'
         with mock.patch.object(self.installer.os, 'fsync', side_effect=OSError('injected sync failure')):
@@ -148,9 +157,13 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         with (mock.patch.object(hooks, 'require_policy_path'),
               mock.patch.object(hooks, 'deployment_module', return_value=SimpleNamespace(context=lambda: {'home': str(self.root)})),
               mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
-              mock.patch.dict(os.environ, {}, clear=True),
-              self.assertRaisesRegex(ValueError, 'require installer apply or recovery')):
-            hooks.publish(source, target)
+              mock.patch.object(hooks, 'load_runtime_repair', return_value=SimpleNamespace(_installer=lambda: self.installer)),
+              mock.patch.dict(os.environ, {}, clear=True)):
+            with self.assertRaisesRegex(ValueError, 'require installer apply or recovery'):
+                hooks.publish(source, target)
+            with (mock.patch.dict(os.environ, {'DOTS_INSTALLATION_LOCK_FD': '2'}),
+                  self.assertRaisesRegex(ValueError, 'Invalid inherited installation lock')):
+                hooks.publish(source, target)
         self.assertEqual(target.stat().st_ino, inode)
         self.assertEqual(target.read_bytes(), b'drift')
 
@@ -175,7 +188,8 @@ class DesktopProposalPublicationTests(unittest.TestCase):
               mock.patch.object(hooks, 'deployment_module', return_value=SimpleNamespace(context=lambda: context)),
               mock.patch.object(hooks, 'load_runtime_repair', return_value=repair),
               mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
-              mock.patch.dict(os.environ, {'DOTS_INSTALLATION_LOCK_FD': '9'})):
+              self.installer.installation_lock(self.root) as lock_fd,
+              mock.patch.dict(os.environ, {'DOTS_INSTALLATION_LOCK_FD': str(lock_fd)})):
             with (mock.patch.object(hooks, 'sync_directory', side_effect=fail_backup),
                   self.assertRaisesRegex(OSError, 'synthetic hook backup directory sync failure')):
                 hooks.publish(source, target, backup_dir=backup)
@@ -382,7 +396,8 @@ class DesktopProposalPublicationTests(unittest.TestCase):
               mock.patch.object(hooks, 'load_runtime_repair', return_value=SimpleNamespace(_installer=lambda: self.installer)),
               mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
               mock.patch.object(hooks, 'hook_generation_pin', side_effect=replace_after_pin),
-              mock.patch.dict(os.environ, {'DOTS_INSTALLATION_LOCK_FD': '9'}),
+              self.installer.installation_lock(self.root) as lock_fd,
+              mock.patch.dict(os.environ, {'DOTS_INSTALLATION_LOCK_FD': str(lock_fd)}),
               self.assertRaisesRegex(ValueError, 'Staged hook generation changed')):
             hooks.publish(source, target, backup_dir=backup)
         self.assertFalse(target.exists())
@@ -407,7 +422,8 @@ class DesktopProposalPublicationTests(unittest.TestCase):
               mock.patch.object(hooks, 'deployment_module', return_value=SimpleNamespace(context=lambda: context)),
               mock.patch.object(hooks, 'load_runtime_repair', return_value=repair),
               mock.patch.object(hooks, 'validated_bytes', return_value=source.read_bytes()),
-              mock.patch.dict(os.environ, {'DOTS_INSTALLATION_LOCK_FD': '9'})):
+              self.installer.installation_lock(self.root) as lock_fd,
+              mock.patch.dict(os.environ, {'DOTS_INSTALLATION_LOCK_FD': str(lock_fd)})):
             for _ in range(2):
                 with (mock.patch.object(hooks, 'sync_directory', side_effect=OSError('hook slot sync failed')),
                       self.assertRaisesRegex(OSError, 'hook slot sync failed')):
@@ -3417,7 +3433,9 @@ with installer.renameable_directories(state, staged, target):
         self.assertEqual((repair_state / 'usage-data/new-log').read_text(), 'retained after rollback')
         # Crash after the inverse exchange but before the final journal write:
         # the prior restoring snapshot still describes the applied generation.
-        (self.state / 'result.json').write_text(json.dumps(dict(applied, status='restoring')))
+        receipt = self.state / 'result.json'
+        inverse_copies = json.loads(receipt.read_text())['inverse_copies']
+        receipt.write_text(json.dumps(dict(applied, status='restoring', inverse_copies=inverse_copies)))
         self.success(self.packaged_operation('rollback', digest))
         self.success(self.packaged_operation('rollback', digest))
 
@@ -4041,9 +4059,28 @@ except ValueError:
         original = (self.state / 'backups/config.toml').read_bytes()
         stale_stage.write_bytes(original)
         result_path = self.state / 'result.json'
-        result = json.loads(result_path.read_text())
-        result['status'] = 'restoring'
-        result_path.write_text(json.dumps(result))
+        installer = self.import_installer(self.payload)
+        load_module = installer.module
+
+        def interrupt_restoration(name, path):
+            if name == 'restoration_exchange':
+                raise OSError('synthetic interruption before exchange')
+            return load_module(name, path)
+
+        with (mock.patch.dict(os.environ, self.installed_env(), clear=True),
+              mock.patch.dict(sys.modules),
+              mock.patch.object(installer, 'module', side_effect=interrupt_restoration),
+              self.assertRaisesRegex(OSError, 'interruption before exchange')):
+            sys.modules.pop('migration_scope', None)
+            installer.restore(self.state, digest)
+        raw = result_path.read_bytes()
+        incomplete = json.loads(raw)
+        del incomplete['inverse_copies']
+        result_path.write_text(json.dumps(incomplete))
+        snapshot = self.snapshot()
+        self.assertNotEqual(self.operation('rollback', digest).returncode, 0)
+        self.assertEqual(self.snapshot(), snapshot)
+        result_path.write_bytes(raw)
         self.success(self.operation('rollback', digest))
         self.assert_restored_snapshot(self.before)
         self.assertEqual(stale_stage.read_bytes(), original, 'Prior recovery material must be retained')

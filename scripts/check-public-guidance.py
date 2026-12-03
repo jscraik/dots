@@ -149,7 +149,11 @@ def reviewed_instructions(root: Path, installer) -> tuple[dict[str, bytes], dict
     contents = {row["path"]: blob for row, blob in zip(rows, installer.source_blobs(root, rows))}
     if "codex/AGENTS.md" not in contents:
         raise ValueError("Reviewed AGENTS.md is missing")
-    bundle = json.loads(contents.pop(config_name))
+    renderer = installer.module("guidance_policy_renderer", root / "scripts/generate-codex-policy.py")
+    bundle = json.loads(contents.pop(config_name), object_pairs_hook=renderer.unique_object)
+    if (not isinstance(bundle, dict) or set(bundle) != set(renderer.NAMES)
+            or any(not isinstance(profile, dict) for profile in bundle.values())):
+        raise ValueError("Incomplete reviewed policy/profile bundle")
     projection = installer.installation_projection(json.loads(contents.pop(map_name)))
     return {name.removeprefix("codex/"): data for name, data in contents.items()}, bundle, projection
 

@@ -860,6 +860,8 @@ def checked_helper_overlay(home, mode, pins, *, backed_up_reference=None):
             or any(type(value) is not int or value <= 0 for value in devices.values())):
         raise ValueError('Helper adoption requires the reviewed device identities')
     runtime = home / '.codex'
+    if (runtime / 'hooks.json').is_symlink():
+        raise ValueError('Helper adoption requires a regular or absent runtime hooks.json')
     reference = (SCOPE.read_regular(runtime / '.dots-package.json')
                  if backed_up_reference is None else backed_up_reference)
     selected = json.loads(reference, object_pairs_hook=SCOPE.unique)
@@ -2229,6 +2231,8 @@ def load_plan(state, digest, *, verified_context=None, package_root=None):
 
 def validate_recovery_metadata(result, state, plan):
     """Validate output-only recovery locations; never select an action from them."""
+    if result['status'] == 'restoring' and 'inverse_copies' not in result:
+        raise ValueError('Interrupted rollback lacks its copy inventory')
     if 'inverse_copies' in result:
         names = result['inverse_copies']
         if (result['status'] not in {'restoring', 'rolled_back'} or not isinstance(names, list)
