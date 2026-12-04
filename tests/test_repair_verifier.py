@@ -49,6 +49,24 @@ class RepairVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "executed commands differ"):
             provider._verify_execution(read, "a" * 40, "pipeline", "provider-job")
 
+    def test_latest_workflow_attempt_controls_clearance(self):
+        first = {"name": provider.WORKFLOW, "id": "original",
+                 "created_at": "2026-12-04T15:00:00Z", "status": "failed"}
+        rerun = {"name": provider.WORKFLOW, "id": "rerun",
+                 "created_at": "2026-12-04T16:12:00+01:00", "status": "success"}
+        inventory = {"items": [rerun, first]}
+        self.assertEqual(provider._latest_successful_workflow(inventory)["id"], "rerun")
+
+        first["status"] = "success"
+        rerun["status"] = "failed"
+        with self.assertRaisesRegex(ValueError, "latest protected CircleCI workflow"):
+            provider._latest_successful_workflow(inventory)
+        rerun["created_at"] = "2026-12-04T16:00:00+01:00"
+        with self.assertRaisesRegex(ValueError, "attempt time is ambiguous"):
+            provider._latest_successful_workflow(inventory)
+        with self.assertRaisesRegex(ValueError, "workflow inventory is incomplete"):
+            provider._latest_successful_workflow({**inventory, "next_page_token": "unread"})
+
     def test_ci_identity_binds_credential_to_github_subprocess_only(self):
         revision = "a" * 40
         with tempfile.TemporaryDirectory(dir=Path("/tmp").resolve()) as fixture:

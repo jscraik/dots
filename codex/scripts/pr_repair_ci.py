@@ -5,6 +5,7 @@ import base64
 import json
 import re
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any, NoReturn
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
@@ -18,7 +19,6 @@ PROJECT_SLUG = "circleci/2WfSfKbrLPr6JCTusYVk5t/7M9DBpxarbrvd2GeqK8fdy"
 RULESET = 28764318
 WORKFLOW = "repair-verification"
 JOB = "verify-review-repairs"
-UUID_PATTERN = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -48,7 +48,7 @@ def _protected_report(*, repository: str, number: int, head: str,
         return json.loads(raw)
 
     revision = _protected_revision(read)
-    run_id, job_id, job_number = _successful_job(read, revision)
+    run_id, workflow_id, job_id, job_number = _successful_job(read, revision)
     _verify_execution(read, revision, run_id, job_id)
     artifacts = read("circleci", "api", f"api/v2/project/{PROJECT_SLUG}/{job_number}/artifacts")
     if artifacts.get("next_page_token"):
@@ -56,6 +56,8 @@ def _protected_report(*, repository: str, number: int, head: str,
     url = _verified_artifact(artifacts["items"], repository, number, head, inventory_digest, revision)
     if _protected_revision(read) != revision:
         raise ValueError("protected verifier changed while reading CI evidence")
+    if _latest_successful_workflow(read("circleci", "api", f"api/v2/pipeline/{run_id}/workflow"))["id"] != workflow_id:
+        raise ValueError("protected verifier workflow changed while reading its artifact")
     return {"job_id": job_id, "run_id": run_id, "verifier_revision": revision, "artifact_url": url}
 
 
@@ -91,13 +93,30 @@ def _unique_success(items: dict[str, Any], name: str) -> dict[str, Any]:
     return matches[0]
 
 
+def _latest_successful_workflow(inventory: dict[str, Any]) -> dict[str, Any]:
+    """Require the latest attempt to pass; never fall back to an older success."""
+    if inventory.get("next_page_token"):
+        raise ValueError("protected CircleCI workflow inventory is incomplete")
+    attempts = {}
+    for workflow in inventory["items"]:
+        if workflow.get("name") != WORKFLOW:
+            continue
+        created = datetime.fromisoformat(workflow["created_at"])
+        if created.utcoffset() is None or created in attempts:
+            raise ValueError("protected CircleCI workflow attempt time is ambiguous")
+        attempts[created] = workflow
+    if not attempts or attempts[max(attempts)].get("status") != "success":
+        raise ValueError("latest protected CircleCI workflow has not succeeded")
+    return attempts[max(attempts)]
+
+
 def _provider_uuid(value: Any) -> str:
-    if not isinstance(value, str) or not re.fullmatch(UUID_PATTERN, value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", value):
         raise ValueError("invalid CircleCI identifier")
     return value
 
 
-def _successful_job(read: Callable[..., Any], revision: str) -> tuple[str, str, int]:
+def _successful_job(read: Callable[..., Any], revision: str) -> tuple[str, str, str, int]:
     branch = quote(BRANCH, safe="")
     runs = read("circleci", "api", f"api/v2/project/{PROJECT_SLUG}/pipeline?branch={branch}")
     pipeline = runs["items"][0]
@@ -108,7 +127,7 @@ def _successful_job(read: Callable[..., Any], revision: str) -> tuple[str, str, 
         or run.get("repository_url") != f"https://github.com/{REPOSITORY}"
         or run.get("commit", {}).get("url") != f"https://github.com/{REPOSITORY}/commit/{revision}"):
         raise ValueError("CI run is not bound to the protected verifier revision")
-    workflow = _unique_success(read("circleci", "api", f"api/v2/pipeline/{run_id}/workflow"), WORKFLOW)
+    workflow = _latest_successful_workflow(read("circleci", "api", f"api/v2/pipeline/{run_id}/workflow"))
     workflow_id = _provider_uuid(workflow.get("id"))
     if workflow.get("pipeline_id") != run_id or workflow.get("project_slug") != PROJECT_SLUG:
         raise ValueError("workflow provenance mismatch")
@@ -125,7 +144,7 @@ def _successful_job(read: Callable[..., Any], revision: str) -> tuple[str, str, 
         or details.get("status") != "success" or details.get("parallelism") != 1
         or [context.get("name") for context in details.get("contexts", [])] != ["dots-repair-verifier"]):
         raise ValueError("job provenance mismatch")
-    return run_id, job_id, number
+    return run_id, workflow_id, job_id, number
 
 
 def _verify_execution(read: Callable[..., Any], revision: str, run_id: str, job_id: str) -> None:

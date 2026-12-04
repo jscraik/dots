@@ -306,7 +306,7 @@
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "63112eca64b6d547211ef6d9336b722fe710e02b4fc5821954af4d64bf6c10c7",
       "transformations": [],
-      "candidate_sha256": "3f307b35f4429e8963d8504b8a4d1aef7b37f8352b1905376c07222605956f37"
+      "candidate_sha256": "c296b177768d3f136fe7c0627103c114368512be8cb1c9a943696e89c242246c"
     },
     {
       "path": "codex/scripts/pr_repair_endorsement.py",
