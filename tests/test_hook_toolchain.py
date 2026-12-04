@@ -22,6 +22,17 @@ SPEC.loader.exec_module(PREPARE)
 
 
 class HookToolchainTests(unittest.TestCase):
+    def test_intel_macos_selects_its_own_artifact_lock(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            with mock.patch.object(PREPARE.sys, "platform", "darwin"), \
+                    mock.patch.object(PREPARE.host_platform, "machine", return_value="x86_64"):
+                with self.assertRaisesRegex(ValueError, "Output must be a new directory"):
+                    PREPARE.build("darwin-amd64", output)
+                for target in ("darwin-arm64", "linux-amd64"):
+                    with self.subTest(target=target), self.assertRaisesRegex(ValueError, "native platform"):
+                        PREPARE.build(target, output)
+
     def test_runtime_probes_cannot_add_cli_state_to_payload(self):
         spec = importlib.util.spec_from_file_location('runtime_probe_installer', ROOT / 'codex/scripts/install-hook-toolchain.py')
         publisher = importlib.util.module_from_spec(spec)
