@@ -1937,6 +1937,9 @@ def build_policy_transition(args, home, generated, bindings_raw):
     state = SCOPE.physical(Path(read_json(home / '.codex/.dots-package.json')['state_dir']))
     raw = SCOPE.read_regular(home / '.codex/config.toml')
     bindings = json.loads(bindings_raw, object_pairs_hook=SCOPE.unique)
+    approved_slots = ('value_0174', 'value_0175', 'value_0176', 'value_0177')
+    if set(bindings.get('omitted_trusted_project_bindings', ())).intersection(approved_slots):
+        raise ValueError('Policy transitions require all four reviewed project bindings')
     previous = {'state_dir': str(state), 'plan_digest': args.previous_plan_digest,
         'package_digest': args.previous_package_digest, 'marker_sha256': args.previous_marker_sha256,
         'expected_config_sha256': args.previous_expected_config_sha256,
@@ -1947,7 +1950,7 @@ def build_policy_transition(args, home, generated, bindings_raw):
         'canonical_sha256': hashlib.sha256(generated['config'].encode()).hexdigest(),
         'bindings_sha256': hashlib.sha256(bindings_raw).hexdigest(),
         'source_inventory_sha256': SCOPE.identity(public_files(ROOT)),
-        'approved_projects': [bindings['value_0174'], bindings['value_0175'], bindings['value_0176'], bindings['value_0177'],
+        'approved_projects': [*(bindings[slot] for slot in approved_slots),
                               *bindings.get('additional_trusted_projects', [])],
         'observed_config': raw.decode(), 'next_state_dir': str(args.state_dir)}
     if getattr(args, 'usage_directory_repair', None):

@@ -78,6 +78,39 @@ class PolicyGenerationTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 self.render()
 
+    def test_omission_removes_only_selected_trust_entries(self):
+        baseline = self.render()
+        self.bindings['omitted_trusted_project_bindings'] = []
+        self.assertEqual(self.render(), baseline)
+        slot = 'value_0046'
+        path = self.bindings.pop(slot)
+        self.bindings['omitted_trusted_project_bindings'] = [slot]
+        rendered = self.render()
+        expected = tomllib.loads(baseline['config'])
+        del expected['projects'][path]
+        self.assertEqual(tomllib.loads(rendered.pop('config')), expected)
+        baseline.pop('config')
+        self.assertEqual(rendered, baseline)
+
+    def test_omission_does_not_remove_a_shared_desktop_binding(self):
+        baseline = tomllib.loads(self.render()['config'])
+        slot = 'value_0045'
+        path = self.bindings[slot]
+        self.bindings['omitted_trusted_project_bindings'] = [slot]
+        parsed = tomllib.loads(self.render()['config'])
+        self.assertNotIn(path, parsed['projects'])
+        self.assertEqual(parsed['desktop'], baseline['desktop'])
+        self.bindings.pop(slot)
+        with self.assertRaises(KeyError):
+            self.render()
+
+    def test_omission_rejects_nonproject_and_conflicting_bindings(self):
+        for invalid in ('value_0046', [None], ['@local:value_0046'], ['value_0046', 'value_0046'],
+                        ['value_0006'], ['value_9999'], ['value_0046']):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.bindings['omitted_trusted_project_bindings'] = invalid
+                self.render()
+
     def test_drawio_registration_keeps_its_local_source_as_data(self):
         root = tomllib.loads(self.render()['config'])
         self.assertEqual(root['plugins']['drawio@drawio'], {'enabled': True})

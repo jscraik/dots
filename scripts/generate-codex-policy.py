@@ -104,11 +104,26 @@ def toml_document(data):
     return '\n'.join(lines)
 
 
+def omit_trusted_projects(config, omitted):
+    if not isinstance(omitted, list) or any(
+            not isinstance(slot, str) or not TOKEN.fullmatch(f'@local:{slot}') for slot in omitted):
+        raise ValueError('Omitted trusted project bindings must be a list of slot names')
+    if len(omitted) != len(set(omitted)):
+        raise ValueError('Omitted trusted project bindings must be unique')
+    project_table = config['projects']
+    for slot in omitted:
+        token = f'@local:{slot}'
+        if project_table.get(token) != {'trust_level': 'trusted'}:
+            raise ValueError('Omitted binding must select a template trusted-project entry')
+        del project_table[token]
+
+
 def render(bindings_path):
     bindings = read_json(bindings_path)
     if not isinstance(bindings, dict):
         raise TypeError('Bindings must be an object')
     projects = bindings.pop('additional_trusted_projects', [])
+    omitted = bindings.pop('omitted_trusted_project_bindings', [])
     if (not isinstance(projects, list) or any(not isinstance(path, str) or not path
             or '\x00' in path or Path(path).anchor != '/'
             or str(Path(path)) != path or Path(path).parent == Path(path)
@@ -118,6 +133,7 @@ def render(bindings_path):
     bundle = read_json(ROOT / 'codex/templates/policy-bundle.json')
     if set(bundle) != set(NAMES):
         raise ValueError('Incomplete policy/profile bundle')
+    omit_trusted_projects(bundle['config'], omitted)
     used = set()
     result = {}
     for name in NAMES:

@@ -25,6 +25,15 @@ second Mac. Use the reviewed Dots revision selected on the Studio once that
 revision includes support for both Macs. Supply private bindings and a native
 Braid binary for the target Mac.
 
+In a target Mac's private bindings, set `omitted_trusted_project_bindings`
+to the template slot names for Studio-only trusted projects. For example,
+`["value_0046"]` omits that slot's entry from `[projects]`. Leave its
+string binding out when the slot is used only for project trust. A slot
+referenced elsewhere, such as by a Desktop preference, still needs a local
+value. An absent or empty omission list preserves all template entries.
+This setting only removes the selected template trust entries. Existing
+predecessor and policy-transition checks still apply.
+
 Review the payload and the printed inventory digest before the separate admin
 step. Supply that exact digest as `REVIEWED_DIGEST`. Provisioning requires
 system Python with isolated mode and publishes a root-owned version under
