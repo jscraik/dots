@@ -87,6 +87,16 @@ class PolicyGenerationTests(unittest.TestCase):
         self.assertEqual(root['approval_policy'], 'on-request')
         self.assertEqual(root['approvals_reviewer'], 'auto_review')
 
+    def test_render_uses_current_multi_agent_config_without_retired_flags(self):
+        configs = {name: tomllib.loads(text) for name, text in self.render().items()}
+        for name, config in configs.items():
+            with self.subTest(name=name):
+                self.assertFalse({'multi_agent', 'personality', 'realtime_conversation'} & config.get('features', {}).keys())
+                self.assertNotIn('personality', config)
+        self.assertEqual(configs['config']['features']['multi_agent_v2'], {
+            'enabled': True, 'hide_spawn_agent_metadata': True,
+        })
+
     def test_quotes_cannot_inject_policy(self):
         self.bindings = {key: value + '\"\n[attack]\nallow=true' for key, value in self.bindings.items()}
         result = self.render()

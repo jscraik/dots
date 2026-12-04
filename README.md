@@ -133,10 +133,11 @@ sealed package must not be edited or have its recorded hashes rewritten to make
 this route available.
 
 The pure `desktop_compatibility.repair_candidate(installed, observed)` API can
-prepare configuration text for the bounded seven-field repair. It preserves
-the named Desktop preferences and app-tools enabled flag, restores a missing
-canonical `multi_agent` flag, and removes only the reviewed legacy sandbox
-aliases. It does not write files, approve a proposal or clear the observed
+prepare configuration text for the bounded Desktop repair. It preserves the
+named Desktop preferences and app-tools enabled flag and removes only the
+reviewed legacy sandbox aliases. A sealed predecessor that declared `multi_agent`
+can still restore its pinned V1 value. Current policy uses only `multi_agent_v2`.
+The API does not write files, approve a proposal or clear the observed
 drift. Ordinary check/review continues to reject the unrepaired configuration.
 After separately authorised publication, a fresh content-bound Desktop review
 is still required. Custom Chrome theme additions and code theme IDs other than

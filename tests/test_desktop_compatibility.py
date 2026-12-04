@@ -264,6 +264,16 @@ class DesktopCompatibilityTests(unittest.TestCase):
             'after': {'present': True, 'value': False}}])
         self.assertRaises(ValueError, adapter.repair_candidate, installed, changed)
 
+    def test_desktop_repair_does_not_reintroduce_retired_v1_to_current_policy(self):
+        adapter, installed, observed = self.seven_fixture()
+        installed = installed.replace('multi_agent = true\n', '')
+        proposal = adapter.repair_candidate(installed, observed)
+        self.assertNotIn('multi_agent', tomllib.loads(proposal['candidate'])['features'])
+        changed = adapter.overlay(observed, [{'path': ['features', 'multi_agent'],
+            'after': {'present': True, 'value': True}}])
+        with self.assertRaises(ValueError):
+            adapter.repair_candidate(installed, changed)
+
     def test_automatic_computer_use_preservation_is_disabled_marker_only(self):
         adapter, _, _ = self.seven_fixture()
         for plugin_id in adapter.DESKTOP_OWNED_COMPUTER_USE_PLUGIN_IDS:
