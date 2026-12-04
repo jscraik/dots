@@ -96,7 +96,10 @@ PENDING_CHECKS = {"queued", "pending", "in_progress", "requested", "waiting", "e
 FAILED_CHECKS = {"failure", "failed", "error", "cancelled", "timed_out", "startup_failure", "action_required"}
 CODERABBIT_CHECK_APP = {"id": 347564, "slug": "coderabbitai"}
 CODERABBIT_CHECK_ATTEMPT = re.compile(r"coderabbit-review-progress-v1:[0-9a-f]{64}")
-CODERABBIT_UNAVAILABLE_ATTEMPTS = {"neutral": "Review rate limited", "skipped": "Review paused"}
+CODERABBIT_UNAVAILABLE_ATTEMPTS = {
+    "neutral": ("Review rate limited",),
+    "skipped": ("Review paused", "Review skipped: reviews are disabled for this base branch"),
+}
 BOT_REVIEWERS = {
     "coderabbitai": "CodeRabbit",
     "chatgpt-codex-connector": "Codex",
@@ -1505,8 +1508,8 @@ def _current_check_attempts(
                      if _check_lifecycle(evidence[i]) == "success" and evidence[i].get("coderabbitTitle") == "Finished"]
         for index, _, completed in attempts:
             item = evidence[index]
-            unavailable_title = CODERABBIT_UNAVAILABLE_ATTEMPTS.get(_check_lifecycle(item))
-            if (unavailable_title is not None and item.get("coderabbitTitle") == unavailable_title
+            unavailable_titles = CODERABBIT_UNAVAILABLE_ATTEMPTS.get(_check_lifecycle(item), ())
+            if (item.get("coderabbitTitle") in unavailable_titles
                     and any(completed < started and item["id"] < check_id for started, check_id in successes)):
                 retired.add(index)
     return [item for index, item in enumerate(evidence) if index not in retired]
