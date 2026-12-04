@@ -1,0 +1,138 @@
+# Validate Dots
+
+Run local checks from the repository root. For installation readback and rollback, see the [installation reference](installation.md).
+
+## Local checks
+
+Use Python 3.12 or newer in an existing validation environment containing the
+pins in `requirements/codex-validation.txt`. The instruction-pointer checker
+uses the already-declared `markdown-it-py==4.2.0`. For the full test suite, use
+[the CI validation lock](../requirements/codex-validation-ci.lock), which also
+pins the validator used for readiness receipt schema parity. The schema
+validator is a test dependency.
+
+Without the separately administered `/opt/dots-hook-tools` installation, local
+installation-route operator tests report an explicit skipped prerequisite.
+Component tests still run; skipped operator tests do not prove installation or
+protected-runtime acceptance. Disposable CI provisions and validates the real
+toolchain first and sets `DOTS_REQUIRE_PROTECTED_TOOLCHAIN=1`, so a missing
+prerequisite fails that lane instead of producing skipped operator coverage.
+CI first runs the three regressions observed failing before the previous timeout,
+then the complete suite. It stops at the first failure to preserve its traceback;
+a passing run still executes the complete suite.
+
+```sh
+python3 -m unittest discover -s tests -v
+ruff check --no-cache .
+python3 scripts/check-source.py
+python3 -B scripts/check-public-guidance.py
+bash -n scripts/resolve-homebrew-bin.sh
+gitleaks dir --no-banner --redact --log-level error .
+```
+
+To try the staging entrypoint, use the complete
+[disposable-home preview](../README.md#quick-start-preview-the-defaults). It creates
+an empty directory under the system's resolved `/tmp` directory (`/private/tmp`
+on macOS) before supplying it to `scripts/stage-home.py`.
+
+The reusable Aikido launcher is included under `codex/scripts/`. Its 1Password
+reference remains local, while machine mode resolves the provider only from the
+sealed protected toolchain version captured by installation. Arbitrary
+`AIKIDO_MCP_BIN` overrides are rejected there. Credential-free rehearsals retain
+synthetic providers inside disposable homes. No provider is installed or
+authenticated by the port. Packaged provider admission recognises the local
+reference and existing 1Password CLI locations without adding writable helper
+roots; rehearsals continue to reject host providers and escaping symlinks.
+
+Machine admission treats `CODEX_APP_TOOLS_PIPE_PATH`, `CODEX_TECTONIC_PATH`,
+`CODEX_APP_RUNTIME_CLI_PATH` and `CODEX_MCP_NODE_PATH` as unused native app
+metadata. Migrated handlers do not open or execute these
+values, and they add no resource roots or helper-output permissions. Event paths,
+all other scoped environment paths and retained-store protections remain
+checked. Rehearsals still reject native metadata paths outside their owned home.
+
+Machine event working directories also recognise explicit trusted projects in
+the owned runtime configuration. This admission is limited to the registered
+directory and its descendants, rejects aliases and unsafe directory modes, and
+retains the installed managed-worktree checks. Runtime trust does not add
+helper-output or environment-resource roots. Rehearsals retain sealed-policy
+containment; session and credential stores remain protected.
+
+Ordinary installation preparation records a private effective binding for the physical usage-data
+directory, so the sandbox writable-root list contains its resolved target.
+The existing usage-data alias and contents remain intact. Validation accepts
+the exact physical evidence directory as well as its canonical spelling.
+Policy-update preparation renders its explicitly selected bindings unchanged in
+both preview and payload. A transition from a physically bound installation
+must select the reviewed physical binding with its exact pin; it cannot
+silently switch back to an alias or accept an unselected writable-root change.
+
+## Native Codex CLI checks
+
+Run the repository’s Desktop test wrapper with the installed CLI. Native runtime evidence is separate from the Linux validation job.
+
+```sh
+bash scripts/test-app-codex.sh
+```
+
+## Pull request guidance
+
+For pull requests that use the shared format, start with the
+[five-section template](../codex/instructions/PULL_REQUEST_TEMPLATE.md). Apply the
+target repository’s own template when it has one. PR Writer helps turn the
+change and its evidence into a concise description. Use the target repository’s
+documented checks and receipt commands to establish readiness.
+
+The public [jscraik/.github repository](https://github.com/jscraik/.github) is the
+intended destination for a copy of the shared template as a GitHub account
+default. Publishing a copy there is a separate step. If a repository’s
+validator reads a template from its own Git tree, keep a tracked local copy and
+verify it against that validator before adopting the shared format.
+
+For receipt and review requirements, read [Git and release governance](../codex/instructions/agents/16-git-and-release.md).
+
+## Linux PR-create worker profile
+
+Use this profile on a disposable Linux x86_64 worker that opens pull requests
+from a single GitHub checkout. It uses the existing PR-create gate and the
+administrator-published Dots GitHub CLI and Python. It installs no desktop
+settings, hooks or credentials.
+
+First stage the reviewed Dots revision in a physical administrator-owned tree
+and provision the protected hook toolchain defined by the CI configuration. In that tree
+install the profile for the worker UID, physical checkout and GitHub repository:
+
+```sh
+sudo /usr/bin/python3 -I -B codex/scripts/install-worker-pr-create.py \
+  --worker-uid "$(id -u)" --checkout "$checkout" --repository "$github_repository"
+```
+
+The command prints the root-owned launcher. In the worker account, link it as
+`$HOME/.codex/scripts/pr-readiness.py` in the fresh worker's scripts directory.
+An existing conflicting launcher requires review. Create an owned, ignored
+`.tmp` directory in the checkout and put the scope file there. The standard
+`--phase create --scope-file ... --write-receipt` command uses the checkout's
+`.tmp/pr-readiness.v1.json`. The receipt still depends on the real hosted
+branch and PR facts. An out-of-scope checkout, origin, receipt or phase fails
+admission. Repeating an identical installation is safe.
+
+## Hosted validation
+
+The CircleCI configuration checks this repository only; it does not replace
+Configs' existing checks. Local installation records and recovery artifacts stay
+outside this public repository; they are not included in hosted validation.
+The validation job installs the already-declared validation dependency pins
+before running the suite. It partitions the complete discovered test set across
+three medium Linux VMs pinned to a dated image snapshot; each discovered case
+runs once in that partitioned suite, in addition to the native sandbox canary
+and three diagnostic regressions repeated on each node. Docker executors deny
+the mount setup required by the real bubblewrap sandbox. The VM bootstraps the
+existing checksum-pinned protected Python toolchain before validation; dependency
+installation remains hash-locked. Inherited capabilities are cleared before
+sandbox probes and test processes. The medium VM class increases per-minute
+CI usage compared with the former small containers; no cost saving is claimed.
+A failure fails validation. The workflow
+keeps the `validate` and `secret-scan` jobs, the small digest-pinned secret-scan
+container, checksum verification and both secret scans. Hosted timing must confirm that validation
+finishes within the job limit; local partition checks do not establish hosted
+or Linux runtime acceptance.

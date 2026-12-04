@@ -6,6 +6,13 @@
 !/.gitignore
 !/README.md
 !/MIGRATION.md
+!/ARCHITECTURE.md
+!/GLOSSARY.md
+!/SECURITY.md
+!/docs/
+!/docs/installation.md
+!/docs/validation.md
+!/docs/policy-reference.md
 !/Brewfile
 !/migration-sources.json
 !/.circleci/
