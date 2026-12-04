@@ -7,16 +7,23 @@ Use this reference for an authorised managed installation, upgrade or rollback. 
 ### Protected hook tools prerequisite
 
 Prepare the complete Python, jq and GitHub CLI payload on its native platform
-using the reviewed artifact lock. Supported targets are macOS ARM64 and Linux
-amd64. The protected bootstrap requires `/usr/bin/python3` version 3.9 or newer
+using the reviewed artifact lock. Use `darwin-arm64` on Apple Silicon Macs,
+`darwin-amd64` on Intel Macs, and `linux-amd64` on x86-64 Linux. The
+protected bootstrap requires `/usr/bin/python3` version 3.9 or newer
 (Command Line Tools Python on macOS). Installation preparation checks this
-route before publishing hooks. Preparation uses disposable storage and installs the hash-locked Python
-validation dependencies inside that payload.
+route before publishing hooks. Preparation uses disposable storage and installs
+the hash-locked Python validation dependencies inside the payload.
 
 ```sh
-python3 -I codex/scripts/prepare-hook-toolchain.py --platform darwin-arm64 --output /tmp/dots-hook-tools
+# On Intel macOS. Substitute the target above on other hosts.
+python3 -I codex/scripts/prepare-hook-toolchain.py --platform darwin-amd64 --output /tmp/dots-hook-tools
 python3 -I codex/scripts/install-hook-toolchain.py --payload /tmp/dots-hook-tools --inspect
 ```
+
+For a second Mac following the Studio, prepare the payload natively on the
+second Mac. Use the reviewed Dots revision selected on the Studio once that
+revision includes support for both Macs. Supply private bindings and a native
+Braid binary for the target Mac.
 
 Review the payload and the printed inventory digest before the separate admin
 step. Supply that exact digest as `REVIEWED_DIGEST`. Provisioning requires
