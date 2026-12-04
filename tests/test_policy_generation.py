@@ -111,6 +111,25 @@ class PolicyGenerationTests(unittest.TestCase):
                 self.bindings['omitted_trusted_project_bindings'] = invalid
                 self.render()
 
+    def test_target_can_leave_desktop_device_preferences_to_local_defaults(self):
+        baseline = self.render()
+        self.bindings['omitted_desktop_device_preferences'] = []
+        self.assertEqual(self.render(), baseline)
+        expected = tomllib.loads(baseline.pop('config'))
+        for key_slot, value_slot in (('value_0130', 'value_0131'), ('value_0132', 'value_0133')):
+            expected['desktop'].pop(self.bindings.pop(key_slot))
+            self.bindings.pop(value_slot)
+        self.bindings['omitted_desktop_device_preferences'] = ['avatar', 'microphone']
+        rendered = self.render()
+        self.assertEqual(tomllib.loads(rendered.pop('config')), expected)
+        self.assertEqual(rendered, baseline)
+
+    def test_device_defaults_reject_other_preferences_and_conflicting_bindings(self):
+        for value in ('microphone', ['dictationDictionary'], [None], ['avatar', 'avatar'], ['avatar']):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.bindings['omitted_desktop_device_preferences'] = value
+                self.render()
+
     def test_drawio_registration_keeps_its_local_source_as_data(self):
         root = tomllib.loads(self.render()['config'])
         self.assertEqual(root['plugins']['drawio@drawio'], {'enabled': True})

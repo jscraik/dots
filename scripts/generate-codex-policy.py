@@ -15,6 +15,11 @@ NAMES = ('config', 'docs', 'oss-local', 'oss-local-code', 'oss-local-fallback',
          'oss-security', 'oss-cloud', 'oss-inspect')
 TOKEN = re.compile(r'^@local:([a-z0-9_-]+)$')
 
+DESKTOP_DEVICE_PREFS = {
+    'avatar': ('@local:value_0130', '@local:value_0131'),
+    'microphone': ('@local:value_0132', '@local:value_0133'),
+}
+
 
 def unique_object(pairs):
     result = {}
@@ -118,12 +123,29 @@ def omit_trusted_projects(config, omitted):
         del project_table[token]
 
 
+def omit_desktop_device_preferences(config, omitted):
+    if not isinstance(omitted, list) or any(
+            not isinstance(name, str) or name not in DESKTOP_DEVICE_PREFS for name in omitted):
+        raise ValueError('Omit only the avatar or microphone desktop device preference')
+    if len(omitted) != len(set(omitted)):
+        raise ValueError('Omitted desktop device preferences must be unique')
+    if not omitted:
+        return
+    desktop = config['desktop']
+    for name in omitted:
+        key, value = DESKTOP_DEVICE_PREFS[name]
+        if desktop.get(key) != value:
+            raise ValueError('Desktop device preference no longer matches the policy template')
+        del desktop[key]
+
+
 def render(bindings_path):
     bindings = read_json(bindings_path)
     if not isinstance(bindings, dict):
         raise TypeError('Bindings must be an object')
     projects = bindings.pop('additional_trusted_projects', [])
     omitted = bindings.pop('omitted_trusted_project_bindings', [])
+    local_defaults = bindings.pop('omitted_desktop_device_preferences', [])
     if (not isinstance(projects, list) or any(not isinstance(path, str) or not path
             or '\x00' in path or Path(path).anchor != '/'
             or str(Path(path)) != path or Path(path).parent == Path(path)
@@ -134,6 +156,7 @@ def render(bindings_path):
     if set(bundle) != set(NAMES):
         raise ValueError('Incomplete policy/profile bundle')
     omit_trusted_projects(bundle['config'], omitted)
+    omit_desktop_device_preferences(bundle['config'], local_defaults)
     used = set()
     result = {}
     for name in NAMES:
