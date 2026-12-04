@@ -67,6 +67,27 @@ class RepairVerifierTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "workflow inventory is incomplete"):
             provider._latest_successful_workflow({**inventory, "next_page_token": "unread"})
 
+    def test_rechecks_latest_pipeline_after_reading_artifact(self):
+        revision = "a" * 40
+        initial = ("pipeline-original", "workflow-original", "job-original", 1)
+        newer = ("pipeline-new", "workflow-new", "job-new", 2)
+        workflow = {"name": provider.WORKFLOW, "id": initial[1],
+                    "created_at": "2026-12-04T15:00:00Z", "status": "success"}
+
+        def command(args):
+            return json.dumps({"items": [] if args[-1].endswith("/artifacts") else [workflow]})
+
+        arguments = {"repository": provider.REPOSITORY, "number": 58, "head": "b" * 40,
+                     "inventory_digest": "c" * 64, "command": command}
+        with (patch.object(provider, "_protected_revision", return_value=revision),
+              patch.object(provider, "_verify_execution"),
+              patch.object(provider, "_verified_artifact", return_value="fixture-artifact"),
+              patch.object(provider, "_successful_job", side_effect=[initial, initial, initial, newer])):
+            report = provider.protected_report(**arguments)
+            self.assertEqual(report["run_id"], initial[0])
+            with self.assertRaisesRegex(ValueError, "protected verifier run changed"):
+                provider.protected_report(**arguments)
+
     def test_ci_identity_binds_credential_to_github_subprocess_only(self):
         revision = "a" * 40
         with tempfile.TemporaryDirectory(dir=Path("/tmp").resolve()) as fixture:

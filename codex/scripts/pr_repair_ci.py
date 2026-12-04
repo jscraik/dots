@@ -48,7 +48,8 @@ def _protected_report(*, repository: str, number: int, head: str,
         return json.loads(raw)
 
     revision = _protected_revision(read)
-    run_id, workflow_id, job_id, job_number = _successful_job(read, revision)
+    selected = _successful_job(read, revision)
+    run_id, _, job_id, job_number = selected
     _verify_execution(read, revision, run_id, job_id)
     artifacts = read("circleci", "api", f"api/v2/project/{PROJECT_SLUG}/{job_number}/artifacts")
     if artifacts.get("next_page_token"):
@@ -56,8 +57,8 @@ def _protected_report(*, repository: str, number: int, head: str,
     url = _verified_artifact(artifacts["items"], repository, number, head, inventory_digest, revision)
     if _protected_revision(read) != revision:
         raise ValueError("protected verifier changed while reading CI evidence")
-    if _latest_successful_workflow(read("circleci", "api", f"api/v2/pipeline/{run_id}/workflow"))["id"] != workflow_id:
-        raise ValueError("protected verifier workflow changed while reading its artifact")
+    if _successful_job(read, revision) != selected:
+        raise ValueError("protected verifier run changed while reading its artifact")
     return {"job_id": job_id, "run_id": run_id, "verifier_revision": revision, "artifact_url": url}
 
 
