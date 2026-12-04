@@ -82,7 +82,7 @@ class PrReadinessTests(unittest.TestCase):
         pr = required_check_pr([old, newer], head, required=[{'context': 'build', 'app_id': 42}])
         self.assertEqual(MODULE.checks_lane(pr, head)['status'], 'fail')
 
-    def test_fsmonitor_fixture_preserves_external_git_overrides(self):
+    def test_readiness_fixtures_preserve_external_git_overrides(self):
         with tempfile.TemporaryDirectory() as directory:
             external = Path(directory)
             environment = {'PATH': os.defpath, 'HOME': directory,
@@ -95,6 +95,7 @@ class PrReadinessTests(unittest.TestCase):
                     'GIT_COMMON_DIR': str(external / '.git'), 'GIT_WORK_TREE': directory,
                     'GIT_INDEX_FILE': str(external / 'caller-index')}, clear=False):
                 self.test_dirty_probe_does_not_execute_repository_fsmonitor()
+                self.test_documentary_review_risk_uses_hosted_tree_and_preserves_the_other_repo_rule()
             self.assertEqual(config.read_bytes(), before)
             self.assertFalse((external / 'caller-index').exists())
     def test_supersession_head_race_reports_closed_unreviewed_head_without_rollback(self):
@@ -768,14 +769,16 @@ class PrReadinessTests(unittest.TestCase):
             self.assertIn(protected, result["high_risk_reasons"])
 
     def test_documentary_review_risk_uses_hosted_tree_and_preserves_the_other_repo_rule(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, clear=True):
             root = Path(directory)
+            os.environ.update(PATH=os.defpath, HOME=directory,
+                              GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
 
             def git(*args: str) -> str:
                 return subprocess.run(
                     ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
                      "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null", *args],
-                    cwd=root, capture_output=True, text=True, check=True,
+                    cwd=root, capture_output=True, text=True, check=True, timeout=15,
                 ).stdout.strip()
 
             git("init", "-q")

@@ -175,7 +175,7 @@
     {
       "path": "codex/scripts/tests/test_pr_readiness.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "2127465ecf061e910c20d6d7fa4df00c811dea7641b317ee8f9b42589f6a841d",
+      "candidate_sha256": "55af12549103b9a49f518aae56e90af96df2bc0dd7fdb4c0fb990314367cac00",
       "transformation": "Preserve selected checks and add synthetic missing-check and dismissed historical-review scenarios from the coordinated follow-up; production policy is unchanged. Exercise the observed Keep it up! report through existing author, head, review-state, footer and appended-failure rejection controls. Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Isolate the fsmonitor test from inherited Git repository overrides and verify the monitor can run. Cover shared, distinct and absent workflow run identities in the readiness gate. Exercise the observed Tessl project-preflight approval and reject failed or ambiguous provider joins and finding-bearing variants. Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance. Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence.",
       "additional_source": {
         "revision": "d3b8f231dc659bde32ebac5e5c305b75b7589d4e",
