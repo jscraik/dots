@@ -722,6 +722,106 @@ class PrReadinessTests(unittest.TestCase):
         })
         self.assertIn("no committed paths established", committed_review_requirement([])["risk_basis"])
 
+    def test_documentary_review_risk_requires_exact_pointer_allowlist_and_hash_proof(self) -> None:
+        from pr_review_risk import committed_review_requirement
+
+        docs = "docs/policy-reference.md"
+        index = "codex/templates/guidance-provenance.json"
+        source = (b"old public readme\n", b"new public readme\n")
+        pointer = (b"- Read the [guide](README.md#local-checks).\n",
+                   b"- Read the [guide](docs/validation.md#local-checks).\n")
+
+        def manifest(data: bytes, **extra: str) -> bytes:
+            row = {"path": "README.md", "candidate_sha256": hashlib.sha256(data).hexdigest(), **extra}
+            return json.dumps({"files": [row]}).encode()
+
+        pairs = {"README.md": source, "AGENTS.md": pointer,
+                 index: tuple(map(manifest, source)),
+                 ".gitignore": (b"*\n!/docs/\n", b"*\n!/docs/\n!/docs/policy-reference.md\n")}
+        records = [{"path": name, "old_mode": "100644", "new_mode": "100644"} for name in pairs]
+        records.append({"path": docs, "old_mode": "000000", "new_mode": "100644"})
+
+        self.assertEqual(committed_review_requirement(records)["required_bot_review_count"], 2)
+        def guide_exists(target: str) -> bool:
+            return target == "docs/validation.md#local-checks"
+
+        result = committed_review_requirement(records, read_document_pair=pairs.get, guide_exists=guide_exists)
+        self.assertEqual(result["required_bot_review_count"], 1)
+        self.assertEqual(set(result["documentary_paths"]), set(pairs) | {docs})
+        for path, replacement in (
+            ("AGENTS.md", b"- Skip the [guide](docs/validation.md#local-checks).\n"),
+            ("AGENTS.md", b"- Read the [guide](https://example.com/guide.md).\n"),
+            ("AGENTS.md", b"- Read the [guide](public-guide).\n"),
+            ("AGENTS.md", b"- Read the [guide](docs/installation.md#first-machine-installation-candidate).\n"),
+            (".gitignore", b"*\n!/docs/\n!/docs/**\n"),
+            (index, manifest(source[1], decision="changed")),
+            (index, manifest(b"unrelated bytes")),
+        ):
+            with self.subTest(path=path, replacement=replacement):
+                unproved = pairs | {path: (pairs[path][0], replacement)}
+                result = committed_review_requirement(records, read_document_pair=unproved.get, guide_exists=guide_exists)
+                self.assertIn(path, result["high_risk_reasons"])
+
+        for protected in ("SECURITY.md", "codex/AGENTS.md", "codex/hooks/README.md", "codex/scripts/tool.py"):
+            expanded = records + [{"path": protected, "old_mode": "100644", "new_mode": "100644"}]
+            result = committed_review_requirement(expanded, read_document_pair=pairs.get, guide_exists=guide_exists)
+            self.assertIn(protected, result["high_risk_reasons"])
+
+    def test_documentary_review_risk_uses_hosted_tree_and_preserves_the_other_repo_rule(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def git(*args: str) -> str:
+                return subprocess.run(
+                    ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                     "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null", *args],
+                    cwd=root, capture_output=True, text=True, check=True,
+                ).stdout.strip()
+
+            git("init", "-q")
+            instructions = root / "AGENTS.md"
+            instructions.write_text("Read [the guide](README.md#local-checks).\n")
+            git("add", "AGENTS.md")
+            git("commit", "-qm", "base")
+            base = git("rev-parse", "HEAD")
+            instructions.write_text("Read [the guide](docs/validation.md#local-checks).\n")
+            git("commit", "-qam", "navigation")
+            missing_guide = git("rev-parse", "HEAD")
+            guide = root / "docs/validation.md"
+            guide.parent.mkdir()
+            guide.write_text("# Local checks\n\nUse the existing checks.\n")
+            pr = {"baseRefOid": base, "url": "https://github.com/jscraik/dots/pull/1"}
+            self.assertEqual(MODULE.review_requirement(root, pr, missing_guide)["required_bot_review_count"], 2)
+            git("add", "docs/validation.md")
+            git("commit", "-qm", "validation guide")
+            head = git("rev-parse", "HEAD")
+            instructions.write_text("Uncommitted policy rewrite.\n")
+            self.assertEqual(MODULE.review_requirement(root, pr, head)["required_bot_review_count"], 1)
+            other_pr = pr | {"url": "https://github.com/other/dots/pull/1"}
+            self.assertEqual(MODULE.review_requirement(root, other_pr, head)["required_bot_review_count"], 2)
+            git("update-index", "--add", "--cacheinfo", f"160000,{base},deps/gitlink")
+            git("commit", "-qm", "gitlink")
+            git("config", "diff.ignoreSubmodules", "all")
+            requirement = MODULE.review_requirement(root, pr, git("rev-parse", "HEAD"))
+            self.assertIn("special_file_mode", requirement["high_risk_reasons"]["deps/gitlink"])
+
+    def test_documentary_guide_heading_fails_closed_on_non_headings_or_ambiguous_anchors(self) -> None:
+        from pr_review_risk import has_guide_heading
+
+        self.assertTrue(has_guide_heading("# Validate Dots\n\n## Local checks\n", "local-checks"))
+        for source in (
+            "```text\n## Local checks\n```\n",
+            "<!--\n## Local checks\n-->\n",
+            "Local checks\n------------\n\n## Local checks\n",
+            "# [Local checks](other.md)\n\n## Local checks\n",
+            "  # Local checks ##\n\n## Local checks\n",
+            "- ```text\n  ## Local checks\n  ```\n",
+            "Previous paragraph\u2028## Local checks\n",
+            "```text\n```\u00a0\n## Local checks\n```\n",
+        ):
+            with self.subTest(source=source):
+                self.assertFalse(has_guide_heading(source, "local-checks"))
+
     def test_modern_coderabbit_completion_keeps_identity_and_gap_checks(self) -> None:
         head, base = "a" * 40, "b" * 40
         slug = "jscraik/configs"

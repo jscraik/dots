@@ -354,10 +354,11 @@ def is_scope_digest(value: str | None) -> bool:
     return value is not None and SCOPE_DIGEST_RE.fullmatch(value) is not None
 
 
-def changed_file_records(root: Path, base_sha: str, head_sha: str) -> list[dict[str, str]]:
+def changed_file_records(root: Path, base_sha: str, head_sha: str, *,
+                         blob_pairs: dict[str, tuple[str, str]] | None = None) -> list[dict[str, str]]:
     """Read complete committed paths and modes without Git quoting or renames."""
-    command = ["git", "diff", "--raw", "--no-renames", "--no-abbrev",
-               "--no-ext-diff", "--no-textconv", "-z", f"{base_sha}...{head_sha}"]
+    command = ["git", "--no-replace-objects", "diff", "--raw", "--no-renames", "--no-abbrev",
+               "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "-z", f"{base_sha}...{head_sha}"]
     try:
         result = subprocess.run(command, cwd=root, capture_output=True,
                                 timeout=DEFAULT_TIMEOUT, check=False)
@@ -385,6 +386,8 @@ def changed_file_records(root: Path, base_sha: str, head_sha: str) -> list[dict[
         if path.splitlines() != [path] or path != path.strip():
             raise CommandFailure(command, "changed path cannot be represented by the line-based scope contract")
         records.append({"path": path, "old_mode": match[1], "new_mode": match[2]})
+        if blob_pairs is not None:
+            blob_pairs[path] = (match[3], match[4])
     return records
 
 
@@ -4045,16 +4048,14 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
                 parse_endorsement,
                 verify_endorsements,
             )
-            from pr_review_risk import committed_review_requirement
         except ModuleNotFoundError as exc:
-            if exc.name not in {"pr_repair_endorsement", "pr_review_risk"}:
+            if exc.name != "pr_repair_endorsement":
                 raise
             from codex.scripts.pr_repair_endorsement import (
                 MARKER,
                 parse_endorsement,
                 verify_endorsements,
             )
-            from codex.scripts.pr_review_risk import committed_review_requirement
         if pr.get("reviewDecision") == "CHANGES_REQUESTED":
             return lane("fail", "active changes-requested decision remains", head_sha=head)
         pr_author_record = pr.get("author")
@@ -4073,7 +4074,7 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
         base = pr.get("baseRefOid")
         if not isinstance(base, str) or not SHA_RE.fullmatch(base):
             raise ValueError("complete committed diff requires the hosted base SHA")
-        requirement = committed_review_requirement(changed_file_records(root, base, head))
+        requirement = review_requirement(root, pr, head)
         required_count = requirement["required_bot_review_count"]
         if type(required_count) is not int or required_count not in {1, 2}:
             raise ValueError("invalid committed-diff review quorum")
@@ -4175,16 +4176,54 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
         return lane("blocked", f"repair evidence could not be verified: {exc}", head_sha=head)
 
 
+def _review_document_blob(root: Path, object_id: str) -> bytes:
+    command = ["git", "--no-replace-objects", "cat-file"]
+    size = run_command([*command, "-s", object_id], root).stdout.strip()
+    if not re.fullmatch(r"[0-9]{1,6}", size) or int(size) > 262_144:
+        raise ValueError("Documentation proof blob is too large")
+    result = subprocess.run([*command, "blob", object_id], cwd=root, capture_output=True,
+                            timeout=DEFAULT_TIMEOUT, check=True)
+    if len(result.stdout) != int(size):
+        raise ValueError("Documentation proof blob size changed")
+    return result.stdout
+
+
 def review_requirement(root: Path, pr: dict[str, Any], head: str) -> dict[str, Any]:
     try:
-        from pr_review_risk import committed_review_requirement
+        from pr_review_risk import committed_review_requirement, has_guide_heading
     except ModuleNotFoundError as exc:
         if exc.name != "pr_review_risk":
             raise
-        from codex.scripts.pr_review_risk import committed_review_requirement
+        from codex.scripts.pr_review_risk import committed_review_requirement, has_guide_heading
     base = pr.get("baseRefOid")
-    records = changed_file_records(root, base, head) if isinstance(base, str) and SHA_RE.fullmatch(base) else []
-    return committed_review_requirement(records)
+    if not isinstance(base, str) or not SHA_RE.fullmatch(base):
+        return committed_review_requirement([])
+    if not re.fullmatch(r"https://github\.com/jscraik/dots/pull/[1-9][0-9]*", str(pr.get("url") or "")):
+        return committed_review_requirement(changed_file_records(root, base, head))
+    blob_pairs: dict[str, tuple[str, str]] = {}
+    records = changed_file_records(root, base, head, blob_pairs=blob_pairs)
+
+    @lru_cache(maxsize=None)
+    def read_pair(path: str) -> tuple[bytes, bytes] | None:
+        try:
+            before, after = blob_pairs[path]
+            return _review_document_blob(root, before), _review_document_blob(root, after)
+        except (CommandFailure, OSError, subprocess.SubprocessError, ValueError, KeyError):
+            return None
+
+    def guide_exists(target: str) -> bool:
+        path, anchor = target.split("#", 1)
+        try:
+            entry = git(root, "--no-replace-objects", "ls-tree", head, "--", path)
+            match = re.fullmatch(r"100644 blob ([0-9a-f]{40})\t" + re.escape(path), entry)
+            if not match:
+                return False
+            source = _review_document_blob(root, match[1]).decode("utf-8")
+            return has_guide_heading(source, anchor)
+        except (CommandFailure, OSError, subprocess.SubprocessError, ValueError):
+            return False
+
+    return committed_review_requirement(records, read_document_pair=read_pair, guide_exists=guide_exists)
 
 
 def _metadata_verification_matches(
