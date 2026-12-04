@@ -121,8 +121,54 @@ jobs:
             gitleaks git --no-banner --redact --log-level error .
             gitleaks dir --no-banner --redact --log-level error .
 
+  verify-review-repairs:
+    machine:
+      image: ubuntu-2204:2026.10.1
+    resource_class: medium
+    steps:
+      - checkout
+      - run:
+          name: Provision the pinned verifier toolchain
+          command: |
+            unset DOTS_REPAIR_GH_TOKEN
+            /usr/bin/python3 -I codex/scripts/prepare-hook-toolchain.py --platform linux-amd64 --output /tmp/dots-hook-toolchain
+            reviewed_digest="$(/usr/bin/python3 -I -S codex/scripts/install-hook-toolchain.py --payload /tmp/dots-hook-toolchain --inspect)"
+            sudo /usr/bin/python3 -I -S codex/scripts/install-hook-toolchain.py --payload /tmp/dots-hook-toolchain --reviewed-sha256 "$reviewed_digest" --select
+            /usr/bin/python3 -I -S codex/scripts/validate-hook-toolchain.py
+            /opt/dots-hook-tools/current/bin/python3 -m venv /tmp/dots-verifier-venv
+            /tmp/dots-verifier-venv/bin/python -m pip install --disable-pip-version-check --require-hashes -r requirements/codex-validation-ci.lock
+      - run:
+          name: Verify independent repair evidence
+          command: |
+            umask 077
+            repair_token="${DOTS_REPAIR_GH_TOKEN:?Restricted Dots GitHub read credential is missing}"
+            unset DOTS_REPAIR_GH_TOKEN GH_DEBUG
+            export PATH="/opt/dots-hook-tools/current/bin:$PATH"
+            fixture="$(mktemp -d /tmp/dots-repair.XXXXXXXX)"
+            git init --template= "$fixture/repo"
+            git -C "$fixture/repo" fetch --no-tags --no-recurse-submodules "$PWD" "$CIRCLE_SHA1"
+            git -C "$fixture/repo" checkout --detach FETCH_HEAD
+            git -C "$fixture/repo" remote add origin https://github.com/jscraik/dots.git
+            mkdir "$fixture/tmp"
+            HOME="$fixture" DOTS_TEST_HOME="$fixture" TMPDIR="$fixture/tmp" DOTS_REPAIR_GH_TOKEN="$repair_token" \
+              /tmp/dots-verifier-venv/bin/python -E -s -B "$fixture/repo/codex/scripts/verify-review-repairs.py" --circleci
+            mkdir -p .tmp
+            mv "$fixture/repo/.tmp/repair-evidence" .tmp/repair-evidence
+      - store_artifacts:
+          path: .tmp/repair-evidence
+          destination: repair-evidence
+
 workflows:
   dots-validation:
     jobs:
       - validate
       - secret-scan
+  repair-verification:
+    jobs:
+      - verify-review-repairs:
+          context: dots-repair-verifier
+          filters:
+            branches:
+              only: codex/repair-verifier
+            tags:
+              ignore: /.*/

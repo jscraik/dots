@@ -1,21 +1,27 @@
 # Protected review repair evidence
 
-> Public library port. Read [migration scope](migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
+The Dots producer runs in CircleCI's `repair-verification` workflow on
+`codex/repair-verifier`. The `verify-review-repairs` job uses the
+`dots-repair-verifier` context, restricted to the Dots project and a push that loads both configuration and
+checkout from the same protected Dots revision.
+GitHub requires signed commits and fresh independent approval for changes
+to the branch. The workflow uses a read-only GitHub credential supplied as
+`DOTS_REPAIR_GH_TOKEN` in the restricted context.
 
+The job copies the checked-out verifier commit into a disposable directory.
+It fetches candidate Git objects without checking out or executing candidate
+code. Independent complete-tree endorsement and finding-specific proof are
+required. A job can finish successfully and publish a blocked report for a PR.
+Neither a test result nor a resolved thread supplies an endorsement.
 
-Use the endorsement contract (Configs dependency: `../docs/review-endorsement-contract.md`) and
-readiness consumer (Configs dependency: `../docs/readiness-repair-consumer.md`) as the canonical
-acceptance references. Independent complete-tree endorsement and finding-specific
-proof remain mandatory; tests, author records and resolved flags do not replace them.
+Dots readiness reads CircleCI with the authenticated CLI. It matches the
+current protected revision, job, archived configuration, executed commands,
+and `repair-evidence/pr-N.json` to the current PR and review inventory. A
+successful report supplies only review-repair evidence. Required checks,
+review-thread state and merge admission still apply.
 
-The protected producer `codex/scripts/verify-review-repairs.py` runs only on
-`codex/repair-verifier` in CircleCI's `repair-verification` workflow and
-`verify-review-repairs` job, using the restricted `configs-repair-verifier` context.
-It fetches candidate Git objects without executing candidate code and emits
-`repair-evidence/pr-N.json` with no merge authority. Invalid trusted endorsements
-block only their PR; untrusted marker comments cannot select verification inputs.
-Existing required checks retain their names. No paid model call or new credential
-is authorized. Deployment stays blocked until independently reviewed protected
-source, restricted context and authenticated live artifact acceptance are proved.
+The historical Configs
+endorsement contract (Configs dependency: `../docs/review-endorsement-contract.md`)
+and readiness consumer (Configs dependency: `../docs/readiness-repair-consumer.md`)
+describe the evidence format. See [migration scope](migration-scope.md) for
+the boundaries of the port.

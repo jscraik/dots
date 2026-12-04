@@ -54,6 +54,7 @@
 !/codex/scripts/worker-readiness-launcher.py
 !/codex/scripts/worker_readiness_scope.py
 !/tests/test_worker_readiness.py
+!/tests/test_repair_verifier.py
 !/codex/scripts/pr_repair_ci.py
 !/codex/scripts/pr_repair_endorsement.py
 !/codex/scripts/pr_review_clearance.py

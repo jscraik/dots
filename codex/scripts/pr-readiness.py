@@ -185,9 +185,11 @@ class CommandFailure(RuntimeError):
         super().__init__(reason)
 
 
-def run_command(command: list[str], cwd: Path, *, check: bool = True, timeout: int = DEFAULT_TIMEOUT) -> subprocess.CompletedProcess[str]:
+def run_command(command: list[str], cwd: Path, *, check: bool = True, timeout: int = DEFAULT_TIMEOUT,
+                env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     try:
-        result = subprocess.run(command, cwd=cwd, text=True, capture_output=True, timeout=timeout, check=False)
+        environment = {"env": env} if env is not None else {}
+        result = subprocess.run(command, cwd=cwd, text=True, capture_output=True, timeout=timeout, check=False, **environment)
     except (OSError, subprocess.TimeoutExpired) as exc:
         if check:
             raise CommandFailure(command, str(exc)) from exc
@@ -4150,9 +4152,12 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
         ci_evidence = None
         if require_protected_run:
             from pr_repair_ci import protected_report
+            def protected_ci_command(args: list[str]) -> str:
+                env = {**os.environ, "CIRCLE_HOST": "https://circleci.com"} if args[0] == "circleci" else None
+                return run_command(args, root, timeout=30, env=env).stdout
+
             ci_evidence = protected_report(repository=slug, number=pr["number"], head=head,
-                inventory_digest=inventory_digest,
-                command=lambda args: run_command(args, root, timeout=30).stdout)
+                inventory_digest=inventory_digest, command=protected_ci_command)
         # Recheck hosted state after the potentially slow provider requests.
         latest, error = collect_clearance_sources(root, pr["number"], slug, host)
         if error or latest != clearance_sources(*collections):
