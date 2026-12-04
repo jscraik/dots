@@ -243,6 +243,22 @@ class PrReadinessTests(unittest.TestCase):
         self.assertEqual(MODULE._current_check_attempts(evidence, head, 7, "b" * 40), [success])
         self.assertEqual(checks(evidence, rollup=[{"name": "CodeRabbit", "state": "failure"}])["status"], "fail")
 
+        # PR #55 reported both attempts as optional in the current branch policy.
+        skipped, finished = ({**item, "isRequired": False, "required_for_pr": None}
+                             for item in (paused, success))
+        skipped["coderabbitTitle"] = "Review skipped: reviews are disabled for this base branch"
+        self.assertEqual(MODULE._current_check_attempts([skipped, finished], head, 7, "b" * 40), [finished])
+        for changes in (
+            {"coderabbitTitle": "Review skipped"},
+            {"conclusion": "neutral"},
+            {"conclusion": "failure"},
+        ):
+            with self.subTest(disabled_base_attempt=changes):
+                earlier = {**skipped, **changes}
+                self.assertEqual(MODULE._current_check_attempts([earlier, finished], head, 7, "b" * 40),
+                                 [earlier, finished])
+        self.assertEqual(MODULE._current_check_attempts([skipped], head, 7, "b" * 40), [skipped])
+
         for changes in (
             {"coderabbitSuite": 1235}, {"app": {"id": 987, "slug": "coderabbitai"}},
             {"coderabbitAttempt": "unbound"}, {"coderabbitAttempt": limited["coderabbitAttempt"]},
