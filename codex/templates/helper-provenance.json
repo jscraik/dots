@@ -122,7 +122,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "d536a7c437cbea0b737f7e640ce00cc79f26d36852e507af7c6fee2aae1f0159"
+      "candidate_sha256": "a375eb9f5f79b2da3d71fa079f88995814c1a8e52c5a62969cc8f31d05d9090d"
     },
     {
       "path": "codex/scripts/pr-body-refresh.py",
@@ -759,7 +759,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "32c2523e54bd710d3333b6bcd2e37d31d9c4314204c9c3b8dd3c2e868196bd62"
+      "candidate_sha256": "6a46e375274c1160d6e36e4f49d1905612e933234be32f33b4178d749461f4ac"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",

@@ -5,9 +5,10 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import sys
 from pathlib import Path
 
-from pr_repair_ci import BRANCH, REPOSITORY
+from pr_repair_ci import BRANCH, JOB, PROJECT, REPOSITORY
 from pr_repair_endorsement import MARKER, parse_endorsement
 
 
@@ -61,8 +62,39 @@ READINESS = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(READINESS)
 
 
-def main() -> int:
+def ci_github_runner(root: Path, revision: str, token: str):
+    """Give only GitHub CLI reads the verifier's dedicated CI credential."""
+    expected = {
+        "CIRCLECI": "true",
+        "CIRCLE_BRANCH": BRANCH,
+        "CIRCLE_PROJECT_ID": PROJECT,
+        "CIRCLE_SHA1": revision,
+        "CIRCLE_JOB": JOB,
+    }
+    if any(os.environ.get(key) != value for key, value in expected.items()) or os.environ.get("CIRCLE_TAG"):
+        raise ValueError("verifier requires the dedicated CircleCI project, branch and job")
+    if not READINESS.SHA_RE.fullmatch(revision):
+        raise ValueError("verifier revision is invalid")
+    if READINESS.git(root, "remote", "get-url", "origin") != f"https://github.com/{REPOSITORY}.git":
+        raise ValueError("verifier origin is outside the pinned GitHub repository")
+    if READINESS.git(root, "status", "--porcelain"):
+        raise ValueError("verifier checkout must be clean")
+    if not token:
+        raise ValueError("restricted context is missing the Dots GitHub read credential")
+    original = READINESS.run_command
+
+    def run(command, cwd, **options):
+        if command[0] == "gh":
+            options["env"] = {**os.environ, "GH_TOKEN": token, "GH_HOST": "github.com", "GH_PROMPT_DISABLED": "1"}
+        return original(command, cwd, **options)
+
+    return run
+
+
+def main(*, circleci: bool = False) -> int:
     root = Path(__file__).resolve().parents[2]
+    original_runner = READINESS.run_command
+    token = os.environ.pop("DOTS_REPAIR_GH_TOKEN", "") if circleci else ""
     try:
         revision = READINESS.git(root, "rev-parse", "HEAD")
         if (
@@ -70,6 +102,8 @@ def main() -> int:
             or os.environ.get("CIRCLE_SHA1") != revision
         ):
             raise ValueError("run from the protected verifier branch in CircleCI")
+        if circleci:
+            READINESS.run_command = ci_github_runner(root, revision, token)
         repository, error = READINESS.repository_slug(root)
         if error or repository != REPOSITORY:
             raise ValueError(error or "verifier repository mismatch")
@@ -214,8 +248,14 @@ def main() -> int:
             )
         )
         return 2
+    finally:
+        READINESS.run_command = original_runner
 
 
 if __name__ == "__main__":
     _fixture_scope().admit_file(__file__)
-    raise SystemExit(main())
+    if len(sys.argv) == 1 and os.environ.get("DOTS_REPAIR_GH_TOKEN"):
+        raise SystemExit("Verifier context credential requires the dedicated CircleCI route")
+    if sys.argv[1:] not in ([], ["--circleci"]):
+        raise SystemExit("Unsupported verifier arguments")
+    raise SystemExit(main(circleci=sys.argv[1:] == ["--circleci"]))

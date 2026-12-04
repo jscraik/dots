@@ -473,7 +473,7 @@
         "../docs/readiness-repair-consumer.md",
         "../docs/review-endorsement-contract.md"
       ],
-      "candidate_sha256": "0a5516992710ee526a0bbe3cd73bd1a044d830845b611fb4fa029453b8551bc2"
+      "candidate_sha256": "11b06bda4e708925dfde4525d2aa8c71be7734fe24dac5a1c8cdde018fe55f9d"
     },
     {
       "path": "codex/instructions/rvcp-common.md",
