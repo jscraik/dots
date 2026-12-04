@@ -7,8 +7,11 @@ The readiness consumer collects committed records and enforces this quorum.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import unicodedata
+from collections.abc import Callable
 from fnmatch import fnmatchcase
 
 HIGH_RISK_COMPONENTS = frozenset({
@@ -46,9 +49,139 @@ ORDINARY_PATTERNS = (
     "*.vue", "*.svelte", "*.json", "*.yaml", "*.yml", "*.toml", "*.txt",
 )
 GIT_FILE_MODES = frozenset({"000000", "100644", "100755", "120000", "160000"})
+PUBLIC_DOCS = frozenset({
+    "README.md", "MIGRATION.md", "ARCHITECTURE.md", "GLOSSARY.md",
+    "docs/installation.md", "docs/policy-reference.md", "docs/validation.md",
+})
+DOC_PROVENANCE = frozenset({
+    "codex/templates/reconciliation-provenance.json",
+    "codex/templates/guidance-provenance.json",
+})
+GUIDE_ROUTES = {
+    "README.md#verify-locally": "validation",
+    "README.md#local-checks": "validation",
+    "docs/validation.md#local-checks": "validation",
+    "README.md#first-machine-installation-candidate": "installation",
+    "docs/installation.md#first-machine-installation-candidate": "installation",
+}
+LOCAL_LINK = re.compile(r"(?<![!\\])\[([^\[\]\n]+)\]\(([A-Za-z0-9_./-]+\.md#[a-z0-9-]+)\)")
+BlobPair = Callable[[str], tuple[bytes, bytes] | None]
+GuideExists = Callable[[str], bool]
 
 
-def committed_review_requirement(records: object) -> dict[str, object]:
+def has_guide_heading(source: str, anchor: str) -> bool:
+    """Verify the narrow ATX heading form used by Dots public guides."""
+    source = source.replace("\r\n", "\n").replace("\r", "\n")
+    if any(char not in "\t\n" and unicodedata.category(char) in {"Cc", "Cf", "Zl", "Zp"} for char in source):
+        return False
+    fence = ""
+    headings = 0
+    for line in source.split("\n"):
+        marker = re.fullmatch(r" {0,3}(`{3,}|~{3,})(.*)", line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip(" \t"):
+                fence = ""
+            continue
+        if marker:
+            if marker[1].startswith("`") and "`" in marker[2]:
+                return False
+            fence = marker[1]
+            continue
+        if "<" in line or re.fullmatch(r" {0,3}(?:=+|-+)[ \t]*", line):
+            return False  # Leave HTML and Setext headings under full review.
+        heading = re.fullmatch(r" {0,3}#{1,6}[ \t]+(.*?)[ \t]*", line)
+        if heading:
+            title = re.sub(r"[ \t]+#+$", "", heading[1])
+            if not re.fullmatch(r"[A-Za-z0-9 ,:.-]+", title):
+                return False
+            slug = re.sub(r"[^a-z0-9 -]", "", title.lower()).replace(" ", "-")
+            if slug == anchor and not line.startswith("#"):
+                return False
+            headings += slug == anchor
+    return headings == 1 and not fence
+
+
+def _pointer_only(before: bytes, after: bytes, guide_exists: GuideExists) -> bool:
+    def normalized(blob: bytes) -> tuple[tuple[list[tuple[str, str, str]], str], list[str]]:
+        text = blob.decode("utf-8")
+        spans = []
+        guides = []
+        offset = 0
+        for match in LOCAL_LINK.finditer(text):
+            if route := GUIDE_ROUTES.get(match[2]):
+                spans.append((text[offset:match.start()], match[1], route))
+                guides.append(match[2])
+                offset = match.end()
+        return (spans, text[offset:]), guides
+
+    try:
+        old_text, old_guides = normalized(before)
+        new_text, new_guides = normalized(after)
+    except UnicodeDecodeError:
+        return False
+    return before != after and old_text == new_text and all(
+        old == new or guide_exists(new) for old, new in zip(old_guides, new_guides, strict=True)
+    )
+
+
+def _unique_json(fields: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(fields)
+    if len(result) != len(fields):
+        raise ValueError("Duplicate provenance key")
+    return result
+
+
+def _document_hash_refresh(before: bytes, after: bytes, documents: dict[str, tuple[bytes, bytes]]) -> bool:
+    try:
+        old = json.loads(before, object_pairs_hook=_unique_json)
+        new = json.loads(after, object_pairs_hook=_unique_json)
+        changed = False
+        for previous, current in zip(old["files"], new["files"], strict=True):
+            if previous == current:
+                continue
+            name = current["path"]
+            source_before, source_after = documents[name]
+            old_digest = hashlib.sha256(source_before).hexdigest()
+            new_digest = hashlib.sha256(source_after).hexdigest()
+            if (previous["candidate_sha256"] != old_digest or current["candidate_sha256"] != new_digest
+                    or previous != (current | {"candidate_sha256": old_digest})):
+                return False
+            current["candidate_sha256"] = old_digest
+            changed = True
+        return changed and json.dumps(old, sort_keys=True) == json.dumps(new, sort_keys=True)
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return False
+
+
+def _docs_allowlist_only(before: bytes, after: bytes, added_docs: set[str]) -> bool:
+    allowed = {f"!/{name}".encode() for name in added_docs}
+    original = before.splitlines(keepends=True)
+    proposed = after.splitlines(keepends=True)
+    additions = {entry for entry in proposed if entry not in original}
+    return bool(additions) and all(entry.endswith(b"\n") and entry[:-1] in allowed for entry in additions) and (
+        [entry for entry in proposed if entry not in additions] == original
+        and len(proposed) == len(original) + len(additions)
+    )
+
+
+def _documentation_paths(records: list[dict[str, str]], read_pair: BlobPair,
+                         guide_exists: GuideExists | None) -> set[str]:
+    plain = {row["path"] for row in records if row["old_mode"] == row["new_mode"] == "100644"}
+    added_docs = {row["path"] for row in records if row["old_mode"] == "000000" and row["new_mode"] == "100644"} & PUBLIC_DOCS
+    exceptions = (plain | added_docs) & PUBLIC_DOCS
+    if guide_exists and "AGENTS.md" in plain and (pair := read_pair("AGENTS.md")) and _pointer_only(*pair, guide_exists):
+        exceptions.add("AGENTS.md")
+    for name in plain & DOC_PROVENANCE:
+        documents = {path: pair for path in exceptions & plain if (pair := read_pair(path)) is not None}
+        if (pair := read_pair(name)) and _document_hash_refresh(*pair, documents):
+            exceptions.add(name)
+    if ".gitignore" in plain and (pair := read_pair(".gitignore")) and _docs_allowlist_only(*pair, added_docs):
+        exceptions.add(".gitignore")
+    return exceptions
+
+
+def committed_review_requirement(records: object, *, read_document_pair: BlobPair | None = None,
+                                 guide_exists: GuideExists | None = None) -> dict[str, object]:
     """Validate transport records and classify risk without reviewing content.
 
     Empty input is high risk. Malformed records fail closed rather than being
@@ -101,12 +234,16 @@ def committed_review_requirement(records: object) -> dict[str, object]:
         ) if matches]
         if reasons:
             high_risk[path] = reasons
+    documentary = _documentation_paths(records, read_document_pair, guide_exists) if read_document_pair else set()
+    for path in documentary:
+        high_risk.pop(path, None)
     high = bool(high_risk) or not records
     return {
         "risk_tier": "high" if high else "ordinary",
         "required_bot_review_count": 2 if high else 1,
         "high_risk_paths": sorted(high_risk),
         "high_risk_reasons": dict(sorted(high_risk.items())),
-        "risk_basis": ("complete committed diff; protected and unclassified paths require two bots"
+        "documentary_paths": sorted(documentary),
+        "risk_basis": ("complete committed diff; protected and unclassified changes require two bots unless proved documentary"
                        if records else "no committed paths established; two bots required"),
     }
