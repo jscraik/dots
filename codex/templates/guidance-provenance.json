@@ -596,7 +596,7 @@
       "path": "AGENTS.md",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
-      "candidate_sha256": "454cd3a356c1d5a6240fe067a7791bc53eb814687a256841e3c73110dd6f880c",
+      "candidate_sha256": "eb26d28c88bde7a0c6b192763fe7ffab99876a91a7aa1fb6b23724f707b01092",
       "transformation": "State installation authority separately from each machine's verified active or rollback state."
     },
     {

@@ -31,12 +31,12 @@
     {
       "path": "MIGRATION.md",
       "prior_candidate_sha256": "df64a7222cb2a17cba4561734eb0efb27474ea72d092d1885a22f382b0b36bcd",
-      "candidate_sha256": "381d6a54509392a633b7d5dcc251541a68f22f5398abd9ccaee9eec3c4b7404f"
+      "candidate_sha256": "51048c591b2d307f30aa895ef81bc654c8543b47a961c586a45037b0458417f0"
     },
     {
       "path": "README.md",
       "prior_candidate_sha256": "ced157af36e675f8d6c890a5b04a70805e0835432efc957efc85c92f1e98ab01",
-      "candidate_sha256": "29fc45e810d50317aef062f734e55dc52e067b8ee178844f26f7012384256d77",
+      "candidate_sha256": "cc4e279b12ef0db8d65efae8389c1e79c2415dc80749bdba5c3ea005aa737bc1",
       "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks.; Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.; Document the native distinction between on-disk hook consent and loaded-thread acceptance, verified by a disposable native regression without a model turn. Document the two additional exact native app metadata names; preserve the existing installation and permission boundaries. Document app-bundled CLI validation and isolated pinned dependency setup. Require an exact reviewed source commit and document clean-checkout, immutable-tree packaging and private provenance receipts. Document complete discovered test-case CircleCI partitioning plus repeated diagnostic checks across three dated medium Linux VMs with protected pinned Python bootstrap, retained security checks and the separate hosted-timing acceptance requirement. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Document the version receipt and protected inventory required before machine-mode Aikido activation. Front-load the public scope and a complete macOS/Linux disposable-home staging example; retain the source identity, conflict refusal, no-install boundary and separate machine admission requirements."
     },
     {
