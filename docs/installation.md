@@ -22,8 +22,7 @@ python3 -I codex/scripts/install-hook-toolchain.py --payload /tmp/dots-hook-tool
 
 For a second Mac following the Studio, prepare the payload natively on the
 second Mac. Use the reviewed Dots revision selected on the Studio once that
-revision includes support for both Macs. Supply private bindings and a native
-Braid binary for the target Mac.
+revision includes support for both Macs. Supply private bindings for the target Mac.
 
 In a target Mac's private bindings, set `omitted_trusted_project_bindings`
 to the template slot names for Studio-only trusted projects. For example,
@@ -213,7 +212,7 @@ and absent backup unchanged.
 For an operator-prepared rehearsal, the command sequence is:
 
 ```sh
-python3 -B scripts/install-codex.py prepare --mode rehearsal --home TEMP_HOME --state-dir TEMP_HOME/installation/one --bindings BINDINGS_JSON --braid-bin BRAID_BINARY --source-revision REVIEWED_COMMIT
+python3 -B scripts/install-codex.py prepare --mode rehearsal --home TEMP_HOME --state-dir TEMP_HOME/installation/one --bindings BINDINGS_JSON --source-revision REVIEWED_COMMIT
 python3 -B scripts/install-codex.py apply --state-dir TEMP_HOME/installation/one --plan-digest PREPARED_DIGEST
 python3 -B scripts/install-codex.py check --state-dir TEMP_HOME/installation/one --plan-digest PREPARED_DIGEST
 python3 -B scripts/install-codex.py rollback --state-dir TEMP_HOME/installation/one --plan-digest PREPARED_DIGEST
@@ -297,7 +296,7 @@ For reviewed instruction-only changes, run `prepare-instruction-update` with
 the ordinary prepare arguments from a clean checkout at the exact
 `origin/main` revision. Start with a sealed full installation and reuse its
 reviewed private MCP and project trust bindings. The installer compares the
-whole revision range, rendered policy and profiles, Braid binary, and protected
+whole revision range, rendered policy and profiles, hook manifest, and protected
 toolchain. Use a reviewed full update to install the first release containing
 this command, and whenever later releases include mixed policy changes.
 
@@ -362,7 +361,7 @@ When separately approved model, reasoning, project-trust or presentation choices
 already differ from the installed policy, first express them in the public root
 template and private project bindings. The source-only `prepare-policy-update`
 operation prepares a new generation without clearing the old generation's drift.
-It takes the ordinary `--home`, fresh `--state-dir`, `--bindings`, `--braid-bin`
+It takes the ordinary `--home`, fresh `--state-dir`, `--bindings`
 and `--mode` arguments, plus `--source-revision` naming the full reviewed commit
 currently checked out in the clean source checkout, and all six exact SHA-256 pins:
 `--bindings-sha256`, `--previous-plan-digest`, `--previous-package-digest`,
@@ -550,7 +549,8 @@ is still required. Custom Chrome theme additions and code theme IDs other than
 the verified `codex` ID remain blocked pending their schema port. Automatic
 archive days remain local lifecycle settings and must be nonnegative integers.
 
-The paired generator can restore sealed Braid command quoting and the original
+For a historical package that included Braid, the paired recovery generator
+can restore its sealed command quoting and the original
 matching consent hashes together. It accepts only equal literal arguments and
 unchanged handler metadata; it creates no new trust hashes or trust exceptions.
 Either mixed file pair remains blocked by the existing review checks. Micro

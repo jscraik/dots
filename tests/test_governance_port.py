@@ -3,7 +3,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -111,14 +110,7 @@ class GovernancePortTests(unittest.TestCase):
                 destination.symlink_to(self.codex / filename)
         source = self.codex / 'hooks/hooks.json'
         source.parent.mkdir(parents=True)
-        digest = hashlib.sha256(BRAID_FIXTURE).hexdigest()
-        braid = source.parent / ('braid-' + digest) / 'braid'
-        braid.parent.mkdir()
-        braid.write_bytes(BRAID_FIXTURE)
-        braid.chmod(0o500)
-        manifest = (ROOT / 'codex/templates/hooks.json').read_text().replace(
-            '@BRAID_COMMAND@', shlex.quote(str(runtime / 'hooks' / braid.parent.name / 'braid')))
-        source.write_text(manifest)
+        source.write_bytes((ROOT / 'codex/templates/hooks.json').read_bytes())
         # No handler is run, no registry is trusted, and no consent is installed.
         for name in ('auth.json', 'session_index.json', 'state.db'):
             (runtime / name).write_bytes(b'caller-owned synthetic sentinel')
@@ -162,12 +154,23 @@ class GovernancePortTests(unittest.TestCase):
 
     def test_braid_copy_rejects_replacement_and_unsafe_metadata(self):
         source, _ = self.runtime_fixture()
-        braid = next(source.parent.glob('braid-*/braid'))
+        digest = hashlib.sha256(BRAID_FIXTURE).hexdigest()
+        braid = source.parent / ('braid-' + digest) / 'braid'
+        braid.parent.mkdir()
+        braid.write_bytes(BRAID_FIXTURE)
+        braid.chmod(0o500)
 
         def render_without_braid():
-            return subprocess.run([sys.executable, '-B', str(self.codex / 'scripts/project-codex-hooks.py'),
-                '--source', str(source), '--without-braid'], env=self.env,
-                capture_output=True, text=True, timeout=10, check=False)
+            script = (
+                'import runpy, sys; from pathlib import Path; '
+                'sys.path.insert(0, str(Path(sys.argv[1]).parent)); '
+                'publisher = runpy.run_path(sys.argv[1]); '
+                'publisher["validate_braid_copy"](Path(sys.argv[2]), sys.argv[3])'
+            )
+            return subprocess.run(
+                [sys.executable, '-B', '-c', script,
+                 str(self.codex / 'scripts/project-codex-hooks.py'), str(braid), digest],
+                env=self.env, capture_output=True, text=True, timeout=10, check=False)
 
         original = braid.read_bytes()
         self.assertEqual(render_without_braid().returncode, 0)
