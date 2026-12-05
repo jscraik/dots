@@ -44,10 +44,9 @@ should expose:
 - one user-level `~/.codex/hooks.json` regular file matching the tracked manifest;
   `scripts/project-codex-hooks.py` validates and atomically publishes this copy
 
-The reviewed Braid integration needs a regular manifest. Its definitions remain
-canonical alongside the existing guards and are validated separately from the
-guard invariants. Capture and trust require explicit approval. This inactive
-port permits only disposable fixtures; it does not authorise installation.
+The regular manifest contains the core guards. Older sealed packages can
+contain Braid definitions that are validated for recovery. This inactive port
+permits only disposable fixtures; it does not authorise installation.
 
 Do not duplicate the same `hooks.json` into multiple active config layers unless
 you intentionally want the hooks to run more than once.

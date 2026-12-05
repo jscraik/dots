@@ -138,11 +138,11 @@ retains the displaced runtime file or link as a private recovery path. Checks
 require identical canonical bytes; unreviewed runtime additions are not retained.
 The dots port admits only disposable fixtures and rejects live installation.
 
-Approved Braid definitions are validated separately from the existing guard
-definitions. Capture, consent and uploading are distinct authority boundaries.
-Review generated definitions after an upgrade; never automatically grant trust
-hashes or copy a machine's consent state into the public repository. CLI
-discovery alone does not prove Desktop lifecycle capture.
+New packages include the core guard definitions. Braid validation remains for
+historical package recovery. Review generated definitions after an upgrade;
+never automatically grant trust hashes or copy a machine's consent state into
+the public repository. CLI discovery alone does not prove Desktop lifecycle
+execution.
 
 ## Admin-enforced requirement layers
 

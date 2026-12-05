@@ -9,7 +9,6 @@ import importlib.util
 import json
 import os
 import re
-import shlex
 import ctypes
 import stat
 import subprocess
@@ -219,9 +218,11 @@ def copy_resource(source, target):
 
 
 def packaged_braid(payload):
-    """Return the one content-addressed Braid copy in the managed hook store."""
+    """Read a historical Braid binding for recovery and older updater callers."""
     store = payload / 'codex/hooks'
     candidates = list(store.glob(BRAID_STORE_PREFIX + '*/braid'))
+    if not candidates and b'@BRAID_COMMAND@' not in SCOPE.read_regular(payload / 'codex/templates/hooks.json'):
+        return None
     if len(candidates) != 1:
         raise ValueError('The package must contain exactly one managed Braid executable')
     candidate = candidates[0]
@@ -231,23 +232,6 @@ def packaged_braid(payload):
             or hashlib.sha256(SCOPE.read_regular(candidate)).hexdigest() != digest):
         raise ValueError('The managed Braid executable does not match its content address')
     return candidate
-
-
-def store_braid(payload, home, source):
-    """Snapshot an external adapter into the sealed, content-addressed hook store."""
-    source = Path(source)
-    if not source.is_absolute():
-        raise ValueError('An explicit absolute Braid executable is required')
-    raw = SCOPE.read_regular(source, 64 * 1024 * 1024)
-    if not source.lstat().st_mode & stat.S_IXUSR:
-        raise ValueError('The original Braid input must be executable by its owner')
-    digest = hashlib.sha256(raw).hexdigest()
-    destination = payload / 'codex/hooks' / (BRAID_STORE_PREFIX + digest) / 'braid'
-    destination.parent.mkdir(mode=0o700)
-    write(destination, raw, 0o500)
-    if packaged_braid(payload) != destination:
-        raise ValueError('The managed Braid copy could not be content-bound')
-    return home / '.codex/hooks' / destination.relative_to(payload / 'codex/hooks')
 
 
 def recover_rename_permissions(state, runtime):
@@ -2245,16 +2229,18 @@ def assemble(args, *, policy_update=False):
             target.unlink()
         write(target, text.encode())
     write(payload / 'codex/requirements.toml', requirements.encode())
-    braid = store_braid(payload, home, args.braid_bin)
+    manifest = SCOPE.read_regular(payload / 'codex/templates/hooks.json')
+    if b'@BRAID_COMMAND@' in manifest:
+        raise ValueError('Retired Braid hooks cannot be installed by this source')
     if required_predecessor is not None or project_review is not None:
         prior_state = args.instruction_state if required_predecessor is not None else previous
         prior_payload = prior_state / 'payload'
-        if (packaged_braid(prior_payload).parent.name != packaged_braid(payload).parent.name
-                or read_json(prior_payload / 'codex/scripts/.hook-toolchain.json') != toolchain):
-            raise ValueError('Reviewed update cannot replace the packaged Braid or protected toolchain')
-    manifest = (payload / 'codex/templates/hooks.json').read_text().replace(
-        '@BRAID_COMMAND@', shlex.quote(str(braid)))
-    write(payload / 'codex/hooks/hooks.json', manifest.encode())
+        if read_json(prior_payload / 'codex/scripts/.hook-toolchain.json') != toolchain:
+            raise ValueError('Reviewed update cannot replace the protected toolchain')
+        if (required_predecessor is not None
+                and SCOPE.read_regular(prior_payload / 'codex/hooks/hooks.json') != manifest):
+            raise ValueError('Instruction update cannot change hook definitions')
+    write(payload / 'codex/hooks/hooks.json', manifest)
     mapping = installation_projection(read_json(payload / 'codex/templates/projection-map.json'))
     write(payload / 'codex/.runtime-source.json', json.dumps(
         {'schema_version': 1, 'state_dir': str(state)}, sort_keys=True).encode())
@@ -3207,7 +3193,9 @@ def verified_public_payload(state, *, formatting_review=False):
         'docs', 'oss-local', 'oss-local-code', 'oss-local-fallback', 'oss-security', 'oss-cloud', 'oss-inspect'))
     generated.update('codex/rules/' + name for name in (
         'automation.rules', 'default.rules', 'foundation.rules', 'guard.rules', 'pr.rules', 'project.rules'))
-    generated.add(packaged_braid(payload).relative_to(payload).as_posix())
+    # Historical sealed recovery still accounts for the executable selected by its template.
+    if b'@BRAID_COMMAND@' in SCOPE.read_regular(payload / 'codex/templates/hooks.json'):
+        generated.add(packaged_braid(payload).relative_to(payload).as_posix())
     actual_files = {row['path'] for row in SCOPE.fingerprint(payload)}
     if actual_files != {row['path'] for row in frozen['files']} | generated:
         raise ValueError('Packaged file inventory changed')
@@ -3596,7 +3584,7 @@ def dispatch(args):
     if args.operation == 'prepare-policy-update':
         if (ROOT / 'codex/.deployment.json').exists():
             raise ValueError('Policy updates require the reviewed source entrypoint')
-        if not all((*transition_inputs, args.home, args.bindings, args.braid_bin, args.mode,
+        if not all((*transition_inputs, args.home, args.bindings, args.mode,
                     args.source_revision)):
             raise ValueError('Policy updates require explicit bindings, source revision and previous-generation pins')
         return assemble(args, policy_update=True)
@@ -3606,7 +3594,7 @@ def dispatch(args):
         raise ValueError('Usage repair proof is valid only for prepare-policy-update')
     if args.operation == 'prepare-instruction-update':
         if ((ROOT / 'codex/.deployment.json').exists()
-                or not all((args.home, args.mode, args.bindings, args.braid_bin, args.source_revision))):
+                or not all((args.home, args.mode, args.bindings, args.source_revision))):
             raise ValueError('Instruction updates require the reviewed source and explicit installation inputs')
         return prepare_instruction_update(args)
     if args.operation in {'prepare-formatting-review', 'prepare-presentation-review'}:
@@ -3642,8 +3630,8 @@ def dispatch(args):
             return restore(state, args.plan_digest, args.desktop_review_sha256)
         return apply(state, args.plan_digest)
     if args.operation == 'prepare':
-        if not all((args.home, args.bindings, args.braid_bin, args.mode, args.source_revision)):
-            raise ValueError('Preparation needs explicit home, bindings, Braid path, mode and source revision')
+        if not all((args.home, args.bindings, args.mode, args.source_revision)):
+            raise ValueError('Preparation needs explicit home, bindings, mode and source revision')
         return assemble(args)
     # Never execute package code merely because a caller supplied its manifest.
     # Every public executable must still equal this trusted source candidate.
@@ -3686,7 +3674,8 @@ def main():
     parser.add_argument('--bindings', type=Path)
     parser.add_argument('--helper-adoption', type=Path)
     parser.add_argument('--reviewed-project-trust', type=Path)
-    parser.add_argument('--braid-bin', type=Path)
+    # Older local updater jobs may still pass this option. It cannot select an executable.
+    parser.add_argument('--braid-bin', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--mode', choices=('rehearsal', 'machine'))
     parser.add_argument('--source-revision')
     parser.add_argument('--plan-digest')
