@@ -4031,6 +4031,12 @@ with installer.renameable_directories(state, staged, target):
             self.addCleanup(moved.rename, source)
         self.success(self.packaged_operation('apply', digest))
         self.success(self.packaged_operation('check', digest))
+        for code_root in (self.payload / 'codex', self.runtime):
+            with self.subTest(code_root=code_root):
+                bundle_check = subprocess.run([sys.executable, '-B',
+                    str(code_root / 'scripts/helper_fixture_scope.py'), '--verify-bundle', str(self.payload)],
+                    env=self.installed_env(), cwd=self.payload, text=True, capture_output=True, timeout=30, check=False)
+                self.assertEqual(bundle_check.returncode, 0, bundle_check.stdout + bundle_check.stderr)
         event = self.fixture.payload | {'cwd': str(self.home / 'tmp')}
         result = subprocess.run(['bash', str(self.runtime / 'hooks/pre-tool-use-dispatch.sh')],
             input=json.dumps(event), env=self.env, cwd=self.home / 'tmp',

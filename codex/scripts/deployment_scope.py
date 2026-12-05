@@ -49,6 +49,14 @@ _SAFE_DIAGNOSTICS = frozenset(
 )
 
 
+def package_source_path(name):
+    """Keep runtime files and fixtures used by installed helpers."""
+    return not name.startswith('tests/') and (
+        not name.startswith('codex/scripts/tests/')
+        or name.startswith('codex/scripts/tests/fixtures/')
+    )
+
+
 def _checked(stage, field, operation, *args, **kwargs):
     """Annotate a rejection with fixed labels, without changing its semantics."""
     try:

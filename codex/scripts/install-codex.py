@@ -1951,10 +1951,7 @@ def public_files(root):
 
 
 def packaged_source_files(files):
-    """Omit development suites while retaining fixtures used by installed helpers."""
-    return [row for row in files if not row['path'].startswith('tests/')
-            and (not row['path'].startswith('codex/scripts/tests/')
-                 or row['path'].startswith('codex/scripts/tests/fixtures/'))]
+    return [row for row in files if SCOPE.package_source_path(row['path'])]
 
 
 def clean_environment(home, payload, *, toolchain=None):
