@@ -4019,7 +4019,7 @@ with installer.renameable_directories(state, staged, target):
         self.assertTrue(any(row['path'] == 'tests/test_installation_route.py' for row in origin['files']))
         self.assertFalse((self.payload / 'tests').exists())
         helper_tests = self.payload / 'codex/scripts/tests'
-        self.assertEqual({path.name for path in helper_tests.iterdir()}, {'fixtures'})
+        self.assertEqual({path.name for path in helper_tests.iterdir()}, {'fixtures', 'runtime_config_fixture.py'})
         fixture_path = 'codex/scripts/tests/fixtures/arbitration/competing-blocks.json'
         self.assertEqual((self.payload / fixture_path).read_bytes(), (ROOT / fixture_path).read_bytes())
 
@@ -4037,6 +4037,10 @@ with installer.renameable_directories(state, staged, target):
                     str(code_root / 'scripts/helper_fixture_scope.py'), '--verify-bundle', str(self.payload)],
                     env=self.installed_env(), cwd=self.payload, text=True, capture_output=True, timeout=30, check=False)
                 self.assertEqual(bundle_check.returncode, 0, bundle_check.stdout + bundle_check.stderr)
+        fixture_import = subprocess.run([sys.executable, '-B', '-c',
+            'from codex.scripts.tests.runtime_config_fixture import create_runtime_checkout'],
+            env=self.installed_env(), cwd=self.payload, text=True, capture_output=True, timeout=30, check=False)
+        self.assertEqual(fixture_import.returncode, 0, fixture_import.stdout + fixture_import.stderr)
         event = self.fixture.payload | {'cwd': str(self.home / 'tmp')}
         result = subprocess.run(['bash', str(self.runtime / 'hooks/pre-tool-use-dispatch.sh')],
             input=json.dumps(event), env=self.env, cwd=self.home / 'tmp',

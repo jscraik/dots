@@ -54,6 +54,7 @@ def package_source_path(name):
     return not name.startswith('tests/') and (
         not name.startswith('codex/scripts/tests/')
         or name.startswith('codex/scripts/tests/fixtures/')
+        or name == 'codex/scripts/tests/runtime_config_fixture.py'
     )
 
 
