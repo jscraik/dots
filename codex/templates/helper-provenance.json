@@ -711,7 +711,7 @@
         "Shared disposable resource admission and missing-helper failure",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "456ae9b744f916f269d28eda437b0f9dd5a5e7c0e10c2ee2842d0a0cbdd62e25"
+      "candidate_sha256": "b31e9d1bdb2e93180fc7f7d57f1e35541a866fb2d9fb7b7d277931c23ff996c6"
     },
     {
       "path": "codex/scripts/adapt-hook-fixture-event.py",
