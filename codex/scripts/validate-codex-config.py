@@ -148,10 +148,10 @@ ALLOWED_LIVE_WEB_PROFILES = {'docs'}
 DISALLOWED_EPHEMERAL_MCP_COMMANDS = {'npx', 'uvx', 'bunx', 'pnpm', 'npm', 'yarn', 'bun'}
 REQUIRED_FEATURES_TRUE = {'unified_exec', 'memories', 'runtime_metrics', 'code_mode', 'code_mode_only'}
 REQUIRED_REJECT_APPROVAL_KEYS = {'sandbox_approval', 'rules', 'mcp_elicitations'}
-REQUIRED_MULTI_AGENT_FEATURES_TRUE = {'multi_agent', 'multi_agent_v2'}
+REQUIRED_MULTI_AGENT_FEATURES_TRUE = {'multi_agent_v2'}
 REQUIRED_MULTI_AGENT_FEATURES_FALSE: set[str] = set()
 REQUIRED_HOOK_FEATURE_KEYS_TRUE = {'hooks'}
-REMOVED_OR_NOOP_FEATURE_KEYS = {'apply_patch_freeform', 'codex_git_commit', 'enable_fanout', 'guardian_approval', 'image_detail_original', 'js_repl', 'js_repl_tools_only', 'plugin_hooks', 'responses_websockets', 'responses_websockets_v2', 'skill_env_var_dependency_prompt', 'sqlite', 'tool_search', 'undo'}
+REMOVED_OR_NOOP_FEATURE_KEYS = {'apply_patch_freeform', 'codex_git_commit', 'enable_fanout', 'guardian_approval', 'image_detail_original', 'js_repl', 'js_repl_tools_only', 'personality', 'plugin_hooks', 'realtime_conversation', 'responses_websockets', 'responses_websockets_v2', 'skill_env_var_dependency_prompt', 'sqlite', 'tool_search', 'undo'}
 UNSUPPORTED_LOCAL_FEATURE_KEYS = {'apps_mcp_gateway', 'auto_review', 'child_agents_md', 'general_analytics', 'multi_agent_mcp_gateway', 'request_user_input', 'smart_approvals', 'voice_transcription'}
 ROOT_TABLE_NAME = '<root>'
 DUPLICATE_SINGLETON_KEYS = {'approval_policy', 'approvals_reviewer', 'model', 'model_provider', 'profile', 'sandbox_mode'}
@@ -1244,6 +1244,8 @@ def validate_feature_table(features: object, *, label: str, errors: list[str]) -
         errors.append(f'{label}.{key} is removed or ignored by the live Codex feature registry')
     if 'codex_hooks' in features:
         errors.append(f'{label}.codex_hooks is deprecated; use {label}.hooks')
+    if 'multi_agent' in features:
+        errors.append(f'{label}.multi_agent is deprecated; use {label}.multi_agent_v2')
     if 'context_management' in features:
         context_management = features['context_management']
         if not isinstance(context_management, bool) and (not isinstance(context_management, dict) or set(context_management) - {'experimental_mode'} or any(not isinstance(value, bool) for value in context_management.values())):
@@ -1294,6 +1296,10 @@ def validate_config_schema_feature_flags() -> list[str]:
     profile_feature_properties = profile_features.get('properties', {}) if isinstance(profile_features, dict) else {}
     errors: list[str] = []
     for location, properties in (('properties.features', feature_properties), ('definitions.ConfigProfile.properties.features', profile_feature_properties)):
+        if isinstance(properties, dict) and 'multi_agent' in properties:
+            errors.append(f'schemas/config.schema.json must not advertise deprecated {location}.properties.multi_agent')
+        if location.startswith('definitions') and isinstance(properties, dict) and REMOVED_OR_NOOP_FEATURE_KEYS & properties.keys():
+            errors.append(f'schemas/config.schema.json must not advertise removed features under {location}.properties')
         context_management = properties.get('context_management') if isinstance(properties, dict) else None
         if context_management != {'$ref': '#/definitions/FeatureToml_for_ContextManagementConfigToml'}:
             errors.append(f'schemas/config.schema.json must reference FeatureToml_for_ContextManagementConfigToml at {location}.properties.context_management')
