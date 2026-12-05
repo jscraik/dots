@@ -208,7 +208,7 @@
       "source_sha256": "dfd4f91164e826bd903b05a2e90d2d83767a8df26a532525089e3498c2e23d94",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "6d8a851e67a0f8036483bb43476468a3f3e52e5d3f5d4eb2842e15ed4ada3e7f",
+      "candidate_sha256": "72f8e9f5bdc8d710358a2fdc4774def247890c577f89d361dacd411d2577a3c4",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {
@@ -216,7 +216,7 @@
       "source_sha256": "6a70ee53b038854a08a07dec9284f60f7c71d9f63373b1f2ff0cb304a69e8f70",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "08ba082a188df3d50b15224d139c15a1912a27f9b4d4c402d17009e7557ecb03"
+      "candidate_sha256": "ec31203a0ad7278d68c9c94a8eb546a2500312cd21206c9861ffff8d9020a7f1"
     },
     {
       "path": "codex/instructions/agents/17-external-integrations.md",

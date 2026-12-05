@@ -166,7 +166,7 @@ The observed collapsed `Codex Review Summary` details wrapper is presentation
 only: its exact completed label and matching closing tag may surround the same
 validated content. Extra prose, malformed nesting and unknown labels still fail.
 The security state may be the exact all-null shape only when no security row or
-security metadata exists. A completed security row with both finding flags null
+security metadata exists. A completed code or security row with both finding flags null
 is not eligible on its own, including for code-only quorum. It requires the
 independently authenticated reports described below. Mixed null/false, true
 flags, incomplete state, enabled merge gates and conflicting identities fail.
@@ -183,9 +183,10 @@ Verify authenticated service identity, same-PR URL, timestamps and an unchanged
 live inventory snapshot. Later security or metadata updates do not move the code
 completion time; later findings still block. No optional reaction is required
 for this explicit state.
-A combined summary whose completed security finding fields are both null may
-qualify only when the code state has both finding flags false and two exact,
-unedited native reports independently corroborate the code and security results.
+A combined summary with both finding fields null in either completed row may
+qualify only when two exact, unedited native reports independently corroborate
+the code and security results. Any other completed row must have both flags
+explicitly false or both null. A code-only summary needs explicit false flags.
 Require one report of each kind from the same authenticated Codex GitHub App and
 bot, on the exact PR, with unambiguous reviewed commits resolving to the current
 full head. Bind each report's creation time within three seconds of its matching
@@ -205,7 +206,7 @@ is retained as source evidence. The receipt records the code and security
 completion times and uses the earlier time to evaluate later and same-second
 findings for the combined result.
 Missing, edited, duplicated, stale, inconsistent or finding-bearing reports
-remain blocking; null fields alone never establish a clean security result.
+remain blocking; null fields alone never establish a clean result.
 Security-only evidence cannot independently fill the code-review quorum.
 A verified CodeRabbit automatic summary is also eligible under the native
 completion contract in Git/release governance. Generic chat remains informational.

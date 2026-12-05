@@ -1070,6 +1070,21 @@ class CodexCompletionTests(unittest.TestCase):
             security["html_url"],
         )
         self.assertTrue(MODULE._bot_review_is_acceptable(completed, HEAD))
+
+        both_unknown = copy.deepcopy(unknown)
+        both_unknown["code_review"]["has_any_findings"] = None
+        both_unknown["code_review"]["has_unresolved_findings"] = None
+        unset = {**summary, "body": summary["body"].replace(json.dumps(unknown), json.dumps(both_unknown))}
+        self.assertIsNotNone(inspect([unset, code, security]))
+        self.assertIsNone(inspect([unset, code]))
+        self.assertIsNone(inspect([unset, security]))
+        self.assertIsNone(inspect([unset, {**code, "body": code_body + "\nFinding remains."}, security]))
+        for flagged in (False, True):
+            mixed = copy.deepcopy(both_unknown)
+            mixed["code_review"]["has_any_findings"] = flagged
+            contradictory = {**unset, "body": unset["body"].replace(json.dumps(both_unknown), json.dumps(mixed))}
+            self.assertIsNone(inspect([contradictory, code, security]))
+
         code_row = next(i for i, line in enumerate(lines) if "📝 **Code Review**" in line)
         reversed_lines = lines.copy()
         reversed_lines[code_row] = lines[code_row].replace("15:58:11.414102Z", "15:58:21.414102Z")
