@@ -268,7 +268,7 @@
         "Keep shell launcher counts positional and look up requested names in the injected environment without shadowing them.",
         "Pass injected values directly in the child environment without exposing them in process arguments."
       ],
-      "candidate_sha256": "f43cf9c35139248419178d8207d1d67a2ca2cc4d1b5a2ab1eecb415b5437ca71"
+      "candidate_sha256": "12dcfd70160dfe80fc337dd65bec71e63bec67046db7f6943c27571d0ddf2f97"
     },
     {
       "path": "codex/scripts/hook-governance/hook_runtime_policy.py",
@@ -378,7 +378,7 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks."
       ],
-      "candidate_sha256": "0bb00d09ab5ade3eac1c595da1ec3bcdb74915381cf2ec5d94ac485eab0a7c26"
+      "candidate_sha256": "fd0cbed01f3277ccadf5fdfbf1d9faebda6e6de826751928339b14fe7e8ea69d"
     },
     {
       "path": "codex/scripts/deployment_scope.py",

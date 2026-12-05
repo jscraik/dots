@@ -1370,6 +1370,38 @@ class InstallationRouteTests(unittest.TestCase):
         self.success(self.operation('rollback', digest))
         self.assert_restored_snapshot(before)
 
+    def test_packaged_auth_canary_admits_only_canonical_fifo_metadata(self):
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        wrapper = self.runtime / 'scripts/run-auth-backed.sh'
+        env = self.installed_env()
+        env['PATH'] = '/usr/bin:/bin'
+
+        def auth_command(*arguments):
+            return subprocess.run(arguments, cwd=self.home / 'tmp', env=env,
+                                  capture_output=True, text=True, timeout=20, check=False)
+
+        help_result = auth_command('/bin/bash', str(wrapper), '--help')
+        self.assertEqual(help_result.returncode, 0, help_result.stdout + help_result.stderr)
+
+        fifo = self.runtime / '.env'
+        alternate = self.home / 'alternate.env'
+        os.mkfifo(fifo, 0o600)
+        os.mkfifo(alternate, 0o600)
+        validator = self.runtime / 'scripts/validate-auth-env-mount.py'
+        cmd = [sys.executable, '-I', '-S', '-B', str(validator), '--path']
+        self.assertEqual(auth_command(*cmd, str(fifo)).returncode, 0)
+        rejected = auth_command(*cmd, str(alternate))
+        self.assertEqual(rejected.returncode, 66, rejected.stdout + rejected.stderr)
+        self.assertIn('canonical deployed auth FIFO', rejected.stderr)
+        fifo.unlink()
+        fifo.symlink_to(alternate)
+        rejected = auth_command(*cmd, str(fifo))
+        self.assertEqual(rejected.returncode, 66, rejected.stdout + rejected.stderr)
+        self.assertIn('must not be a symlink', rejected.stderr)
+        fifo.unlink()
+        self.success(self.operation('rollback', digest))
+
     def test_prepare_and_apply_omit_retired_braid(self):
         (self.fixture.bin / 'braid').unlink()
         prepared = self.success(self.run_cli('prepare', '--home', self.home, '--state-dir', self.state,
