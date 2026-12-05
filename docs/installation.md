@@ -25,6 +25,30 @@ second Mac. Use the reviewed Dots revision selected on the Studio once that
 revision includes support for both Macs. Supply private bindings and a native
 Braid binary for the target Mac.
 
+In a target Mac's private bindings, set `omitted_trusted_project_bindings`
+to the template slot names for Studio-only trusted projects. For example,
+`["value_0046"]` omits that slot's entry from `[projects]`. Leave its
+string binding out when the slot is used only for project trust. A slot
+referenced elsewhere, such as by a Desktop preference, still needs a local
+value. An absent or empty omission list preserves all template entries.
+This setting only removes the selected template trust entries. Existing
+predecessor and policy-transition checks still apply.
+
+For a Mac with no saved avatar or microphone selection, set
+`omitted_desktop_device_preferences` in its private bindings to
+`["avatar", "microphone"]`, or list only the unset preference. Leave out both
+string slots for each selected preference (`value_0130` and `value_0131` for
+the avatar, `value_0132` and `value_0133` for the microphone). This leaves
+those settings to the target app. Use the target's own preference values
+when it has a selection to preserve.
+
+Share reviewed instructions, rules, hook definitions, the common policy,
+and the authored agent, plugin, skill and automation definitions. Install
+native dependencies for each Mac and review its local bindings. Keep live
+agent and automation directories, the scheduler registry, plugin caches,
+Desktop consent, credentials, sessions and usage data local. Register
+shared automation definitions through the app on each intended run host.
+
 Review the payload and the printed inventory digest before the separate admin
 step. Supply that exact digest as `REVIEWED_DIGEST`. Provisioning requires
 system Python with isolated mode and publishes a root-owned version under
