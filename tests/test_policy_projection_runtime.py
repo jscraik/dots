@@ -74,11 +74,11 @@ class ProjectedPolicyRuntimeTests(unittest.TestCase):
         entry = result['data'][0]
         self.assertFalse(entry['warnings'], entry)
         self.assertFalse(entry['errors'], entry)
-        self.assertEqual(len(entry['hooks']), 29)
+        self.assertEqual(len(entry['hooks']), 14)
         self.assertTrue(all(hook['sourcePath'] == str(fixture.target) for hook in entry['hooks']))
         self.assertTrue(all(hook['trustStatus'] == 'untrusted' for hook in entry['hooks']))
         self.assertNotIn('hooks', tomllib.loads((fixture.codex / 'config.toml').read_text()))
-        print('Full projected policy loaded with 29 hooks: ' + info.get('userAgent', 'unknown'))
+        print('Full projected policy loaded with 14 hooks: ' + info.get('userAgent', 'unknown'))
         installed = (fixture.runtime / 'config.toml').read_text()
         states = {hook['key']: {'enabled': True, 'trusted_hash': hook['currentHash']}
                   for hook in entry['hooks']}

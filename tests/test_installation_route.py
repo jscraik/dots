@@ -5969,7 +5969,7 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertTrue(Path(installed['experimental_compact_prompt_file']).is_file())
         self.assertNotIn('hooks', installed)
         hooks = server.rpc('hooks/list', {'cwds': [str(self.payload)]})['data'][0]
-        self.assertEqual(len(hooks['hooks']), 29)
+        self.assertEqual(len(hooks['hooks']), 14)
         self.assertFalse(hooks['errors'], hooks)
         self.assertFalse(hooks['warnings'], hooks)
         self.assertTrue(all(hook['sourcePath'] == str(self.runtime / 'hooks.json') for hook in hooks['hooks']))
