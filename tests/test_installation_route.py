@@ -81,6 +81,23 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'requires a verified signed'):
                 self.installer.verify_studio_bundled_catalog(self.root, revision)
 
+    def test_studio_retirement_keeps_only_exact_pinned_consent_and_notifier(self):
+        compat = self.installer.module('retirement_test_compat', ROOT / 'codex/scripts/desktop_compatibility.py')
+        key = f'user:{self.root}/.codex/hooks.json:stop:0:0'
+        local = {'hooks': {'state': {key: {'enabled': False, 'trusted_hash': 'sha256:' + 'a' * 64}}},
+                 'notify': ['/fixture/SkyComputerUseClient', 'turn-ended'],
+                 'model': 'fixture-model'}
+        rows = [{'path': ['hooks', 'state'], 'after': {'present': True, 'value': local['hooks']['state']}},
+                {'path': ['notify'], 'after': {'present': True, 'value': local['notify']}}]
+        text = GEN.toml_document(local)
+        normalized = self.installer.normalize_retired_studio(text, rows, compat)
+        self.assertEqual(tomllib.loads(compat.overlay(normalized, rows)), local)
+        self.assertEqual(tomllib.loads(normalized)['model'], local['model'])
+        for changed in (text.replace('enabled = false', 'enabled = true'),
+                        text.replace('turn-ended', 'other-event')):
+            with self.assertRaisesRegex(ValueError, 'Pinned Studio hook consent or notifier changed'):
+                self.installer.normalize_retired_studio(changed, rows, compat)
+
     def test_reviewed_instruction_delta_requires_canonical_fallbacks(self):
         template = 'codex/templates/policy-bundle.json'
         key = 'project_doc_fallback_filenames'
