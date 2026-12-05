@@ -2200,7 +2200,7 @@ def _unique_provider_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _codex_state_summary_body(text: str, *, corroborated_security: bool = False) -> tuple[str, str | None]:
+def _codex_state_summary_body(text: str, *, corroborated_receipts: bool = False) -> tuple[str, str | None]:
     """Validate the observed state envelope before using the existing parser."""
     marker = "<!-- codex-pull-request-review-summary -->"
     match = re.fullmatch(re.escape(marker) + r" <!-- codex-review-state:v1 (.*?) --> (.+)", text)
@@ -2221,13 +2221,13 @@ def _codex_state_summary_body(text: str, *, corroborated_security: bool = False)
             if "🔒 **Security Review**" in match[2] or security_metadata is not None:
                 return "", None
             continue
-        unknown_security = (name == "security_review" and corroborated_security
+        unknown_findings = (not code_only and corroborated_receipts
                             and item.get("has_any_findings") is None
                             and item.get("has_unresolved_findings") is None) if isinstance(item, dict) else False
         if (not isinstance(item, dict) or set(item) != {
             "commit_sha", "has_any_findings", "has_unresolved_findings", "status"
         } or not isinstance(item["commit_sha"], str) or not SHA_RE.fullmatch(item["commit_sha"])
-            or item["status"] != "completed" or (not unknown_security and (
+            or item["status"] != "completed" or (not unknown_findings and (
                 item["has_any_findings"] is not False or item["has_unresolved_findings"] is not False))):
             return "", None
         row = re.search(re.escape("| " + label) + r' \| ✅ \*\*Completed\*\* <relative-time datetime="[^"]+">[^<]+</relative-time> \| `([0-9a-f]{7,40}|[0-9a-f]{64})` \|', match[2])
@@ -2251,7 +2251,7 @@ def _codex_security_findings(body: str) -> str:
     return "no_findings" if state["has_any_findings"] is False else "unknown"
 
 
-def _codex_code_completion(body: str, *, corroborated_security: bool = False) -> tuple[str, str] | None:
+def _codex_code_completion(body: str, *, corroborated_receipts: bool = False) -> tuple[str, str] | None:
     """Parse complete provider layouts; security activity never clears code."""
     text = " ".join(body.split())
     collapsed = "<details> <summary><strong>Codex Review Summary</strong>: ✅ Completed</summary>"
@@ -2259,7 +2259,7 @@ def _codex_code_completion(body: str, *, corroborated_security: bool = False) ->
         if text.count(collapsed) != 1 or not text.endswith(" </details>"):
             return None
         text = text.removesuffix(" </details>").replace(collapsed, "## Codex Review Summary", 1)
-    text, state_head = _codex_state_summary_body(text, corroborated_security=corroborated_security)
+    text, state_head = _codex_state_summary_body(text, corroborated_receipts=corroborated_receipts)
     security = re.search(r"<!-- codex-security-review:v1 (.*?) -->", text)
     if security:
         if not text.startswith("<!-- codex-pull-request-review-summary --> " + security[0] + " "):
@@ -2425,9 +2425,9 @@ def _codex_consistent_author(entry: dict[str, Any]) -> bool:
 
 def _codex_correlated_receipts(root: Path, pr: dict[str, Any], head: str, summary: dict[str, Any],
                                entries: list[dict[str, Any]]) -> dict[str, str] | None:
-    """Corroborate unknown security flags with correlated native provider reports."""
+    """Corroborate unset finding flags with both native provider reports."""
     body = _codex_receipt_body(_review_body(summary))
-    completion = _codex_code_completion(body, corroborated_security=True)
+    completion = _codex_code_completion(body, corroborated_receipts=True)
     marker = re.search(r"<!-- codex-review-state:v1 ([^\n]*?) -->", body)
     security_row = re.search(r'\| 🔒 \*\*Security Review\*\* \| ✅ \*\*Completed\*\* <relative-time datetime="([^"]+)">\1</relative-time>', body)
     app = summary.get("performed_via_github_app")
@@ -2439,8 +2439,8 @@ def _codex_correlated_receipts(root: Path, pr: dict[str, Any], head: str, summar
         return None
     try:
         state = json.loads(marker[1], object_pairs_hook=_unique_provider_object)
-        security = state["security_review"]
-        if security["has_any_findings"] is not None or security["has_unresolved_findings"] is not None:
+        if not any(state[name]["has_any_findings"] is None and state[name]["has_unresolved_findings"] is None
+                   for name in ("code_review", "security_review")):
             return None
     except (ValueError, TypeError, KeyError, RecursionError):
         return None
@@ -2516,7 +2516,7 @@ def codex_completion_review(root: Path, pr: dict[str, Any], head: str, inline: l
         return None, None
     entry, receipt_pair = candidates[0]
     report_body = _codex_receipt_body(_review_body(entry))
-    completion = _codex_code_completion(report_body, corroborated_security=receipt_pair is not None)
+    completion = _codex_code_completion(report_body, corroborated_receipts=receipt_pair is not None)
     if completion is None:
         return None, "Codex completion layout changed during parsing"
     prefix, completed = completion
@@ -2540,7 +2540,7 @@ def codex_completion_review(root: Path, pr: dict[str, Any], head: str, inline: l
         return None, None
     # Versioned no-findings state is explicit completion evidence. Legacy
     # activity-only layouts still require the independent reaction join.
-    state_head = _codex_state_summary_body(" ".join(report_body.split()), corroborated_security=receipt_pair is not None)[1]
+    state_head = _codex_state_summary_body(" ".join(report_body.split()), corroborated_receipts=receipt_pair is not None)[1]
     reactions, reaction = None, None
     if state_head is None:
         reactions, error = _codex_reactions(root, slug, pr["number"])
@@ -3897,7 +3897,7 @@ def review_clearance_guidance(head_sha: str, reviewer_names: list[str] | None = 
               "a coordinator-written note or local digest is not an endorsement. Do not repeat completed inspection merely to change wording. "
               if not reviewer_names or "CodeRabbit" in reviewer_names else "")
     codex = (
-        "When Codex reports unknown security findings, corroborate the completed summary with both authenticated native reports for the same head, or obtain a later qualifying Codex review. "
+        "When Codex leaves finding flags unset, corroborate the completed summary with both authenticated native reports for the same head, or obtain a later qualifying Codex review. "
         if not reviewer_names or "Codex" in reviewer_names else "")
     codex_pending = (
         f"Check whether Codex is still reviewing {head_sha}. If it is, wait for that run before requesting another Codex review. "

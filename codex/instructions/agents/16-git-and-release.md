@@ -326,7 +326,7 @@ or activation authority.
   The combined code/security layout must validate its security metadata against
   its security row and the exact repository/PR. Only the code row supplies code
   clearance; an older completed security row cannot supply a current code head.
-  Unknown security finding flags require the separately corroborated code and
+  Unset finding flags in a combined review require the separately corroborated code and
   security receipt join defined in the reply-parsing contract; null flags alone
   never establish a clean result.
 - Only when evaluating an authenticated CodeRabbit chat reply for PR readiness,
