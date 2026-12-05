@@ -1091,6 +1091,29 @@ def relocate_package_bindings(bindings, home, payload):
         bindings[key] = str(payload / 'codex' / name)
 
 
+def preserve_existing_helper_projects(policy, previous_projects, additions):
+    # Native trust for a parent must not revoke existing helper access below it.
+    excluded = set(policy.get('native_only_projects', []))
+    preserved = copy.deepcopy(policy.get('native_only_project_exceptions', {}))
+    for name in additions:
+        parent = Path(name)
+        children = []
+        for root in SCOPE.trusted_project_roots({'projects': previous_projects}):
+            resolved = root.resolve()
+            if root == parent or not SCOPE.path_under_native_only_root(root, resolved, (parent,)):
+                continue
+            exclusions = SCOPE.native_only_exclusions(excluded, preserved, requested=root, resolved=resolved)
+            if SCOPE.path_under_native_only_root(root, resolved, exclusions):
+                continue
+            if root != resolved or not root.is_relative_to(parent):
+                raise ValueError('Reviewed parent trust would change helper access through an existing project alias')
+            children.append(str(root))
+        if children:
+            preserved[name] = sorted(children)
+    if preserved:
+        policy['native_only_project_exceptions'] = preserved
+
+
 def selected_machine_policy(generated, template, observed, previous, approved,
                             project_review=None, native_only=(), *, desktop_review=None):
     compat = module('local_installation_policy', ROOT / 'codex/scripts/desktop_compatibility.py')
@@ -1138,10 +1161,13 @@ def selected_machine_policy(generated, template, observed, previous, approved,
         policy['native_only_projects'] = sorted(native_only)
     if project_review is not None:
         additions = project_review['additional_projects']
+        preserve_existing_helper_projects(policy, expected['projects'], additions)
         expected['projects'].update({name: {'trust_level': 'trusted'} for name in additions})
         policy['native_only_projects'] = sorted(set(policy.get('native_only_projects', [])) | set(additions))
         policy['project_review'] = project_review
         retirement = project_review.get('studio', {}).get('braid_retirement')
+        if desktop_review and 'retained_hook_state' in desktop_review:
+            policy['braid_retirement']['hooks_state'] = desktop_review['retained_hook_state']
         if retirement is not None:
             policy['braid_retirement'] = retirement
     if (type(approved) is not dict or set(approved) != set(LOCAL_POLICY_TABLES)
@@ -1160,7 +1186,8 @@ def machine_desktop_review():
     if not path.exists():
         return None
     policy = read_json(path)
-    if (type(policy) is not dict or set(policy) - {'instruction_update', 'project_review', 'native_only_projects', 'braid_retirement'} != {'schema_version', 'upstream', 'desktop', 'predecessor'}
+    if (type(policy) is not dict or set(policy) - {'instruction_update', 'project_review', 'native_only_projects',
+                                      'native_only_project_exceptions', 'braid_retirement'} != {'schema_version', 'upstream', 'desktop', 'predecessor'}
             or type(policy['schema_version']) is not int or policy['schema_version'] != 1
             or type(policy['desktop']) is not list):
         raise ValueError('Invalid installation-local policy')
@@ -1537,7 +1564,38 @@ def validate_braid_retirement(home, sealed_manifest, proof, observed, compat):
         raise ValueError('Studio retirement must retain the exact existing notifier')
 
 
-def studio_config_delta(expected, observed, studio, home, *, mode):
+def studio_reviewed_hook_toggles(home, installed, observed, retirement, compat, predecessor):
+    path = ('hooks', 'state')
+    before = compat.get(installed, path)
+    after = compat.get(observed, path)
+    if not compat.equal(before, retirement_state_value(retirement)):
+        raise ValueError('Studio trust review must start from the pinned hook consent')
+    if compat.equal(before, after):
+        return after
+    old, new = before.get('value'), after.get('value')
+    if type(old) is not dict or type(new) is not dict or old.keys() != new.keys():
+        raise ValueError('Studio trust review cannot add or remove hook consent')
+    previous_hooks = manifest_identities(predecessor)
+    candidate_hooks = manifest_identities(read_json(ROOT / 'codex/templates/hooks.json'))
+    source = str(home / '.codex/hooks.json')
+    active = {f'{prefix}{source}:{identity[0]}:{identity[1]}:{identity[2]}'
+              for identity, definition in previous_hooks.items() if candidate_hooks.get(identity) == definition
+              for prefix in ('', 'user:')}
+    for key in old:
+        if compat.equal(old[key], new[key]):
+            continue
+        if key not in active or type(old[key]) is not dict or type(new[key]) is not dict:
+            raise ValueError('Studio trust review may toggle only active user hooks')
+        compat.validate_native_consent({key: old[key]}, source)
+        compat.validate_native_consent({key: new[key]}, source)
+        if (type(new[key].get('enabled')) is not bool
+                or not compat.equal({k: v for k, v in old[key].items() if k != 'enabled'},
+                                    {k: v for k, v in new[key].items() if k != 'enabled'})):
+            raise ValueError('Studio trust review cannot change a trusted hook hash')
+    return after
+
+
+def studio_config_delta(expected, observed, studio, home, *, mode, retired=False):
     """Validate the exact, bounded Desktop half of a combined trust review."""
     if (type(studio) is not dict or set(studio) - {'braid_retirement'} != {'desktop_paths', 'catalogs', 'retire_legacy_notifier'}
             or type(studio['retire_legacy_notifier']) is not bool
@@ -1550,6 +1608,8 @@ def studio_config_delta(expected, observed, studio, home, *, mode):
             raise ValueError('Unexpected Studio retirement predecessor or notifier selection')
         del normalized['hooks']
         del normalized['notify']
+    elif retired:
+        compat.put(normalized, ('hooks', 'state'), compat.get(expected, ('hooks', 'state')))
     elif any(compat.get(config, ('hooks', 'state'))['present'] for config in (expected, normalized)):
         raise ValueError('Studio combined update requires a separate native hook consent review')
     if studio['retire_legacy_notifier']:
@@ -1662,17 +1722,27 @@ def reviewed_project_config(home, state, reference, proof):
     compat = module('reviewed_project_comparison', ROOT / 'codex/scripts/desktop_compatibility.py')
     observed_config = tomllib.loads(observed.decode())
     changes = []
+    retained_hook_state = None
     if 'studio' in proof:
         studio = proof['studio']
+        pinned = installed_machine_policy(home, verified_reference=reference)
+        if pinned is None:
+            raise ValueError('Studio trust review requires pinned installation-local policy')
+        retirement = pinned[0].get('braid_retirement')
         if isinstance(studio, dict) and 'braid_retirement' in studio:
             if 'reviewed_source_tree' not in proof:
                 raise ValueError('Braid retirement requires a separately reviewed replacement tree')
             validate_braid_retirement(home, package / 'codex/hooks/hooks.json',
                                       studio['braid_retirement'], observed_config, compat)
-        changes = studio_config_delta(expected, observed_config, studio, home, mode=marker['mode'])
+        elif retirement is not None:
+            predecessor = read_json(package / 'codex/templates/hooks.json')
+            retained_hook_state = studio_reviewed_hook_toggles(
+                home, expected, observed_config, retirement, compat, predecessor)
+        changes = studio_config_delta(expected, observed_config, studio, home, mode=marker['mode'],
+                                      retired=retained_hook_state is not None)
     elif not compat.equal(expected, observed_config):
         raise ValueError('Runtime changes exceed the reviewed project additions')
-    return plan, result, {'sha256': proof['observed_config_sha256'], 'size': len(observed)}, changes
+    return plan, result, {'sha256': proof['observed_config_sha256'], 'size': len(observed)}, changes, retained_hook_state
 
 
 def verify_previous(home, descriptor=None, *, project_review=None, include_config=False):
@@ -1695,7 +1765,7 @@ def verify_previous(home, descriptor=None, *, project_review=None, include_confi
     if previous == home or not previous.is_relative_to(home) or previous.is_relative_to(home / '.codex'):
         raise ValueError('Previous installation state leaves its private boundary')
     if project_review is not None:
-        plan, result, reviewed_config, _ = reviewed_project_config(home, previous, reference_bytes, project_review)
+        plan, result, reviewed_config, _, _ = reviewed_project_config(home, previous, reference_bytes, project_review)
     elif not descriptor:
         plan = read_json(previous / 'plan.json')
         result = read_json(previous / 'result.json')
@@ -2566,7 +2636,8 @@ def assemble(args, *, policy_update=False):
     desktop_review = (load_previous_review(previous_descriptor, home)[0]
                       if local_policy and previous_descriptor else None)
     if project_review is not None and 'studio' in project_review:
-        _, _, _, changes = reviewed_project_config(home, previous, verified_reference, project_review)
+        _, _, _, changes, retained_hook_state = reviewed_project_config(
+            home, previous, verified_reference, project_review)
         compat = module('studio_predecessor_preferences', ROOT / 'codex/scripts/desktop_compatibility.py')
         baseline = tomllib.loads(project_review['baseline_config'])
         selected = {tuple(row['path']) for row in changes}
@@ -2580,6 +2651,8 @@ def assemble(args, *, policy_update=False):
         if args.mode == 'machine':
             verify_studio_bundled_catalog(home, project_review['studio']['catalogs']['openai-bundled']['last_revision'])
         desktop_review = {'changes': changes}
+        if retained_hook_state is not None:
+            desktop_review['retained_hook_state'] = retained_hook_state.get('value')
     state.mkdir(mode=0o700, parents=True)
     payload = state / 'payload'
     payload.mkdir(mode=0o700)

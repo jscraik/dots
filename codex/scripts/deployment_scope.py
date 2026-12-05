@@ -472,8 +472,16 @@ def _native_only_projects(digest):
     raw = read_regular(ROOT / 'codex/.machine-policy.json', 2 * 1024 * 1024)
     if hashlib.sha256(raw).hexdigest() != digest:
         raise ValueError('Deployment machine policy changed')
-    projects = json.loads(raw, object_pairs_hook=unique).get('native_only_projects', [])
-    return validate_native_only_projects(projects)
+    policy = json.loads(raw, object_pairs_hook=unique)
+    roots = validate_native_only_projects(policy.get('native_only_projects', []))
+    exceptions = policy.get('native_only_project_exceptions', {})
+    if type(exceptions) is not dict or not exceptions.keys() <= roots:
+        raise ValueError('Invalid native project exceptions')
+    checked = {root: validate_native_only_projects(children) for root, children in exceptions.items()}
+    if any(child == root or not _within(Path(child), Path(root))
+           for root, children in checked.items() for child in children):
+        raise ValueError('Native project exception leaves its parent')
+    return roots, checked
 
 
 def validate_native_only_projects(projects):
@@ -483,15 +491,28 @@ def validate_native_only_projects(projects):
     return frozenset(str(Path(name)) for name in projects)
 
 
-def native_only_roots(data):
+def native_only_roots(data, *, requested=None, resolved=None):
     # Bind the exclusion to the same sealed inventory that admitted the policy.
     digest = next((row['sha256'] for row in data.get('files', ())
                    if row['path'] == 'codex/.machine-policy.json'), None)
-    return tuple(map(Path, _native_only_projects(digest))) if digest is not None else ()
+    if digest is None:
+        return ()
+    roots, exceptions = _native_only_projects(digest)
+    return native_only_exclusions(roots, exceptions, requested=requested, resolved=resolved)
+
+
+def native_only_exclusions(roots, exceptions, *, requested=None, resolved=None):
+    return tuple(Path(root) for root in roots if not any(
+        _within(requested, Path(child)) and _within(resolved, Path(child))
+        for child in exceptions.get(root, ()) if requested is not None and resolved is not None))
 
 
 def native_only_path(path, resolved, data):
-    roots = native_only_roots(data)
+    roots = native_only_roots(data, requested=path, resolved=resolved)
+    return path_under_native_only_root(path, resolved, roots)
+
+
+def path_under_native_only_root(path, resolved, roots):
     resolved_roots = tuple(root.resolve() for root in roots)
     if any(_within(path, root) or _within(resolved, physical)
            for root, physical in zip(roots, resolved_roots)):
@@ -529,9 +550,8 @@ def native_only_path(path, resolved, data):
 
 
 def helper_project_roots(policy, data):
-    excluded = native_only_roots(data)
     return (root for root in trusted_project_roots(policy)
-            if not any(_within(root, path) for path in excluded))
+            if not native_only_path(root, root.resolve(), data))
 
 
 def resource_roots(data):
