@@ -1278,7 +1278,7 @@ class InstallationRouteTests(unittest.TestCase):
             env=self.installed_env() | {'CODEX_BIN': self.env['DOTS_CODEX_BIN']},
             cwd=self.home / 'tmp', capture_output=True, text=True, timeout=180, check=False)
         self.assertEqual(policy.returncode, 0, policy.stdout + policy.stderr)
-        self.assertIn('PASS effective rules allow workflow view', policy.stdout)
+        self.assertIn('PASS canonical rules allow workflow view', policy.stdout)
         update = self.state.with_name('update-after-adoption')
         rejected = self.run_cli('prepare', '--home', self.home, '--state-dir', update,
             '--bindings', self.bindings, '--mode', 'rehearsal')

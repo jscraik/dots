@@ -52,77 +52,77 @@ def fixture_literal(value: str) -> str:
 
 
 REAL_LEASE_OID = "0123456789abcdef0123456789abcdef01234567"
-EFFECTIVE_RULES_SENTINEL = "<effective-rules>"
+CANONICAL_RULES_SENTINEL = "<effective-rules>"
 CASES = [
     {
-        "name": "effective rules leave inline Python approval-governed",
-        "rules": [EFFECTIVE_RULES_SENTINEL],
+        "name": "canonical rules leave inline Python approval-governed",
+        "rules": [CANONICAL_RULES_SENTINEL],
         "cmd": ["python3", "-c", "print('fixture')"],
         "expected_decision": None,
     },
     {
-        "name": "effective rules leave find execution approval-governed",
-        "rules": [EFFECTIVE_RULES_SENTINEL],
+        "name": "canonical rules leave find execution approval-governed",
+        "rules": [CANONICAL_RULES_SENTINEL],
         "cmd": ["find", ".", "-exec", "echo", "{}", ";"],
         "expected_decision": None,
     },
     {
-        "name": "effective rules leave ordinary find approval-governed",
-        "rules": [EFFECTIVE_RULES_SENTINEL],
+        "name": "canonical rules leave ordinary find approval-governed",
+        "rules": [CANONICAL_RULES_SENTINEL],
         "cmd": ["find", ".", "-name", "*.md"],
         "expected_decision": None,
     },
     {
-        "name": "effective rules leave ordinary fd approval-governed",
-        "rules": [EFFECTIVE_RULES_SENTINEL],
+        "name": "canonical rules leave ordinary fd approval-governed",
+        "rules": [CANONICAL_RULES_SENTINEL],
         "cmd": ["fd", ".", "src"],
         "expected_decision": None,
     },
     {
-        "name": "effective rules allow named Python tests",
-        "rules": [EFFECTIVE_RULES_SENTINEL],
+        "name": "canonical rules allow named Python tests",
+        "rules": [CANONICAL_RULES_SENTINEL],
         "cmd": ["python3", "-m", "pytest"],
         "expected_decision": "allow",
     },
     {
-        "name": "effective rules leave arbitrary Python approval-governed",
-        "rules": [EFFECTIVE_RULES_SENTINEL],
+        "name": "canonical rules leave arbitrary Python approval-governed",
+        "rules": [CANONICAL_RULES_SENTINEL],
         "cmd": ["python3", "script.py"],
         "expected_decision": None,
     },
     {
-        "name": "effective rules allow aggregate check",
-        "rules": [EFFECTIVE_RULES_SENTINEL],
+        "name": "canonical rules allow aggregate check",
+        "rules": [CANONICAL_RULES_SENTINEL],
         "cmd": ["pnpm", "check"],
         "expected_decision": "allow",
     },
     {
-        "name": "effective rules leave arbitrary package scripts approval-governed",
-        "rules": [EFFECTIVE_RULES_SENTINEL],
+        "name": "canonical rules leave arbitrary package scripts approval-governed",
+        "rules": [CANONICAL_RULES_SENTINEL],
         "cmd": ["pnpm", "run", "custom"],
         "expected_decision": None,
     },
     {
-        "name": "effective rules leave find deletion approval-governed",
-        "rules": [EFFECTIVE_RULES_SENTINEL],
+        "name": "canonical rules leave find deletion approval-governed",
+        "rules": [CANONICAL_RULES_SENTINEL],
         "cmd": ["find", ".", "-delete"],
         "expected_decision": None,
     },
     {
-        "name": "effective rules leave fd execution approval-governed",
-        "rules": [EFFECTIVE_RULES_SENTINEL],
+        "name": "canonical rules leave fd execution approval-governed",
+        "rules": [CANONICAL_RULES_SENTINEL],
         "cmd": ["fd", ".", "--exec", "echo", "{}"],
         "expected_decision": None,
     },
     {
-        "name": "effective rules leave routine file discovery approval-governed",
-        "rules": [EFFECTIVE_RULES_SENTINEL],
+        "name": "canonical rules leave routine file discovery approval-governed",
+        "rules": [CANONICAL_RULES_SENTINEL],
         "cmd": ["rg", "--files"],
         "expected_decision": None,
     },
     {
-        "name": "effective rules leave raw Git status approval-governed",
-        "rules": [EFFECTIVE_RULES_SENTINEL],
+        "name": "canonical rules leave raw Git status approval-governed",
+        "rules": [CANONICAL_RULES_SENTINEL],
         "cmd": ["git", "status", "--short"],
         "expected_decision": None,
     },
@@ -646,14 +646,14 @@ CASES.extend(
             "expected_decision": None,
         },
         {
-            "name": "effective rules leave routine native commit approval-governed",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules leave routine native commit approval-governed",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": ["git", "commit", "-m", "test"],
             "expected_decision": None,
         },
         {
-            "name": "effective rules do not re-prompt historical shell-wrapped push",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules do not re-prompt historical shell-wrapped push",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": [
                 "zsh",
                 "-lc",
@@ -662,8 +662,8 @@ CASES.extend(
             "expected_decision": None,
         },
         {
-            "name": "effective rules do not re-prompt historical direct branch push",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules do not re-prompt historical direct branch push",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": [
                 "zsh",
                 "-lc",
@@ -672,8 +672,8 @@ CASES.extend(
             "expected_decision": None,
         },
         {
-            "name": "effective rules do not allow historical shell-wrapped commit",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules do not allow historical shell-wrapped commit",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": [
                 "zsh",
                 "-lc",
@@ -684,8 +684,8 @@ CASES.extend(
             "expected_decision": None,
         },
         {
-            "name": "effective rules do not allow historical amend",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules do not allow historical amend",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": [
                 "zsh",
                 "-lc",
@@ -694,85 +694,85 @@ CASES.extend(
             "expected_decision": None,
         },
         {
-            "name": "effective rules forbid direct no-verify commit",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules forbid direct no-verify commit",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": ["git", "commit", "--no-verify", "-m", "test"],
             "expected_decision": "forbidden",
             "justification_contains": "Bypassing git hooks",
         },
         {
-            "name": "effective rules prompt PR creation",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules prompt PR creation",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": ["gh", "pr", "create", "--body-file", "/tmp/pr-body.md"],
             "expected_decision": "prompt",
             "justification_contains": "PR creation",
         },
         {
-            "name": "effective rules allow issue view",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules allow issue view",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": ["gh", "issue", "view", "123"],
             "expected_decision": "allow",
             "justification_contains": "read-only GitHub issue",
         },
         {
-            "name": "effective rules allow run watch",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules allow run watch",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": ["gh", "run", "watch", "123"],
             "expected_decision": "allow",
             "justification_contains": "read-only GitHub Actions",
         },
         {
-            "name": "effective rules allow workflow view",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules allow workflow view",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": ["gh", "workflow", "view", "ci.yml"],
             "expected_decision": "allow",
             "justification_contains": "read-only GitHub workflow",
         },
         {
-            "name": "effective rules allow release list",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules allow release list",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": ["gh", "release", "list"],
             "expected_decision": "allow",
             "justification_contains": "read-only GitHub release",
         },
         {
-            "name": "effective rules prompt issue comment",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules prompt issue comment",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": ["gh", "issue", "comment", "123", "--body-file", "/tmp/comment.md"],
             "expected_decision": "prompt",
             "justification_contains": "issue remote mutations",
         },
         {
-            "name": "effective rules prompt release creation",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules prompt release creation",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": ["gh", "release", "create", "v1.2.3"],
             "expected_decision": "prompt",
             "justification_contains": "release remote mutations",
         },
         {
-            "name": "effective rules prompt workflow dispatch",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules prompt workflow dispatch",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": ["gh", "workflow", "run", "ci.yml"],
             "expected_decision": "prompt",
             "justification_contains": "workflow dispatch",
         },
         {
-            "name": "effective rules prompt repository settings mutation",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules prompt repository settings mutation",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": ["gh", "repo", "edit", "owner/repo"],
             "expected_decision": "prompt",
             "justification_contains": "repository settings",
         },
         {
-            "name": "effective rules prompt raw GitHub API write",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules prompt raw GitHub API write",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": ["gh", "api", "-X", "POST", "/repos/owner/repo/issues"],
             "expected_decision": "prompt",
             "justification_contains": "gh api write operations",
         },
         {
-            "name": "effective rules prompt raw GitHub GraphQL mutation",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules prompt raw GitHub GraphQL mutation",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": [
                 "gh",
                 "api",
@@ -786,8 +786,8 @@ CASES.extend(
             "justification_contains": "Raw GitHub GraphQL",
         },
         {
-            "name": "effective rules forbid mirror push collision",
-            "rules": [EFFECTIVE_RULES_SENTINEL],
+            "name": "canonical rules forbid mirror push collision",
+            "rules": [CANONICAL_RULES_SENTINEL],
             "cmd": ["git", "push", "origin", "--mirror"],
             "expected_decision": "forbidden",
             "justification_contains": "Mirrored pushes",
@@ -968,7 +968,7 @@ def run_execpolicy_command(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 def run_case(case: dict, codex_bin: str, canonical_rules: list[Path]) -> tuple[bool, str]:
     cmd = [codex_bin, "execpolicy", "check", "--pretty"]
     for rule_file in case["rules"]:
-        if rule_file == EFFECTIVE_RULES_SENTINEL:
+        if rule_file == CANONICAL_RULES_SENTINEL:
             for rule_path in canonical_rules:
                 cmd.extend(["--rules", str(rule_path)])
         else:
