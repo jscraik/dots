@@ -1173,6 +1173,27 @@ class InstallationRouteTests(unittest.TestCase):
             '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid', '--mode', 'rehearsal',
             '--source-revision', self.source_revision)
 
+    def test_first_install_omits_selected_project_trust_and_unset_desktop_devices(self):
+        values = json.loads(self.bindings.read_text())
+        omitted = values.pop('value_0046')
+        retained = values['value_0045']
+        values['omitted_trusted_project_bindings'] = ['value_0046']
+        desktop_keys = [values.pop(slot) for slot in ('value_0130', 'value_0132')]
+        for slot in ('value_0131', 'value_0133'):
+            del values[slot]
+        values['omitted_desktop_device_preferences'] = ['avatar', 'microphone']
+        self.bindings.write_text(json.dumps(values))
+        digest = self.success(self.prepare())['plan_digest']
+        self.success(self.operation('apply', digest))
+        config = tomllib.loads((self.runtime / 'config.toml').read_text())
+        projects = config['projects']
+        self.assertNotIn(omitted, projects)
+        self.assertEqual(projects[retained], {'trust_level': 'trusted'})
+        self.assertTrue(set(desktop_keys).isdisjoint(config['desktop']))
+        self.success(self.operation('check', digest))
+        self.success(self.operation('rollback', digest))
+        self.assert_restored_snapshot(self.before)
+
     def test_prepare_content_addresses_braid_in_managed_hook_store(self):
         external = self.fixture.bin / 'braid'
         # Match the size class of the supported native adapter without executing it.

@@ -208,7 +208,7 @@
       "source_sha256": "dfd4f91164e826bd903b05a2e90d2d83767a8df26a532525089e3498c2e23d94",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "855e7e396af5ddef94658b94912aa9de1fedecac3ca3a9dbaf337ed73aff318b",
+      "candidate_sha256": "6d8a851e67a0f8036483bb43476468a3f3e52e5d3f5d4eb2842e15ed4ada3e7f",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {
@@ -473,7 +473,7 @@
         "../docs/readiness-repair-consumer.md",
         "../docs/review-endorsement-contract.md"
       ],
-      "candidate_sha256": "0a5516992710ee526a0bbe3cd73bd1a044d830845b611fb4fa029453b8551bc2"
+      "candidate_sha256": "11b06bda4e708925dfde4525d2aa8c71be7734fe24dac5a1c8cdde018fe55f9d"
     },
     {
       "path": "codex/instructions/rvcp-common.md",
@@ -596,7 +596,7 @@
       "path": "AGENTS.md",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
-      "candidate_sha256": "454cd3a356c1d5a6240fe067a7791bc53eb814687a256841e3c73110dd6f880c",
+      "candidate_sha256": "eb26d28c88bde7a0c6b192763fe7ffab99876a91a7aa1fb6b23724f707b01092",
       "transformation": "State installation authority separately from each machine's verified active or rollback state."
     },
     {

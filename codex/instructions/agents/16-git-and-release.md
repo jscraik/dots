@@ -231,6 +231,12 @@ or activation authority.
   The implementation author cannot supply either independent review. A second
   human maintainer is not required. Content review can still identify consequential
   risk that a path-based classifier cannot infer.
+  Dots keeps one qualifying review for changes confined to its named public
+  guides and verified document-only changes to routing links, file allowlists
+  and provenance hashes. The classifier reads the committed files. Changes to
+  instruction text, security policy, executable code under protected paths or
+  broad ignore rules retain the existing risk checks. Missing document proof
+  retains the protected classification.
   Once the bot-quorum check classifies the diff, its result reports the
   paths and reasons that drive the tier, the qualifying reviewers and the
   remaining count. A current-head Codex App summary reporting an in-progress review
