@@ -10,9 +10,6 @@ _scope_spec = _scope_import.spec_from_file_location(
     'auth_migration_scope', Path(__file__).resolve().with_name('migration_scope.py'))
 _scope = _scope_import.module_from_spec(_scope_spec)
 _scope_spec.loader.exec_module(_scope)
-require_policy_scope = _scope.require_policy_scope
-require_policy_path = _scope.require_policy_path
-require_policy_scope()
 
 import argparse  # noqa: E402
 import os  # noqa: E402
@@ -60,10 +57,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    require_policy_path(args.path)
     try:
+        deployed = _scope.deployment_module()
+        if deployed is None:
+            _scope.require_policy_path(args.path)
+        else:
+            # This validator only uses lstat. Do not add the FIFO to the
+            # generic deployment read or output scope.
+            home = _scope.require_policy_scope()
+            if args.path != home / '.codex/.env':
+                raise MountValidationError('Only the canonical deployed auth FIFO is admitted')
+            deployed.physical(args.path.parent)
         validate_mount(args.path, expected_uid=os.getuid())
-    except MountValidationError as error:
+    except ValueError as error:
         print(f"run-auth-backed.sh: {error}", file=sys.stderr)
         return EXIT_MOUNT_INVALID
     return 0

@@ -12,7 +12,14 @@ fi
 
 set -euo pipefail
 dots_script_dir="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-python3 -I -S -B "$dots_script_dir/admit-hook-fixture.py" '{}' || exit $?
+if [[ -e "$dots_script_dir/../.deployment.json" || -L "$dots_script_dir/../.deployment.json"
+      || -e "$dots_script_dir/../.dots-package.json" || -L "$dots_script_dir/../.dots-package.json" ]]; then
+  protected_bin="$(/usr/bin/python3 -I -S -B "$dots_script_dir/validate-hook-toolchain.py")" || exit $?
+  auth_python="$protected_bin/python3"
+else
+  auth_python="$(command -v python3)" || exit 69
+fi
+"$auth_python" -I -S -B "$dots_script_dir/admit-hook-fixture.py" '{}' || exit $?
 
 usage() {
   cat <<'USAGE'
@@ -96,11 +103,7 @@ normalize_path() {
 }
 
 run_runtime_python() {
-  if [[ ! -x /usr/bin/python3 ]]; then
-    printf 'run-auth-backed.sh: isolated system python3 is required for auth validation\n' >&2
-    return 69
-  fi
-  /usr/bin/python3 -I -S "$@"
+  "$auth_python" -I -S -B "$@"
 }
 
 # macOS Bash 3.2 treats an empty declared array as unbound under `set -u`.
@@ -312,7 +315,7 @@ if ! op_bin="$(resolve_trusted_op "$op_bin")"; then
   printf 'run-auth-backed.sh: trusted 1Password CLI is unavailable: %s\n' "$op_bin" >&2
   exit 69
 fi
-python3 -I -S -B "$dots_script_dir/admit-hook-fixture.py" --provider-path "$op_bin" || exit $?
+"$auth_python" -I -S -B "$dots_script_dir/admit-hook-fixture.py" --provider-path "$op_bin" || exit $?
 
 if [[ "$(required_env_count)" -gt 0 ]]; then
   for env_name in "${required_env[@]}"; do
@@ -363,7 +366,7 @@ child_launch_args+=("${child_runtime_env[@]}" "$@")
 
 # Keep injected values in the environment through the final exec. The launcher
 # receives only names, pre-injection runtime context and the command in argv.
-exec "$op_bin" run "${run_source_args[@]}" -- /usr/bin/python3 -I -S -B -c '
+exec "$op_bin" run "${run_source_args[@]}" -- "$auth_python" -I -S -B -c '
 import errno
 import os
 import signal
