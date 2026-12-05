@@ -965,11 +965,11 @@ def run_execpolicy_command(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(cmd, process.returncode, stdout, stderr)
 
 
-def run_case(case: dict, codex_bin: str) -> tuple[bool, str]:
+def run_case(case: dict, codex_bin: str, canonical_rules: list[Path]) -> tuple[bool, str]:
     cmd = [codex_bin, "execpolicy", "check", "--pretty"]
     for rule_file in case["rules"]:
         if rule_file == EFFECTIVE_RULES_SENTINEL:
-            for rule_path in effective_rule_paths():
+            for rule_path in canonical_rules:
                 cmd.extend(["--rules", str(rule_path)])
         else:
             cmd.extend(["--rules", str(RULES_DIR / rule_file)])
@@ -1198,8 +1198,25 @@ def main() -> int:
     cli_available, message = execpolicy_cli_available(codex_bin)
     if cli_available:
         messages.append(message)
+        adopted = adopted_rule_names()
+        rules = effective_rule_paths()
+        if adopted:
+            command = [codex_bin, "execpolicy", "check"]
+            for rule in rules:
+                command.extend(("--rules", str(rule)))
+            # Parse the full set without asserting a decision for the probe.
+            command.extend(("--", "/usr/bin/true"))
+            try:
+                parsed = run_execpolicy_command(command).returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                parsed = False
+            if not parsed:
+                failures.append("Native Codex execpolicy rejected the complete installed rule set")
+        # Shared expectations exercise canonical policy alone. Approved local
+        # restrictions can deliberately change the runtime's effective decision.
+        canonical_rules = [rule for rule in rules if rule.name not in adopted]
         for case in CASES:
-            ok, message = run_case(case, codex_bin)
+            ok, message = run_case(case, codex_bin, canonical_rules)
             (messages if ok else failures).append(message)
     else:
         optional_unavailable = message.startswith(

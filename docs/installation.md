@@ -245,6 +245,9 @@ and the exact local hook identities. Local rule files are staged under
 `local-adopted-*` names beside the canonical rules. Before sealing the package,
 Codex must parse the whole staged rule set using the signed Desktop CLI on
 macOS. Set `DOTS_CODEX_BIN` to an absolute native CLI path for a rehearsal.
+The deployed validator parses the combined rule set and tests shared policy
+expectations against the canonical rules. A pinned local restriction can
+make a runtime decision stricter than shared policy.
 Subsequent preparation refuses to replace adopted rules pending a reviewed
 update that accounts for them. Prepare and apply checks reject changed inputs.
 Ordinary digest-bound rollback restores the backed-up config and original

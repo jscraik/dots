@@ -45,6 +45,18 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'identical reviewed hook manifest'):
             self.installer.first_adoption_desktop(args, observed, '', self.root, b'{}', proof)
 
+    def test_first_adoption_rejects_nonnumeric_or_nonfinite_launcher_timeout(self):
+        launcher = {'command': '/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl',
+                    'args': []}
+        for timeout in (120, 0.5):
+            with self.subTest(timeout=timeout):
+                self.installer.validate_first_adoption_launcher(
+                    launcher | {'startup_timeout_sec': timeout}, 'rehearsal', self.root)
+        for timeout in ('120', True, float('inf'), float('nan')):
+            with self.subTest(timeout=timeout), self.assertRaisesRegex(ValueError, 'finite number'):
+                self.installer.validate_first_adoption_launcher(
+                    launcher | {'startup_timeout_sec': timeout}, 'rehearsal', self.root)
+
     def test_apply_rejects_replaced_unchanged_hook_before_publication(self):
         runtime = self.root / '.codex'
         runtime.mkdir()
@@ -1218,14 +1230,16 @@ class InstallationRouteTests(unittest.TestCase):
                                 'SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient')
         config['notify'] = [str(notifier), 'turn-ended']
         plugin = 'unified-computer-use@openai-bundled'
-        config.setdefault('plugins', {})[plugin] = {'enabled': True}
+        registration = {'enabled': False, 'settings': {'consent': {'enabled': False}}}
+        config.setdefault('plugins', {})[plugin] = registration
         path.write_text(GEN.toml_document(config))
         rules = self.runtime / 'rules'
         if rules.is_symlink():
             rules.unlink()
         rules.mkdir(mode=0o700, exist_ok=True)
         local = rules / 'default.rules'
-        valid_rule = 'prefix_rule(pattern=["tailscale", "status"], decision="allow")\n'
+        valid_rule = ('prefix_rule(pattern=["tailscale", "status"], decision="allow")\n'
+                      'prefix_rule(pattern=["gh", "workflow", "view"], decision="forbidden")\n')
         proof = self.home / 'first-adoption.json'
         hook = self.runtime / 'hooks.json'
         hook_digest = hashlib.sha256(hook.read_bytes()).hexdigest() if hook.exists() else None
@@ -1255,10 +1269,16 @@ class InstallationRouteTests(unittest.TestCase):
         self.success(self.operation('apply', digest))
         installed = tomllib.loads(path.read_text())
         self.assertNotIn('notify', installed)
-        self.assertEqual(installed['plugins'][plugin], {'enabled': True})
+        self.assertEqual(installed['plugins'][plugin], registration)
         self.assertEqual((rules / 'local-adopted-default.rules').read_bytes(),
                          (self.state / 'backups/rules/default.rules').read_bytes())
         self.success(self.operation('check', digest))
+        policy = subprocess.run(
+            [sys.executable, '-B', str(self.runtime / 'scripts/validate-execpolicy-rules.py')],
+            env=self.installed_env() | {'CODEX_BIN': self.env['DOTS_CODEX_BIN']},
+            cwd=self.home / 'tmp', capture_output=True, text=True, timeout=180, check=False)
+        self.assertEqual(policy.returncode, 0, policy.stdout + policy.stderr)
+        self.assertIn('PASS effective rules allow workflow view', policy.stdout)
         update = self.state.with_name('update-after-adoption')
         rejected = self.run_cli('prepare', '--home', self.home, '--state-dir', update,
             '--bindings', self.bindings, '--mode', 'rehearsal')

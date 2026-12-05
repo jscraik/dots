@@ -589,7 +589,7 @@
       "path": "codex/scripts/validate-execpolicy-rules.py",
       "source_sha256": "dba70e04d94ab617ca5b59e8bf02a757d87d45a62b04d504077e374c79e60aea",
       "decision": "Preserve all 93 native rule cases, hygiene, alias, timeout and retry checks; fixture-only paths, exact managed constraints and required CLI",
-      "candidate_sha256": "8be96d67746eadb170195be4d51291f306a2a718648844f6f0ccbb2387847a72",
+      "candidate_sha256": "1168d438763c6ca499d61d6047fa04bdf6156a2b713999b5224ee7accce7d65d",
       "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {

@@ -8,6 +8,7 @@ import functools
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import ctypes
@@ -2159,9 +2160,12 @@ def first_adoption_desktop(args, observed, canonical, runtime, manifest, proof):
         if not live['present']:
             continue
         compat.validate_desktop_change(path, live)
-        if path[0] == 'plugins' and (type(live['value']) is not dict
-                or set(live['value']) != {'enabled'} or type(live['value']['enabled']) is not bool):
-            raise ValueError('First adoption supports only an explicit Desktop plugin toggle')
+        if path[0] == 'plugins':
+            value = live['value']
+            if type(value) is not dict or type(value.get('enabled')) is not bool:
+                raise ValueError('Desktop-owned plugin registration needs an explicit enabled boolean')
+            if path[1] not in LOCAL_DESKTOP_PLUGINS and set(value) != {'enabled'}:
+                raise ValueError('First adoption supports only an explicit Desktop plugin toggle')
         if path == ('mcp_servers', 'node_repl'):
             validate_first_adoption_launcher(live['value'], args.mode, runtime)
         changes.append({'path': list(path), 'before': compat.get(baseline, path), 'after': live})
@@ -2186,6 +2190,10 @@ def validate_first_adoption_launcher(value, mode, runtime):
     if (type(value) is not dict or value.get('command') != str(binary) or value.get('args') != []
             or set(value) - {'command', 'args', 'env', 'env_vars', 'startup_timeout_sec'}):
         raise ValueError('First adoption supports only the standard Desktop node_repl launcher')
+    if 'startup_timeout_sec' in value:
+        timeout = value['startup_timeout_sec']
+        if type(timeout) not in {int, float} or (type(timeout) is float and not math.isfinite(timeout)):
+            raise ValueError('Desktop startup_timeout_sec must be a finite number')
     resources = app / 'Contents/Resources'
     cua_app = runtime / 'computer-use/Codex Computer Use.app'
     modules = resources / 'cua_node/lib/node_modules'
