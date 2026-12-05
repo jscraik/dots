@@ -1061,14 +1061,19 @@ def verify_managed_backup(state, name, before):
 
 
 def validate_rollback_predecessor(state, plan):
-    if not (ROOT / MACHINE_POLICY).exists():
+    adoption_path = ROOT / FIRST_ADOPTION
+    adoption = read_json(adoption_path)['proof'] if adoption_path.exists() else {}
+    managed = 'previous_plan_sha256' in adoption
+    if not managed and not (ROOT / MACHINE_POLICY).exists():
         return
     raw = SCOPE.read_regular(state / 'backups/.dots-package.json')
     if hashlib.sha256(raw).hexdigest() != plan['before']['.dots-package.json']['sha256']:
         raise ValueError('Installation-local predecessor reference backup changed')
     home = Path(plan['home'])
     context = SCOPE.context()
-    if (ROOT / HELPER_ADOPTION).exists():
+    if managed:
+        managed_adoption_predecessor(home, adoption, backed_up_reference=raw)
+    elif (ROOT / HELPER_ADOPTION).exists():
         checked_helper_overlay(home, context['mode'], read_json(ROOT / HELPER_ADOPTION),
                                backed_up_reference=raw)
     else:
@@ -2250,15 +2255,104 @@ def validate_adopted_rule_set(payload, mode):
         raise ValueError('Native Codex execpolicy rejected the complete staged rule set')
 
 
+def managed_adoption_predecessor(home, proof, *, backed_up_reference=None):
+    """Verify the applied generation, preserving its original rollback evidence."""
+    runtime = home / '.codex'
+    reference = (SCOPE.read_regular(runtime / '.dots-package.json')
+                 if backed_up_reference is None else backed_up_reference)
+    previous = SCOPE.physical(Path(json.loads(reference, object_pairs_hook=SCOPE.unique)['state_dir']))
+    marker = sealed_state(previous, home)
+    pin = proof['previous_plan_sha256']
+    if (not isinstance(pin, str) or not re.fullmatch('[0-9a-f]{64}', pin)
+            or not isinstance(proof.get('previous_config'), str)):
+        raise ValueError('Managed adoption requires a valid predecessor proof')
+    plan = load_plan(previous, pin, verified_context=marker, package_root=previous / 'payload')
+    result = load_result(previous, plan, require_config_evidence=True)
+    baseline = proof['previous_config'].encode()
+    if (result['status'] != 'applied'
+            or hashlib.sha256(baseline).hexdigest() != plan['expected']['config.toml']['sha256']):
+        raise ValueError('Managed adoption requires the exact applied configuration baseline')
+    for name, record in result['after'].items():
+        if (backed_up_reference is None and name != 'config.toml'
+                and semantic(describe(runtime / name)) != semantic(record)):
+            raise ValueError('Managed adoption predecessor changed: ' + name)
+    for name, record in plan['before'].items():
+        verify_managed_backup(previous, name, record)
+    if 'staged_config_identity' in result:
+        verify_reviewed_config_slot(result, plan)
+    return reference
+
+
+def verify_managed_adoption_config(proof, canonical, observed, changes, compat):
+    """Limit the private transition to preserved registrations and existing trust."""
+    baseline = tomllib.loads(proof['previous_config'])
+    normalized = copy.deepcopy(observed)
+    if compat.invalid_presentation(observed):
+        raise ValueError('Managed adoption requires valid Desktop presentation preferences')
+    for key in compat.DESKTOP_PRESENTATION_VALUES:
+        compat.put(normalized, (key,), compat.get(baseline, (key,)))
+    old_hooks = compat.get(baseline, ('hooks', 'state')).get('value', {})
+    new_hooks = compat.get(observed, ('hooks', 'state')).get('value', {})
+    if not isinstance(old_hooks, dict) or not isinstance(new_hooks, dict):
+        raise ValueError('Managed adoption requires hook consent tables')
+    existing = {identity.removeprefix('user:'): row for identity, row in old_hooks.items()}
+    for identity, new in new_hooks.items():
+        old = existing.get(identity.removeprefix('user:'))
+        if old is not None and not (compat.equal(old, new)
+                                    or isinstance(old, dict) and compat.equal(old | {'enabled': False}, new)):
+            raise ValueError('Managed adoption cannot replace or enable existing hook consent')
+    for row in changes:
+        path = tuple(row['path'])
+        compat.put(normalized, path, compat.get(baseline, path))
+    if proof['retire_legacy_notifier']:
+        compat.put(normalized, ('notify',), compat.get(baseline, ('notify',)))
+    expected_projects = baseline.get('projects', {})
+    actual_projects = normalized.get('projects', {})
+    target_projects = tomllib.loads(canonical).get('projects', {})
+    if not all(isinstance(projects, dict) for projects in (expected_projects, actual_projects, target_projects)):
+        raise ValueError('Managed adoption requires project trust tables')
+    additions = actual_projects.keys() - expected_projects.keys()
+    if any(not compat.equal(actual_projects[name], {'trust_level': 'trusted'})
+           or not compat.equal(target_projects.get(name), actual_projects[name]) for name in additions):
+        raise ValueError('Managed adoption requires private bindings for existing local project trust')
+    for name in additions:
+        del actual_projects[name]
+    for name in ('mcp_servers', 'plugins', 'desktop', 'projects', 'hooks'):
+        if name not in baseline and normalized.get(name) == {}:
+            normalized.pop(name)
+    if not compat.equal(normalized, baseline):
+        raise ValueError('Managed adoption found unrelated live policy drift')
+
+
+def managed_adoption_rules(runtime, pins):
+    records = describe(runtime / 'rules')['files']
+    installed = {row['path']: row['sha256'] for row in records
+                 if row['path'].startswith('local-adopted-')}
+    if not installed or installed != pins:
+        raise ValueError('Managed adoption requires the exact adopted rule inventory')
+    sources = {}
+    for name, digest in installed.items():
+        raw = SCOPE.read_regular(runtime / 'rules' / name)
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError('Adopted local rule changed during preparation')
+        sources[name] = raw
+    return sources
+
+
 def first_adoption_payload(args, home, state, payload, canonical, manifest):
     proof = read_json(args.first_install_adoption)
     keys = {'source_revision', 'config_sha256', 'hook_manifest_sha256', 'rules',
             'retire_legacy_notifier'}
+    managed = type(proof) is dict and 'previous_plan_sha256' in proof
+    if managed:
+        keys |= {'previous_plan_sha256', 'previous_config'}
     if (type(proof) is not dict or set(proof) != keys or proof['source_revision'] != args.source_revision
             or type(proof['retire_legacy_notifier']) is not bool):
         raise ValueError('First adoption requires an exact reviewed source and input inventory')
     runtime = home / '.codex'
-    if os.path.lexists(runtime / '.dots-package.json'):
+    if managed:
+        managed_adoption_predecessor(home, proof)
+    elif os.path.lexists(runtime / '.dots-package.json'):
         raise ValueError('First adoption requires an unmanaged Codex home')
     raw = SCOPE.read_regular(runtime / 'config.toml')
     if hashlib.sha256(raw).hexdigest() != proof['config_sha256']:
@@ -2271,7 +2365,12 @@ def first_adoption_payload(args, home, state, payload, canonical, manifest):
         if not proof['retire_legacy_notifier'] or notifier != [str(expected), 'turn-ended']:
             raise ValueError('Only the reviewed legacy Desktop notifier may be retired')
     changes = first_adoption_desktop(args, observed, canonical, runtime, manifest, proof)
-    sources = adoption_rule_sources(runtime, proof['rules'])
+    compat = module('first_adoption_review_overlay', ROOT / 'codex/scripts/desktop_compatibility.py')
+    if managed:
+        verify_managed_adoption_config(proof, canonical, observed, changes, compat)
+        sources = managed_adoption_rules(runtime, proof['rules'])
+    else:
+        sources = adoption_rule_sources(runtime, proof['rules'])
     for name, raw_rule in sources.items():
         target = payload / 'codex/rules' / name
         if target.exists():
@@ -2279,7 +2378,6 @@ def first_adoption_payload(args, home, state, payload, canonical, manifest):
         write(target, raw_rule)
     if sources:
         validate_adopted_rule_set(payload, args.mode)
-    compat = module('first_adoption_review_overlay', ROOT / 'codex/scripts/desktop_compatibility.py')
     review = {'state_dir': str(state), 'changes': changes, 'canonical': canonical,
               'observed': compat.overlay(canonical, changes)}
     write(payload / FIRST_ADOPTION, json.dumps({'proof': proof, 'review': review,
@@ -2290,7 +2388,7 @@ def first_adoption_desktop(args, observed, canonical, runtime, manifest, proof):
     compat = module('first_adoption_desktop', ROOT / 'codex/scripts/desktop_compatibility.py')
     baseline = tomllib.loads(canonical)
     changes = []
-    for path in LOCAL_DESKTOP_PATHS:
+    for path in (*LOCAL_DESKTOP_PATHS, ('mcp_servers', 'cua_repl')):
         live = compat.get(observed, path)
         if not live['present']:
             continue
@@ -2303,6 +2401,14 @@ def first_adoption_desktop(args, observed, canonical, runtime, manifest, proof):
                 raise ValueError('First adoption supports only an explicit Desktop plugin toggle')
         if path == ('mcp_servers', 'node_repl'):
             validate_first_adoption_launcher(live['value'], args.mode, runtime)
+        if path == ('mcp_servers', 'cua_repl'):
+            app = Path('/Applications/ChatGPT.app')
+            launcher = app / 'Contents/MacOS/ChatGPT'
+            expected = {'command': str(launcher), 'enabled': False}
+            if not compat.equal(live['value'], expected):
+                raise ValueError('First adoption requires the disabled Desktop cua_repl registration')
+            if args.mode == 'machine':
+                verify_desktop_signature(app)
         changes.append({'path': list(path), 'before': compat.get(baseline, path), 'after': live})
     hook = runtime / 'hooks.json'
     original = SCOPE.read_regular(hook) if os.path.lexists(hook) else None
@@ -2405,7 +2511,11 @@ def assemble(args, *, policy_update=False):
     elif args.previous_desktop_review_sha256:
         previous_descriptor = previous_desktop_descriptor(home, args.previous_desktop_review_sha256)
     verified_reference = None
-    if not transition and adoption is None:
+    adoption_file = getattr(args, 'first_install_adoption', None)
+    adoption_proof = read_json(adoption_file) if adoption_file else {}
+    if isinstance(adoption_proof, dict) and 'previous_plan_sha256' in adoption_proof:
+        verified_reference = managed_adoption_predecessor(home, adoption_proof)
+    elif not transition and adoption is None:
         verified_reference = verify_previous(home, previous_descriptor, project_review=project_review)
     local_policy = (installed_machine_policy(home, verified_reference=verified_reference)
                     if adoption is None else None)
@@ -2604,7 +2714,12 @@ def finish_prepare(state):
         transition = policy_transition()
         adoption_path = ROOT / HELPER_ADOPTION
         adoption = read_json(adoption_path) if adoption_path.exists() else None
-        if transition:
+        first_adoption = read_json(ROOT / FIRST_ADOPTION) if (ROOT / FIRST_ADOPTION).exists() else None
+        managed_adoption = first_adoption and 'previous_plan_sha256' in first_adoption['proof']
+        project_review = None
+        if managed_adoption:
+            managed_adoption_predecessor(home, first_adoption['proof'])
+        elif transition:
             validate_policy_transition(home, transition, SCOPE.read_regular(ROOT / 'codex/config.toml').decode())
         elif adoption is not None:
             checked_helper_overlay(home, context['mode'], adoption)
@@ -2616,7 +2731,7 @@ def finish_prepare(state):
                 raise ValueError('Prepared config differs from the reviewed project trust snapshot')
         verify_machine_predecessor(home, context)
         before = context['before']
-        if before['.dots-package.json']['kind'] != 'absent' and any(
+        if not managed_adoption and before['.dots-package.json']['kind'] != 'absent' and any(
                 row['path'].startswith('local-adopted-') for row in before['rules'].get('files', [])):
             raise ValueError('Adopted local rules require a reviewed update before replacement')
         admission.preflight(ROOT / 'codex/projection-map.json')
@@ -2642,17 +2757,18 @@ def finish_prepare(state):
                 or (adoption is None and not transition and project_review is not None
                     and project_review.get('studio', {}).get('retire_legacy_notifier') is True)):
             admission_view.pop('notify')
-        first_adoption = read_json(ROOT / FIRST_ADOPTION) if (ROOT / FIRST_ADOPTION).exists() else None
         if first_adoption:
             proof = first_adoption['proof']
             hook_before = context['before']['hooks.json']
             hook_kind = 'absent' if proof['hook_manifest_sha256'] is None else 'file'
             if (old.get('sha256') != proof['config_sha256'] or hook_before['kind'] != hook_kind
                     or hook_before.get('sha256') != proof['hook_manifest_sha256']
-                    or context['before']['.dots-package.json']['kind'] != 'absent'):
-                raise ValueError('Prepared Desktop snapshot differs from first-adoption proof')
-            validate_adoption_rule_inventory(context['before']['rules'], proof['rules'])
-            adoption_rule_sources(runtime, proof['rules'])
+                    or context['before']['.dots-package.json']['kind'] != ('file' if managed_adoption else 'absent')):
+                raise ValueError('Prepared Desktop snapshot differs from adoption proof')
+            if managed_adoption:
+                managed_adoption_rules(runtime, proof['rules'])
+            else:
+                adoption_rule_sources(runtime, proof['rules'])
             if proof['retire_legacy_notifier']:
                 admission_view.pop('notify')
         local_review = machine_desktop_review() or (first_adoption and first_adoption['review'])
@@ -2942,6 +3058,10 @@ def apply(state, digest):
             if (ROOT / HELPER_ADOPTION).exists():
                 checked_helper_overlay(Path(plan['home']), context['mode'], read_json(ROOT / HELPER_ADOPTION))
             verify_machine_predecessor(Path(plan['home']), context)
+            if (ROOT / FIRST_ADOPTION).exists():
+                proof = read_json(ROOT / FIRST_ADOPTION)['proof']
+                if 'previous_plan_sha256' in proof:
+                    managed_adoption_predecessor(Path(plan['home']), proof)
             if (ROOT / MACHINE_POLICY).exists():
                 project_review = read_json(ROOT / MACHINE_POLICY).get('project_review')
                 if project_review is not None:

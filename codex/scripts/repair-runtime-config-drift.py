@@ -45,7 +45,7 @@ def _installer():
     spec.loader.exec_module(module)
     return module
 EXPECTED_APPROVALS_REVIEWER = 'auto_review'
-DESKTOP_PRESENTATION_VALUES = {'model_verbosity': frozenset({'low', 'medium', 'high'}), 'model_reasoning_summary': frozenset({'auto', 'concise', 'detailed', 'none'})}
+DESKTOP_PRESENTATION_VALUES = _DESKTOP_COMPATIBILITY.DESKTOP_PRESENTATION_VALUES
 MANAGED_ROOT_STRINGS = ('model', 'developer_instructions', 'plan_mode_reasoning_effort', 'model_verbosity', 'experimental_compact_prompt_file')
 MANAGED_ROOT_STRING_LISTS = ('project_doc_fallback_filenames',)
 MANAGED_DESKTOP_STRINGS = ('git-pr-watch-instructions', 'git-commit-instructions', 'git-pr-instructions')
@@ -127,9 +127,6 @@ def _without_desktop_owned_plugins(config: dict[str, object]) -> dict[str, objec
             result.pop('plugins')
     return result
 
-def _invalid_presentation(config: dict[str, object]) -> list[str]:
-    return [key for key, choices in DESKTOP_PRESENTATION_VALUES.items() if key in config and (not isinstance(config[key], str) or config[key] not in choices)]
-
 def _with_desktop_presentation(canonical_text: str, runtime: dict[str, object]) -> tuple[str | None, str | None]:
     """Preserve validated preferences, including absence meaning model default."""
     for key in DESKTOP_PRESENTATION_VALUES:
@@ -165,8 +162,8 @@ def _with_desktop_presentation(canonical_text: str, runtime: dict[str, object]) 
 def _runtime_matches_canonical_policy(runtime_text: str, canonical_text: str) -> bool:
     runtime, _ = _loads_toml(runtime_text)
     canonical, _ = _loads_toml(canonical_text)
-    if (runtime is None or canonical is None or _invalid_presentation(runtime)
-            or _invalid_presentation(canonical)
+    if (runtime is None or canonical is None or _DESKTOP_COMPATIBILITY.invalid_presentation(runtime)
+            or _DESKTOP_COMPATIBILITY.invalid_presentation(canonical)
             or computer_use_plugin_preservation_errors(runtime)):
         return False
     runtime = copy.deepcopy(runtime)
@@ -194,7 +191,7 @@ def _canonical_with_desktop_plugins(canonical_text: str, runtime_text: str) -> t
         return (None, runtime_error or canonical_error or 'invalid TOML')
     if isinstance(runtime.get('hooks'), dict) and 'state' in runtime['hooks']:
         return (None, 'native hook consent requires an explicit installation-bound preservation review')
-    if _invalid_presentation(runtime) or _invalid_presentation(canonical):
+    if _DESKTOP_COMPATIBILITY.invalid_presentation(runtime) or _DESKTOP_COMPATIBILITY.invalid_presentation(canonical):
         return (None, 'invalid Desktop presentation preference')
     plugin_errors = computer_use_plugin_preservation_errors(runtime)
     if plugin_errors:
@@ -430,7 +427,7 @@ def detect_drift(text: str, expected_env: dict[str, str] | None=None, *, expecte
     config, parse_error = _loads_toml(text)
     if config is None:
         return [f'toml_parse_error:{parse_error}']
-    drift: list[str] = _invalid_presentation(config)
+    drift: list[str] = _DESKTOP_COMPATIBILITY.invalid_presentation(config)
     features = config.get('features')
     if isinstance(features, dict) and 'context_management' in features:
         drift.append('features.context_management')

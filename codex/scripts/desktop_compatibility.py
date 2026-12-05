@@ -12,6 +12,12 @@ from pathlib import Path
 
 
 MAX_REVIEW_BYTES = 2 * 1024 * 1024
+DESKTOP_PRESENTATION_VALUES = {'model_verbosity': frozenset({'low', 'medium', 'high'}), 'model_reasoning_summary': frozenset({'auto', 'concise', 'detailed', 'none'})}
+
+
+def invalid_presentation(config: dict[str, object]) -> list[str]:
+    return [key for key, choices in DESKTOP_PRESENTATION_VALUES.items() if key in config and (not isinstance(config[key], str) or config[key] not in choices)]
+
 
 
 def is_review_filename(name: str) -> bool:
