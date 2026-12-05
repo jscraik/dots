@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib
 import json
 import os
@@ -15,7 +16,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from migration_scope import policy_source_root, require_policy_path, require_policy_scope
+from migration_scope import deployment_module, policy_source_root, require_policy_path, require_policy_scope
 
 try:
     import tomllib
@@ -1100,6 +1101,26 @@ def validate_requirements() -> tuple[bool, str]:
     return (True, f"PASS requirements.toml ({len(mcp_servers)} MCP identities)")
 
 
+def adopted_rule_names() -> set[str]:
+    adoption = REPO_ROOT / ".first-install-adoption.json"
+    if not adoption.exists():
+        return set()
+    deployed = deployment_module()
+    if deployed is None:
+        raise ValueError("Local adoption rules require a sealed deployment")
+    deployed.context()
+    proof = json.loads(deployed.read_regular(adoption))["proof"]["rules"]
+    names = set()
+    for name, digest in proof.items():
+        if not re.fullmatch(r"[A-Za-z0-9_-]+[.]rules", name):
+            raise ValueError("Invalid reviewed local rule name")
+        target = f"local-adopted-{name}"
+        if hashlib.sha256(deployed.read_regular(RULES_DIR / target)).hexdigest() != digest:
+            raise ValueError("Adopted rule differs from the reviewed local file")
+        names.add(target)
+    return names
+
+
 def validate_fixture_boundary() -> tuple[bool, str]:
     """Bind managed constraints to canonical input; never install system policy."""
     try:
@@ -1114,7 +1135,7 @@ def validate_fixture_boundary() -> tuple[bool, str]:
             "project.rules",
             "workflow-guardrails.md",
         }
-        if {path.name for path in RULES_DIR.iterdir()} != expected_names:
+        if {path.name for path in RULES_DIR.iterdir()} != expected_names | adopted_rule_names():
             raise ValueError("Canonical rule inventory changed")
         for path in (
             REQUIREMENTS_PATH,
