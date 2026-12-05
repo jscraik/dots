@@ -236,7 +236,7 @@ ambiguous inodes rather than changing an unrelated directory.
 ### Adopt an unmanaged first installation
 
 Use ordinary machine preparation with `--first-install-adoption PROOF_JSON`
-only for an unmanaged Codex home. Review the exact source revision, current
+for initial adoption or a reviewed update of an adopted home. Review the exact source revision, current
 `config_sha256`, current `hook_manifest_sha256` (null when absent), and the
 full flat `rules` map from filenames to SHA-256 digests. Keep the proof and
 bindings private. Set `retire_legacy_notifier` to true only for an explicitly
@@ -251,8 +251,21 @@ macOS. Set `DOTS_CODEX_BIN` to an absolute native CLI path for a rehearsal.
 The deployed validator parses the combined rule set and tests shared policy
 expectations against the canonical rules. A pinned local restriction can
 make a runtime decision stricter than shared policy.
-Subsequent preparation refuses to replace adopted rules pending a reviewed
-update that accounts for them. Prepare and apply checks reject changed inputs.
+An ordinary update still refuses to replace adopted rules. For a managed
+adoption proof, also include `previous_plan_sha256` and `previous_config`.
+The latter is the exact installed config text whose digest matches the previous
+sealed plan. The `rules` map names exactly the already-adopted
+`local-adopted-*.rules` files in this case. The installer checks the previous
+generation, its rollback backups and all managed runtime entries other than
+the config, which has its own exact reviewed snapshot. Existing local project
+trust additions must already be represented in the private bindings. The
+reviewed transition accepts the standard signed Desktop node launcher and
+the exact disabled ChatGPT `cua_repl` entry. Unrelated policy differences
+still block preparation.
+
+Prepare into a fresh private state directory and use its digest for apply,
+check and rollback. The preceding state directory and its original backups
+remain intact. Prepare and apply reject changed inputs.
 Ordinary digest-bound rollback restores the backed-up config and original
 rules directory. Shared definitions come from the Studio-led revision.
 Other runtime directories remain local to each Mac.
