@@ -67,6 +67,14 @@ FORMATTING_REVIEW_BASELINE = {
 }
 
 
+# Full legacy inventories accepted by the pre-PR tree at 99ae9fe, with and
+# without the exact 21ff7a3 overrides above. These apply only to formatting review.
+FORMATTING_REVIEW_INVENTORY_DIGESTS = frozenset({
+    '9c011a1d6a36d8c1835e4ac655d73d7238f4ed5858f5c8c35480240e9e5d2def',
+    '449970f09f5db141ba0c1a38a13e8d5ca3cfaa2106f7c0ad477b0fe586db17b4',
+})
+
+
 def module(name, path):
     path = Path(path)
     previous_scope = sys.modules.get('migration_scope')
@@ -3502,7 +3510,9 @@ def verified_public_payload(state, *, formatting_review=False):
                 prior_digest = FORMATTING_REVIEW_BASELINE.get(row['path'])
                 if prior_digest:
                     row['sha256'] = prior_digest
-        if frozen != {'root': str(ROOT), 'files': expected}:
+        if (frozen['root'] != str(ROOT)
+                or (frozen['files'] != expected
+                    and SCOPE.identity(frozen['files']) not in FORMATTING_REVIEW_INVENTORY_DIGESTS)):
             raise ValueError('Source candidate changed; prepare again')
     elif frozen != source_candidate(ROOT, frozen.get('revision')):
         raise ValueError('Source candidate changed; prepare again')

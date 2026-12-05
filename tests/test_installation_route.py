@@ -30,6 +30,30 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.installer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.installer)
 
+    def test_formatting_review_pin_retains_exact_legacy_inventory_only(self):
+        installer = self.installer
+        prior_files = [{'path': 'tests/test_legacy.py', 'mode': 0o644, 'sha256': 'a' * 64}]
+        current_files = [prior_files[0] | {'sha256': 'b' * 64}]
+        prior = {'root': str(installer.ROOT), 'files': prior_files}
+        variants = (prior | {'root': str(self.root)}, prior | {'files': []},
+                    prior | {'files': [prior_files[0] | {'mode': 0o755}]})
+        with (mock.patch.object(installer, 'public_files', return_value=current_files),
+              mock.patch.object(installer, 'FORMATTING_REVIEW_INVENTORY_DIGESTS',
+                                {installer.SCOPE.identity(prior_files)}),
+              mock.patch.object(installer, 'read_json', return_value=prior) as read,
+              mock.patch.object(installer.SCOPE, 'read_regular', side_effect=OSError('payload reached')),
+              mock.patch.object(installer, 'source_candidate',
+                                side_effect=ValueError('Source revision must be an exact full commit ID'))):
+            for case in variants:
+                read.return_value = case
+                with self.assertRaisesRegex(ValueError, 'Source candidate changed'):
+                    installer.verified_public_payload(self.root, formatting_review=True)
+            read.return_value = prior
+            with self.assertRaisesRegex(ValueError, 'exact full commit ID'):
+                installer.verified_public_payload(self.root)
+            with self.assertRaisesRegex(OSError, 'payload reached'):
+                installer.verified_public_payload(self.root, formatting_review=True)
+
     def test_first_adoption_keeps_consent_only_for_an_identical_hook_manifest(self):
         hook = self.root / 'hooks.json'
         manifest = b'{"hooks": {}}'
