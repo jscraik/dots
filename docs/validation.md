@@ -17,9 +17,9 @@ Component tests still run; skipped operator tests do not prove installation or
 protected-runtime acceptance. Disposable CI provisions and validates the real
 toolchain first and sets `DOTS_REQUIRE_PROTECTED_TOOLCHAIN=1`, so a missing
 prerequisite fails that lane instead of producing skipped operator coverage.
-CI first runs the three regressions observed failing before the previous timeout,
-then the complete suite. It stops at the first failure to preserve its traceback;
-a passing run still executes the complete suite.
+CI runs the native sandbox canary and the three diagnostic regressions first on
+shard 0. It distributes the rest of the suite across all three shards. Each shard
+stops at its first failure to preserve the traceback.
 
 ```sh
 python3 -m unittest discover -s tests -v
@@ -123,9 +123,9 @@ Configs' existing checks. Local installation records and recovery artifacts stay
 outside this public repository; they are not included in hosted validation.
 The validation job installs the already-declared validation dependency pins
 before running the suite. It partitions the complete discovered test set across
-three medium Linux VMs pinned to a dated image snapshot; each discovered case
-runs once in that partitioned suite, in addition to the native sandbox canary
-and three diagnostic regressions repeated on each node. Docker executors deny
+three medium Linux VMs pinned to a dated image snapshot. Each discovered case
+runs on exactly one shard, including the native sandbox canary and diagnostic
+regressions. Docker executors deny
 the mount setup required by the real bubblewrap sandbox. The VM bootstraps the
 existing checksum-pinned protected Python toolchain before validation; dependency
 installation remains hash-locked. Inherited capabilities are cleared before
