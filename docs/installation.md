@@ -430,6 +430,9 @@ hook identities are disabled, and the retained definitions keep their indices.
 The existing Skill Factory consent record and notifier are carried unchanged.
 The successor also admits the canonical flag removals from #62. Keep this proof
 private and rehearse before applying the digest-bound plan.
+Later updates retain this consent unless an accepted Desktop review records
+complete revocation. The successor preserves an omitted or empty state table
+from that review.
 
 <!-- coderabbit-ai-generated:v1 -->
 

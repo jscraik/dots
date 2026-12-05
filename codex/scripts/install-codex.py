@@ -1116,6 +1116,8 @@ def selected_machine_policy(generated, template, observed, previous, approved,
             else:
                 expected['mcp_servers'].pop('node_repl', None)
     policy.pop('project_review', None)
+    if 'braid_retirement' in policy and desktop_review and 'observed' in desktop_review:
+        policy['braid_retirement'] = reviewed_retirement_state(policy['braid_retirement'], desktop_review, compat)
     if native_only:
         policy['native_only_projects'] = sorted(native_only)
     if project_review is not None:
@@ -1170,6 +1172,34 @@ def machine_desktop_review():
     return {'state_dir': str(ROOT.parent), 'changes': list(rows.values())}
 
 
+def reviewed_native_hook_changes(previous, observed, changes, compat, home):
+    old_states = previous.get('hooks', {}).get('state', {})
+    new_states = observed.get('hooks', {}).get('state', {})
+    if not old_states and (compat.get(observed, ('hooks', 'state'))['present']
+                           or ('hooks', 'state') in changes):
+        compat.validate_native_consent(new_states, str(Path(home) / '.codex/hooks.json'))
+        changes = {path: row for path, row in changes.items() if path[:2] != ('hooks', 'state')}
+        changes[('hooks', 'state')] = {'path': ['hooks', 'state'],
+            'before': compat.get(previous, ('hooks', 'state')),
+            'after': compat.get(observed, ('hooks', 'state'))}
+    elif old_states.keys() != new_states.keys():
+        raise ValueError('Reviewed hook identities changed')
+    for identity, value in new_states.items():
+        if ('hooks', 'state') in changes:
+            break
+        old = old_states[identity]
+        if 'enabled' not in value:
+            continue
+        if (type(value.get('enabled')) is not bool
+                or not compat.equal({k: v for k, v in old.items() if k != 'enabled'},
+                                    {k: v for k, v in value.items() if k != 'enabled'})):
+            raise ValueError('Reviewed hook trust changed')
+        path = ('hooks', 'state', identity, 'enabled')
+        changes[path] = {'path': list(path), 'before': compat.get(previous, path),
+                         'after': compat.get(observed, path)}
+    return changes
+
+
 def effective_previous_review():
     review = packaged_previous_review()
     if review:
@@ -1197,30 +1227,16 @@ def effective_previous_review():
             value = compat.get(observed, path)
             compat.validate_desktop_change(path, value)
             changes[path] = {'path': list(path), 'before': compat.get(previous, path), 'after': value}
-        old_states = previous.get('hooks', {}).get('state', {})
-        new_states = observed.get('hooks', {}).get('state', {})
-        if not old_states and (compat.get(observed, ('hooks', 'state'))['present']
-                               or ('hooks', 'state') in changes):
-            compat.validate_native_consent(new_states, str(Path(review['home']) / '.codex/hooks.json'))
+        retirement_rows = retired_studio_rows()
+        if retirement_rows:
+            # The retirement state is already bound by the sealed policy and
+            # any accepted revocation. Do not feed the plugin row into native
+            # user-hook admission or restore it through an earlier review.
+            if not compat.equal(compat.get(observed, ('hooks', 'state')), retirement_rows[0]['after']):
+                raise ValueError('Desktop review differs from pinned Studio hook consent')
             changes = {path: row for path, row in changes.items() if path[:2] != ('hooks', 'state')}
-            changes[('hooks', 'state')] = {'path': ['hooks', 'state'],
-                'before': compat.get(previous, ('hooks', 'state')),
-                'after': compat.get(observed, ('hooks', 'state'))}
-        elif old_states.keys() != new_states.keys():
-            raise ValueError('Reviewed hook identities changed')
-        for identity, value in new_states.items():
-            if ('hooks', 'state') in changes:
-                break
-            old = old_states[identity]
-            if 'enabled' not in value:
-                continue
-            if (type(value.get('enabled')) is not bool
-                    or not compat.equal({k: v for k, v in old.items() if k != 'enabled'},
-                                        {k: v for k, v in value.items() if k != 'enabled'})):
-                raise ValueError('Reviewed hook trust changed')
-            path = ('hooks', 'state', identity, 'enabled')
-            changes[path] = {'path': list(path), 'before': compat.get(previous, path),
-                             'after': compat.get(observed, path)}
+        else:
+            changes = reviewed_native_hook_changes(previous, observed, changes, compat, review['home'])
         review = dict(review, changes=list(changes.values()))
     if review and policy_transition():
         review = dict(review, changes=[row for row in review['changes'] if tuple(row['path']) not in THEME_PATHS | TRANSITION_PRESERVED_PATHS | {('desktop', 'autoArchiveAfterDays')}])
@@ -1260,13 +1276,31 @@ def reviewed_plugin_validation_text(text, review):
     return compat.overlay(text, changes)
 
 
+def retirement_state_value(proof):
+    value = proof['hooks_state']
+    return {'present': False} if value is None else {'present': True, 'value': value}
+
+
+def reviewed_retirement_state(proof, review, compat):
+    path = ('hooks', 'state')
+    accepted = retirement_state_value(proof)
+    installed = compat.get(tomllib.loads(review['installed']), path)
+    observed = compat.get(tomllib.loads(review['observed']), path)
+    if not compat.equal(installed, accepted):
+        raise ValueError('Desktop review does not start from the pinned retirement consent')
+    if not compat.equal(accepted, observed) and observed not in (
+            {'present': False}, {'present': True, 'value': {}}):
+        raise ValueError('Studio retirement consent can only be carried unchanged or fully revoked')
+    return dict(proof, hooks_state=observed.get('value'))
+
+
 def retired_studio_rows():
     path = ROOT / MACHINE_POLICY
     proof = read_json(path).get('braid_retirement') if path.exists() else None
     if proof is None:
         return []
-    return [{'path': list(key), 'after': {'present': True, 'value': proof[field]}}
-            for field, key in (('hooks_state', ('hooks', 'state')), ('notify', ('notify',)))]
+    return [{'path': ['hooks', 'state'], 'after': retirement_state_value(proof)},
+            {'path': ['notify'], 'after': {'present': True, 'value': proof['notify']}}]
 
 
 def normalize_retired_studio(text, rows, compat):
