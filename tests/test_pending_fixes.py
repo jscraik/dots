@@ -51,11 +51,13 @@ class PendingFixTests(unittest.TestCase):
                 self.assertFalse((candidate / 'SHOULD_NOT_RUN').exists())
 
     def test_reconciled_review_evidence_suites(self):
-        # The maintained loader includes native Codex and structured CodeRabbit
-        # cases once. Do not load those suites independently here as well.
+        # The maintained loader includes native Codex, structured CodeRabbit,
+        # and maintainer acceptance. HelperDependencyTests owns review requests.
         result = self.fixture.accepted_tests('test_pr_readiness.py', timeout=180)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn('skipped=', result.stderr)
         cases = re.findall(r'^test_\w+ \(([^)]+)\)', result.stderr, re.MULTILINE)
         self.assertTrue(cases, 'The maintained loader executed no named regressions')
         self.assertEqual(len(cases), len(set(cases)), 'A source suite was collected twice')
+        self.assertFalse(any('test_pr_review_request.' in case for case in cases),
+                         'The dedicated review-request wrapper already runs these cases')

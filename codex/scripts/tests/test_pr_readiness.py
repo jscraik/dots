@@ -5673,12 +5673,10 @@ def load_tests(loader, tests, pattern):
         test_pr_coderabbit_structured,
         test_pr_codex_completion,
         test_pr_maintainer_acceptance,
-        test_pr_review_request,
     )
 
     tests.addTests(loader.loadTestsFromModule(test_pr_codex_completion))
     tests.addTests(loader.loadTestsFromModule(test_pr_coderabbit_structured))
-    tests.addTests(loader.loadTestsFromModule(test_pr_review_request))
     tests.addTests(loader.loadTestsFromModule(test_pr_maintainer_acceptance))
     return tests
 
