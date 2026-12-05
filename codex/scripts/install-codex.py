@@ -1,5 +1,6 @@
 """Prepare, apply, check or restore one validated Codex installation."""
 import argparse
+import ast
 import contextlib
 import copy
 import fcntl
@@ -7,6 +8,7 @@ import functools
 import hashlib
 import importlib.util
 import json
+import math
 import os
 import re
 import ctypes
@@ -711,6 +713,7 @@ def rebase_reviewed_hook_keys(text, review):
 
 HELPER_ADOPTION = 'codex/.helper-adoption.json'
 MACHINE_POLICY = 'codex/.machine-policy.json'
+FIRST_ADOPTION = 'codex/.first-install-adoption.json'
 HELPER_SCHEMA = 'dots-helper-update/v1'
 LOCAL_POLICY_TABLES = ('mcp_servers', 'projects')
 LOCAL_DESKTOP_PLUGINS = {'computer-use@openai-bundled', 'unified-computer-use@openai-bundled'}
@@ -1167,6 +1170,11 @@ def machine_desktop_review():
     return {'state_dir': str(ROOT.parent), 'changes': list(rows.values())}
 
 
+def first_adoption_review():
+    path = ROOT / FIRST_ADOPTION
+    return read_json(path)['review'] if path.exists() else None
+
+
 def effective_previous_review():
     review = packaged_previous_review()
     if review:
@@ -1237,7 +1245,7 @@ def effective_previous_review():
                 raise ValueError('Desktop review differs from preserved installation-local policy')
             changes[path] = row
         return dict(review, changes=list(changes.values()))
-    return review or local
+    return review or local or first_adoption_review()
 
 
 def reviewed_plugin_validation_text(text, review):
@@ -2057,6 +2065,176 @@ def native_project_overlap(boundary, root):
     return False
 
 
+def validate_adoption_rule_inventory(snapshot, pins):
+    files = snapshot.get('files', [])
+    if (snapshot['kind'] not in {'absent', 'directory'} or snapshot.get('directories')
+            or snapshot.get('mode', 0) & 0o022):
+        raise ValueError('First adoption requires a flat owned rules directory')
+    if (type(pins) is not dict or any(not re.fullmatch(r'[A-Za-z0-9_-]+[.]rules', name)
+            for name in pins) or {row['path']: row['sha256'] for row in files} != pins):
+        raise ValueError('Local rules differ from the reviewed first-adoption inventory')
+
+
+def adoption_rule_sources(runtime, pins):
+    rules = runtime / 'rules'
+    validate_adoption_rule_inventory(describe(rules), pins)
+    sources = {}
+    for name, digest in pins.items():
+        raw = SCOPE.read_regular(rules / name)
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError('Local rule changed while preparing adoption')
+        try:
+            expressions = ast.parse(raw.decode()).body
+        except SyntaxError as error:
+            raise ValueError('First adoption requires syntactically valid local rules') from error
+        for expression in expressions:
+            call = expression.value if isinstance(expression, ast.Expr) else None
+            if (not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name)
+                    or call.func.id != 'prefix_rule' or call.args
+                    or any(keyword.arg is None for keyword in call.keywords)):
+                raise ValueError('First adoption supports only declarative local prefix rules')
+            for keyword in call.keywords:
+                ast.literal_eval(keyword.value)
+        sources[f'local-adopted-{name}'] = raw
+    return sources
+
+
+def validate_adopted_rule_set(payload, mode):
+    if mode == 'machine':
+        cli = Path('/Applications/ChatGPT.app/Contents/Resources/codex-cli/'
+                   'CodexCLI.app/Contents/MacOS/codex')
+        verify_desktop_signature(cli)
+    else:
+        cli = Path(os.environ.get('DOTS_CODEX_BIN', ''))
+        if not cli.is_absolute() or not cli.is_file() or not os.access(cli, os.X_OK):
+            raise ValueError('Rule adoption rehearsal requires an absolute native DOTS_CODEX_BIN')
+    command = [str(cli), 'execpolicy', 'check']
+    for rule in sorted((payload / 'codex/rules').glob('*.rules')):
+        command.extend(('--rules', str(rule)))
+    # The native checker parses the whole set without executing the probe.
+    command.extend(('--', '/usr/bin/true'))
+    with tempfile.TemporaryDirectory(prefix='dots-adoption-rules-') as isolated:
+        env = child_environment()
+        env.update(HOME=isolated, CODEX_HOME=isolated, TMPDIR=isolated)
+        result = subprocess.run(command, env=env, cwd=isolated, capture_output=True,
+                                timeout=30, check=False)
+    if result.returncode:
+        raise ValueError('Native Codex execpolicy rejected the complete staged rule set')
+
+
+def first_adoption_payload(args, home, state, payload, canonical, manifest):
+    proof = read_json(args.first_install_adoption)
+    keys = {'source_revision', 'config_sha256', 'hook_manifest_sha256', 'rules',
+            'retire_legacy_notifier'}
+    if (type(proof) is not dict or set(proof) != keys or proof['source_revision'] != args.source_revision
+            or type(proof['retire_legacy_notifier']) is not bool):
+        raise ValueError('First adoption requires an exact reviewed source and input inventory')
+    runtime = home / '.codex'
+    if os.path.lexists(runtime / '.dots-package.json'):
+        raise ValueError('First adoption requires an unmanaged Codex home')
+    raw = SCOPE.read_regular(runtime / 'config.toml')
+    if hashlib.sha256(raw).hexdigest() != proof['config_sha256']:
+        raise ValueError('Desktop config differs from the reviewed first-adoption snapshot')
+    observed = tomllib.loads(raw.decode())
+    notifier = observed.get('notify')
+    if notifier is not None or proof['retire_legacy_notifier']:
+        expected = home / ('.codex/computer-use/Codex Computer Use.app/Contents/SharedSupport/'
+                           'SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient')
+        if not proof['retire_legacy_notifier'] or notifier != [str(expected), 'turn-ended']:
+            raise ValueError('Only the reviewed legacy Desktop notifier may be retired')
+    changes = first_adoption_desktop(args, observed, canonical, runtime, manifest, proof)
+    sources = adoption_rule_sources(runtime, proof['rules'])
+    for name, raw_rule in sources.items():
+        target = payload / 'codex/rules' / name
+        if target.exists():
+            raise ValueError('Local rule target collides with shared policy')
+        write(target, raw_rule)
+    if sources:
+        validate_adopted_rule_set(payload, args.mode)
+    compat = module('first_adoption_review_overlay', ROOT / 'codex/scripts/desktop_compatibility.py')
+    review = {'state_dir': str(state), 'changes': changes, 'canonical': canonical,
+              'observed': compat.overlay(canonical, changes)}
+    write(payload / FIRST_ADOPTION, json.dumps({'proof': proof, 'review': review,
+          'rule_targets': sorted(sources)}, sort_keys=True).encode())
+
+
+def first_adoption_desktop(args, observed, canonical, runtime, manifest, proof):
+    compat = module('first_adoption_desktop', ROOT / 'codex/scripts/desktop_compatibility.py')
+    baseline = tomllib.loads(canonical)
+    changes = []
+    for path in LOCAL_DESKTOP_PATHS:
+        live = compat.get(observed, path)
+        if not live['present']:
+            continue
+        compat.validate_desktop_change(path, live)
+        if path[0] == 'plugins':
+            value = live['value']
+            if type(value) is not dict or type(value.get('enabled')) is not bool:
+                raise ValueError('Desktop-owned plugin registration needs an explicit enabled boolean')
+            if path[1] not in LOCAL_DESKTOP_PLUGINS and set(value) != {'enabled'}:
+                raise ValueError('First adoption supports only an explicit Desktop plugin toggle')
+        if path == ('mcp_servers', 'node_repl'):
+            validate_first_adoption_launcher(live['value'], args.mode, runtime)
+        changes.append({'path': list(path), 'before': compat.get(baseline, path), 'after': live})
+    hook = runtime / 'hooks.json'
+    original = SCOPE.read_regular(hook) if os.path.lexists(hook) else None
+    digest = hashlib.sha256(original).hexdigest() if original is not None else None
+    if digest != proof['hook_manifest_sha256']:
+        raise ValueError('Hook manifest changed since first-adoption review')
+    path = ('hooks', 'state')
+    consent = compat.get(observed, path)
+    if consent['present']:
+        if original != manifest:
+            raise ValueError('Existing hook consent requires the identical reviewed hook manifest')
+        compat.validate_native_consent(consent['value'], str(hook))
+        changes.append({'path': list(path), 'before': compat.get(baseline, path), 'after': consent})
+    return changes
+
+
+def validate_first_adoption_launcher(value, mode, runtime):
+    app = Path('/Applications/ChatGPT.app')
+    binary = app / 'Contents/Resources/cua_node/bin/node_repl'
+    if (type(value) is not dict or value.get('command') != str(binary) or value.get('args') != []
+            or set(value) - {'command', 'args', 'env', 'env_vars', 'startup_timeout_sec'}):
+        raise ValueError('First adoption supports only the standard Desktop node_repl launcher')
+    if 'startup_timeout_sec' in value:
+        timeout = value['startup_timeout_sec']
+        if type(timeout) not in {int, float} or (type(timeout) is float and not math.isfinite(timeout)):
+            raise ValueError('Desktop startup_timeout_sec must be a finite number')
+    resources = app / 'Contents/Resources'
+    cua_app = runtime / 'computer-use/Codex Computer Use.app'
+    modules = resources / 'cua_node/lib/node_modules'
+    local_paths = {'CODEX_HOME': str(runtime), 'SKY_CUA_SERVICE_PATH': str(cua_app),
+        'CODEX_CLI_PATH': str(resources / 'codex-cli/CodexCLI.app/Contents/MacOS/codex'),
+        'NODE_REPL_NODE_PATH': str(binary.with_name('node')), 'NODE_REPL_NODE_MODULE_DIRS': str(modules),
+        'NODE_REPL_TRUSTED_CODE_PATHS': f'{runtime}:{modules}'}
+    env_keys = {'NODE_REPL_NATIVE_PIPE_CONNECT_TIMEOUT_MS', 'BROWSER_USE_AVAILABLE_BACKENDS',
+        'BROWSER_USE_TINYSKY_ENABLED', 'NODE_REPL_INSTRUCTIONS_USE_CASE_BROWSER',
+        'NODE_REPL_INSTRUCTIONS_USE_CASE_CHROME', 'NODE_REPL_INSTRUCTIONS_USE_CASE_COMPUTER_USE',
+        'BROWSER_USE_CODEX_APP_BUILD_FLAVOR', 'BROWSER_USE_CODEX_APP_VERSION',
+        'NODE_REPL_TRUSTED_SERVICES', 'NODE_REPL_LAZY_TRUSTED_WORKER'}
+    inherited = {'BROWSER_USE_ACCESS_EXECUTOR_ID', 'BROWSER_USE_ACCESS_PIPE_PATH',
+        'BROWSER_USE_ACCESS_VERIFYING_IDENTITY', 'CODEX_APP_RUNTIME_CLI_PATH'}
+    env, env_vars = value.get('env', {}), value.get('env_vars', [])
+    if (type(env) is not dict or set(env) - env_keys - local_paths.keys()
+            or any(type(item) is not str or key in local_paths and item != local_paths[key]
+                   for key, item in env.items()) or type(env_vars) is not list
+            or any(type(key) is not str or key not in inherited for key in env_vars)):
+        raise ValueError('First adoption requires the supported local Desktop launcher environment')
+    if mode == 'machine':
+        targets = (app, binary, cua_app) if 'SKY_CUA_SERVICE_PATH' in env else (app, binary)
+        for target in targets:
+            verify_desktop_signature(target)
+
+
+def verify_desktop_signature(target):
+    result = subprocess.run(['/usr/bin/codesign', '--verify', '--strict',
+        '-R=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2"', str(target)],
+        env=child_environment(), capture_output=True, check=False, timeout=30)
+    if result.returncode:
+        raise ValueError('First adoption requires a signed Desktop executable: ' + target.name)
+
+
 def assemble(args, *, policy_update=False):
     toolchain = hook_toolchain_snapshot()
     home = SCOPE.target_home(args.home, args.mode)
@@ -2241,6 +2419,8 @@ def assemble(args, *, policy_update=False):
                 and SCOPE.read_regular(prior_payload / 'codex/hooks/hooks.json') != manifest):
             raise ValueError('Instruction update cannot change hook definitions')
     write(payload / 'codex/hooks/hooks.json', manifest)
+    if getattr(args, 'first_install_adoption', None):
+        first_adoption_payload(args, home, state, payload, generated['config'], manifest)
     mapping = installation_projection(read_json(payload / 'codex/templates/projection-map.json'))
     write(payload / 'codex/.runtime-source.json', json.dumps(
         {'schema_version': 1, 'state_dir': str(state)}, sort_keys=True).encode())
@@ -2305,6 +2485,10 @@ def finish_prepare(state):
             if project_review is not None and context['before']['config.toml'].get('sha256') != project_review['observed_config_sha256']:
                 raise ValueError('Prepared config differs from the reviewed project trust snapshot')
         verify_machine_predecessor(home, context)
+        before = context['before']
+        if before['.dots-package.json']['kind'] != 'absent' and any(
+                row['path'].startswith('local-adopted-') for row in before['rules'].get('files', [])):
+            raise ValueError('Adopted local rules require a reviewed update before replacement')
         admission.preflight(ROOT / 'codex/projection-map.json')
         canonical = SCOPE.read_regular(ROOT / 'codex/config.toml').decode()
         old = context['before']['config.toml']
@@ -2323,7 +2507,20 @@ def finish_prepare(state):
                 or (adoption is None and not transition and project_review is not None
                     and project_review.get('studio', {}).get('retire_legacy_notifier') is True)):
             admission_view.pop('notify')
-        local_review = machine_desktop_review()
+        first_adoption = read_json(ROOT / FIRST_ADOPTION) if (ROOT / FIRST_ADOPTION).exists() else None
+        if first_adoption:
+            proof = first_adoption['proof']
+            hook_before = context['before']['hooks.json']
+            hook_kind = 'absent' if proof['hook_manifest_sha256'] is None else 'file'
+            if (old.get('sha256') != proof['config_sha256'] or hook_before['kind'] != hook_kind
+                    or hook_before.get('sha256') != proof['hook_manifest_sha256']
+                    or context['before']['.dots-package.json']['kind'] != 'absent'):
+                raise ValueError('Prepared Desktop snapshot differs from first-adoption proof')
+            validate_adoption_rule_inventory(context['before']['rules'], proof['rules'])
+            adoption_rule_sources(runtime, proof['rules'])
+            if proof['retire_legacy_notifier']:
+                admission_view.pop('notify')
+        local_review = machine_desktop_review() or (first_adoption and first_adoption['review'])
         if local_review:
             for row in local_review['changes']:
                 path = tuple(row['path'])
@@ -2333,7 +2530,8 @@ def finish_prepare(state):
         if desktop.requires_preservation(admission_view) and not descriptor:
             raise ValueError('Desktop registration needs preservation review before preparation')
         merged = update_desktop_text(canonical, original)
-        if local_review and read_json(ROOT / MACHINE_POLICY).get('instruction_update') is True:
+        if (local_review and (ROOT / MACHINE_POLICY).exists()
+                and read_json(ROOT / MACHINE_POLICY).get('instruction_update') is True):
             verify_instruction_prompts(tomllib.loads(canonical), tomllib.loads(merged), desktop)
         after, directory_identities = {}, {}
         backup = state / 'backups'
@@ -2347,7 +2545,8 @@ def finish_prepare(state):
             if strategy == 'preserve':
                 after[name] = before
             elif strategy == 'copy-managed':
-                if before['kind'] == 'directory' and not (runtime / '.dots-package.json').exists():
+                if (before['kind'] == 'directory' and not (runtime / '.dots-package.json').exists()
+                        and not (first_adoption and name == 'rules')):
                     raise ValueError('An existing directory needs separate ownership review')
                 after[name] = semantic(describe(ROOT / row['source']))
             else:
@@ -3189,6 +3388,10 @@ def verified_public_payload(state, *, formatting_review=False):
     if (payload / 'codex/.policy-transition.json').exists():
         generated.add('codex/.policy-transition.json')
     generated.update(name for name in (HELPER_ADOPTION, MACHINE_POLICY) if (payload / name).exists())
+    if (payload / FIRST_ADOPTION).exists():
+        generated.add(FIRST_ADOPTION)
+        generated.update('codex/rules/' + name
+                         for name in read_json(payload / FIRST_ADOPTION)['rule_targets'])
     generated.update('codex/' + name + '.config.toml' for name in (
         'docs', 'oss-local', 'oss-local-code', 'oss-local-fallback', 'oss-security', 'oss-cloud', 'oss-inspect'))
     generated.update('codex/rules/' + name for name in (
@@ -3540,6 +3743,10 @@ def prepare_instruction_update(args):
 
 
 def dispatch(args):
+    if getattr(args, 'first_install_adoption', None) and (
+            args.operation != 'prepare' or args.helper_adoption or args.reviewed_project_trust
+            or args.previous_desktop_review_sha256 or (ROOT / 'codex/.deployment.json').exists()):
+        raise ValueError('First adoption requires standalone source preparation')
     if getattr(args, 'reviewed_project_trust', None) and (
             args.operation != 'prepare' or getattr(args, 'helper_adoption', None)
             or args.previous_desktop_review_sha256 or (ROOT / 'codex/.deployment.json').exists()):
@@ -3673,6 +3880,7 @@ def main():
     parser.add_argument('--home', type=Path)
     parser.add_argument('--bindings', type=Path)
     parser.add_argument('--helper-adoption', type=Path)
+    parser.add_argument('--first-install-adoption', type=Path)
     parser.add_argument('--reviewed-project-trust', type=Path)
     # Older local updater jobs may still pass this option. It cannot select an executable.
     parser.add_argument('--braid-bin', type=Path, help=argparse.SUPPRESS)
