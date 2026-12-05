@@ -183,7 +183,13 @@ class DesktopProposalPublicationTests(unittest.TestCase):
 
     def test_studio_trust_review_preserves_exact_active_user_hook_consent(self):
         compat = self.installer.module('retirement_toggle_compat', ROOT / 'codex/scripts/desktop_compatibility.py')
-        manifest = self.installer.read_json(ROOT / 'codex/templates/hooks.json')
+        relative = Path('codex/templates/hooks.json')
+        template = self.root / relative
+        template.parent.mkdir(parents=True)
+        template.write_bytes((ROOT / relative).read_bytes())
+        template.chmod(0o600)
+        self.enterContext(mock.patch.object(self.installer, 'ROOT', self.root))
+        manifest = self.installer.read_json(template)
         event, group, handler = next(iter(self.installer.manifest_identities(manifest)))
         key = f'user:{self.root}/.codex/hooks.json:{event}:{group}:{handler}'
         retired = f'user:{self.root}/.codex/hooks.json:stop:999:0'
