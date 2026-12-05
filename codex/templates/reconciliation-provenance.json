@@ -42,7 +42,7 @@
     {
       "path": "codex/hooks/README.md",
       "prior_candidate_sha256": "70d11c516963bd86c8e082f0fda7101cabdcf55e424d26f2b7954fb958abd3aa",
-      "candidate_sha256": "4fc8cb31b20045f20a937a1f1c8002d220937353cf268a06c17a145994fd8483",
+      "candidate_sha256": "52e21e657002d221838c4d5e5020215a6ead55b69b6177e7fc46c2bec48e88f3",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {
