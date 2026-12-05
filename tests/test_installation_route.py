@@ -30,6 +30,45 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.installer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.installer)
 
+    def test_first_adoption_keeps_consent_only_for_an_identical_hook_manifest(self):
+        hook = self.root / 'hooks.json'
+        manifest = b'{"hooks": {}}'
+        hook.write_bytes(manifest)
+        identity = f'{hook}:pre_tool_use:0:0'
+        consent = {identity: {'trusted_hash': 'sha256:' + 'a' * 64, 'enabled': False}}
+        observed = {'hooks': {'state': consent}}
+        proof = {'hook_manifest_sha256': hashlib.sha256(manifest).hexdigest()}
+        args = SimpleNamespace(mode='rehearsal')
+        rows = self.installer.first_adoption_desktop(args, observed, '', self.root, manifest, proof)
+        self.assertEqual(rows, [{'path': ['hooks', 'state'], 'before': {'present': False},
+                                 'after': {'present': True, 'value': consent}}])
+        with self.assertRaisesRegex(ValueError, 'identical reviewed hook manifest'):
+            self.installer.first_adoption_desktop(args, observed, '', self.root, b'{}', proof)
+
+    def test_first_adoption_rejects_nonnumeric_or_nonfinite_launcher_timeout(self):
+        launcher = {'command': '/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl',
+                    'args': []}
+        for timeout in (120, 0.5):
+            with self.subTest(timeout=timeout):
+                self.installer.validate_first_adoption_launcher(
+                    launcher | {'startup_timeout_sec': timeout}, 'rehearsal', self.root)
+        for timeout in ('120', True, float('inf'), float('nan')):
+            with self.subTest(timeout=timeout), self.assertRaisesRegex(ValueError, 'finite number'):
+                self.installer.validate_first_adoption_launcher(
+                    launcher | {'startup_timeout_sec': timeout}, 'rehearsal', self.root)
+
+    def test_first_adoption_binds_captured_rule_bytes_to_review(self):
+        rules = self.root / 'rules'
+        rules.mkdir(mode=0o700)
+        local = rules / 'default.rules'
+        local.write_text('prefix_rule(pattern=["gh", "workflow", "view"], decision="forbidden")')
+        captured = self.installer.describe(rules)
+        local.write_text('prefix_rule(pattern=["gh", "workflow", "view"], decision="allow")')
+        pins = {local.name: hashlib.sha256(local.read_bytes()).hexdigest()}
+        self.installer.validate_adoption_rule_inventory(self.installer.describe(rules), pins)
+        with self.assertRaisesRegex(ValueError, 'reviewed first-adoption inventory'):
+            self.installer.validate_adoption_rule_inventory(captured, pins)
+
     def test_apply_rejects_replaced_unchanged_hook_before_publication(self):
         runtime = self.root / '.codex'
         runtime.mkdir()
@@ -1193,6 +1232,82 @@ class InstallationRouteTests(unittest.TestCase):
         self.success(self.operation('check', digest))
         self.success(self.operation('rollback', digest))
         self.assert_restored_snapshot(self.before)
+
+    @unittest.skipUnless(os.environ.get('DOTS_CODEX_BIN'), 'Installed CLI required for native rule validation')
+    def test_first_adoption_preserves_local_rules_and_desktop_with_rollback(self):
+        self.env['DOTS_CODEX_BIN'] = os.environ['DOTS_CODEX_BIN']
+        path = self.runtime / 'config.toml'
+        config = tomllib.loads(path.read_text()) if path.exists() else {}
+        notifier = self.home / ('.codex/computer-use/Codex Computer Use.app/Contents/SharedSupport/'
+                                'SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient')
+        config['notify'] = [str(notifier), 'turn-ended']
+        plugin = 'unified-computer-use@openai-bundled'
+        registration = {'enabled': False, 'settings': {'consent': {'enabled': False}}}
+        config.setdefault('plugins', {})[plugin] = registration
+        path.write_text(GEN.toml_document(config))
+        rules = self.runtime / 'rules'
+        if rules.is_symlink():
+            rules.unlink()
+        rules.mkdir(mode=0o700, exist_ok=True)
+        local = rules / 'default.rules'
+        valid_rule = ('prefix_rule(pattern=["tailscale", "status"], decision="allow")\n'
+                      'prefix_rule(pattern=["gh", "workflow", "view"], decision="forbidden")\n')
+        proof = self.home / 'first-adoption.json'
+        hook = self.runtime / 'hooks.json'
+        hook_digest = hashlib.sha256(hook.read_bytes()).hexdigest() if hook.exists() else None
+
+        def prepare_adoption(state):
+            proof.write_text(json.dumps({
+                'source_revision': self.source_revision,
+                'config_sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+                'hook_manifest_sha256': hook_digest, 'retire_legacy_notifier': True,
+                'rules': {local.name: hashlib.sha256(local.read_bytes()).hexdigest()},
+            }))
+            return self.run_cli('prepare', '--mode', 'rehearsal', '--home', self.home,
+                '--state-dir', state, '--bindings', self.bindings, '--first-install-adoption', proof)
+
+        for name, raw, reason in (
+            ('malformed-adoption', 'prefix_rule(', 'syntactically valid local rules'),
+            ('invalid-adoption', valid_rule.replace('"allow"', '"invalid"'), 'Native Codex execpolicy rejected'),
+        ):
+            with self.subTest(name=name):
+                local.write_text(raw)
+                original = self.snapshot()
+                rejected_state = self.state.with_name(name)
+                rejected = prepare_adoption(rejected_state)
+                self.assertNotEqual(rejected.returncode, 0)
+                diagnostic = json.loads(rejected.stdout)
+                self.assertEqual(diagnostic['status'], 'blocked')
+                self.assertIn(reason, diagnostic['reason'])
+                self.assertFalse((rejected_state / 'plan.json').exists())
+                self.assert_restored_snapshot(original)
+
+        local.write_text(valid_rule)
+        before = self.snapshot()
+        digest = self.success(prepare_adoption(self.state))['plan_digest']
+        self.success(self.operation('apply', digest))
+        installed = tomllib.loads(path.read_text())
+        self.assertNotIn('notify', installed)
+        self.assertEqual(installed['plugins'][plugin], registration)
+        self.assertEqual((rules / 'local-adopted-default.rules').read_bytes(),
+                         (self.state / 'backups/rules/default.rules').read_bytes())
+        self.success(self.operation('check', digest))
+        policy = subprocess.run(
+            [sys.executable, '-B', str(self.runtime / 'scripts/validate-execpolicy-rules.py')],
+            env=self.installed_env() | {'CODEX_BIN': self.env['DOTS_CODEX_BIN']},
+            cwd=self.home / 'tmp', capture_output=True, text=True, timeout=180, check=False)
+        self.assertEqual(policy.returncode, 0, policy.stdout + policy.stderr)
+        self.assertIn('PASS canonical rules allow workflow view', policy.stdout)
+        update = self.state.with_name('update-after-adoption')
+        rejected = self.run_cli('prepare', '--home', self.home, '--state-dir', update,
+            '--bindings', self.bindings, '--mode', 'rehearsal')
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('Adopted local rules require a reviewed update',
+                      (update / 'diagnostic.json').read_text())
+        self.assertFalse((update / 'plan.json').exists())
+        self.success(self.operation('check', digest))
+        self.success(self.operation('rollback', digest))
+        self.assert_restored_snapshot(before)
 
     def test_prepare_and_apply_omit_retired_braid(self):
         (self.fixture.bin / 'braid').unlink()
