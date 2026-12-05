@@ -171,10 +171,10 @@ that option the helper creates a private temporary backup and reports its path.
 ## Runtime install
 
 Use the [managed installation procedure](../../docs/installation.md) for
-prepare, apply, check, and rollback. The installer publishes regular copies
-and renders the commands in the user manifest for the target home. Use the
-managed installation check to verify the copies and `/hooks` in Codex to
-inspect current trust and disablement.
+prepare, apply, check, and rollback. The installer copies the manifest
+unchanged. Its literal `~/.codex/hooks/...` paths resolve against the user's
+home when the hooks run. Use the managed installation check to verify the
+copies and `/hooks` in Codex to inspect current trust and disablement.
 
 The hook declarations intentionally omit `statusMessage`. Routine hook progress
 then stays out of the conversation transcript, while hook scripts can still
@@ -540,16 +540,20 @@ the current released runtime:
 From the repository root, check Bash syntax and the canonical manifest:
 
 ```sh
-for hook in codex/hooks/*.sh; do bash -n "$hook" || exit; done
-jq -e . codex/templates/hooks.json
+(
+  for hook in codex/hooks/*.sh; do
+    bash -n "$hook" || exit
+  done
+  jq -e . codex/templates/hooks.json
+)
 ```
 
 Run the fixture-backed handler and native discovery tests using the
 [Dots validation environment](../../docs/validation.md):
 
 ```sh
-python3 -B -m unittest discover -s tests -p test_hook_handlers.py -v
-python3 -B -m unittest discover -s tests -p test_hook_discovery.py -v
+python3 -B -m unittest discover -s tests -p test_hook_handlers.py -v &&
+  python3 -B -m unittest discover -s tests -p test_hook_discovery.py -v
 ```
 
 The native discovery test needs `DOTS_CODEX_BIN` set to the absolute path of
