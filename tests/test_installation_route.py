@@ -97,6 +97,26 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                 else:
                     installer.verify_managed_adoption_config(proof, canonical, observed, changes, compat)
 
+    def test_managed_adoption_accepts_only_valid_desktop_presentation_drift(self):
+        installer = self.installer
+        compat = installer.module('managed_adoption_presentation_test',
+                                  ROOT / 'codex/scripts/desktop_compatibility.py')
+        canonical = 'model_verbosity = "low"\nmodel_reasoning_summary = "detailed"\n'
+        proof = {'previous_config': canonical, 'retire_legacy_notifier': False}
+        for observed, error in (
+            ({'model_verbosity': 'high', 'model_reasoning_summary': 'concise'}, None),
+            ({}, None),
+            ({'model_verbosity': 'maximum'}, 'valid Desktop presentation'),
+            ({'model_reasoning_summary': False}, 'valid Desktop presentation'),
+            ({'model_verbosity': 'high', 'model': 'different'}, 'unrelated live policy drift'),
+        ):
+            with self.subTest(observed=observed):
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        installer.verify_managed_adoption_config(proof, canonical, observed, [], compat)
+                else:
+                    installer.verify_managed_adoption_config(proof, canonical, observed, [], compat)
+
     def test_first_adoption_binds_captured_rule_bytes_to_review(self):
         rules = self.root / 'rules'
         rules.mkdir(mode=0o700)
@@ -1391,6 +1411,8 @@ class InstallationRouteTests(unittest.TestCase):
         previous_backup = (self.state / 'backups/config.toml').read_bytes()
         adopted_rule = rules / 'local-adopted-default.rules'
         installed['notify'] = [str(notifier), 'turn-ended']
+        installed['model_verbosity'] = 'high'
+        installed['model_reasoning_summary'] = 'concise'
         cua = {'command': '/Applications/ChatGPT.app/Contents/MacOS/ChatGPT', 'enabled': False}
         installed.setdefault('mcp_servers', {})['cua_repl'] = cua
         path.write_text(GEN.toml_document(installed))
@@ -1415,6 +1437,8 @@ class InstallationRouteTests(unittest.TestCase):
         upgraded = tomllib.loads(path.read_text())
         self.assertNotIn('notify', upgraded)
         self.assertEqual(upgraded['mcp_servers']['cua_repl'], cua)
+        self.assertEqual(upgraded['model_verbosity'], 'high')
+        self.assertEqual(upgraded['model_reasoning_summary'], 'concise')
         self.assertEqual(upgraded['plugins'][plugin], registration)
         self.assertEqual(adopted_rule.read_text(), valid_rule)
         self.assertEqual((self.state / 'backups/config.toml').read_bytes(), previous_backup)

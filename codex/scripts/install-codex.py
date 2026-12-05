@@ -2275,6 +2275,10 @@ def verify_managed_adoption_config(proof, canonical, observed, changes, compat):
     """Limit the private transition to preserved registrations and existing trust."""
     baseline = tomllib.loads(proof['previous_config'])
     normalized = copy.deepcopy(observed)
+    if compat.invalid_presentation(observed):
+        raise ValueError('Managed adoption requires valid Desktop presentation preferences')
+    for key in compat.DESKTOP_PRESENTATION_VALUES:
+        compat.put(normalized, (key,), compat.get(baseline, (key,)))
     old_hooks = compat.get(baseline, ('hooks', 'state')).get('value', {})
     new_hooks = compat.get(observed, ('hooks', 'state')).get('value', {})
     if not isinstance(old_hooks, dict) or not isinstance(new_hooks, dict):
