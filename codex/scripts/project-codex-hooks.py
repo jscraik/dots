@@ -15,8 +15,6 @@ from pathlib import Path
 
 from migration_scope import deployment_module, require_policy_path, require_policy_scope
 
-require_policy_scope()
-
 BRAID_STORE_PREFIX = "braid-"
 MAX_BRAID_BYTES = 64 * 1024 * 1024
 
@@ -64,9 +62,9 @@ def command_launcher(command: str) -> str | None:
     return tokens[0] if tokens else None
 
 
-def braid_launcher(payload: dict) -> tuple[Path, str] | None:
+def braid_launcher(payload: dict, *, home: Path | None = None) -> tuple[Path, str] | None:
     """Find the single digest-bearing runtime Braid path, if one is present."""
-    store = require_policy_scope() / ".codex/hooks"
+    store = (home if home is not None else require_policy_scope()) / ".codex/hooks"
     launchers = set()
     for groups in payload["hooks"].values():
         for group in groups:
@@ -118,9 +116,11 @@ def validate_braid_copy(source: Path, digest: str) -> None:
         os.close(fd)
 
 
-def without_braid(payload: dict, source: Path | None = None) -> dict:
+def without_braid(payload: dict, source: Path | None = None, *, home: Path | None = None) -> dict:
     """Validate the approved Braid alpha.17 contract, retaining all other hooks."""
-    binding = braid_launcher(payload)
+    if home is not None and source is not None:
+        raise ValueError("Explicit home is only for comparing sealed definitions")
+    binding = braid_launcher(payload, home=home)
     if binding is None:
         return copy.deepcopy(payload)
     command = shlex.quote(str(binding[0])) + " hook codex"
@@ -425,6 +425,7 @@ def _publish(source, target, check, backup_dir, deployed, *, installed_write=Fal
 
 
 def main() -> None:
+    require_policy_scope()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, type=Path)
     parser.add_argument("--target", type=Path)
