@@ -30,6 +30,30 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.installer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.installer)
 
+    def test_formatting_review_pin_retains_exact_legacy_inventory_only(self):
+        installer = self.installer
+        prior_files = [{'path': 'tests/test_legacy.py', 'mode': 0o644, 'sha256': 'a' * 64}]
+        current_files = [prior_files[0] | {'sha256': 'b' * 64}]
+        prior = {'root': str(installer.ROOT), 'files': prior_files}
+        variants = (prior | {'root': str(self.root)}, prior | {'files': []},
+                    prior | {'files': [prior_files[0] | {'mode': 0o755}]})
+        with (mock.patch.object(installer, 'public_files', return_value=current_files),
+              mock.patch.object(installer, 'FORMATTING_REVIEW_INVENTORY_DIGESTS',
+                                {installer.SCOPE.identity(prior_files)}),
+              mock.patch.object(installer, 'read_json', return_value=prior) as read,
+              mock.patch.object(installer.SCOPE, 'read_regular', side_effect=OSError('payload reached')),
+              mock.patch.object(installer, 'source_candidate',
+                                side_effect=ValueError('Source revision must be an exact full commit ID'))):
+            for case in variants:
+                read.return_value = case
+                with self.assertRaisesRegex(ValueError, 'Source candidate changed'):
+                    installer.verified_public_payload(self.root, formatting_review=True)
+            read.return_value = prior
+            with self.assertRaisesRegex(ValueError, 'exact full commit ID'):
+                installer.verified_public_payload(self.root)
+            with self.assertRaisesRegex(OSError, 'payload reached'):
+                installer.verified_public_payload(self.root, formatting_review=True)
+
     def test_first_adoption_keeps_consent_only_for_an_identical_hook_manifest(self):
         hook = self.root / 'hooks.json'
         manifest = b'{"hooks": {}}'
@@ -4198,22 +4222,39 @@ with installer.renameable_directories(state, staged, target):
 
     def test_runtime_and_recovery_do_not_need_source_checkout(self):
         digest = self.success(self.prepare())['plan_digest']
-        self.success(self.operation('apply', digest))
-        # Use only installed copies and the pinned recovery entrypoint. The
-        # development fixture is removed from its original location, not edited.
-        moved = self.home / 'source-checkout-unavailable'
-        self.fixture.repo.rename(moved)
+        origin = json.loads((self.state / 'origin.json').read_bytes())
+        self.assertEqual(json.loads((self.payload / 'codex/.public-source.json').read_bytes()), origin['files'])
+        self.assertTrue(any(row['path'] == 'tests/test_installation_route.py' for row in origin['files']))
+        self.assertFalse((self.payload / 'tests').exists())
+        helper_tests = self.payload / 'codex/scripts/tests'
+        self.assertEqual({path.name for path in helper_tests.iterdir()}, {'fixtures', 'runtime_config_fixture.py'})
+        fixture_path = 'codex/scripts/tests/fixtures/arbitration/competing-blocks.json'
+        self.assertEqual((self.payload / fixture_path).read_bytes(), (ROOT / fixture_path).read_bytes())
+
+        # Hide the reviewed Git checkout and the projection fixture before any
+        # operation beyond prepare. Every later call uses the sealed package.
+        for source in (self.source_root, self.fixture.repo):
+            moved = source.with_name(source.name + '-unavailable')
+            source.rename(moved)
+            self.addCleanup(moved.rename, source)
+        self.success(self.packaged_operation('apply', digest))
+        self.success(self.packaged_operation('check', digest))
+        for code_root in (self.payload / 'codex', self.runtime):
+            with self.subTest(code_root=code_root):
+                bundle_check = subprocess.run([sys.executable, '-B',
+                    str(code_root / 'scripts/helper_fixture_scope.py'), '--verify-bundle', str(self.payload)],
+                    env=self.installed_env(), cwd=self.payload, text=True, capture_output=True, timeout=30, check=False)
+                self.assertEqual(bundle_check.returncode, 0, bundle_check.stdout + bundle_check.stderr)
+        fixture_import = subprocess.run([sys.executable, '-B', '-c',
+            'from codex.scripts.tests.runtime_config_fixture import create_runtime_checkout'],
+            env=self.installed_env(), cwd=self.payload, text=True, capture_output=True, timeout=30, check=False)
+        self.assertEqual(fixture_import.returncode, 0, fixture_import.stdout + fixture_import.stderr)
         event = self.fixture.payload | {'cwd': str(self.home / 'tmp')}
         result = subprocess.run(['bash', str(self.runtime / 'hooks/pre-tool-use-dispatch.sh')],
             input=json.dumps(event), env=self.env, cwd=self.home / 'tmp',
             text=True, capture_output=True, timeout=30, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        command = [sys.executable, '-B', str(self.payload / 'scripts/install-codex.py'),
-                   'rollback', '--state-dir', str(self.state), '--plan-digest', digest]
-        result = subprocess.run(command, env=self.env, cwd=self.home / 'tmp',
-            text=True, capture_output=True, timeout=120, check=False)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        moved.rename(self.fixture.repo)
+        self.success(self.packaged_operation('rollback', digest))
         self.assert_restored_snapshot(self.before)
 
     def test_copied_script_and_profile_hardlinks_are_rejected(self):

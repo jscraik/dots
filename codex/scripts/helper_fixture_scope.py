@@ -98,7 +98,8 @@ def require_helper_bundle(root):
     # The accepted aggregate can inspect another target repository. Check the
     # canonical helper bundle independently; do not select helpers from that
     # target or forbid the original target-owned duplication regression.
-    policy_root = Path(__file__).resolve().parents[1]
+    deployed = SCOPE.deployment_module()
+    policy_root = SCOPE.policy_source_root(Path(__file__).resolve().parents[1])
     manifest_path = resource(policy_root / "templates/helper-provenance.json")
     manifest = json.loads(manifest_path.read_text())
     if manifest.get("schema_version") != 1 or not isinstance(
@@ -111,6 +112,8 @@ def require_helper_bundle(root):
     for name in paths:
         if not isinstance(name, str) or not name.startswith("codex/"):
             # Original Configs consumer recipes are inert regression resources.
+            continue
+        if deployed is not None and not deployed.package_source_path(name):
             continue
         candidate = SCOPE.require_policy_path(policy_root.parent / name)
         if candidate.is_symlink() or not candidate.is_file():
