@@ -57,6 +57,18 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                 self.installer.validate_first_adoption_launcher(
                     launcher | {'startup_timeout_sec': timeout}, 'rehearsal', self.root)
 
+    def test_first_adoption_binds_captured_rule_bytes_to_review(self):
+        rules = self.root / 'rules'
+        rules.mkdir(mode=0o700)
+        local = rules / 'default.rules'
+        local.write_text('prefix_rule(pattern=["gh", "workflow", "view"], decision="forbidden")')
+        captured = self.installer.describe(rules)
+        local.write_text('prefix_rule(pattern=["gh", "workflow", "view"], decision="allow")')
+        pins = {local.name: hashlib.sha256(local.read_bytes()).hexdigest()}
+        self.installer.validate_adoption_rule_inventory(self.installer.describe(rules), pins)
+        with self.assertRaisesRegex(ValueError, 'reviewed first-adoption inventory'):
+            self.installer.validate_adoption_rule_inventory(captured, pins)
+
     def test_apply_rejects_replaced_unchanged_hook_before_publication(self):
         runtime = self.root / '.codex'
         runtime.mkdir()
@@ -1254,14 +1266,21 @@ class InstallationRouteTests(unittest.TestCase):
             return self.run_cli('prepare', '--mode', 'rehearsal', '--home', self.home,
                 '--state-dir', state, '--bindings', self.bindings, '--first-install-adoption', proof)
 
-        local.write_text(valid_rule.replace('"allow"', '"invalid"'))
-        original = self.snapshot()
-        invalid_state = self.state.with_name('invalid-adoption')
-        rejected = prepare_adoption(invalid_state)
-        self.assertNotEqual(rejected.returncode, 0)
-        self.assertIn('Native Codex execpolicy rejected', rejected.stdout)
-        self.assertFalse((invalid_state / 'plan.json').exists())
-        self.assert_restored_snapshot(original)
+        for name, raw, reason in (
+            ('malformed-adoption', 'prefix_rule(', 'syntactically valid local rules'),
+            ('invalid-adoption', valid_rule.replace('"allow"', '"invalid"'), 'Native Codex execpolicy rejected'),
+        ):
+            with self.subTest(name=name):
+                local.write_text(raw)
+                original = self.snapshot()
+                rejected_state = self.state.with_name(name)
+                rejected = prepare_adoption(rejected_state)
+                self.assertNotEqual(rejected.returncode, 0)
+                diagnostic = json.loads(rejected.stdout)
+                self.assertEqual(diagnostic['status'], 'blocked')
+                self.assertIn(reason, diagnostic['reason'])
+                self.assertFalse((rejected_state / 'plan.json').exists())
+                self.assert_restored_snapshot(original)
 
         local.write_text(valid_rule)
         before = self.snapshot()

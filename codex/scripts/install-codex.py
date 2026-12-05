@@ -2065,9 +2065,7 @@ def native_project_overlap(boundary, root):
     return False
 
 
-def adoption_rule_sources(runtime, pins):
-    rules = runtime / 'rules'
-    snapshot = describe(rules)
+def validate_adoption_rule_inventory(snapshot, pins):
     files = snapshot.get('files', [])
     if (snapshot['kind'] not in {'absent', 'directory'} or snapshot.get('directories')
             or snapshot.get('mode', 0) & 0o022):
@@ -2075,12 +2073,21 @@ def adoption_rule_sources(runtime, pins):
     if (type(pins) is not dict or any(not re.fullmatch(r'[A-Za-z0-9_-]+[.]rules', name)
             for name in pins) or {row['path']: row['sha256'] for row in files} != pins):
         raise ValueError('Local rules differ from the reviewed first-adoption inventory')
+
+
+def adoption_rule_sources(runtime, pins):
+    rules = runtime / 'rules'
+    validate_adoption_rule_inventory(describe(rules), pins)
     sources = {}
     for name, digest in pins.items():
         raw = SCOPE.read_regular(rules / name)
         if hashlib.sha256(raw).hexdigest() != digest:
             raise ValueError('Local rule changed while preparing adoption')
-        for expression in ast.parse(raw.decode()).body:
+        try:
+            expressions = ast.parse(raw.decode()).body
+        except SyntaxError as error:
+            raise ValueError('First adoption requires syntactically valid local rules') from error
+        for expression in expressions:
             call = expression.value if isinstance(expression, ast.Expr) else None
             if (not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name)
                     or call.func.id != 'prefix_rule' or call.args
@@ -2509,6 +2516,7 @@ def finish_prepare(state):
                     or hook_before.get('sha256') != proof['hook_manifest_sha256']
                     or context['before']['.dots-package.json']['kind'] != 'absent'):
                 raise ValueError('Prepared Desktop snapshot differs from first-adoption proof')
+            validate_adoption_rule_inventory(context['before']['rules'], proof['rules'])
             adoption_rule_sources(runtime, proof['rules'])
             if proof['retire_legacy_notifier']:
                 admission_view.pop('notify')
