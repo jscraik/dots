@@ -67,6 +67,14 @@ FORMATTING_REVIEW_BASELINE = {
 }
 
 
+# Full legacy inventories accepted by the pre-PR tree at 99ae9fe, with and
+# without the exact 21ff7a3 overrides above. These apply only to formatting review.
+FORMATTING_REVIEW_INVENTORY_DIGESTS = frozenset({
+    '9c011a1d6a36d8c1835e4ac655d73d7238f4ed5858f5c8c35480240e9e5d2def',
+    '449970f09f5db141ba0c1a38a13e8d5ca3cfaa2106f7c0ad477b0fe586db17b4',
+})
+
+
 def module(name, path):
     path = Path(path)
     previous_scope = sys.modules.get('migration_scope')
@@ -2139,6 +2147,10 @@ def public_files(root):
     return source_candidate(root, revision)['files']
 
 
+def packaged_source_files(files):
+    return [row for row in files if SCOPE.package_source_path(row['path'])]
+
+
 def clean_environment(home, payload, *, toolchain=None):
     env = child_environment()
     python = protected_python_executable(toolchain)
@@ -2529,7 +2541,8 @@ def assemble(args, *, policy_update=False):
     state.mkdir(mode=0o700, parents=True)
     payload = state / 'payload'
     payload.mkdir(mode=0o700)
-    for row, raw in zip(files, source_blobs(ROOT, files)):
+    packaged_files = packaged_source_files(files)
+    for row, raw in zip(packaged_files, source_blobs(ROOT, packaged_files)):
         target = payload / row['path']
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         write(target, raw, 0o700 if row['mode'] & 0o111 else 0o600)
@@ -3554,17 +3567,20 @@ def verified_public_payload(state, *, formatting_review=False):
     frozen = read_json(state / 'origin.json')
     if not isinstance(frozen, dict):
         raise ValueError('Source candidate changed; prepare again')
-    if formatting_review and set(frozen) == {'root', 'files'}:
+    historical = formatting_review and set(frozen) == {'root', 'files'}
+    if historical:
         # Retain only the existing exact historical formatting-review route.
         # Ordinary preparation and recovery require the immutable tree receipt.
         expected = [{key: value for key, value in row.items() if key != 'git_object'}
                     for row in public_files(ROOT)]
         if frozen.get('files') != expected:
             for row in expected:
-                historical = FORMATTING_REVIEW_BASELINE.get(row['path'])
-                if historical:
-                    row['sha256'] = historical
-        if frozen != {'root': str(ROOT), 'files': expected}:
+                prior_digest = FORMATTING_REVIEW_BASELINE.get(row['path'])
+                if prior_digest:
+                    row['sha256'] = prior_digest
+        if (frozen['root'] != str(ROOT)
+                or (frozen['files'] != expected
+                    and SCOPE.identity(frozen['files']) not in FORMATTING_REVIEW_INVENTORY_DIGESTS)):
             raise ValueError('Source candidate changed; prepare again')
     elif frozen != source_candidate(ROOT, frozen.get('revision')):
         raise ValueError('Source candidate changed; prepare again')
@@ -3589,12 +3605,13 @@ def verified_public_payload(state, *, formatting_review=False):
     # Historical sealed recovery still accounts for the executable selected by its template.
     if b'@BRAID_COMMAND@' in SCOPE.read_regular(payload / 'codex/templates/hooks.json'):
         generated.add(packaged_braid(payload).relative_to(payload).as_posix())
+    packaged_files = frozen['files'] if historical else packaged_source_files(frozen['files'])
     actual_files = {row['path'] for row in SCOPE.fingerprint(payload)}
-    if actual_files != {row['path'] for row in frozen['files']} | generated:
+    if actual_files != {row['path'] for row in packaged_files} | generated:
         raise ValueError('Packaged file inventory changed')
     if read_json(payload / 'codex/.public-source.json') != frozen['files']:
         raise ValueError('Captured public-source inventory changed')
-    for row in frozen['files']:
+    for row in packaged_files:
         if row['path'] not in generated and hashlib.sha256(SCOPE.read_regular(payload / row['path'])).hexdigest() != row['sha256']:
             raise ValueError('Packaged public source changed')
     return read_json(payload / 'codex/.deployment.json')
