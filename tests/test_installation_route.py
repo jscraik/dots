@@ -4014,22 +4014,29 @@ with installer.renameable_directories(state, staged, target):
 
     def test_runtime_and_recovery_do_not_need_source_checkout(self):
         digest = self.success(self.prepare())['plan_digest']
-        self.success(self.operation('apply', digest))
-        # Use only installed copies and the pinned recovery entrypoint. The
-        # development fixture is removed from its original location, not edited.
-        moved = self.home / 'source-checkout-unavailable'
-        self.fixture.repo.rename(moved)
+        origin = json.loads((self.state / 'origin.json').read_bytes())
+        self.assertEqual(json.loads((self.payload / 'codex/.public-source.json').read_bytes()), origin['files'])
+        self.assertTrue(any(row['path'] == 'tests/test_installation_route.py' for row in origin['files']))
+        self.assertFalse((self.payload / 'tests').exists())
+        helper_tests = self.payload / 'codex/scripts/tests'
+        self.assertEqual({path.name for path in helper_tests.iterdir()}, {'fixtures'})
+        fixture_path = 'codex/scripts/tests/fixtures/arbitration/competing-blocks.json'
+        self.assertEqual((self.payload / fixture_path).read_bytes(), (ROOT / fixture_path).read_bytes())
+
+        # Hide the reviewed Git checkout and the projection fixture before any
+        # operation beyond prepare. Every later call uses the sealed package.
+        for source in (self.source_root, self.fixture.repo):
+            moved = source.with_name(source.name + '-unavailable')
+            source.rename(moved)
+            self.addCleanup(moved.rename, source)
+        self.success(self.packaged_operation('apply', digest))
+        self.success(self.packaged_operation('check', digest))
         event = self.fixture.payload | {'cwd': str(self.home / 'tmp')}
         result = subprocess.run(['bash', str(self.runtime / 'hooks/pre-tool-use-dispatch.sh')],
             input=json.dumps(event), env=self.env, cwd=self.home / 'tmp',
             text=True, capture_output=True, timeout=30, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        command = [sys.executable, '-B', str(self.payload / 'scripts/install-codex.py'),
-                   'rollback', '--state-dir', str(self.state), '--plan-digest', digest]
-        result = subprocess.run(command, env=self.env, cwd=self.home / 'tmp',
-            text=True, capture_output=True, timeout=120, check=False)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        moved.rename(self.fixture.repo)
+        self.success(self.packaged_operation('rollback', digest))
         self.assert_restored_snapshot(self.before)
 
     def test_copied_script_and_profile_hardlinks_are_rejected(self):

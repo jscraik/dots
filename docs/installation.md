@@ -158,7 +158,10 @@ Preparation requires the exact full commit ID already checked out as `HEAD`,
 refuses tracked or nonignored untracked changes, and creates the package from
 that commit's immutable Git tree rather than worktree bytes. Its private
 `origin.json` receipt records the commit, tree digest and complete blob inventory.
-It then validates the read-only policy package before backing up the 20 managed
+The package omits repository test suites and retains the fixtures used by
+installed helpers. The sealed source inventory still covers the entire reviewed
+tree.
+The installer validates the read-only policy package before backing up the 20 managed
 targets. Config, hook manifests, profiles and reusable code are independent
 regular-file or directory copies. The additional private
 `.dots-package.json` reference identifies the sealed installed package without
@@ -467,9 +470,14 @@ the old check will still report their intentional policy drift. It does not
 retroactively accept those preferences under the old template. This operation
 does not grant installation authority or import arbitrary runtime-only policy.
 
-For recovery after the development checkout changes, use the exact previously
-prepared package entrypoint, state directory and plan digest, for example
-`python3 -B STATE_DIR/payload/scripts/install-codex.py rollback --state-dir STATE_DIR --plan-digest PREPARED_DIGEST`.
+If the development checkout is unavailable after preparation, use the exact
+prepared package entrypoint for `apply`, `check` and `rollback`, with the state
+directory and plan digest.
+
+```sh
+python3 -B STATE_DIR/payload/scripts/install-codex.py rollback --state-dir STATE_DIR --plan-digest PREPARED_DIGEST
+```
+
 This pinned local recovery route needs the same authority as rollback and must be
 available outside an affected assistant chat. The original checkout entrypoint still
 refuses source mismatches. Disposable recovery proof is not live Studio acceptance.
