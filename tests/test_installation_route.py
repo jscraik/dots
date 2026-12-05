@@ -30,6 +30,21 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.installer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.installer)
 
+    def test_first_adoption_keeps_consent_only_for_an_identical_hook_manifest(self):
+        hook = self.root / 'hooks.json'
+        manifest = b'{"hooks": {}}'
+        hook.write_bytes(manifest)
+        identity = f'{hook}:pre_tool_use:0:0'
+        consent = {identity: {'trusted_hash': 'sha256:' + 'a' * 64, 'enabled': False}}
+        observed = {'hooks': {'state': consent}}
+        proof = {'hook_manifest_sha256': hashlib.sha256(manifest).hexdigest()}
+        args = SimpleNamespace(mode='rehearsal')
+        rows = self.installer.first_adoption_desktop(args, observed, '', self.root, manifest, proof)
+        self.assertEqual(rows, [{'path': ['hooks', 'state'], 'before': {'present': False},
+                                 'after': {'present': True, 'value': consent}}])
+        with self.assertRaisesRegex(ValueError, 'identical reviewed hook manifest'):
+            self.installer.first_adoption_desktop(args, observed, '', self.root, b'{}', proof)
+
     def test_apply_rejects_replaced_unchanged_hook_before_publication(self):
         runtime = self.root / '.codex'
         runtime.mkdir()
@@ -1193,6 +1208,45 @@ class InstallationRouteTests(unittest.TestCase):
         self.success(self.operation('check', digest))
         self.success(self.operation('rollback', digest))
         self.assert_restored_snapshot(self.before)
+
+    def test_first_adoption_preserves_local_rules_and_desktop_with_rollback(self):
+        path = self.runtime / 'config.toml'
+        config = tomllib.loads(path.read_text()) if path.exists() else {}
+        notifier = self.home / ('.codex/computer-use/Codex Computer Use.app/Contents/SharedSupport/'
+                                'SkyComputerUseClient.app/Contents/MacOS/SkyComputerUseClient')
+        config['notify'] = [str(notifier), 'turn-ended']
+        plugin = 'unified-computer-use@openai-bundled'
+        config.setdefault('plugins', {})[plugin] = {'enabled': True}
+        path.write_text(GEN.toml_document(config))
+        rules = self.runtime / 'rules'
+        if rules.is_symlink():
+            rules.unlink()
+        rules.mkdir(mode=0o700, exist_ok=True)
+        local = rules / 'default.rules'
+        local.write_text('prefix_rule(pattern=["tailscale", "status"], decision="allow")\n')
+        before = self.snapshot()
+        proof = self.home / 'first-adoption.json'
+        hook = self.runtime / 'hooks.json'
+        hook_digest = hashlib.sha256(hook.read_bytes()).hexdigest() if hook.exists() else None
+        proof.write_text(json.dumps({
+            'source_revision': self.source_revision,
+            'config_sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+            'hook_manifest_sha256': hook_digest, 'retire_legacy_notifier': True,
+            'rules': {local.name: hashlib.sha256(local.read_bytes()).hexdigest()},
+        }))
+        result = self.run_cli('prepare', '--mode', 'rehearsal', '--home', self.home,
+            '--state-dir', self.state, '--bindings', self.bindings, '--braid-bin',
+            self.fixture.bin / 'braid', '--first-install-adoption', proof)
+        digest = self.success(result)['plan_digest']
+        self.success(self.operation('apply', digest))
+        installed = tomllib.loads(path.read_text())
+        self.assertNotIn('notify', installed)
+        self.assertEqual(installed['plugins'][plugin], {'enabled': True})
+        self.assertEqual((rules / 'local-adopted-default.rules').read_bytes(),
+                         (self.state / 'backups/rules/default.rules').read_bytes())
+        self.success(self.operation('check', digest))
+        self.success(self.operation('rollback', digest))
+        self.assert_restored_snapshot(before)
 
     def test_prepare_content_addresses_braid_in_managed_hook_store(self):
         external = self.fixture.bin / 'braid'

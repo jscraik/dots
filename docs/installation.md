@@ -231,6 +231,24 @@ need owner-write permission; an inode-bound journal is flushed before that chang
 and recovers the original modes after interruption. Recovery refuses replaced or
 ambiguous inodes rather than changing an unrelated directory.
 
+### Adopt an unmanaged first installation
+
+Use ordinary machine preparation with `--first-install-adoption PROOF_JSON`
+only for an unmanaged Codex home. Review the exact source revision, current
+`config_sha256`, current `hook_manifest_sha256` (null when absent), and the
+full flat `rules` map from filenames to SHA-256 digests. Keep the proof and
+bindings private. Set `retire_legacy_notifier` to true only for an explicitly
+reviewed retirement of the local `SkyComputerUseClient` notifier.
+
+The installer carries supported Desktop registrations into the prepared
+config. Existing hook consent requires an identical reviewed hook manifest
+and the exact local hook identities. Local rule files are staged under
+`local-adopted-*` names beside the canonical rules and must pass normal
+validation together. The prepare and apply checks reject changed inputs.
+Ordinary digest-bound rollback restores the backed-up config and original
+rules directory. Shared definitions come from the Studio-led revision.
+Other runtime directories remain local to each Mac.
+
 ### Adopt a completed helper overlay
 
 Use the reviewed source entrypoint and the ordinary `prepare` arguments with
