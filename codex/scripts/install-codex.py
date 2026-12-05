@@ -1092,14 +1092,19 @@ def preserve_existing_helper_projects(policy, previous_projects, additions):
     preserved = copy.deepcopy(policy.get('native_only_project_exceptions', {}))
     for name in additions:
         parent = Path(name)
-        children = sorted(str(root) for root in SCOPE.trusted_project_roots({'projects': previous_projects})
-                          if root != parent and root.is_relative_to(parent) and root.resolve() == root
-                          and not any(root.is_relative_to(Path(prior))
-                                      and not any(root.is_relative_to(Path(child))
-                                                  for child in preserved.get(prior, ()))
-                                      for prior in excluded))
+        children = []
+        for root in SCOPE.trusted_project_roots({'projects': previous_projects}):
+            resolved = root.resolve()
+            if root == parent or not SCOPE.path_under_native_only_root(root, resolved, (parent,)):
+                continue
+            exclusions = SCOPE.native_only_exclusions(excluded, preserved, requested=root, resolved=resolved)
+            if SCOPE.path_under_native_only_root(root, resolved, exclusions):
+                continue
+            if root != resolved or not root.is_relative_to(parent):
+                raise ValueError('Reviewed parent trust would change helper access through an existing project alias')
+            children.append(str(root))
         if children:
-            preserved[name] = children
+            preserved[name] = sorted(children)
     if preserved:
         policy['native_only_project_exceptions'] = preserved
 

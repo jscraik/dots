@@ -417,8 +417,9 @@ those paths to the private `reviewed_machine_policy.projects` table. Existing
 MCP, project and other settings must match the applied baseline. The new
 trusted projects keep their native trust without widening helper I/O. When a
 new native-only parent contains a previously helper-admitted project, only
-that exact existing child keeps its helper access. Native-only children and
-unlisted siblings remain excluded.
+that exact existing child keeps its helper access. Native-only exclusions
+still apply through aliases. Preparation refuses a parent update that would
+change helper access through an existing project alias.
 Use the ordinary digest-bound apply, check and rollback sequence. Rollback
 restores the observed config, including the approved native additions.
 

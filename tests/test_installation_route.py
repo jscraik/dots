@@ -247,6 +247,28 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             self.assertTrue(scope.native_only_path(child, child.resolve(), data))
             self.assertTrue(scope.native_only_path(sibling, sibling.resolve(), data))
 
+    def test_parent_trust_respects_existing_project_aliases(self):
+        parent = self.root / 'Dev'
+        child = parent / 'dots'
+        child.mkdir(parents=True)
+        native_alias = self.root / 'native-alias'
+        native_alias.symlink_to(child, target_is_directory=True)
+        trusted = {'trust_level': 'trusted'}
+        previous = {str(child): trusted, str(native_alias): trusted}
+        policy = {'native_only_projects': [str(native_alias)]}
+        self.installer.preserve_existing_helper_projects(policy, previous, [str(parent)])
+        self.assertNotIn('native_only_project_exceptions', policy)
+
+        aliases = [native_alias, parent / 'trusted-alias']
+        alternate = self.root / 'dev' / 'dots'
+        if alternate.is_dir() and alternate.samefile(child) and not alternate.is_relative_to(parent):
+            aliases.append(alternate)
+        for alias in aliases:
+            if not alias.exists():
+                alias.symlink_to(child, target_is_directory=True)
+            with self.subTest(alias=alias), self.assertRaisesRegex(ValueError, 'existing project alias'):
+                self.installer.preserve_existing_helper_projects({}, {str(alias): trusted}, [str(parent)])
+
     def test_reviewed_instruction_delta_requires_canonical_fallbacks(self):
         template = 'codex/templates/policy-bundle.json'
         key = 'project_doc_fallback_filenames'

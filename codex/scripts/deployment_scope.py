@@ -498,6 +498,10 @@ def native_only_roots(data, *, requested=None, resolved=None):
     if digest is None:
         return ()
     roots, exceptions = _native_only_projects(digest)
+    return native_only_exclusions(roots, exceptions, requested=requested, resolved=resolved)
+
+
+def native_only_exclusions(roots, exceptions, *, requested=None, resolved=None):
     return tuple(Path(root) for root in roots if not any(
         _within(requested, Path(child)) and _within(resolved, Path(child))
         for child in exceptions.get(root, ()) if requested is not None and resolved is not None))
@@ -505,6 +509,10 @@ def native_only_roots(data, *, requested=None, resolved=None):
 
 def native_only_path(path, resolved, data):
     roots = native_only_roots(data, requested=path, resolved=resolved)
+    return path_under_native_only_root(path, resolved, roots)
+
+
+def path_under_native_only_root(path, resolved, roots):
     resolved_roots = tuple(root.resolve() for root in roots)
     if any(_within(path, root) or _within(resolved, physical)
            for root, physical in zip(roots, resolved_roots)):
