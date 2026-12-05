@@ -45,6 +45,26 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'identical reviewed hook manifest'):
             self.installer.first_adoption_desktop(args, observed, '', self.root, b'{}', proof)
 
+    def test_first_adoption_preserves_only_the_disabled_desktop_cua_registration(self):
+        args = SimpleNamespace(mode='rehearsal')
+        proof = {'hook_manifest_sha256': None}
+        disabled = {'command': '/Applications/ChatGPT.app/Contents/MacOS/ChatGPT',
+                    'enabled': False}
+
+        def adopt(launcher):
+            observed = {'mcp_servers': {'cua_repl': launcher}}
+            return self.installer.first_adoption_desktop(args, observed, '', self.root, b'', proof)
+
+        self.assertEqual(adopt(disabled), [{
+            'path': ['mcp_servers', 'cua_repl'],
+            'before': {'present': False},
+            'after': {'present': True, 'value': disabled},
+        }])
+        for change in ({'enabled': True}, {'enabled': 0}, {'command': '/bin/sh'}, {'args': []}):
+            with (self.subTest(change=change),
+                  self.assertRaisesRegex(ValueError, 'disabled Desktop cua_repl')):
+                adopt(disabled | change)
+
     def test_first_adoption_rejects_nonnumeric_or_nonfinite_launcher_timeout(self):
         launcher = {'command': '/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl',
                     'args': []}
@@ -56,6 +76,26 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             with self.subTest(timeout=timeout), self.assertRaisesRegex(ValueError, 'finite number'):
                 self.installer.validate_first_adoption_launcher(
                     launcher | {'startup_timeout_sec': timeout}, 'rehearsal', self.root)
+
+    def test_managed_adoption_rejects_replaced_hook_hashes(self):
+        installer = self.installer
+        compat = installer.module('managed_adoption_test_compat',
+                                  ROOT / 'codex/scripts/desktop_compatibility.py')
+        baseline = {'hooks': {'state': {'known': {'trusted_hash': 'sha256:' + 'a' * 64}}}}
+        canonical = GEN.toml_document(baseline)
+        proof = {'previous_config': canonical, 'retire_legacy_notifier': False}
+        for row, error in (
+            ({'trusted_hash': 'sha256:' + 'a' * 64, 'enabled': False}, None),
+            ({'trusted_hash': 'sha256:' + 'b' * 64, 'enabled': False}, 'replace or enable'),
+        ):
+            with self.subTest(error=error):
+                observed = {'hooks': {'state': {'user:known': row}}}
+                changes = [{'path': ['hooks', 'state']}]
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        installer.verify_managed_adoption_config(proof, canonical, observed, changes, compat)
+                else:
+                    installer.verify_managed_adoption_config(proof, canonical, observed, changes, compat)
 
     def test_first_adoption_binds_captured_rule_bytes_to_review(self):
         rules = self.root / 'rules'
@@ -1342,6 +1382,45 @@ class InstallationRouteTests(unittest.TestCase):
         self.assertIn('Adopted local rules require a reviewed update',
                       (update / 'diagnostic.json').read_text())
         self.assertFalse((update / 'plan.json').exists())
+        self.success(self.operation('check', digest))
+
+        managed = self.state.with_name('reviewed-managed-adoption')
+        bindings = self.home / 'managed-adoption-bindings.json'
+        bindings.write_text(self.bindings.read_text().replace(str(self.payload), str(managed / 'payload')))
+        previous_config = path.read_text()
+        previous_backup = (self.state / 'backups/config.toml').read_bytes()
+        adopted_rule = rules / 'local-adopted-default.rules'
+        installed['notify'] = [str(notifier), 'turn-ended']
+        cua = {'command': '/Applications/ChatGPT.app/Contents/MacOS/ChatGPT', 'enabled': False}
+        installed.setdefault('mcp_servers', {})['cua_repl'] = cua
+        path.write_text(GEN.toml_document(installed))
+        managed_before = self.snapshot()
+        proof.write_text(json.dumps({
+            'source_revision': self.source_revision,
+            'previous_plan_sha256': digest,
+            'previous_config': previous_config,
+            'config_sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+            'hook_manifest_sha256': hashlib.sha256(hook.read_bytes()).hexdigest(),
+            'retire_legacy_notifier': True,
+            'rules': {adopted_rule.name: hashlib.sha256(adopted_rule.read_bytes()).hexdigest()},
+        }))
+        prepared = self.run_cli('prepare', '--mode', 'rehearsal', '--home', self.home,
+            '--state-dir', managed, '--bindings', bindings, '--first-install-adoption', proof)
+        diagnostic = managed / 'diagnostic.json'
+        self.assertEqual(prepared.returncode, 0,
+                         diagnostic.read_text() if diagnostic.exists() else prepared.stdout)
+        managed_digest = self.success(prepared)['plan_digest']
+        for operation in ('apply', 'check'):
+            self.success(self.run_cli(operation, '--state-dir', managed, '--plan-digest', managed_digest))
+        upgraded = tomllib.loads(path.read_text())
+        self.assertNotIn('notify', upgraded)
+        self.assertEqual(upgraded['mcp_servers']['cua_repl'], cua)
+        self.assertEqual(upgraded['plugins'][plugin], registration)
+        self.assertEqual(adopted_rule.read_text(), valid_rule)
+        self.assertEqual((self.state / 'backups/config.toml').read_bytes(), previous_backup)
+        self.success(self.run_cli('rollback', '--state-dir', managed, '--plan-digest', managed_digest))
+        self.assert_restored_snapshot(managed_before)
+        path.write_text(previous_config)
         self.success(self.operation('check', digest))
         self.success(self.operation('rollback', digest))
         self.assert_restored_snapshot(before)

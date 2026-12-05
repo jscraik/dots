@@ -1109,12 +1109,16 @@ def adopted_rule_names() -> set[str]:
     if deployed is None:
         raise ValueError("Local adoption rules require a sealed deployment")
     deployed.context()
-    proof = json.loads(deployed.read_regular(adoption))["proof"]["rules"]
+    metadata = json.loads(deployed.read_regular(adoption))
+    proof = metadata["proof"]
+    managed = "previous_plan_sha256" in proof
     names = set()
-    for name, digest in proof.items():
+    for name, digest in proof["rules"].items():
         if not re.fullmatch(r"[A-Za-z0-9_-]+[.]rules", name):
             raise ValueError("Invalid reviewed local rule name")
-        target = f"local-adopted-{name}"
+        target = name if managed else f"local-adopted-{name}"
+        if not target.startswith("local-adopted-") or target not in metadata["rule_targets"]:
+            raise ValueError("Invalid reviewed rule target")
         if hashlib.sha256(deployed.read_regular(RULES_DIR / target)).hexdigest() != digest:
             raise ValueError("Adopted rule differs from the reviewed local file")
         names.add(target)
