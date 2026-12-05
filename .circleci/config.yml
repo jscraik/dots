@@ -126,7 +126,8 @@ jobs:
       image: ubuntu-2204:2026.10.1
     resource_class: medium
     steps:
-      - checkout
+      - checkout:
+          method: full
       - run:
           name: Provision the pinned verifier toolchain
           command: |

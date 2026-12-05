@@ -16,8 +16,14 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-
 LOCK = Path(__file__).resolve().parents[1] / "templates/hook-toolchain-lock.json"
+
+
+NATIVE_PLATFORMS = {
+    ("darwin", "arm64"): "darwin-arm64",
+    ("darwin", "x86_64"): "darwin-amd64",
+    ("linux", "x86_64"): "linux-amd64",
+}
 
 
 def member_path(root, name):
@@ -56,9 +62,8 @@ def extract(archive, root):
 
 
 def build(platform, output):
-    native = ("darwin-arm64" if sys.platform == "darwin" and host_platform.machine() == "arm64"
-              else "linux-amd64" if sys.platform.startswith("linux") and host_platform.machine() == "x86_64"
-              else None)
+    system = "linux" if sys.platform.startswith("linux") else sys.platform
+    native = NATIVE_PLATFORMS.get((system, host_platform.machine()))
     if platform != native:
         raise ValueError("Prepare the payload on its native platform")
     lock = json.loads(LOCK.read_text())
@@ -115,7 +120,7 @@ def build(platform, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--platform", choices=("darwin-arm64", "linux-amd64"), required=True)
+    parser.add_argument("--platform", choices=tuple(NATIVE_PLATFORMS.values()), required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     build(args.platform, args.output.absolute())
