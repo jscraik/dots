@@ -2107,6 +2107,29 @@ def adoption_rule_sources(runtime, pins):
     return sources
 
 
+def validate_adopted_rule_set(payload, mode):
+    if mode == 'machine':
+        cli = Path('/Applications/ChatGPT.app/Contents/Resources/codex-cli/'
+                   'CodexCLI.app/Contents/MacOS/codex')
+        verify_desktop_signature(cli)
+    else:
+        cli = Path(os.environ.get('DOTS_CODEX_BIN', ''))
+        if not cli.is_absolute() or not cli.is_file() or not os.access(cli, os.X_OK):
+            raise ValueError('Rule adoption rehearsal requires an absolute native DOTS_CODEX_BIN')
+    command = [str(cli), 'execpolicy', 'check']
+    for rule in sorted((payload / 'codex/rules').glob('*.rules')):
+        command.extend(('--rules', str(rule)))
+    # The native checker parses the whole set without executing the probe.
+    command.extend(('--', '/usr/bin/true'))
+    with tempfile.TemporaryDirectory(prefix='dots-adoption-rules-') as isolated:
+        env = child_environment()
+        env.update(HOME=isolated, CODEX_HOME=isolated, TMPDIR=isolated)
+        result = subprocess.run(command, env=env, cwd=isolated, capture_output=True,
+                                timeout=30, check=False)
+    if result.returncode:
+        raise ValueError('Native Codex execpolicy rejected the complete staged rule set')
+
+
 def first_adoption_payload(args, home, state, payload, canonical, manifest):
     proof = read_json(args.first_install_adoption)
     keys = {'source_revision', 'config_sha256', 'hook_manifest_sha256', 'rules',
@@ -2134,6 +2157,8 @@ def first_adoption_payload(args, home, state, payload, canonical, manifest):
         if target.exists():
             raise ValueError('Local rule target collides with shared policy')
         write(target, raw_rule)
+    if sources:
+        validate_adopted_rule_set(payload, args.mode)
     compat = module('first_adoption_review_overlay', ROOT / 'codex/scripts/desktop_compatibility.py')
     review = {'state_dir': str(state), 'changes': changes, 'canonical': canonical,
               'observed': compat.overlay(canonical, changes)}
@@ -2200,11 +2225,15 @@ def validate_first_adoption_launcher(value, mode, runtime):
     if mode == 'machine':
         targets = (app, binary, cua_app) if 'SKY_CUA_SERVICE_PATH' in env else (app, binary)
         for target in targets:
-            result = subprocess.run(['/usr/bin/codesign', '--verify', '--strict',
-                '-R=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2"', str(target)],
-                capture_output=True, check=False, timeout=30)
-            if result.returncode:
-                raise ValueError('First adoption requires the signed Desktop launcher')
+            verify_desktop_signature(target)
+
+
+def verify_desktop_signature(target):
+    result = subprocess.run(['/usr/bin/codesign', '--verify', '--strict',
+        '-R=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2"', str(target)],
+        env=child_environment(), capture_output=True, check=False, timeout=30)
+    if result.returncode:
+        raise ValueError('First adoption requires a signed Desktop executable: ' + target.name)
 
 
 def assemble(args, *, policy_update=False):
@@ -2455,6 +2484,10 @@ def finish_prepare(state):
             if project_review is not None and context['before']['config.toml'].get('sha256') != project_review['observed_config_sha256']:
                 raise ValueError('Prepared config differs from the reviewed project trust snapshot')
         verify_machine_predecessor(home, context)
+        before = context['before']
+        if before['.dots-package.json']['kind'] != 'absent' and any(
+                row['path'].startswith('local-adopted-') for row in before['rules'].get('files', [])):
+            raise ValueError('Adopted local rules require a reviewed update before replacement')
         admission.preflight(ROOT / 'codex/projection-map.json')
         canonical = SCOPE.read_regular(ROOT / 'codex/config.toml').decode()
         old = context['before']['config.toml']

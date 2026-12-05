@@ -1209,7 +1209,9 @@ class InstallationRouteTests(unittest.TestCase):
         self.success(self.operation('rollback', digest))
         self.assert_restored_snapshot(self.before)
 
+    @unittest.skipUnless(os.environ.get('DOTS_CODEX_BIN'), 'Installed CLI required for native rule validation')
     def test_first_adoption_preserves_local_rules_and_desktop_with_rollback(self):
+        self.env['DOTS_CODEX_BIN'] = os.environ['DOTS_CODEX_BIN']
         path = self.runtime / 'config.toml'
         config = tomllib.loads(path.read_text()) if path.exists() else {}
         notifier = self.home / ('.codex/computer-use/Codex Computer Use.app/Contents/SharedSupport/'
@@ -1223,27 +1225,49 @@ class InstallationRouteTests(unittest.TestCase):
             rules.unlink()
         rules.mkdir(mode=0o700, exist_ok=True)
         local = rules / 'default.rules'
-        local.write_text('prefix_rule(pattern=["tailscale", "status"], decision="allow")\n')
-        before = self.snapshot()
+        valid_rule = 'prefix_rule(pattern=["tailscale", "status"], decision="allow")\n'
         proof = self.home / 'first-adoption.json'
         hook = self.runtime / 'hooks.json'
         hook_digest = hashlib.sha256(hook.read_bytes()).hexdigest() if hook.exists() else None
-        proof.write_text(json.dumps({
-            'source_revision': self.source_revision,
-            'config_sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
-            'hook_manifest_sha256': hook_digest, 'retire_legacy_notifier': True,
-            'rules': {local.name: hashlib.sha256(local.read_bytes()).hexdigest()},
-        }))
-        result = self.run_cli('prepare', '--mode', 'rehearsal', '--home', self.home,
-            '--state-dir', self.state, '--bindings', self.bindings, '--braid-bin',
-            self.fixture.bin / 'braid', '--first-install-adoption', proof)
-        digest = self.success(result)['plan_digest']
+
+        def prepare_adoption(state):
+            proof.write_text(json.dumps({
+                'source_revision': self.source_revision,
+                'config_sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+                'hook_manifest_sha256': hook_digest, 'retire_legacy_notifier': True,
+                'rules': {local.name: hashlib.sha256(local.read_bytes()).hexdigest()},
+            }))
+            return self.run_cli('prepare', '--mode', 'rehearsal', '--home', self.home,
+                '--state-dir', state, '--bindings', self.bindings, '--braid-bin',
+                self.fixture.bin / 'braid', '--first-install-adoption', proof)
+
+        local.write_text(valid_rule.replace('"allow"', '"invalid"'))
+        original = self.snapshot()
+        invalid_state = self.state.with_name('invalid-adoption')
+        rejected = prepare_adoption(invalid_state)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('Native Codex execpolicy rejected', rejected.stdout)
+        self.assertFalse((invalid_state / 'plan.json').exists())
+        self.assert_restored_snapshot(original)
+
+        local.write_text(valid_rule)
+        before = self.snapshot()
+        digest = self.success(prepare_adoption(self.state))['plan_digest']
         self.success(self.operation('apply', digest))
         installed = tomllib.loads(path.read_text())
         self.assertNotIn('notify', installed)
         self.assertEqual(installed['plugins'][plugin], {'enabled': True})
         self.assertEqual((rules / 'local-adopted-default.rules').read_bytes(),
                          (self.state / 'backups/rules/default.rules').read_bytes())
+        self.success(self.operation('check', digest))
+        update = self.state.with_name('update-after-adoption')
+        rejected = self.run_cli('prepare', '--home', self.home, '--state-dir', update,
+            '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
+            '--mode', 'rehearsal')
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('Adopted local rules require a reviewed update',
+                      (update / 'diagnostic.json').read_text())
+        self.assertFalse((update / 'plan.json').exists())
         self.success(self.operation('check', digest))
         self.success(self.operation('rollback', digest))
         self.assert_restored_snapshot(before)

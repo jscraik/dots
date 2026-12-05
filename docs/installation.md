@@ -243,8 +243,11 @@ reviewed retirement of the local `SkyComputerUseClient` notifier.
 The installer carries supported Desktop registrations into the prepared
 config. Existing hook consent requires an identical reviewed hook manifest
 and the exact local hook identities. Local rule files are staged under
-`local-adopted-*` names beside the canonical rules and must pass normal
-validation together. The prepare and apply checks reject changed inputs.
+`local-adopted-*` names beside the canonical rules. Before sealing the package,
+Codex must parse the whole staged rule set using the signed Desktop CLI on
+macOS. Set `DOTS_CODEX_BIN` to an absolute native CLI path for a rehearsal.
+Subsequent preparation refuses to replace adopted rules pending a reviewed
+update that accounts for them. Prepare and apply checks reject changed inputs.
 Ordinary digest-bound rollback restores the backed-up config and original
 rules directory. Shared definitions come from the Studio-led revision.
 Other runtime directories remain local to each Mac.
