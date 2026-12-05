@@ -1295,7 +1295,7 @@ class InstallationRouteTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr + details)
         return json.loads(result.stdout)
 
-    def test_seven_field_repair_requires_repaired_bytes_before_review(self):
+    def test_desktop_repair_requires_repaired_bytes_before_review(self):
         digest = self.success(self.prepare())['plan_digest']
         self.success(self.operation('apply', digest))
         spec = importlib.util.spec_from_file_location(
@@ -1306,7 +1306,6 @@ class InstallationRouteTests(unittest.TestCase):
         installed = path.read_text()
         changes = []
         for keys, present, value in (
-            (['features', 'multi_agent'], False, None),
             (['sandbox_mode'], True, 'workspace-write'),
             (['sandbox_workspace_write'], True, {'network_access': True}),
             (['desktop', 'appearanceDarkChromeTheme'], False, None),
@@ -1337,7 +1336,8 @@ class InstallationRouteTests(unittest.TestCase):
         restored = tomllib.loads(path.read_text())
         self.assertEqual(restored['desktop']['autoArchiveAfterDays'], 7)
         self.assertEqual(restored['plugins']['codex-app-tools@openai-bundled'], {'enabled': True})
-        self.assertIs(restored['features']['multi_agent'], True)
+        self.assertNotIn('multi_agent', restored['features'])
+        self.assertIs(restored['features']['multi_agent_v2']['enabled'], True)
         self.assertNotIn('sandbox_mode', restored)
         for name in ('plan.json', 'backups/config.toml'):
             self.assertEqual((self.state / name).read_bytes(), records[name])
@@ -3252,7 +3252,7 @@ with installer.renameable_directories(state, staged, target):
                 changed[index] = '0' * 64
                 refused(changed)
         data = tomllib.loads(formatted.decode())
-        data['features']['multi_agent'] = 1  # Python bool == int must not clear a policy change.
+        data['features']['multi_agent_v2']['enabled'] = 1  # Python bool == int must not clear a policy change.
         config.write_text(GEN.toml_document(data))
         refused(self.formatting_review_args(digest))
         config.write_bytes(formatted)

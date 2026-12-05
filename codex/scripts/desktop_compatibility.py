@@ -366,10 +366,11 @@ def repair_candidate(installed: str, observed: str) -> dict:
     canonical, current = tomllib.loads(installed), tomllib.loads(observed)
     feature_path = ('features', 'multi_agent')
     expected, actual = get(canonical, feature_path), get(current, feature_path)
-    if not expected['present'] or type(expected['value']) is not bool:
-        raise ValueError('Canonical multi_agent must be explicit')
     restorations = []
-    if not equal(expected, actual):
+    # Only a sealed predecessor that declared the V1 setting may restore it.
+    if expected['present'] and type(expected['value']) is not bool:
+        raise ValueError('Canonical multi_agent must be boolean when present')
+    if expected['present'] and not equal(expected, actual):
         if actual['present']:
             raise ValueError('Explicit multi_agent policy changes remain blocking')
         restorations.append({'path': list(feature_path), 'before': actual, 'after': expected})
