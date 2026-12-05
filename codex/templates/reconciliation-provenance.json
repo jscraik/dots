@@ -65,13 +65,13 @@
     {
       "path": "codex/instructions/agents/16-git-and-release.md",
       "prior_candidate_sha256": "6831a23a8697fba882b6561d7e528f0842f4aeded557ddac580ff3b0283f5068",
-      "candidate_sha256": "6d8a851e67a0f8036483bb43476468a3f3e52e5d3f5d4eb2842e15ed4ada3e7f",
+      "candidate_sha256": "72f8e9f5bdc8d710358a2fdc4774def247890c577f89d361dacd411d2577a3c4",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {
       "path": "codex/instructions/agents/16a-review-reply-parsing.md",
       "prior_candidate_sha256": "3161d0862dfd778f43b309e4f862371fe24988b2fb05f3a8963c98a3148e4d07",
-      "candidate_sha256": "08ba082a188df3d50b15224d139c15a1912a27f9b4d4c402d17009e7557ecb03"
+      "candidate_sha256": "ec31203a0ad7278d68c9c94a8eb546a2500312cd21206c9861ffff8d9020a7f1"
     },
     {
       "path": "codex/instructions/managed-configuration.md",
@@ -99,7 +99,7 @@
     {
       "path": "codex/scripts/pr-readiness.py",
       "prior_candidate_sha256": "6c47ce8d869fb46b338f6ed354ec95eb554471c215bc90b9c1d76c69e9cb60ee",
-      "candidate_sha256": "56755918eae076152dcdaa0937dbbfaf5ebbafdf57c1e7318a7b45cad5a51a16",
+      "candidate_sha256": "3e9ab0b93e25c055c3aa003cf7fa4c9cbf66d2289c22b08a8115d7f629e73fbb",
       "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks.; Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks. Accept the observed fixed Codex closing phrases Keep it up! and Nice work! while retaining the complete authenticated, head-bound report and footer contract. Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository. Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository. Qualify separately authorised operation-bound lifecycle receipts with exact transitions, five-minute expiry, remote replacement ancestry, original PR/head coverage and post-state readback; these receipts prove no CI, review or merge clearance. Use the provider workflow run ID to group reruns and keep checks without a workflow run separate. Recognize the observed Tessl project-preflight approval only with a same-head native check attesting the exact formal review ID and zero annotations. Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns. Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
     },
     {
@@ -163,7 +163,7 @@
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "2f5063cd3a3b57f8ea855609e4e1d0f7def91e97a5fa2a48da7384c317739a61",
+      "candidate_sha256": "f809a42ce634f5cae9092dee1c40d5f37d5d4faaaf1c14162008a739227d5d22",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks. Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection."
     },
     {
