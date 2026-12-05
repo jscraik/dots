@@ -1194,42 +1194,19 @@ class InstallationRouteTests(unittest.TestCase):
         self.success(self.operation('rollback', digest))
         self.assert_restored_snapshot(self.before)
 
-    def test_prepare_content_addresses_braid_in_managed_hook_store(self):
-        external = self.fixture.bin / 'braid'
-        # Match the size class of the supported native adapter without executing it.
-        with external.open('ab') as stream:
-            stream.truncate(23 * 1024 * 1024)
-        original = external.read_bytes()
-        digest = hashlib.sha256(original).hexdigest()
-        prepared = self.success(self.prepare())
-        relative = Path('braid-' + digest) / 'braid'
-        packaged = self.payload / 'codex/hooks' / relative
-        runtime = self.runtime / 'hooks' / relative
-        manifest = json.loads((self.payload / 'codex/hooks/hooks.json').read_text())
-        commands = [hook['command'] for groups in manifest['hooks'].values()
-                    for group in groups for hook in group['hooks']
-                    if Path(shlex.split(hook['command'])[0]).name == 'braid']
-        self.assertTrue(commands)
-        self.assertEqual({shlex.split(command)[0] for command in commands}, {str(runtime)})
-        self.assertEqual(packaged.read_bytes(), original)
-        self.assertEqual(packaged.stat().st_mode & 0o777, 0o500)
-        external.write_text('#!/bin/sh\nexit 99\n')
-        self.assertEqual(packaged.read_bytes(), original)
+    def test_prepare_and_apply_omit_retired_braid(self):
+        (self.fixture.bin / 'braid').unlink()
+        prepared = self.success(self.run_cli('prepare', '--home', self.home, '--state-dir', self.state,
+                                             '--bindings', self.bindings, '--mode', 'rehearsal'))
+        source = self.payload / 'codex/hooks/hooks.json'
+        self.assertEqual(source.read_bytes(), (ROOT / 'codex/templates/hooks.json').read_bytes())
+        self.assertNotIn(b'braid', source.read_bytes().lower())
+        self.assertEqual(list(source.parent.glob('braid-*')), [])
+        self.assertIsNone(self.import_installer(self.source_root).packaged_braid(self.payload))
         self.success(self.operation('apply', prepared['plan_digest']))
-        self.assertEqual(runtime.read_bytes(), original)
-        self.assertEqual(runtime.stat().st_mode & 0o777, 0o500)
-
-    def test_prepare_rejects_nonexecutable_original_braid(self):
-        external = self.fixture.bin / 'braid'
-        before = external.read_bytes()
-        external.chmod(0o600)
-        runtime_before = self.snapshot()
-        rejected = self.prepare()
-        self.assertNotEqual(rejected.returncode, 0)
-        self.assertIn('original Braid input must be executable', rejected.stdout + rejected.stderr)
-        self.assertEqual(external.read_bytes(), before)
-        self.assertEqual(external.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(self.snapshot(), runtime_before)
+        self.assertEqual((self.runtime / 'hooks.json').read_bytes(), source.read_bytes())
+        self.assertEqual(list((self.runtime / 'hooks').glob('braid-*')), [])
+        self.success(self.operation('check', prepared['plan_digest']))
 
     def operation(self, operation, digest):
         return self.run_cli(operation, '--state-dir', self.state, '--plan-digest', digest)
@@ -5323,8 +5300,17 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         first_config, first_config_inode = config.read_bytes(), config.stat().st_ino
         self.assertNotEqual(first_inode, original_inode)
         self.second_installation()
-        with (self.fixture.bin / 'braid').open('ab') as stream:
-            stream.write(b'\n# reviewed successor fixture adapter\n')
+        template = self.source_root / 'codex/templates/hooks.json'
+        with template.open('ab') as stream:
+            stream.write(b'\n')
+        git = ['git', '-C', str(self.source_root)]
+        subprocess.run([*git, 'add', 'codex/templates/hooks.json'], env=self.env,
+                       capture_output=True, timeout=15, check=True)
+        subprocess.run([*git, '-c', 'user.name=Dots Test', '-c', 'user.email=dots-test@example.invalid',
+                        'commit', '-qm', 'change successor hook formatting'], env=self.env,
+                       capture_output=True, timeout=15, check=True)
+        self.source_revision = subprocess.check_output(
+            [*git, 'rev-parse', 'HEAD'], env=self.env, text=True, timeout=15).strip()
         second = self.success(self.prepare())['plan_digest']
         self.success(self.operation('apply', second))
         self.assertNotEqual(hook.read_bytes(), first_bytes)
@@ -5374,8 +5360,8 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
             held.rename(path)
         self.success(self.operation('rollback', second))
         self.state, self.payload = first_state, first_payload
-        self.success(self.operation('check', first))
-        self.success(self.operation('rollback', first))
+        self.success(self.packaged_operation('check', first))
+        self.success(self.packaged_operation('rollback', first))
         self.assertEqual(hook.read_bytes(), original)
         self.assertEqual(hook.stat().st_ino, original_inode)
         self.assertFalse(config.exists())
