@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "source_status": "reviewed uncommitted snapshot; not an accepted commit",
-  "publisher_sha256": "926bc72d6a10a9331c236af60c7e36ce19e39b0663690fe1de437f3e257b094a",
+  "publisher_sha256": "c1f4332c96fbc96fdba2cd8006a0219bc832734ecc0fe38c59e633d151f1c5d4",
   "manifest_sha256": "6f7fe4b23eddc8c5727ebb8d05f14e9d5bcea56d87ad88d8540a0bd4d8194899",
   "transformations": [
     "explicit disposable scope",

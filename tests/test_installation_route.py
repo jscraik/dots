@@ -120,6 +120,43 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'requires a verified signed'):
                 self.installer.verify_studio_bundled_catalog(self.root, revision)
 
+    def test_studio_retirement_keeps_only_exact_pinned_consent_and_notifier(self):
+        compat = self.installer.module('retirement_test_compat', ROOT / 'codex/scripts/desktop_compatibility.py')
+        key = f'user:{self.root}/.codex/hooks.json:stop:0:0'
+        local = {'hooks': {'state': {key: {'enabled': False, 'trusted_hash': 'sha256:' + 'a' * 64}}},
+                 'notify': ['/fixture/SkyComputerUseClient', 'turn-ended'],
+                 'model': 'fixture-model'}
+        rows = [{'path': ['hooks', 'state'], 'after': {'present': True, 'value': local['hooks']['state']}},
+                {'path': ['notify'], 'after': {'present': True, 'value': local['notify']}}]
+        text = GEN.toml_document(local)
+        normalized = self.installer.normalize_retired_studio(text, rows, compat)
+        self.assertEqual(tomllib.loads(compat.overlay(normalized, rows)), local)
+        self.assertEqual(tomllib.loads(normalized)['model'], local['model'])
+        for changed in (text.replace('enabled = false', 'enabled = true'),
+                        text.replace('turn-ended', 'other-event')):
+            with self.assertRaisesRegex(ValueError, 'Pinned Studio hook consent or notifier changed'):
+                self.installer.normalize_retired_studio(changed, rows, compat)
+
+    def test_reviewed_retirement_keeps_existing_consent_or_its_complete_revocation(self):
+        compat = self.installer.module('retirement_review_test', ROOT / 'codex/scripts/desktop_compatibility.py')
+        state = {
+            f'user:{self.root}/.codex/hooks.json:stop:0:0': {'enabled': False, 'trusted_hash': 'sha256:' + 'a' * 64},
+            'skill-factory@agent-skills-local:hooks/hooks.json:session_start:0:0': {
+                'trusted_hash': 'sha256:' + 'b' * 64, 'trusted_content_hash': 'sha256:' + 'c' * 64},
+        }
+        proof = {'hooks_state': state, 'notify': ['/fixture/SkyComputerUseClient', 'turn-ended']}
+        installed = GEN.toml_document({'hooks': {'state': state}})
+        for observed, expected in ((installed, state), ('', None), ('[hooks.state]\n', {})):
+            with self.subTest(expected=expected):
+                self.assertEqual(self.installer.reviewed_retirement_state(
+                    proof, {'installed': installed, 'observed': observed}, compat),
+                    {'hooks_state': expected, 'notify': proof['notify']})
+        changed = installed.replace('enabled = false', 'enabled = true')
+        with self.assertRaisesRegex(ValueError, 'can only be carried unchanged or fully revoked'):
+            self.installer.reviewed_retirement_state(proof, {'installed': installed, 'observed': changed}, compat)
+        with self.assertRaisesRegex(ValueError, 'does not start from the pinned retirement consent'):
+            self.installer.reviewed_retirement_state(proof, {'installed': changed, 'observed': ''}, compat)
+
     def test_reviewed_instruction_delta_requires_canonical_fallbacks(self):
         template = 'codex/templates/policy-bundle.json'
         key = 'project_doc_fallback_filenames'

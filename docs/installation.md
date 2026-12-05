@@ -445,9 +445,18 @@ The required boolean `retire_legacy_notifier` is `false` when no notifier is
 being retired. Select `true` only after reviewing the exact observed
 `SkyComputerUseClient` turn-ended command. The new config omits that retired
 command. Rollback restores every original config byte, including the notifier.
-The combined route requires `hooks.state` to be absent. A host with that
-table, including an empty one, needs the installation-bound consent review
-before using a different update path. Rehearse before applying the digest-bound plan.
+The ordinary combined route requires `hooks.state` to be absent. For a reviewed
+Braid retirement, include `studio.braid_retirement` with `hooks_state` and
+`notify` copied from the exact pinned local configuration, and supply the
+reviewed replacement tree. Set `retire_legacy_notifier` to false. The installer
+verifies that only the historical Braid commands disappear, all existing user
+hook identities are disabled, and the retained definitions keep their indices.
+The existing Skill Factory consent record and notifier are carried unchanged.
+The successor also admits the canonical flag removals from #62. Keep this proof
+private and rehearse before applying the digest-bound plan.
+Later updates retain this consent unless an accepted Desktop review records
+complete revocation. The successor preserves an omitted or empty state table
+from that review.
 
 <!-- coderabbit-ai-generated:v1 -->
 

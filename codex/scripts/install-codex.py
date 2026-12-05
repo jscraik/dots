@@ -70,7 +70,7 @@ FORMATTING_REVIEW_BASELINE = {
 def module(name, path):
     path = Path(path)
     previous_scope = sys.modules.get('migration_scope')
-    needs_scope = path.name in {'admit-policy-fixture.py', 'repair-runtime-config-drift.py'}
+    needs_scope = path.name in {'admit-policy-fixture.py', 'repair-runtime-config-drift.py', 'project-codex-hooks.py'}
     replace_scope = needs_scope and (previous_scope is None or
         Path(getattr(previous_scope, '__file__', '')).resolve() != path.with_name('migration_scope.py').resolve())
     if replace_scope:
@@ -1119,6 +1119,8 @@ def selected_machine_policy(generated, template, observed, previous, approved,
             else:
                 expected['mcp_servers'].pop('node_repl', None)
     policy.pop('project_review', None)
+    if 'braid_retirement' in policy and desktop_review and 'observed' in desktop_review:
+        policy['braid_retirement'] = reviewed_retirement_state(policy['braid_retirement'], desktop_review, compat)
     if native_only:
         policy['native_only_projects'] = sorted(native_only)
     if project_review is not None:
@@ -1126,6 +1128,9 @@ def selected_machine_policy(generated, template, observed, previous, approved,
         expected['projects'].update({name: {'trust_level': 'trusted'} for name in additions})
         policy['native_only_projects'] = sorted(set(policy.get('native_only_projects', [])) | set(additions))
         policy['project_review'] = project_review
+        retirement = project_review.get('studio', {}).get('braid_retirement')
+        if retirement is not None:
+            policy['braid_retirement'] = retirement
     if (type(approved) is not dict or set(approved) != set(LOCAL_POLICY_TABLES)
             or any(type(value) is not dict for value in approved.values())
             or not compat.equal(expected, approved)):
@@ -1142,7 +1147,7 @@ def machine_desktop_review():
     if not path.exists():
         return None
     policy = read_json(path)
-    if (type(policy) is not dict or set(policy) - {'instruction_update', 'project_review', 'native_only_projects'} != {'schema_version', 'upstream', 'desktop', 'predecessor'}
+    if (type(policy) is not dict or set(policy) - {'instruction_update', 'project_review', 'native_only_projects', 'braid_retirement'} != {'schema_version', 'upstream', 'desktop', 'predecessor'}
             or type(policy['schema_version']) is not int or policy['schema_version'] != 1
             or type(policy['desktop']) is not list):
         raise ValueError('Invalid installation-local policy')
@@ -1168,6 +1173,34 @@ def machine_desktop_review():
                 raise ValueError('Desktop-owned plugin registration needs an explicit enabled boolean')
         rows[key] = dict(row, before=before)
     return {'state_dir': str(ROOT.parent), 'changes': list(rows.values())}
+
+
+def reviewed_native_hook_changes(previous, observed, changes, compat, home):
+    old_states = previous.get('hooks', {}).get('state', {})
+    new_states = observed.get('hooks', {}).get('state', {})
+    if not old_states and (compat.get(observed, ('hooks', 'state'))['present']
+                           or ('hooks', 'state') in changes):
+        compat.validate_native_consent(new_states, str(Path(home) / '.codex/hooks.json'))
+        changes = {path: row for path, row in changes.items() if path[:2] != ('hooks', 'state')}
+        changes[('hooks', 'state')] = {'path': ['hooks', 'state'],
+            'before': compat.get(previous, ('hooks', 'state')),
+            'after': compat.get(observed, ('hooks', 'state'))}
+    elif old_states.keys() != new_states.keys():
+        raise ValueError('Reviewed hook identities changed')
+    for identity, value in new_states.items():
+        if ('hooks', 'state') in changes:
+            break
+        old = old_states[identity]
+        if 'enabled' not in value:
+            continue
+        if (type(value.get('enabled')) is not bool
+                or not compat.equal({k: v for k, v in old.items() if k != 'enabled'},
+                                    {k: v for k, v in value.items() if k != 'enabled'})):
+            raise ValueError('Reviewed hook trust changed')
+        path = ('hooks', 'state', identity, 'enabled')
+        changes[path] = {'path': list(path), 'before': compat.get(previous, path),
+                         'after': compat.get(observed, path)}
+    return changes
 
 
 def first_adoption_review():
@@ -1202,30 +1235,16 @@ def effective_previous_review():
             value = compat.get(observed, path)
             compat.validate_desktop_change(path, value)
             changes[path] = {'path': list(path), 'before': compat.get(previous, path), 'after': value}
-        old_states = previous.get('hooks', {}).get('state', {})
-        new_states = observed.get('hooks', {}).get('state', {})
-        if not old_states and (compat.get(observed, ('hooks', 'state'))['present']
-                               or ('hooks', 'state') in changes):
-            compat.validate_native_consent(new_states, str(Path(review['home']) / '.codex/hooks.json'))
+        retirement_rows = retired_studio_rows()
+        if retirement_rows:
+            # The retirement state is already bound by the sealed policy and
+            # any accepted revocation. Do not feed the plugin row into native
+            # user-hook admission or restore it through an earlier review.
+            if not compat.equal(compat.get(observed, ('hooks', 'state')), retirement_rows[0]['after']):
+                raise ValueError('Desktop review differs from pinned Studio hook consent')
             changes = {path: row for path, row in changes.items() if path[:2] != ('hooks', 'state')}
-            changes[('hooks', 'state')] = {'path': ['hooks', 'state'],
-                'before': compat.get(previous, ('hooks', 'state')),
-                'after': compat.get(observed, ('hooks', 'state'))}
-        elif old_states.keys() != new_states.keys():
-            raise ValueError('Reviewed hook identities changed')
-        for identity, value in new_states.items():
-            if ('hooks', 'state') in changes:
-                break
-            old = old_states[identity]
-            if 'enabled' not in value:
-                continue
-            if (type(value.get('enabled')) is not bool
-                    or not compat.equal({k: v for k, v in old.items() if k != 'enabled'},
-                                        {k: v for k, v in value.items() if k != 'enabled'})):
-                raise ValueError('Reviewed hook trust changed')
-            path = ('hooks', 'state', identity, 'enabled')
-            changes[path] = {'path': list(path), 'before': compat.get(previous, path),
-                             'after': compat.get(observed, path)}
+        else:
+            changes = reviewed_native_hook_changes(previous, observed, changes, compat, review['home'])
         review = dict(review, changes=list(changes.values()))
     if review and policy_transition():
         review = dict(review, changes=[row for row in review['changes'] if tuple(row['path']) not in THEME_PATHS | TRANSITION_PRESERVED_PATHS | {('desktop', 'autoArchiveAfterDays')}])
@@ -1265,11 +1284,50 @@ def reviewed_plugin_validation_text(text, review):
     return compat.overlay(text, changes)
 
 
+def retirement_state_value(proof):
+    value = proof['hooks_state']
+    return {'present': False} if value is None else {'present': True, 'value': value}
+
+
+def reviewed_retirement_state(proof, review, compat):
+    path = ('hooks', 'state')
+    accepted = retirement_state_value(proof)
+    installed = compat.get(tomllib.loads(review['installed']), path)
+    observed = compat.get(tomllib.loads(review['observed']), path)
+    if not compat.equal(installed, accepted):
+        raise ValueError('Desktop review does not start from the pinned retirement consent')
+    if not compat.equal(accepted, observed) and observed not in (
+            {'present': False}, {'present': True, 'value': {}}):
+        raise ValueError('Studio retirement consent can only be carried unchanged or fully revoked')
+    return dict(proof, hooks_state=observed.get('value'))
+
+
+def retired_studio_rows():
+    path = ROOT / MACHINE_POLICY
+    proof = read_json(path).get('braid_retirement') if path.exists() else None
+    if proof is None:
+        return []
+    return [{'path': ['hooks', 'state'], 'after': retirement_state_value(proof)},
+            {'path': ['notify'], 'after': {'present': True, 'value': proof['notify']}}]
+
+
+def normalize_retired_studio(text, rows, compat):
+    observed = tomllib.loads(text)
+    for row in rows:
+        if not compat.equal(compat.get(observed, tuple(row['path'])), row['after']):
+            raise ValueError('Pinned Studio hook consent or notifier changed')
+    return compat.overlay(text, [{'path': row['path'], 'after': {'present': False}} for row in rows])
+
+
 def update_desktop_text(canonical, original):
     import tomllib
     repair = module('update_policy', ROOT / 'codex/scripts/repair-runtime-config-drift.py')
     review = effective_previous_review()
     validation_original = reviewed_plugin_validation_text(original, review)
+    retirement_rows = retired_studio_rows()
+    if retirement_rows:
+        compat = module('retired_studio_config', ROOT / 'codex/scripts/desktop_compatibility.py')
+        validation_original = normalize_retired_studio(validation_original, retirement_rows, compat)
     state_path = ('hooks', 'state')
     if review and any(tuple(row['path'][:2]) == state_path for row in review['changes']):
         compat = module('native_consent_update', ROOT / 'codex/scripts/desktop_compatibility.py')
@@ -1318,6 +1376,8 @@ def update_desktop_text(canonical, original):
             compat.validate_desktop_change(path, value)
             selected.append({'path': list(path), 'after': value})
         merged = compat.overlay(merged, selected)
+    if retirement_rows:
+        merged = compat.overlay(merged, retirement_rows)
     active = {'state_dir': transition['previous']['state_dir']} if transition else review
     observed = tomllib.loads(rebase_reviewed_hook_keys(original, active) if active else original)
     disabled = {key: value for key, value in observed.get('hooks', {}).get('state', {}).items()
@@ -1375,7 +1435,7 @@ def normalized_desktop_update(original, canonical):
     compat = module('normalize_desktop', ROOT / 'codex/scripts/desktop_compatibility.py')
     observed, policy = tomllib.loads(original), tomllib.loads(canonical)
     normalizers = []
-    changes = list(review['changes'])
+    changes = [*review['changes'], *retired_studio_rows()]
     transition = policy_transition()
     if transition:
         # Repair must preserve the same pinned revocations as installation.
@@ -1419,15 +1479,65 @@ def verify_studio_bundled_catalog(home, revision):
     identity.verify_marketplace_revision(home / NATIVE_BUNDLED_CATALOG, revision)
 
 
+def manifest_identities(manifest):
+    return {
+        (re.sub(r'(?<!^)(?=[A-Z])', '_', event).lower(), group_index, hook_index):
+        (group.get('matcher'), hook)
+        for event, groups in manifest['hooks'].items() for group_index, group in enumerate(groups)
+        for hook_index, hook in enumerate(group['hooks'])
+    }
+
+
+def validate_braid_retirement(home, sealed_manifest, proof, observed, compat):
+    if type(proof) is not dict or set(proof) != {'hooks_state', 'notify'}:
+        raise ValueError('Braid retirement requires exact hook state and notifier selections')
+    active_source = str(home / '.codex/hooks.json')
+    old = read_json(sealed_manifest)
+    new = read_json(ROOT / 'codex/templates/hooks.json')
+    publisher = module('retired_braid_contract', ROOT / 'codex/scripts/project-codex-hooks.py')
+    old_ids, new_ids = manifest_identities(old), manifest_identities(new)
+    if (len(old_ids) - len(new_ids) != 15 or publisher.without_braid(old, home=home) != new
+            or any(old_ids.get(key) != value for key, value in new_ids.items())):
+        raise ValueError('Retirement must remove only Braid and keep every core hook identity')
+    states = proof['hooks_state']
+    if type(states) is not dict or not compat.equal(observed.get('hooks'), {'state': states}):
+        raise ValueError('Studio native consent differs from the reviewed retirement')
+    plugin_key = 'skill-factory@agent-skills-local:hooks/hooks.json:session_start:0:0'
+    user_states = {key: value for key, value in states.items() if key != plugin_key}
+    compat.validate_native_consent(user_states, active_source)
+    identities = {tuple(key.rsplit(':', 3)[1:]) for key in user_states}
+    if identities != {(event, str(group), str(hook)) for event, group, hook in old_ids} or any(
+            row.get('enabled') is not False for row in user_states.values()):
+        raise ValueError('Reviewed retirement requires every existing user hook to remain disabled')
+    if plugin_key in states:
+        plugin = states[plugin_key]
+        if (type(plugin) is not dict or set(plugin) != {'trusted_hash', 'trusted_content_hash'}
+                or any(type(value) is not str or not re.fullmatch('sha256:[0-9a-f]{64}', value)
+                       for value in plugin.values())):
+            raise ValueError('Invalid existing Studio plugin hook consent')
+    notifier = proof['notify']
+    if (not compat.equal(observed.get('notify'), notifier)
+            or type(notifier) is not list or len(notifier) != 2
+            or type(notifier[0]) is not str or not Path(notifier[0]).is_absolute()
+            or '..' in Path(notifier[0]).parts or Path(notifier[0]).name != 'SkyComputerUseClient'
+            or notifier[1] != 'turn-ended'):
+        raise ValueError('Studio retirement must retain the exact existing notifier')
+
+
 def studio_config_delta(expected, observed, studio, home, *, mode):
     """Validate the exact, bounded Desktop half of a combined trust review."""
-    if (type(studio) is not dict or set(studio) != {'desktop_paths', 'catalogs', 'retire_legacy_notifier'}
+    if (type(studio) is not dict or set(studio) - {'braid_retirement'} != {'desktop_paths', 'catalogs', 'retire_legacy_notifier'}
             or type(studio['retire_legacy_notifier']) is not bool
             or type(studio['desktop_paths']) is not list):
         raise ValueError('Invalid Studio combined review selection')
     compat = module('studio_desktop_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
     normalized = copy.deepcopy(observed)
-    if any(compat.get(config, ('hooks', 'state'))['present'] for config in (expected, normalized)):
+    if 'braid_retirement' in studio:
+        if 'hooks' in expected or 'notify' in expected or studio['retire_legacy_notifier']:
+            raise ValueError('Unexpected Studio retirement predecessor or notifier selection')
+        del normalized['hooks']
+        del normalized['notify']
+    elif any(compat.get(config, ('hooks', 'state'))['present'] for config in (expected, normalized)):
         raise ValueError('Studio combined update requires a separate native hook consent review')
     if studio['retire_legacy_notifier']:
         notifier = normalized.get('notify')
@@ -1540,7 +1650,13 @@ def reviewed_project_config(home, state, reference, proof):
     observed_config = tomllib.loads(observed.decode())
     changes = []
     if 'studio' in proof:
-        changes = studio_config_delta(expected, observed_config, proof['studio'], home, mode=marker['mode'])
+        studio = proof['studio']
+        if isinstance(studio, dict) and 'braid_retirement' in studio:
+            if 'reviewed_source_tree' not in proof:
+                raise ValueError('Braid retirement requires a separately reviewed replacement tree')
+            validate_braid_retirement(home, package / 'codex/hooks/hooks.json',
+                                      studio['braid_retirement'], observed_config, compat)
+        changes = studio_config_delta(expected, observed_config, studio, home, mode=marker['mode'])
     elif not compat.equal(expected, observed_config):
         raise ValueError('Runtime changes exceed the reviewed project additions')
     return plan, result, {'sha256': proof['observed_config_sha256'], 'size': len(observed)}, changes
@@ -2395,7 +2511,8 @@ def assemble(args, *, policy_update=False):
     if project_review is not None:
         studio = project_review.get('studio', {})
         verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'],
-                                  studio_catalogs=studio.get('catalogs'))
+                                  studio_catalogs=studio.get('catalogs'),
+                                  braid_retirement='braid_retirement' in studio)
     for name, text in generated.items():
         filename = 'config.toml' if name == 'config' else name + '.config.toml'
         write(payload / 'codex' / filename, text.encode())
@@ -2503,6 +2620,11 @@ def finish_prepare(state):
         parsed_original = tomllib.loads(original)
         desktop = module('desktop_preparation_guard', ROOT / 'codex/scripts/desktop_compatibility.py')
         admission_view = copy.deepcopy(parsed_original)
+        for row in retired_studio_rows():
+            path = tuple(row['path'])
+            if not desktop.equal(desktop.get(admission_view, path), row['after']):
+                raise ValueError('Pinned Studio hook consent or notifier changed')
+            desktop.put(admission_view, path, {'present': False})
         if ((adoption is not None and adoption['retire_legacy_notifier'])
                 or (adoption is None and not transition and project_review is not None
                     and project_review.get('studio', {}).get('retire_legacy_notifier') is True)):
@@ -3650,7 +3772,8 @@ def instruction_predecessor(home, revision):
 
 
 
-def verify_instruction_policy(generated, previous, payload, *, project_additions=(), studio_catalogs=None):
+def verify_instruction_policy(generated, previous, payload, *, project_additions=(), studio_catalogs=None,
+                              braid_retirement=False):
     """Block changed private bindings outside the guidance delta."""
     compat = module('installed_instruction_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
     previous_payload = previous / 'payload'
@@ -3683,6 +3806,15 @@ def verify_instruction_policy(generated, previous, payload, *, project_additions
             else:
                 for path in INSTRUCTION_PROMPTS:
                     compat.put(new, path, compat.get(old, path))
+        if braid_retirement:
+            retired = (('personality',), ('features', 'multi_agent'), ('features', 'personality'),
+                       ('features', 'realtime_conversation'))
+            prior_template = read_json(previous_payload / 'codex/templates/policy-bundle.json')[name]
+            for key in retired:
+                previous_value = compat.get(old, key)
+                if not compat.get(new, key)['present'] and compat.equal(
+                        previous_value, compat.get(prior_template, key)):
+                    compat.put(old, key, {'present': False})
         if not compat.equal(old, new):
             raise ValueError('Rendered policy changed beyond reviewed settings')
 
