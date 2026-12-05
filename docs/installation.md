@@ -412,12 +412,19 @@ whole replacement tree alongside the native trust additions.
 predecessor plan. Review the new project paths explicitly and add precisely
 those paths to the private `reviewed_machine_policy.projects` table. Existing
 MCP, project and other settings must match the applied baseline. The new
-trusted projects keep their native trust without widening helper I/O.
+trusted projects keep their native trust without widening helper I/O. When a
+new native-only parent contains a previously helper-admitted project, only
+that exact existing child keeps its helper access. Native-only children and
+unlisted siblings remain excluded.
 Use the ordinary digest-bound apply, check and rollback sequence. Rollback
 restores the observed config, including the approved native additions.
 
 For Studio's combined update, the same proof may include a private `studio`
-object. List only the changed `desktop_paths` in the order shown below.
+object. If the previous installation already retired Braid, this review also
+carries explicitly changed enable flags for currently defined user hooks.
+The pinned baseline and observed config must agree on every trusted hash,
+retired identity and plugin consent record. List only the changed
+`desktop_paths` in the order shown below.
 
 1. `["model"]`
 2. `["model_reasoning_effort"]`

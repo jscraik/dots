@@ -157,6 +157,66 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'does not start from the pinned retirement consent'):
             self.installer.reviewed_retirement_state(proof, {'installed': changed, 'observed': ''}, compat)
 
+    def test_studio_trust_review_preserves_exact_active_user_hook_consent(self):
+        compat = self.installer.module('retirement_toggle_compat', ROOT / 'codex/scripts/desktop_compatibility.py')
+        manifest = self.installer.read_json(ROOT / 'codex/templates/hooks.json')
+        event, group, handler = next(iter(self.installer.manifest_identities(manifest)))
+        key = f'user:{self.root}/.codex/hooks.json:{event}:{group}:{handler}'
+        retired = f'user:{self.root}/.codex/hooks.json:stop:999:0'
+        plugin = 'skill-factory@agent-skills-local:hooks/hooks.json:session_start:0:0'
+        states = {name: {'enabled': False, 'trusted_hash': 'sha256:' + 'a' * 64}
+                  for name in (key, retired, plugin)}
+        proof = {'hooks_state': states, 'notify': ['/fixture/SkyComputerUseClient', 'turn-ended']}
+        before = {'hooks': {'state': states}}
+        enabled = {**states, key: {**states[key], 'enabled': True}}
+        after = {'hooks': {'state': enabled}}
+        checked = self.installer.studio_reviewed_hook_toggles(self.root, before, after, proof, compat, manifest)
+        self.assertEqual(checked, {'present': True, 'value': enabled})
+        changed_definition = json.loads(json.dumps(manifest))
+        changed_definition['hooks'].clear()
+        with self.assertRaisesRegex(ValueError, 'active user hooks'):
+            self.installer.studio_reviewed_hook_toggles(
+                self.root, before, after, proof, compat, changed_definition)
+        for invalid in (
+                {**enabled, retired: {**states[retired], 'enabled': True}},
+                {**enabled, plugin: {**states[plugin], 'enabled': True}},
+                {**enabled, key: {**enabled[key], 'trusted_hash': 'sha256:' + 'b' * 64}},
+                {**enabled, key: {**enabled[key], 'enabled': 1}},
+                {name: row for name, row in enabled.items() if name != retired},
+                {**enabled, 'new-identity': states[key]}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.installer.studio_reviewed_hook_toggles(
+                    self.root, before, {'hooks': {'state': invalid}}, proof, compat, manifest)
+        with self.assertRaisesRegex(ValueError, 'start from the pinned hook consent'):
+            self.installer.studio_reviewed_hook_toggles(self.root, after, before, proof, compat, manifest)
+
+    def test_parent_trust_keeps_only_previously_managed_child_permissions(self):
+        scope = self.installer.SCOPE
+        parent = self.root / 'Dev'
+        child, existing_exclusion, sibling = (parent / name for name in ('dots', 'native', 'sibling'))
+        for project in (child, existing_exclusion, sibling):
+            project.mkdir(parents=True)
+        trusted = {'trust_level': 'trusted'}
+        previous = {str(child): trusted, str(existing_exclusion): trusted}
+        policy = {'native_only_projects': [str(existing_exclusion)]}
+        self.installer.preserve_existing_helper_projects(policy, previous, [str(parent)])
+        policy['native_only_projects'].append(str(parent))
+        self.assertEqual(policy['native_only_project_exceptions'], {str(parent): [str(child)]})
+        excluded = frozenset(policy['native_only_projects'])
+        preserved = {str(parent): frozenset({str(child)})}
+        data = {'files': [{'path': 'codex/.machine-policy.json', 'sha256': 'fixture'}]}
+        next_projects = previous | {str(parent): trusted}
+        with mock.patch.object(scope, '_native_only_projects', return_value=(excluded, preserved)):
+            self.assertEqual(list(scope.helper_project_roots({'projects': next_projects}, data)), [child])
+            self.assertFalse(scope.native_only_path(child, child.resolve(), data))
+            self.assertTrue(scope.native_only_path(sibling, sibling.resolve(), data))
+            self.assertTrue(scope.native_only_path(existing_exclusion, existing_exclusion.resolve(), data))
+            self.assertTrue(scope.native_only_path(child / 'escape', sibling.resolve(), data))
+            child.rename(parent / 'parked-dots')
+            child.symlink_to(sibling, target_is_directory=True)
+            self.assertTrue(scope.native_only_path(child, child.resolve(), data))
+            self.assertTrue(scope.native_only_path(sibling, sibling.resolve(), data))
+
     def test_reviewed_instruction_delta_requires_canonical_fallbacks(self):
         template = 'codex/templates/policy-bundle.json'
         key = 'project_doc_fallback_filenames'
