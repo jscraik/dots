@@ -330,7 +330,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Classify OAuth, OAuth2, login, password and JWT path words as high risk"
       ],
-      "candidate_sha256": "22b2d6104f9f880aa658888ceb8a3ba07e9821be129dc2208422c4813872b4ef"
+      "candidate_sha256": "10c9b84521fe0939c44537de89443a88b7397958a4ff51804ffe99efe17ddc50"
     },
     {
       "path": "codex/scripts/codex-validation-lib.sh",

@@ -790,6 +790,10 @@ class PrReadinessTests(unittest.TestCase):
         self.assertTrue(_balanced_operator_markup(b"<!-- comment -->"))
         self.assertTrue(_balanced_operator_markup(b"<!-- comment --!>"))
         self.assertFalse(_balanced_operator_markup(b"--!> <!-- unterminated"))
+        self.assertTrue(_balanced_operator_markup(b"```text\nExample\n``` \t\n"))
+        self.assertTrue(_balanced_operator_markup(b"~~~info`text\nExample\n~~~\n"))
+        self.assertFalse(_balanced_operator_markup(b"```info`text\nExample\n```\n"))
+        self.assertFalse(_balanced_operator_markup(b"```text\nExample\n```\v\n"))
         doc = "codex/hooks/README.md"
         manifest = "codex/templates/helper-provenance.json"
         before = b"## Runtime install\nOld usage guide.\n## Git Hook Bypass Policy\nRequire a receipt.\n"

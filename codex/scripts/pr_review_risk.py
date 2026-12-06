@@ -169,8 +169,10 @@ def _balanced_operator_markup(section: bytes) -> bool:
     fence = b""
     for marker, rest in re.findall(rb"(?m)^ {0,3}(`{3,}|~{3,})([^\r\n]*)$", section):
         if not fence:
+            if marker.startswith(b"`") and b"`" in rest:
+                return False
             fence = marker
-        elif marker.startswith(fence) and not rest.strip():
+        elif marker.startswith(fence) and not rest.strip(b" \t"):
             fence = b""
     inside_comment = False
     for marker in re.findall(rb"<!--|--!?>", section):
