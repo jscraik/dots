@@ -3199,6 +3199,25 @@ class PrReadinessTests(unittest.TestCase):
             Path.cwd(), "example/repository", "main"
         )
 
+    def test_worker_update_fetches_pr_195_by_number_and_blocks_after_merge(self):
+        root = Path.cwd()
+        head_branch = 'codex/atomic-judge-pid-markers'
+        args = MODULE.argparse.Namespace(phase='update', expected_pr=195, expected_head=head_branch)
+        pr = {'number': 195, 'state': 'OPEN', 'headRefName': head_branch, 'isCrossRepository': False}
+        with (
+            patch.object(MODULE._scope, 'readiness_repository', return_value='jscraik/skills-sdk'),
+            patch.object(MODULE, 'gh_pr', return_value=(pr, None)) as hosted,
+        ):
+            self.assertEqual(MODULE.readiness_pull_request(root, args), (pr, None))
+            hosted.assert_called_once_with(root, number=195)
+            for change in ({'state': 'MERGED'}, {'number': 196}, {'headRefName': 'other'},
+                           {'isCrossRepository': True}, {'isCrossRepository': None}):
+                with self.subTest(change=change):
+                    hosted.return_value = (pr | change, None)
+                    selected, error = MODULE.readiness_pull_request(root, args)
+                    self.assertIsNone(selected)
+                    self.assertIn('exact open pull request', error)
+
     def test_scope_mismatch_retains_publishable_declared_scope(self):
         root, head, base = Path.cwd(), 'a' * 40, 'b' * 40
         args = MODULE.argparse.Namespace(repo_root=root, base='main', remote='origin',
@@ -5867,6 +5886,32 @@ class TesslReviewTests(unittest.TestCase):
         old = {'user': reviewer, 'body': 'An earlier finding still needs evidence.',
                'commit_id': 'b' * 40, 'state': 'CHANGES_REQUESTED', 'submittedAt': '2026-11-22T16:00:00Z'}
         self.assertEqual(MODULE.outstanding_bot_concerns([old, joined], [], [], head), ['Tessl Reviewer'])
+
+    def test_sdk_pr_195_tessl_approval_requires_exact_native_check(self):
+        head = '344afd7d513c8584cd8a8df959891d086ca65b68'
+        run = '01a24ce5-5005-71a7-9148-dff77b87031a'
+        narrative = (
+            'The change publishes PID markers by writing to sibling temporary files and replacing the markers '
+            'after the writes close. The diff leaves process deadlines, cancellation ordering, and cleanup '
+            'assertions unchanged. No actionable concerns were identified in the supplied review material.'
+        )
+        body = MODULE.TESSL_ZERO_FINDING_REVIEW_TEMPLATE.format(run=run, narrative=narrative)
+        review = {'id': 6212793478, 'state': 'APPROVED', 'commit_id': head, 'body': body,
+                  'user': {'id': 325629464, 'login': 'tessl-reviewer[bot]', 'type': 'Bot'}}
+        output = {'title': 'Tessl Reviewer approved',
+                  'summary': 'Review 6212793478 is available on this pull request.',
+                  'text': None, 'annotations_count': 0}
+        check = {'name': 'Tessl Reviewer', 'id': 42, 'head_sha': head,
+                 'app': {'id': 4850038, 'slug': 'tessl-reviewer'}, 'status': 'completed',
+                 'conclusion': 'success', 'details_url': 'https://tessl.io/go/code-review-runs/' + run,
+                 'output': output}
+        for candidate, expected in ((check, True), (check | {'head_sha': 'a' * 40}, False),
+                                    (check | {'output': output | {'annotations_count': 1}}, False)):
+            pr = {'headRefOid': head, 'tessl_check_runs': [candidate]}
+            joined = MODULE._join_tessl_review_check(review, pr)
+            self.assertEqual(MODULE._tessl_review_is_acceptable(joined, head), expected)
+            altered = joined | {'body': body.replace('No actionable', 'P1 remains. No actionable')}
+            self.assertFalse(MODULE._tessl_review_is_acceptable(altered, head))
 
     def test_tessl_historical_advisory_requires_exact_native_approval_and_resolved_reply(self):
         head = 'a' * 40

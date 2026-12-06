@@ -470,6 +470,7 @@ def gh_pr(root: Path, *, for_export: bool = False, number: int | None = None) ->
     if bound_repository:
         if number is None:
             return worker_branch_pr(root, bound_repository)
+        fields += ",isCrossRepository"
         command.extend(["--repo", f"github.com/{bound_repository}", "--json", fields, "--", str(number)])
     else:
         if number is not None:
@@ -516,9 +517,7 @@ def gh_pr(root: Path, *, for_export: bool = False, number: int | None = None) ->
                     not sha or not SHA_RE.fullmatch(sha) or sha == pr.get("headRefOid") or sha in history
                     or review.get("state") not in {"APPROVED", "DISMISSED"}
                     or (
-                        _tessl_review_narrative({**review, "state": "APPROVED"}) not in {
-                            TESSL_PROJECT_PREFLIGHT_NARRATIVE, TESSL_INCREMENTAL_CLEAN_NARRATIVE,
-                        }
+                        _tessl_review_narrative({**review, "state": "APPROVED"}) not in TESSL_CHECKED_NARRATIVES
                         and _tessl_single_advisory(review) is None
                     )
                 ):
@@ -3015,6 +3014,11 @@ TESSL_MISSING_DESCRIPTION_NARRATIVE = (
     "commands and runtime results were not independently executed."
 )
 
+TESSL_PID_MARKER_NARRATIVE = (
+    "The change publishes PID markers by writing to sibling temporary files and replacing the markers "
+    "after the writes close. The diff leaves process deadlines, cancellation ordering, and cleanup "
+    "assertions unchanged. No actionable concerns were identified in the supplied review material."
+)
 
 TESSL_ZERO_FINDING_REVIEW_TEMPLATE = """## Tessl Reviewer
 
@@ -3049,6 +3053,11 @@ Mention `@tessl-reviewer` to run another review.
 
 TESSL_INCREMENTAL_CLEAN_NARRATIVE = "No findings to surface."
 
+TESSL_CHECKED_NARRATIVES = frozenset({
+    TESSL_PROJECT_PREFLIGHT_NARRATIVE,
+    TESSL_PID_MARKER_NARRATIVE,
+    TESSL_INCREMENTAL_CLEAN_NARRATIVE,
+})
 
 TESSL_INCREMENTAL_ZERO_FINDING_TEMPLATE = """## Tessl Reviewer
 
@@ -3089,7 +3098,8 @@ def _tessl_review_narrative(review: dict[str, Any]) -> str | None:
     body = _review_body(review)
     run = re.findall(r"<!-- tessl-code-review:workflow-run:v1 id=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}) -->", body)
     if len(run) == 1:
-        for narrative in (TESSL_MISSING_DESCRIPTION_NARRATIVE, TESSL_PROJECT_PREFLIGHT_NARRATIVE):
+        for narrative in (TESSL_MISSING_DESCRIPTION_NARRATIVE, TESSL_PROJECT_PREFLIGHT_NARRATIVE,
+                          TESSL_PID_MARKER_NARRATIVE):
             if body == TESSL_ZERO_FINDING_REVIEW_TEMPLATE.format(run=run[0], narrative=narrative):
                 return narrative
         addressed = re.findall(r"^\*\*Earlier findings:\*\* ([1-9][0-9]{0,5}) addressed$", body, re.MULTILINE)
@@ -3102,7 +3112,7 @@ def _tessl_review_narrative(review: dict[str, Any]) -> str | None:
 def _tessl_review_is_clean(review: dict[str, Any]) -> bool:
     narrative = _tessl_review_narrative(review)
     return (narrative == TESSL_MISSING_DESCRIPTION_NARRATIVE
-            or (narrative in {TESSL_PROJECT_PREFLIGHT_NARRATIVE, TESSL_INCREMENTAL_CLEAN_NARRATIVE}
+            or (narrative in TESSL_CHECKED_NARRATIVES
                 and review.get("tessl_check_output_verified") is True))
 
 
@@ -4055,6 +4065,8 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
                             reviews: list[dict], inline: list[dict], comments: list[dict],
                             *, require_protected_run: bool = True) -> dict[str, Any]:
     """Use authenticated independent evidence without synthesizing a review."""
+    if _scope.readiness_repository():
+        return lane("blocked", "the worker profile cannot verify protected repair endorsements", head_sha=head)
     try:
         try:
             from pr_repair_endorsement import (
@@ -4706,6 +4718,22 @@ def default_receipt(root: Path, git_dir: str) -> Path:
     return _scope.policy_repository_receipt(root, path / "pr-readiness.v1.json")
 
 
+def worker_update_matches(pr: dict[str, Any], number: int, branch: str) -> bool:
+    return (pr.get("state") == "OPEN" and pr.get("number") == number
+            and pr.get("headRefName") == branch and pr.get("isCrossRepository") is False)
+
+
+def readiness_pull_request(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any] | None, str | None]:
+    if args.phase != "update" or not _scope.readiness_repository():
+        return gh_pr(root)
+    pr, error = gh_pr(root, number=args.expected_pr)
+    if error or pr is None:
+        return pr, error
+    if not worker_update_matches(pr, args.expected_pr, args.expected_head):
+        return None, "worker update readiness requires the exact open pull request"
+    return pr, None
+
+
 def build_result(args: argparse.Namespace) -> dict[str, Any]:
     root = resolve_root(args.repo_root)
     branch, head_sha, inferred_base, git_dir, _common_dir = current_worktree(root)
@@ -4771,15 +4799,19 @@ def build_result(args: argparse.Namespace) -> dict[str, Any]:
         if is_scope_digest(digest_or_error):
             changed = changed_paths(root, base_sha, head_sha)
             undeclared = sorted(set(changed) - set(scope))
+            worker_update = args.phase == "update" and _scope.readiness_repository()
             if undeclared:
                 result["lanes"]["scope"] = lane("fail", "changed paths are outside the declared PR scope", changed_paths=changed, declared_paths=scope, undeclared=undeclared, scope_digest=digest_or_error)
                 result["blockers"].append(blocker("scope_mismatch", ", ".join(undeclared)))
+            elif worker_update and set(scope) != set(changed):
+                result["lanes"]["scope"] = lane("fail", "declared scope contains paths outside the PR diff", changed_paths=changed, declared_paths=scope, scope_digest=digest_or_error)
+                result["blockers"].append(blocker("scope_mismatch", "declare exactly the changed PR paths"))
             else:
                 result["lanes"]["scope"] = lane("pass", "all committed PR paths are declared in the scope file", changed_paths=changed, declared_paths=scope, scope_digest=digest_or_error)
         else:
             result["lanes"]["scope"] = lane("blocked", digest_or_error)
             result["blockers"].append(blocker("scope_invalid", digest_or_error))
-    pr, pr_error = gh_pr(root)
+    pr, pr_error = readiness_pull_request(root, args)
     if pr_error:
         result["lanes"]["pull_request"] = lane("blocked", pr_error)
         result["blockers"].append(blocker("hosted_pr_unavailable", pr_error))
@@ -4855,6 +4887,7 @@ def recheck_hosted_state(
     *,
     expected_pr: int | None = None,
     expected_repo: str | None = None,
+    expected_head_branch: str | None = None,
     base_branch: str | None = None,
     base_sha: str | None = None,
     review_waiver_record: dict[str, Any] | None = None,
@@ -4881,6 +4914,9 @@ def recheck_hosted_state(
         return "update-phase receipt requires an existing pull request"
     if pr.get("number") != expected_pr:
         return "hosted PR number changed after the receipt was written"
+    if (phase == "update" and _scope.readiness_repository()
+            and not worker_update_matches(pr, expected_pr, expected_head_branch or "")):
+        return "worker update readiness requires the exact open pull request"
     if pr.get("url") != expected_pr_url:
         return "hosted PR URL changed after the receipt was written"
     _hostname, identity_error = review_repository_host(pr, expected_repo)
@@ -5182,6 +5218,7 @@ def validate_receipt(path: Path, args: argparse.Namespace) -> tuple[dict[str, An
         head_sha,
         expected_pr=recheck_pr_number,
         expected_repo=slug,
+        expected_head_branch=branch,
         base_branch=str(receipt_repo.get("base_branch")),
         base_sha=str(receipt_repo.get("remote_base_sha")),
         review_waiver_record=review_waiver_record,

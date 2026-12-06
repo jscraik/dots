@@ -1,6 +1,7 @@
 """Exercise worker readiness containment without a privileged installation."""
 
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -81,6 +82,146 @@ class WorkerReadinessTests(unittest.TestCase):
         self.assertNotIn('--scope-file', command)
         self.assertEqual(command[command.index('--repo-root') + 1], str(self.checkout))
         self.assertEqual(command[command.index('--check-receipt') + 1:], args[7:])
+
+    def update_fixture(self):
+        tools = self.parent / 'tools'
+        with mock.patch.dict(sys.modules, {
+            'deployment_scope': self.scope,
+            'validate_hook_toolchain': SimpleNamespace(runtime_resolve=lambda: tools),
+        }):
+            launcher = load('worker_entry', 'worker-readiness-entry.py')
+        args = SimpleNamespace(
+            write_receipt=True, scope_file=str(self.receipt.with_name('scope.txt')),
+            expected_repo='example/sdk', expected_pr=3, expected_base='main',
+            expected_head='worker/fix', expected_head_sha='a' * 40,
+            expected_base_sha='b' * 40, receipt=None,
+        )
+        payload = {
+            'status': 'pass', 'phase': 'update', 'schema_version': 'pr-readiness/v1',
+            'repo': {
+                'head_sha': args.expected_head_sha, 'remote_head_sha': args.expected_head_sha,
+                'base_sha': args.expected_base_sha, 'remote_base_sha': args.expected_base_sha,
+                'branch': args.expected_head, 'base_branch': args.expected_base,
+            },
+            'lanes': {
+                'pull_request': {'details': {'number': args.expected_pr}},
+                'scope': {'details': {'declared_paths': ['README.md'], 'changed_paths': ['README.md']}},
+            },
+        }
+        return launcher, tools, args, payload
+
+    def test_update_result_requires_exact_head_base_pr_and_declared_scope(self):
+        launcher, _, args, payload = self.update_fixture()
+        launcher.verify_update_result(json.dumps(payload), args)
+        invalid = (
+            ('repo', 'head_sha', 'c' * 40),
+            ('repo', 'remote_base_sha', 'c' * 40),
+            ('pull_request', 'number', 4),
+            ('scope', 'declared_paths', ['README.md', 'extra.md']),
+        )
+        for group, key, value in invalid:
+            with self.subTest(group=group, key=key):
+                tampered = json.loads(json.dumps(payload))
+                target = tampered['repo'] if group == 'repo' else tampered['lanes'][group]['details']
+                target[key] = value
+                with self.assertRaisesRegex(ValueError, 'exact requested target or scope'):
+                    launcher.verify_update_result(json.dumps(tampered), args)
+
+    def test_update_exports_only_after_hosted_recheck(self):
+        launcher, tools, args, payload = self.update_fixture()
+        proof = json.dumps(payload)
+        command = ['python3', 'pr-readiness.py']
+        with (
+            mock.patch.object(launcher, 'validate_update_request'),
+            mock.patch.dict(os.environ, {'GH_TOKEN': 'fixture-read', 'SIGNING_KEY': 'fixture-signing'}),
+            mock.patch.object(subprocess, 'run', side_effect=[
+                SimpleNamespace(returncode=0, stdout=proof),
+                SimpleNamespace(returncode=2, stdout=''),
+            ]) as run,
+            mock.patch('builtins.print') as output,
+        ):
+            with self.assertRaisesRegex(ValueError, 'hosted recheck'):
+                launcher.run_update(command, args, self.checkout, tools)
+            output.assert_not_called()
+        self.assertIn('--write-receipt', run.call_args_list[0].args[0])
+        self.assertIn('--check-receipt', run.call_args_list[1].args[0])
+        for call in run.call_args_list:
+            command = call.args[0]
+            self.assertEqual(command[command.index('--expected-pr') + 1], str(args.expected_pr))
+        self.assertNotIn('SIGNING_KEY', run.call_args_list[0].kwargs['env'])
+
+    def test_update_exports_a_matching_verified_receipt(self):
+        launcher, tools, args, payload = self.update_fixture()
+        proof = json.dumps(payload)
+        with (
+            mock.patch.object(launcher, 'validate_update_request'),
+            mock.patch.dict(os.environ, {'GH_TOKEN': 'fixture-read'}),
+            mock.patch.object(subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=proof)),
+            mock.patch('builtins.print') as output,
+        ):
+            launcher.run_update(['python3', 'pr-readiness.py'], args, self.checkout, tools)
+            output.assert_called_once_with(proof, end='')
+
+    def test_update_gate_loads_only_its_protected_siblings_in_isolated_python(self):
+        launcher, _, _, _ = self.update_fixture()
+        protected = self.parent / 'protected'
+        protected.mkdir()
+        (protected / 'policy_fixture.py').write_text('VERDICT = "protected"\n')
+        (self.checkout / 'policy_fixture.py').write_text('VERDICT = "candidate"\n')
+        (protected / 'pr-readiness.py').write_text(
+            'import sys\nfrom policy_fixture import VERDICT\n'
+            'assert sys.flags.isolated and sys.flags.no_site\nprint(VERDICT)\n'
+        )
+        tools = self.parent / 'tools'
+        tools.mkdir()
+        (tools / 'python3').symlink_to(sys.executable)
+        with mock.patch.object(launcher, '__file__', str(protected / 'worker-readiness-entry.py')):
+            command = launcher.gate_command(tools, self.checkout, 'update')
+        result = subprocess.run(command, cwd=self.checkout, capture_output=True,
+                                text=True, check=True, timeout=5)
+        self.assertEqual(result.stdout.strip(), 'protected')
+
+    def test_update_does_not_export_a_gate_that_failed_review(self):
+        launcher, tools, args, payload = self.update_fixture()
+        payload['status'] = 'fail'
+        payload['lanes']['reviews'] = {'status': 'blocked', 'evidence': 'Review is missing'}
+        with (
+            mock.patch.object(launcher, 'validate_update_request'),
+            mock.patch.dict(os.environ, {'GH_TOKEN': 'fixture-read'}),
+            mock.patch.object(subprocess, 'run', return_value=SimpleNamespace(
+                returncode=1, stdout=json.dumps(payload),
+            )) as run,
+            mock.patch('builtins.print') as output,
+        ):
+            with self.assertRaisesRegex(ValueError, 'did not admit'):
+                launcher.run_update(['python3', 'pr-readiness.py'], args, self.checkout, tools)
+            output.assert_not_called()
+        self.assertEqual(run.call_count, 1)
+
+    def test_update_rejects_a_stale_requested_head_before_running_dots(self):
+        launcher, tools, args, _ = self.update_fixture()
+        with mock.patch.object(subprocess, 'run', return_value=SimpleNamespace(
+            returncode=0, stdout='c' * 40 + '\n',
+        )) as run:
+            with self.assertRaisesRegex(ValueError, 'target differs'):
+                launcher.run_update(['python3', 'pr-readiness.py'], args, self.checkout, tools)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][0], '/usr/bin/git')
+        self.assertEqual(run.call_args.args[0][-3:], ['rev-parse', '--verify', 'HEAD'])
+
+    def test_create_installation_refuses_update_before_dispatch(self):
+        launcher, tools, _, _ = self.update_fixture()
+        argv = ['pr-readiness.py', '--phase', 'update', '--write-receipt']
+        with (
+            mock.patch.object(sys, 'argv', argv),
+            mock.patch.object(launcher, 'check_installation', return_value=(self.checkout, tools)),
+            mock.patch.object(launcher, 'run_update') as dispatch,
+            mock.patch('sys.stderr'),
+        ):
+            with self.assertRaises(SystemExit) as error:
+                launcher.main()
+            self.assertEqual(error.exception.code, 2)
+            dispatch.assert_not_called()
 
     def test_rejects_wrong_checkout_receipt_alias_and_origin(self):
         with self.assertRaisesRegex(ValueError, 'bound checkout'):

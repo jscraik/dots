@@ -116,6 +116,62 @@ An existing conflicting launcher requires review. Create an owned, ignored
 branch and PR facts. An out-of-scope checkout, origin, receipt or phase fails
 admission. Repeating an identical installation is safe.
 
+### Protected update receipts
+
+For a repository whose protected PR base is `main`, provision the same
+installer with `--phase update` in a **separate disposable worker**. Use the
+trusted job's own clean checkout and Git configuration. Fetch the candidate
+as Git data without running its hooks, scripts or dependencies. Bind the
+installation to that checkout and repository. Use a restricted, read-only
+GitHub credential that can read the required checks, branch protection and
+review evidence. Keep signing and PR mutation credentials outside this job.
+
+Call the installed helper from that bound checkout:
+
+```sh
+python3 -I -B "$HOME/.codex/scripts/pr-readiness.py" --phase update --write-receipt \
+  --expected-repo "$github_repository" --expected-pr "$pr_number" \
+  --expected-base main --expected-base-sha "$base_sha" \
+  --expected-head "$head_branch" --expected-head-sha "$head_sha" \
+  --scope-file "$checkout/.tmp/update-scope.txt" --json
+```
+
+The scope must match every changed path exactly. The helper returns a receipt
+only after the standard Dots update checks and hosted recheck both pass.
+Treat a nonzero exit as a blocked receipt handoff, even if the disposable
+checkout contains a file from an earlier attempt. Keep the receipt in the
+authorised CI artifact store with access restricted to its consumer. The
+consumer must verify the trusted job origin, exact target and freshness before
+using the result. Deployment, consumer integration and hosted verification
+require separate evidence.
+
+The worker profile can check normal hosted reviews. A PR that relies on a
+protected repair endorsement still needs the existing endorsement verifier.
+
+#### CircleCI integration
+
+Use the existing CircleCI project, trusted-main configuration and artifact
+readback. Give update readiness a dedicated workflow, trigger and context.
+Allow only the configured repository and trigger, require both configuration
+and checkout refs on trusted `main` at the same SHA, and disallow SSH on the
+job. Attach a repository-scoped GitHub read credential to that context.
+Keep the publisher job and its context separate.
+
+The request supplies a PR number, exact head and base SHAs, and the exact
+changed-file scope. Set the repository from trusted job configuration. Fetch
+the PR by number from GitHub, require it to be open with a head branch in the
+same repository, and reject identity or SHA mismatches. Prepare a disposable
+checkout using the trusted job's Git configuration and verify the fetched
+commits before invoking the protected helper. Run the helper on the candidate
+checkout without loading any candidate scripts, dependencies or hooks.
+
+Enable artifact readback only from the authorised workflow and job. A
+consumer must match the readback to the GitHub repository, open PR, exact head
+and base, and changed-file scope, and reject receipts older than the Dots
+recheck window. An absent or failed result leaves readiness blocked. The
+receipt supplies readiness evidence for PR Shepherd and grants no publishing
+or merge authority.
+
 ## Hosted validation
 
 The CircleCI configuration checks this repository only; it does not replace

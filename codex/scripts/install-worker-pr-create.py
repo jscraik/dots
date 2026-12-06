@@ -1,4 +1,4 @@
-"""Install the reviewed Linux PR-create projection for one disposable worker."""
+"""Install a reviewed Linux readiness profile for one disposable worker."""
 
 import argparse
 import filecmp
@@ -27,6 +27,13 @@ FILES = {
 }
 
 
+UPDATE_FILES = (
+    'pr_coderabbit_summary.py',
+    'pr_review_clearance.py',
+    'pr_review_risk.py',
+)
+
+
 def owned_directory(path, uid):
     if path.resolve(strict=True) != path:
         raise ValueError('Installation directories must be physical absolute paths')
@@ -35,7 +42,7 @@ def owned_directory(path, uid):
         raise ValueError('Installation directory ownership or mode is unsafe')
 
 
-def install(approver_uid, checkout, repository):
+def install(approver_uid, checkout, repository, phase='create'):
     account = pwd.getpwuid(approver_uid)
     home = Path(account.pw_dir)
     owned_directory(home, approver_uid)
@@ -44,7 +51,10 @@ def install(approver_uid, checkout, repository):
     owned_directory(DESTINATION.parent, 0)
     for directory in (SOURCE, *SOURCE.parents):
         owned_directory(directory, 0)
-    for name in (*FILES, 'install-hook-toolchain.py'):
+    files = dict(FILES)
+    if phase == 'update':
+        files.update({name: name for name in UPDATE_FILES})
+    for name in (*files, 'install-hook-toolchain.py'):
         info = (SOURCE / name).lstat()
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
                 or info.st_mode & 0o022 or info.st_nlink != 1):
@@ -57,11 +67,13 @@ def install(approver_uid, checkout, repository):
 
     binding = {'schema_version': 1, 'uid': approver_uid, 'home': str(home),
                'checkout': str(checkout), 'repository': repository}
+    if phase == 'update':
+        binding['phase'] = phase
     with tempfile.TemporaryDirectory(dir=DESTINATION.parent) as stage:
         candidate = Path(stage) / DESTINATION.name
         scripts = candidate / 'codex/scripts'
         scripts.mkdir(parents=True)
-        for original, target in FILES.items():
+        for original, target in files.items():
             shutil.copyfile(SOURCE / original, scripts / target)
         (scripts / '.hook-toolchain.json').write_text(
             json.dumps(toolchain_binding, sort_keys=True) + '\n', encoding='utf-8')
@@ -90,13 +102,14 @@ def main():
     parser.add_argument('--worker-uid', type=int, required=True)
     parser.add_argument('--checkout', type=Path, required=True)
     parser.add_argument('--repository', required=True)
+    parser.add_argument('--phase', choices=('create', 'update'), default='create')
     args = parser.parse_args()
     if (platform.system() != 'Linux' or platform.machine() != 'x86_64'
             or os.getuid() != 0 or args.worker_uid <= 0
             or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', args.repository)):
         parser.error('Requires a Linux x86_64 administrator and a GitHub repository binding')
     try:
-        install(args.worker_uid, args.checkout, args.repository)
+        install(args.worker_uid, args.checkout, args.repository, args.phase)
     except (OSError, ValueError, KeyError) as error:
         parser.error(str(error))
 
