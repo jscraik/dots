@@ -231,9 +231,12 @@ or activation authority.
   The implementation author cannot supply either independent review. A second
   human maintainer is not required. Content review can still identify consequential
   risk that a path-based classifier cannot infer.
-  Dots keeps one qualifying review for changes confined to its named public
-  guides and verified document-only changes to routing links, file allowlists
-  and provenance hashes. The classifier reads the committed files. Changes to
+  Dots requires qualifying current-head Codex review for changes confined to
+  its named public guides and verified documentation-only changes to routing
+  links, file allowlists and provenance hashes. The classifier reads the
+  committed files. Authenticated, optional CodeRabbit availability checks do
+  not block that review route. Required CI, unresolved threads, outstanding
+  findings and an active GitHub changes request still block merge. Changes to
   instruction text, security policy, executable code under protected paths or
   broad ignore rules retain the existing risk checks. Missing document proof
   retains the protected classification.
@@ -249,8 +252,8 @@ or activation authority.
   no-findings text bound to the full or abbreviated HEAD SHA count. Bare or
   blank submissions (including blank `APPROVED`), quota/rate-limit/error
   responses, stale, unknown, human, or `CHANGES_REQUESTED` reviews do not
-  satisfy the bot quorum. A current-head human `APPROVED` review remains valid
-  through the strict human-approval path.
+  satisfy the bot quorum. Outside the documentation-only route, a current-head
+  human `APPROVED` review remains valid through the strict human-approval path.
 - Native completion needs no duplicate clearance. A later empty current-head CodeRabbit approval
   must not replace an already verified current-head native completion with an
   empty verdict. Keep the original completion timestamp and all later-finding

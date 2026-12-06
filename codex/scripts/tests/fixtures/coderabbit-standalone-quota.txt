@@ -1,0 +1,85 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- This is an auto-generated comment: summarize by coderabbit.ai -->
+<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->
+
+> [!WARNING]
+> ## Review limit reached
+>
+> The included review limit has been reached and this organization has disabled usage-based review continuation. Wait for reviews to reset or ask a billing admin to change **After included review limits**.
+>
+> - [ ] <!-- {"checkboxId":"request-automatic-reviews"} --> Ask an admin to enable usage-based reviews
+>
+> [Open in CodeRabbit](https://app.coderabbit.ai/dashboard/review-capacity?orgId=11111111-1111-1111-1111-111111111111&view=team&period=30)
+>
+> Reviews can continue after your included limit without a manual trigger. An admin must approve usage-based billing.
+>
+> **Next included review available in 46 minutes.**
+>
+> [Check out review usage here](https://app.coderabbit.ai/dashboard/review-capacity?orgId=11111111-1111-1111-1111-111111111111).
+>
+> <details>
+> <summary><strong>View limit details</strong></summary>
+> <dl>
+> <dd>
+> <br>
+>
+> **Limit details:** You’ve used the included review currently available. Your 79 included PR review attempts over the past 7 days set your current allowance at 1 review per hour.
+>
+> [Learn how review limits work](https://docs.coderabbit.ai/management/rate-limits).
+>
+> **Review configuration:**
+>
+> <details>
+> <summary><strong><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/cog-dark.svg"><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/cog.svg" width="16" height="16" align="absmiddle" alt=""></picture> Run configuration</strong></summary>
+> <dl>
+> <dd>
+> <br>
+>
+> - **Source mode**: Auto
+> - **Repository**: Unavailable
+> - **Branch**: Unavailable
+> - **File**: No configuration file from this repository applied
+> - **Commit**: Unavailable
+> - **Layers**: Repository UI (base), Organization UI (inherited); Enforced overrides: Organization
+> - **Review profile**: CHILL
+> - **Plan**: Essentials
+> - **Run ID**: `11111111-1111-1111-1111-111111111111`
+>
+> </dd>
+> </dl>
+> </details>
+>
+> <details>
+> <summary><strong><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/git-commit-horizontal-dark.svg"><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/git-commit-horizontal.svg" width="16" height="16" align="absmiddle" alt=""></picture> Commits</strong></summary>
+> <dl>
+> <dd>
+> <br>
+>
+> Reviewing files that changed from the base of the PR and between bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb and aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.
+>
+> </dd>
+> </dl>
+> </details>
+>
+> <details>
+> <summary><strong><picture><source media="(prefers-color-scheme: dark)" srcset="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/file-plus-corner-dark.svg"><img src="https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/file-plus-corner.svg" width="16" height="16" align="absmiddle" alt=""></picture> Files selected for processing: 1</strong></summary>
+> <dl>
+> <dd>
+> <br>
+>
+> * `README.md`
+>
+> </dd>
+> </dl>
+> </details>
+>
+> </dd>
+> </dl>
+> </details>
+
+<!-- end of auto-generated comment: rate limited by coderabbit.ai -->
+
+<!-- autopilot:start -->
+- [ ] <!-- {"checkboxId":"11111111-1111-1111-1111-111111111111"} --> <strong title="Keep fixing CodeRabbit findings and required CI, and resolving merge conflicts">Autofix</strong> · Keep fixing CodeRabbit findings and required CI, and resolving merge conflicts
+<!-- autopilot:end -->

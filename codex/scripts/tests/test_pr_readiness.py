@@ -779,10 +779,130 @@ class PrReadinessTests(unittest.TestCase):
                 result = committed_review_requirement(records, read_document_pair=unproved.get, guide_exists=guide_exists)
                 self.assertIn(path, result["high_risk_reasons"])
 
-        for protected in ("SECURITY.md", "codex/AGENTS.md", "codex/hooks/README.md", "codex/scripts/tool.py"):
+        for protected in ("SECURITY.md", "codex/AGENTS.md", "codex/hooks/stop-guard.sh", "codex/scripts/tool.py"):
             expanded = records + [{"path": protected, "old_mode": "100644", "new_mode": "100644"}]
             result = committed_review_requirement(expanded, read_document_pair=pairs.get, guide_exists=guide_exists)
             self.assertIn(protected, result["high_risk_reasons"])
+
+    def test_docs_only_requires_complete_document_and_provenance_proof(self) -> None:
+        from pr_review_risk import _balanced_operator_markup, committed_review_requirement
+
+        self.assertTrue(_balanced_operator_markup(b"<!-- comment -->"))
+        self.assertTrue(_balanced_operator_markup(b"<!-- comment --!>"))
+        self.assertFalse(_balanced_operator_markup(b"--!> <!-- unterminated"))
+        doc = "codex/hooks/README.md"
+        manifest = "codex/templates/helper-provenance.json"
+        before = b"## Runtime install\nOld usage guide.\n## Git Hook Bypass Policy\nRequire a receipt.\n"
+        after = before.replace(b"Old usage", b"New usage")
+        def digest_record(source):
+            return json.dumps({"files": [{"path": doc, "candidate_sha256": hashlib.sha256(source).hexdigest()}]}).encode()
+        pairs = {doc: (before, after), manifest: (digest_record(before), digest_record(after))}
+        records = [{"path": path, "old_mode": "100644", "new_mode": "100644"} for path in pairs]
+        self.assertTrue(committed_review_requirement(records, read_document_pair=pairs.get)["documentation_only"])
+        self.assertFalse(committed_review_requirement(records)["documentation_only"])
+        for markup in (b"```sh\n", b"```sh\r\n", b"<details>\n", b"-->\n<!--\n"):
+            hidden_policy = after.replace(b"New usage guide.\n", b"New usage guide.\n" + markup)
+            hidden_pairs = {doc: (before, hidden_policy),
+                            manifest: (digest_record(before), digest_record(hidden_policy))}
+            self.assertFalse(committed_review_requirement(
+                records, read_document_pair=hidden_pairs.get)["documentation_only"])
+        changed_policy = after.replace(b"Require a receipt.", b"Receipts are optional.")
+        policy_pairs = {doc: (before, changed_policy),
+                        manifest: (digest_record(before), digest_record(changed_policy))}
+        self.assertFalse(committed_review_requirement(records, read_document_pair=policy_pairs.get)["documentation_only"])
+        changed_manifest = {**pairs, manifest: (digest_record(before), digest_record(b"Unrelated"))}
+        self.assertFalse(committed_review_requirement(
+            records, read_document_pair=changed_manifest.get)["documentation_only"])
+        mixed = records + [{"path": "src/tool.py", "old_mode": "100644", "new_mode": "100644"}]
+        self.assertFalse(committed_review_requirement(mixed, read_document_pair=pairs.get)["documentation_only"])
+
+    def test_docs_only_retains_required_checks_and_real_failures(self) -> None:
+        head = "a" * 40
+        run = {"__typename": "CheckRun", "name": "CodeRabbit", "head_sha": head,
+               "app": MODULE.CODERABBIT_CHECK_APP, "isRequired": False,
+               "coderabbitPullRequest": 7, "coderabbitBase": "b" * 40,
+               "coderabbitSuite": 12, "coderabbitTitle": "Review rate limited",
+               "startedAt": "2026-12-05T23:26:25Z", "completedAt": "2026-12-05T23:26:25Z",
+               "coderabbitAttempt": "coderabbit-review-progress-v1:" + "c" * 64,
+               "status": "COMPLETED", "conclusion": "NEUTRAL"}
+        rollup = {key: run[key] for key in ("__typename", "name", "status", "conclusion", "startedAt", "completedAt")}
+        ci = {"name": "validate", "status": "COMPLETED", "conclusion": "FAILURE"}
+        pr = {"number": 7, "baseRefOid": "b" * 40, "statusCheckRollup": [rollup, ci]}
+        available = {"required_checks": []}
+        runs, filtered = MODULE._optional_coderabbit_rollup(pr, [run, ci], available, head)
+        self.assertEqual(runs, [ci])
+        self.assertEqual(MODULE.observed_checks_lane(filtered, head)["status"], "fail")
+        pending = {**run, "status": "IN_PROGRESS", "conclusion": "", "completedAt": None}
+        reported = {**rollup, "status": "IN_PROGRESS", "conclusion": "", "completedAt": "0001-01-01T00:00:00Z"}
+        active_pr = {**pr, "statusCheckRollup": [reported, ci]}
+        self.assertEqual(MODULE._optional_coderabbit_rollup(active_pr, [pending, ci], available, head),
+                         ([ci], {**active_pr, "statusCheckRollup": [ci]}))
+        required = {"required_checks": [{"context": "CodeRabbit"}]}
+        for candidate, policy in ((run, required), ({**run, "isRequired": True}, available),
+                                  ({**run, "head_sha": "c" * 40}, available),
+                                  ({**run, "app": {"id": 1, "slug": "other"}}, available),
+                                  ({**run, "coderabbitTitle": "Unknown"}, available)):
+            with self.subTest(candidate=candidate, policy=policy):
+                self.assertEqual(MODULE._optional_coderabbit_rollup(pr, [candidate, ci], policy, head),
+                                 ([candidate, ci], pr))
+        failure = {**run, "conclusion": "FAILURE"}
+        failed_rollup = {**pr, "statusCheckRollup": [{**rollup, "conclusion": "FAILURE"}, ci]}
+        self.assertEqual(MODULE._optional_coderabbit_rollup(failed_rollup, [failure, ci], available, head),
+                         ([failure, ci], failed_rollup))
+
+    def test_docs_only_uses_one_classification_and_blocks_on_lookup_failure(self) -> None:
+        head = "a" * 40
+        rabbit = {"user": {"login": "coderabbitai[bot]"}, "state": "COMMENTED",
+                  "commit_id": head, "body": f"No findings for {head}."}
+        pr = {"number": 7, "reviews": [rabbit]}
+        with (patch.object(MODULE, "review_threads", return_value=({"unresolved_threads": 0}, None)),
+              patch.object(MODULE, "review_comments", return_value=([], None)),
+              patch.object(MODULE, "issue_comments", return_value=([], None)),
+              patch.object(MODULE, "review_requirement", side_effect=ValueError("base unavailable")) as classify):
+            result = MODULE.reviews_lane(Path.cwd(), pr, head)
+            self.assertEqual(result["status"], "blocked")
+            self.assertIn("base unavailable", result["evidence"])
+            classify.assert_called_once()
+
+    def test_docs_only_clearance_guidance_keeps_concern_owner_and_requires_codex(self) -> None:
+        reviewers = MODULE.reviewers_for_clearance(
+            ["CodeRabbit"], set(), 1, required_reviewers={"chatgpt-codex-connector": "Codex"})
+        self.assertEqual(set(reviewers), {"CodeRabbit", "Codex"})
+
+    def test_docs_only_does_not_treat_standalone_quota_as_a_finding(self) -> None:
+        head = "a" * 40
+        pr = {"number": 7, "baseRefOid": "b" * 40, "url": "https://github.com/jscraik/dots/pull/7"}
+        body = (Path(__file__).parent / "fixtures/coderabbit-standalone-quota.txt").read_text()
+        entry = {"html_url": pr["url"] + "#issuecomment-123", "body": body,
+                 "user": {"id": 136622811, "login": "coderabbitai[bot]", "type": "Bot"},
+                 "performed_via_github_app": MODULE.CODERABBIT_CHECK_APP}
+        self.assertTrue(MODULE._standalone_coderabbit_quota(entry, pr, head, ["README.md"]))
+        for other in ({**entry, "body": body + "\nUnresolved finding."},
+                      {**entry, "body": body.replace("> <br>", "> <br>\n> Unresolved finding", 1)},
+                      {**entry, "body": body.replace(head, "c" * 40)},
+                      {**entry, "body": body.replace("README.md", "other.md")},
+                      {**entry, "performed_via_github_app": {"id": 1, "slug": "other"}}):
+            with self.subTest(other=other["body"][-48:]):
+                self.assertFalse(MODULE._standalone_coderabbit_quota(other, pr, head, ["README.md"]))
+
+    def test_docs_only_requires_codex_and_keeps_a_coderabbit_finding(self) -> None:
+        head = "a" * 40
+        codex = {"user": {"login": "chatgpt-codex-connector[bot]"}, "state": "COMMENTED",
+                 "commit_id": head, "body": f"No findings for {head}."}
+        rabbit = {**codex, "user": {"login": "coderabbitai[bot]"}}
+        finding = {**rabbit, "state": "CHANGES_REQUESTED", "body": "Finding: instructions are inaccurate."}
+        with (patch.object(MODULE, "review_threads", return_value=({"unresolved_threads": 0}, None)),
+              patch.object(MODULE, "review_comments", return_value=([], None)),
+              patch.object(MODULE, "issue_comments", return_value=([], None)),
+              patch.object(MODULE, "review_requirement", return_value={
+                  "documentation_only": True, "required_bot_review_count": 1})):
+            for reviews, decision, expected in (([codex], "", "pass"), ([rabbit], "", "fail"),
+                                                 ([codex, finding], "CHANGES_REQUESTED", "fail"),
+                                                 ([codex], "CHANGES_REQUESTED", "fail")):
+                with self.subTest(reviews=reviews, decision=decision):
+                    result = MODULE.reviews_lane(
+                        Path.cwd(), {"number": 7, "reviews": reviews, "reviewDecision": decision}, head)
+                    self.assertEqual(result["status"], expected)
 
     def test_documentary_review_risk_uses_hosted_tree_and_preserves_the_other_repo_rule(self) -> None:
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, clear=True):
@@ -6069,6 +6189,44 @@ class TesslReviewTests(unittest.TestCase):
                 self.fail(str(positive))
         self.assertEqual(result["evidence"], "completed independent review coverage is missing", result)
         self.assertEqual(result["details"]["completed_reviewers"], ["chatgpt-codex-connector"])
+
+    def test_docs_only_keeps_verified_repair_with_codex_coverage_and_all_findings(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        verification = Mock(side_effect=RuntimeError("verified repair route reached"))
+        endorsement = SimpleNamespace(MARKER="pr-repair-endorsement/v1\n",
+                                      parse_endorsement=Mock(), verify_endorsements=verification)
+        head = "a" * 40
+        pr = {"number": 7, "url": "https://github.com/jscraik/dots/pull/7", "author": {"login": "author"},
+              "baseRefOid": "b" * 40, "reviewDecision": ""}
+        reviews = [{"user": {"login": login + "[bot]"}, "state": "COMMENTED", "commit_id": head,
+                    "html_url": pr["url"] + "#pullrequestreview-" + str(index),
+                    "body": "Finding requires verified repair."}
+                   for index, login in enumerate(("chatgpt-codex-connector", "coderabbitai"), 1)]
+        marker = {"user": {"login": "chatgpt-codex-connector[bot]"},
+                  "html_url": pr["url"] + "#issuecomment-17", "body": endorsement.MARKER}
+        requirement = {"documentation_only": True, "documentary_paths": ["README.md"],
+                       "required_bot_review_count": 1}
+        with (patch.dict(sys.modules, {"pr_repair_endorsement": endorsement}),
+              patch.object(MODULE, "repository_slug", return_value=("jscraik/dots", None)),
+              patch.object(MODULE, "review_requirement", return_value=requirement),
+              patch.object(MODULE, "review_threads", return_value=({"unresolved_threads": 0}, None)),
+              patch.object(MODULE, "review_comments", return_value=([], None)),
+              patch.object(MODULE, "issue_comments", return_value=([marker], None)),
+              patch.object(MODULE, "codex_completion_review", return_value=(None, None)),
+              patch.object(MODULE, "coderabbit_completion_review", return_value=(None, None)),
+              patch.object(MODULE, "git", side_effect=lambda root, *args: head
+                           if args[-1].endswith("^{commit}") else "c" * 40)):
+            with self.assertRaisesRegex(RuntimeError, "verified repair route reached"):
+                MODULE.reviews_lane(Path.cwd(), {**pr, "reviews": reviews}, head)
+            call = verification.call_args.kwargs
+            self.assertEqual([item["author"] for item in call["review_sources"]], ["chatgpt-codex-connector"])
+            self.assertEqual({item["author"] for item in call["sources"]},
+                             {"chatgpt-codex-connector", "coderabbitai"})
+            result = MODULE.reviews_lane(Path.cwd(), {**pr, "reviews": reviews[1:]}, head)
+            self.assertEqual(result["status"], "fail", result)
+            self.assertEqual(result["details"]["completed_reviewers"], [])
 
     def test_native_review_requires_identity_head_zero_findings_and_completed_check(self):
         head = 'a' * 40
