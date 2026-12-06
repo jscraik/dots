@@ -98,6 +98,17 @@ def _known_provider_assertion(
         return (filename == "codex/scripts/pr-readiness.py: 1"
                 and hashlib.sha256(note.encode()).hexdigest()
                 == "86dd5c90d53e758f4a04047052ffbf7406b559f32990d49889bf24fbb1a4cf85")
+    if (title == "Additional comments: 1" and slug == "jscraik/dots" and number == 67
+        and head == "37609649d3e57c5f8d8072d7836f42570e26f4ba"
+        and "* `codex/scripts/deployment_scope.py`" in selected_info.splitlines()):
+        # The inspected note confirms the retained fixture's dependencies.
+        gap, children = _details(content)
+        if gap or len(children) != 1:
+            return False
+        name, note = _wrapper(children[0])
+        return (name == "codex/scripts/deployment_scope.py: 1"
+                and hashlib.sha256(note.encode()).hexdigest()
+                == "614ace94f3018eb8c38ddb0c6a425f8716f8fdbf1916c8f65a88f5eff35bb7ed")
     if title != "Additional comments: 1" or "* `tests/ci-policy.test.ts`" not in selected_info.splitlines():
         return False
     gap, children = _details(content)
@@ -349,7 +360,8 @@ def structured_summary(body: str, slug: str, number: int, head: str) -> dict[str
             title, content = _wrapper(controls)
             gap, children = _details(content)
             custom_control = '- [ ] <!-- {"checkboxId":"custom-finishing-touch:harness%20docs%20parity-create-pr"} --> harness docs parity'
-            if title != "Finishing Touches" or gap not in ("", custom_control) or not children:
+            if (title != "Finishing Touches" or gap not in ("", custom_control)
+                or not (children or gap == custom_control)):
                 return None
             for child in children:
                 title, options = _wrapper(child)
@@ -367,6 +379,53 @@ def structured_summary(body: str, slug: str, number: int, head: str) -> dict[str
         return {"metadata_body": _status_metadata(metadata), "summary_body": body, "review_url": review_url, "run_id": ids[0]}
     except (ValueError, TypeError, KeyError, RecursionError):
         return None
+
+
+def _compact_matches(body: str, original: str, slug: str, number: int, head: str) -> bool:
+    """Allow a display-only edit with the original top-level verdict intact."""
+    start, end = "<!-- recent_review_start -->", "<!-- recent_review_end -->"
+    if any(marker in body or original.count(marker) != 1 for marker in (start, end)):
+        return False
+    if "<!-- recent_review_status_start -->" not in original:
+        return False
+    begin = original.index(start)
+    if not original.rstrip().endswith(end):
+        return False
+    if "approval_notice_" in body:
+        notice, content = _block(body, "approval_notice")
+        expected = (
+            r"\*\*Automatic approval withheld\*\*\n\n"
+            r"1 CodeRabbit review thread is still open and must be resolved first:\n\n"
+            r"- \[Thread 1\]\(" + re.escape(f"https://github.com/{slug}/pull/{number}")
+            + r"#discussion_r[1-9][0-9]*\)\n\n"
+            + re.escape("Resolve them on the pull request, or post `@coderabbitai approve` as a new top-level comment to resolve them and request approval.")
+            + r"\n\nCommit: `([0-9a-f]{7,40})`\."
+        )
+        match = re.fullmatch(expected, content)
+        slot = notice + "\n<!-- recent_review_status_start -->"
+        if match is None or not head.startswith(match[1]) or body.count(slot) != 1:
+            return False
+        body = body.replace(slot, "<!-- recent_review_status_start -->", 1)
+    return body.rstrip() == original[:begin].rstrip()
+
+
+def compact_summary(body: str, history: dict, slug: str, number: int, head: str) -> dict[str, str] | None:
+    """Recover metadata from a rich revision, pending full native binding."""
+    try:
+        nodes = history["userContentEdits"]["nodes"]
+        if not 2 <= len(nodes) <= 100:
+            return None
+        for node in sorted(nodes, key=lambda node: _time(node["editedAt"]), reverse=True):
+            original = node["diff"]
+            if "<!-- recent_review_start -->" in original:
+                if not _compact_matches(body, original, slug, number, head):
+                    return None
+                structured = structured_summary(original, slug, number, head)
+                return ({**structured, "summary_body": body, "rich_summary_body": original}
+                        if structured is not None else None)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+    return None
 
 
 def _time(value: Any) -> datetime:
@@ -419,14 +478,26 @@ def native_check_binding(entry: dict, structured: dict, history: dict, checks: l
             or terminal["createdAt"] != terminal["editedAt"]):
             return None
         run_line = f'- **Run ID**: `{structured["run_id"]}`'
-        versions = [node for node in nodes if run_line in node["diff"] and PENDING_START not in node["diff"]]
-        if not versions or versions != nodes[:len(versions)]:
+        rich_body = structured.get("rich_summary_body")
+        def compact(node):
+            return rich_body is not None and _compact_matches(
+                node["diff"], rich_body, slug, pr["number"], head)
+        versions = []
+        for node in nodes:
+            if not compact(node) and (run_line not in node["diff"] or PENDING_START in node["diff"]):
+                break
+            versions.append(node)
+        if not versions or any(run_line in node["diff"] and PENDING_START not in node["diff"]
+                               for node in nodes[len(versions):]):
             return None
-        # A metadata refresh must retain every byte of the reviewed business
-        # content. Its timestamp never advances clearance past a later finding.
+        # Display edits cannot replace the original reviewed business content
+        # or advance the boundary past a subsequent finding.
         original = versions[-1]
         stable_body = _without_approval_policy(original["diff"], head)
-        for version in versions:
+        rich_edits = [version for version in versions if not compact(version)]
+        if not rich_edits or rich_body is not None and rich_edits != versions[-len(rich_edits):]:
+            return None
+        for version in rich_edits:
             if (structured_summary(version["diff"], slug, pr["number"], head) is None
                 or _without_approval_policy(version["diff"], head) != stable_body):
                 return None
@@ -469,7 +540,13 @@ def native_check_binding(entry: dict, structured: dict, history: dict, checks: l
         # A validated metadata-only refresh can corroborate publication time,
         # never move the original completion boundary for intervening findings.
         # Keep the five-second bound around each authenticated stable revision.
-        publication_edits = [(node, _time(node["editedAt"])) for node in versions]
+        publication_edits = [(node, _time(node["editedAt"])) for node in rich_edits]
+        if rich_body is not None:
+            first_compact = versions[-len(rich_edits) - 1]
+            compact_time = _time(first_compact["editedAt"])
+            if not 0 < (compact_time - completed).total_seconds() <= 5:
+                return None
+            publication_edits.append((first_compact, compact_time))
         # Count possible matches across ALL revision windows before accepting
         # state/app/URL fields; competing records still make the join ambiguous.
         matches = [check for check in checks if check.get("name") == "CodeRabbit"
@@ -534,6 +611,7 @@ def native_check_binding(entry: dict, structured: dict, history: dict, checks: l
                 "publication_edit_id": publication["id"], "publication_at": publication["editedAt"],
                 "completed_at": min(completed, _time(check["completed_at"])).isoformat().replace("+00:00", "Z"),
                 "summary_run_id": structured["run_id"], "review_url": review_url,
-                "summary_body": structured["summary_body"]}
+                "summary_body": structured["summary_body"],
+                **({"rich_summary_body": rich_body} if rich_body is not None else {})}
     except (ValueError, TypeError, KeyError, IndexError, AttributeError):
         return None

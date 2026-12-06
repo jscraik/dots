@@ -2734,7 +2734,7 @@ def coderabbit_completion_review(root: Path, pr: dict[str, Any], head: str, inli
         slug = source[1] if source else None
     if not slug or pr.get("headRefOid") != head:
         return None, None
-    candidates = []
+    candidates, compact_sources = [], {}
     for entry in entries:
         user, body = entry.get("user", {}), _review_body(entry)
         if (user.get("login") != "coderabbitai[bot]" or user.get("type") != "Bot"
@@ -2744,7 +2744,14 @@ def coderabbit_completion_review(root: Path, pr: dict[str, Any], head: str, inli
             or pr.get("url") != f"https://github.com/{slug}/pull/{pr['number']}"
             or _review_login(entry) == _review_login({"user": pr.get("author")})):
             continue
-        structured = _coderabbit_summary_adapter().structured_summary(body, slug, pr["number"], head)
+        adapter = _coderabbit_summary_adapter()
+        structured = adapter.structured_summary(body, slug, pr["number"], head)
+        if (structured is None and "<!-- recent_review_status_start -->" in body
+                and "<!-- recent_review_start -->" not in body):
+            native = _coderabbit_native_sources(root, slug, head, entry)
+            structured = adapter.compact_summary(body, native[1], slug, pr["number"], head)
+            if structured is not None:
+                compact_sources[entry["id"]] = native
         if structured is not None:
             if not _codex_consistent_author(entry):
                 continue
@@ -2846,7 +2853,9 @@ def coderabbit_completion_review(root: Path, pr: dict[str, Any], head: str, inli
     structured = candidate.pop("structured_summary")
     associated_pulls = None
     if structured is not None:
-        native_sources = _coderabbit_native_sources(root, slug, head, candidate)
+        native_sources = compact_sources.get(candidate["id"])
+        if native_sources is None:
+            native_sources = _coderabbit_native_sources(root, slug, head, candidate)
         checks, history = native_sources
         adapter = _coderabbit_summary_adapter()
         binding = adapter.native_check_binding(candidate, structured, history, checks, pr, slug, head)

@@ -260,6 +260,18 @@ inventory with the check and immutable history before accepting it. Missing,
 conflicting, ambiguous or changed evidence fails closed.
 Repository identity still comes from the authenticated same-PR source and all
 range, coverage, run identity, status and snapshot checks remain required.
+CodeRabbit can compact its comment after posting a full review, dropping the
+trailing run metadata and briefly displaying the exact one-thread approval
+notice. Recover coverage only from an authenticated complete earlier revision.
+The compact revisions must preserve the full review's visible content and
+top-level verdict byte for byte, apart from trailing whitespace and the exact
+same-PR, same-head notice. Count the first compact publication in the native
+check join only when it follows the full review within five seconds. Later
+display edits cannot move the completion boundary or hide changed content.
+Retain both the full and compact source bodies. The Dots #67 dependency note
+qualifies as informational only for its inspected head, selected file, and exact
+text digest. GitHub's formal decision and unresolved threads remain independent
+requirements.
 The exact automatic-review scheduling notice may remain after a completed manual
 review. Its complete fixed text must name this full head and contain two distinct,
 unchecked UUID controls. Retain it in the raw evidence; it supplies no completion

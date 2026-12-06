@@ -759,7 +759,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "3e9ab0b93e25c055c3aa003cf7fa4c9cbf66d2289c22b08a8115d7f629e73fbb"
+      "candidate_sha256": "c10e51325838ac2db6c8edf2e5e2b30b8c2a7ad59fc52e47414c7c09da2992d9"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
@@ -769,7 +769,7 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "29064c8acd80dedff206a0737bdc9bb9eaad63ad2d97a940bed1b8204c2d8c9d"
+      "candidate_sha256": "181f49750ca6a6539fc6461be679d43ed3295cc2cef9564b1533975ad4ba2654"
     },
     {
       "path": "codex/scripts/tests/fixtures/coderabbit-completed-source-verdict.txt",
@@ -845,7 +845,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "234fea06c15cbd21d2bebfcbbca2575ae413a4c470932cecd19e5663a1330a47"
+      "candidate_sha256": "0c35600a7ee801cf4541fb6b89df7de4663d0e6214abfb22bd6480d99fc0c312"
     },
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",

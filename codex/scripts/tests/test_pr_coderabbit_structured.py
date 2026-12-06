@@ -278,6 +278,64 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertIsNone(self.candidate(body=bad)[0])
 
+    def test_compact_rerun_requires_unchanged_authenticated_rich_revision(self):
+        verdict = "No actionable comments were generated in the recent review."
+        recent, _ = self.body.split("<!-- recent_review_start -->", 1)[1].split("<!-- recent_review_end -->")
+        metadata = recent.strip().removeprefix(verdict).strip()
+        compact = self.body.replace("<!-- recent_review_start -->" + recent + "<!-- recent_review_end -->", "")
+        header = "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->"
+        compact = compact.replace(header, header + "\n" + section("recent_review_status", verdict), 1)
+        # The full review carries run/coverage metadata as a trailing region.
+        rich = compact + "\n" + section("recent_review", "<h6>\n" + metadata + "\n</h6>")
+        history = copy.deepcopy(self.history)
+        original, pending = history["userContentEdits"]["nodes"]
+        original["diff"] = rich
+        published = {**original, "id": "UCE_compact", "diff": compact,
+                     **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), "2026-11-01T10:02:05Z")}
+        notice = section("approval_notice", (
+            "**Automatic approval withheld**\n\n"
+            "1 CodeRabbit review thread is still open and must be resolved first:\n\n"
+            f"- [Thread 1]({self.pr['url']}#discussion_r42)\n\n"
+            "Resolve them on the pull request, or post `@coderabbitai approve` as a new top-level comment to resolve them and request approval.\n\n"
+            f"Commit: `{self.head[:12]}`."
+        ))
+        published["diff"] = compact.replace("<!-- recent_review_status_start -->",
+                                             notice + "\n<!-- recent_review_status_start -->", 1)
+        terminal_time = "2026-11-01T10:06:00Z"
+        terminal = {**published, "id": "UCE_later", "diff": compact,
+                    **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), terminal_time)}
+        history.update(body=compact, updatedAt=terminal_time, lastEditedAt=terminal_time)
+        # A previous run on the same head rendered the same compact body.
+        prior_time = "2026-11-01T10:00:01Z"
+        prior = {**terminal, "id": "UCE_previous_run",
+                 **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), prior_time)}
+        pending.update(dict.fromkeys(("createdAt", "updatedAt", "editedAt"), "2026-11-01T10:00:02Z"))
+        history["userContentEdits"].update(nodes=[terminal, published, original, pending, prior], totalCount=5)
+        check = {**self.check, "completed_at": "2026-11-01T10:02:07Z"}
+        with patch.dict(self.entry, {"updated_at": terminal_time}):
+            result, error = self.candidate(body=compact, history=history, checks=[check])
+            self.assertIsNone(error)
+            self.assertIsNotNone(result)
+            evidence = result["completion_evidence"]
+            self.assertEqual(evidence["rich_summary_body"], rich)
+            self.assertEqual(evidence["publication_edit_id"], published["id"])
+            self.assertEqual(evidence["completed_at"], original["editedAt"])
+
+            for field, amended in (
+                ("editor", {"login": "owner", "__typename": "User"}),
+                ("diff", rich.replace(verdict, verdict + " A finding remains.")),
+                ("diff", rich.replace("* `code.py`", "* `other.py`")),
+            ):
+                alternate = copy.deepcopy(history)
+                alternate["userContentEdits"]["nodes"][2][field] = amended
+                with self.subTest(field=field, amended=amended):
+                    self.assertIsNone(self.candidate(body=compact, history=alternate, checks=[check])[0])
+            self.assertIsNone(self.candidate(body=compact + "\nUnknown finding", history=history, checks=[check])[0])
+            self.assertIsNone(self.candidate(body=compact, history=history,
+                checks=[{**check, "conclusion": "neutral"}])[0])
+            self.assertIsNone(self.candidate(body=compact, history=history,
+                checks=[{**check, "completed_at": terminal_time}])[0])
+
     def test_scopeless_navigation_joins_only_authenticated_check_scope(self):
         body = self.body.replace("?scope=fixture&amp;cs_source=review_comment", "?cs_source=review_comment")
         result, error = self.candidate(body=body)
