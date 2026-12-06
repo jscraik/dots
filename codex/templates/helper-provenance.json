@@ -864,7 +864,7 @@
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks.",
         "Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection."
       ],
-      "candidate_sha256": "f809a42ce634f5cae9092dee1c40d5f37d5d4faaaf1c14162008a739227d5d22"
+      "candidate_sha256": "f016792b6f6394cdee40800d17c4a165b3fefc13f632cd46876e71982a278d3a"
     },
     {
       "path": "codex/scripts/tests/test_pr_readiness.py",
