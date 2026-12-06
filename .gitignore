@@ -342,6 +342,7 @@
 !/codex/scripts/tests/fixtures/coderabbit-completed-source-verdict.txt
 !/codex/scripts/tests/fixtures/coderabbit-source-clarification.txt
 !/codex/scripts/tests/fixtures/coderabbit-source-inspection.txt
+!/codex/scripts/tests/fixtures/coderabbit-standalone-quota.txt
 !/codex/scripts/tests/fixtures/codex-security.txt
 !/codex/scripts/tests/fixtures/codex-summary.txt
 !/codex/scripts/tests/fixtures/tessl-missing-description-clean.txt

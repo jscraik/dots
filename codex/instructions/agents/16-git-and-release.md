@@ -231,9 +231,12 @@ or activation authority.
   The implementation author cannot supply either independent review. A second
   human maintainer is not required. Content review can still identify consequential
   risk that a path-based classifier cannot infer.
-  Dots keeps one qualifying review for changes confined to its named public
-  guides and verified document-only changes to routing links, file allowlists
-  and provenance hashes. The classifier reads the committed files. Changes to
+  Dots requires qualifying current-head Codex review for changes confined to
+  its named public guides and verified documentation-only changes to routing
+  links, file allowlists and provenance hashes. The classifier reads the
+  committed files. Authenticated, optional CodeRabbit availability checks do
+  not block that review route. Required CI, unresolved threads, outstanding
+  findings and an active GitHub changes request still block merge. Changes to
   instruction text, security policy, executable code under protected paths or
   broad ignore rules retain the existing risk checks. Missing document proof
   retains the protected classification.

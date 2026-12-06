@@ -56,6 +56,7 @@ PUBLIC_DOCS = frozenset({
 DOC_PROVENANCE = frozenset({
     "codex/templates/reconciliation-provenance.json",
     "codex/templates/guidance-provenance.json",
+    "codex/templates/helper-provenance.json",
 })
 GUIDE_ROUTES = {
     "README.md#verify-locally": "validation",
@@ -164,11 +165,52 @@ def _docs_allowlist_only(before: bytes, after: bytes, added_docs: set[str]) -> b
     )
 
 
+def _balanced_operator_markup(section: bytes) -> bool:
+    fence = b""
+    for marker, rest in re.findall(rb"(?m)^ {0,3}(`{3,}|~{3,})([^\r\n]*)$", section):
+        if not fence:
+            fence = marker
+        elif marker.startswith(fence) and not rest.strip():
+            fence = b""
+    return not fence and section.count(b"<!--") == section.count(b"-->")
+
+
+def _hook_operator_docs_only(before: bytes, after: bytes) -> bool:
+    """Keep normative sections and the PR authority footer byte-identical."""
+    headings = re.compile(rb"(?m)^(## [^\r\n]+\n)")
+    old, new = headings.split(before), headings.split(after)
+    names = old[1::2]
+    if before == after or names != new[1::2] or len(set(names)) != len(names) or old[0] != new[0]:
+        return False
+    operator_headings = {
+        b"## Overview\n", b"## Files\n", b"## Runtime install\n",
+        b"## Runtime validation modes\n", b"## Testing\n",
+    }
+    authority = b"Protected PR mutations require one direct operation per tool call."
+    for heading, previous, current in zip(names, old[2::2], new[2::2], strict=True):
+        if heading in operator_headings and (
+            not all(map(_balanced_operator_markup, (previous, current)))
+            or re.findall(rb"<[/!?A-Za-z][^>]*>", previous) != re.findall(rb"<[/!?A-Za-z][^>]*>", current)
+        ):
+            return False
+        if heading == b"## Testing\n":
+            if previous.count(authority) != 1 or current.count(authority) != 1:
+                return False
+            if previous.split(authority, 1)[1] != current.split(authority, 1)[1]:
+                return False
+        elif heading not in operator_headings and previous != current:
+            return False
+    return bool(names)
+
+
 def _documentation_paths(records: list[dict[str, str]], read_pair: BlobPair,
                          guide_exists: GuideExists | None) -> set[str]:
     plain = {row["path"] for row in records if row["old_mode"] == row["new_mode"] == "100644"}
     added_docs = {row["path"] for row in records if row["old_mode"] == "000000" and row["new_mode"] == "100644"} & PUBLIC_DOCS
     exceptions = (plain | added_docs) & PUBLIC_DOCS
+    hook_readme = "codex/hooks/README.md"
+    if hook_readme in plain and (pair := read_pair(hook_readme)) and _hook_operator_docs_only(*pair):
+        exceptions.add(hook_readme)
     if guide_exists and "AGENTS.md" in plain and (pair := read_pair("AGENTS.md")) and _pointer_only(*pair, guide_exists):
         exceptions.add("AGENTS.md")
     for name in plain & DOC_PROVENANCE:
@@ -244,6 +286,7 @@ def committed_review_requirement(records: object, *, read_document_pair: BlobPai
         "high_risk_paths": sorted(high_risk),
         "high_risk_reasons": dict(sorted(high_risk.items())),
         "documentary_paths": sorted(documentary),
+        "documentation_only": bool(records) and len(documentary) == len(records),
         "risk_basis": ("complete committed diff; protected and unclassified changes require two bots unless proved documentary"
                        if records else "no committed paths established; two bots required"),
     }

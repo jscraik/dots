@@ -208,7 +208,7 @@
       "source_sha256": "dfd4f91164e826bd903b05a2e90d2d83767a8df26a532525089e3498c2e23d94",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "72f8e9f5bdc8d710358a2fdc4774def247890c577f89d361dacd411d2577a3c4",
+      "candidate_sha256": "b940da195429ba91db250358e579147a2da74614fb7f2af35bd50d456cc1f8a2",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {
