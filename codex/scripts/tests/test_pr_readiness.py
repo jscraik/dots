@@ -6163,6 +6163,44 @@ class TesslReviewTests(unittest.TestCase):
         self.assertEqual(result["evidence"], "completed independent review coverage is missing", result)
         self.assertEqual(result["details"]["completed_reviewers"], ["chatgpt-codex-connector"])
 
+    def test_docs_only_keeps_verified_repair_with_codex_coverage_and_all_findings(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        verification = Mock(side_effect=RuntimeError("verified repair route reached"))
+        endorsement = SimpleNamespace(MARKER="pr-repair-endorsement/v1\n",
+                                      parse_endorsement=Mock(), verify_endorsements=verification)
+        head = "a" * 40
+        pr = {"number": 7, "url": "https://github.com/jscraik/dots/pull/7", "author": {"login": "author"},
+              "baseRefOid": "b" * 40, "reviewDecision": ""}
+        reviews = [{"user": {"login": login + "[bot]"}, "state": "COMMENTED", "commit_id": head,
+                    "html_url": pr["url"] + "#pullrequestreview-" + str(index),
+                    "body": "Finding requires verified repair."}
+                   for index, login in enumerate(("chatgpt-codex-connector", "coderabbitai"), 1)]
+        marker = {"user": {"login": "chatgpt-codex-connector[bot]"},
+                  "html_url": pr["url"] + "#issuecomment-17", "body": endorsement.MARKER}
+        requirement = {"documentation_only": True, "documentary_paths": ["README.md"],
+                       "required_bot_review_count": 1}
+        with (patch.dict(sys.modules, {"pr_repair_endorsement": endorsement}),
+              patch.object(MODULE, "repository_slug", return_value=("jscraik/dots", None)),
+              patch.object(MODULE, "review_requirement", return_value=requirement),
+              patch.object(MODULE, "review_threads", return_value=({"unresolved_threads": 0}, None)),
+              patch.object(MODULE, "review_comments", return_value=([], None)),
+              patch.object(MODULE, "issue_comments", return_value=([marker], None)),
+              patch.object(MODULE, "codex_completion_review", return_value=(None, None)),
+              patch.object(MODULE, "coderabbit_completion_review", return_value=(None, None)),
+              patch.object(MODULE, "git", side_effect=lambda root, *args: head
+                           if args[-1].endswith("^{commit}") else "c" * 40)):
+            with self.assertRaisesRegex(RuntimeError, "verified repair route reached"):
+                MODULE.reviews_lane(Path.cwd(), {**pr, "reviews": reviews}, head)
+            call = verification.call_args.kwargs
+            self.assertEqual([item["author"] for item in call["review_sources"]], ["chatgpt-codex-connector"])
+            self.assertEqual({item["author"] for item in call["sources"]},
+                             {"chatgpt-codex-connector", "coderabbitai"})
+            result = MODULE.reviews_lane(Path.cwd(), {**pr, "reviews": reviews[1:]}, head)
+            self.assertEqual(result["status"], "fail", result)
+            self.assertEqual(result["details"]["completed_reviewers"], [])
+
     def test_native_review_requires_identity_head_zero_findings_and_completed_check(self):
         head = 'a' * 40
         run = '01a19712-8790-71a8-b1a7-553041dc02cf'

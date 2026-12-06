@@ -4131,6 +4131,7 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
             raise ValueError("complete committed diff requires the hosted base SHA")
         requirement = review_requirement(root, pr, head)
         required_count = requirement["required_bot_review_count"]
+        documentation_only = requirement.get("documentation_only") is True
         if type(required_count) is not int or required_count not in {1, 2}:
             raise ValueError("invalid committed-diff review quorum")
         collections = [reviews, inline, comments]
@@ -4145,7 +4146,10 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
                         continue  # Untrusted marker text cannot select or poison repair evidence.
                     parse_endorsement(body)  # Malformed records cannot hide a concern.
                 elif body.strip() and not _bot_response_is_only_unavailability(body, login=_review_login(entry)):
-                    kept.append(entry)
+                    if not documentation_only or not _standalone_coderabbit_quota(
+                        entry, pr, head, requirement["documentary_paths"]
+                    ):
+                        kept.append(entry)
             filtered.append(kept)
         def resolve_review_tree(review_sha: str) -> str:
             commit_sha = git(root, "rev-parse", f"{review_sha}^{{commit}}")
@@ -4178,6 +4182,9 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
             and isinstance(review.get("html_url"), str)
             and review["html_url"] in sources_by_url
         ]
+        if documentation_only:
+            completed_sources = [source for source in completed_sources
+                                 if source["author"] == "chatgpt-codex-connector"]
         completed = {source["author"] for source in completed_sources}
         if len(completed) < required_count:
             return lane("fail", "completed independent review coverage is missing",
@@ -4220,7 +4227,7 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
         if error or not final_pr or any(final_pr.get(key) != pr.get(key) for key in
                                        ("number", "url", "author", "headRefOid", "baseRefOid", "state", "reviewDecision")):
             raise ValueError(error or "PR identity or review decision changed during verification")
-        final_checks = checks_lane(final_pr, head)
+        final_checks = checks_lane(final_pr, head, root=root)
         if final_checks["status"] != "pass":
             raise ValueError(f"required checks changed during verification: {final_checks['evidence']}")
         threads, error = review_threads(root, pr["number"], head)
@@ -4539,7 +4546,7 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
             # A later failed request does not undo an independently completed review.
             bot_issue_comments[login] = completed
 
-    if not documentation_only and any(_review_login(entry) in BOT_REVIEWERS
+    if any(_review_login(entry) in BOT_REVIEWERS
            and _review_login(entry).casefold() != _review_login({"user": pr.get("author")}).casefold()
            and _review_body(entry).startswith("pr-repair-endorsement/v1\n")
            for entry in reviews + comments + issue_entries):
