@@ -5178,6 +5178,12 @@ def validate_receipt(path: Path, args: argparse.Namespace) -> tuple[dict[str, An
     declared_paths = scope_details.get("declared_paths")
     if not isinstance(declared_paths, list):
         return {}, "receipt does not contain declared scope paths"
+    if args.scope_file is not None:
+        requested_paths, digest_or_error = parse_scope(args.scope_file.expanduser().resolve(), root)
+        if not is_scope_digest(digest_or_error):
+            return {}, digest_or_error
+        if requested_paths != sorted(declared_paths):
+            return {}, "requested scope paths differ from the receipt's declared paths"
     current_changed = changed_paths(root, str(receipt_repo.get("base_sha")), head_sha)
     undeclared = sorted(set(current_changed) - set(declared_paths))
     if undeclared:

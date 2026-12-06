@@ -3097,6 +3097,51 @@ class PrReadinessTests(unittest.TestCase):
 
         return payload
 
+    def test_check_receipt_binds_requested_scope_without_refreshing_receipt(self):
+        payload = self.passing_receipt()
+        head = payload["repo"]["head_sha"]
+        lanes = payload["lanes"]
+        lanes["scope"]["details"]["declared_paths"] = ["source.py"]
+        lanes["pull_request"]["details"] = {"number": 7, "url": "https://github.com/o/r/pull/7"}
+        lanes["required_checks"]["details"] = {"policy_digest": "b" * 64}
+        payload["receipt"]["scope_digest"] = hashlib.sha256(b"source.py\n").hexdigest()
+        original = json.dumps(payload).encode()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir).resolve()
+            receipt = root / "receipt.json"
+            scope_file = root / "scope.json"
+            receipt.write_bytes(original)
+            mtime = receipt.stat().st_mtime_ns
+            argv = ["pr-readiness", "--phase", "update", "--check-receipt",
+                    "--repo-root", str(root), "--receipt", str(receipt), "--expected-pr", "7"]
+            for scope_text, status in ((None, 0), ('[" source.py ", "source.py"]', 0),
+                                       ('["extra.py"]', 2), ("[]", 2), ("{", 2)):
+                with (
+                    self.subTest(scope_text=scope_text),
+                    patch("sys.stdout", new_callable=io.StringIO) as output,
+                    patch.object(MODULE, "resolve_root", return_value=root),
+                    patch.object(MODULE, "current_worktree", return_value=("candidate", head, "main", ".git", ".git")),
+                    patch.object(MODULE, "remote_sha", return_value=head),
+                    patch.object(MODULE, "dirty_lane", return_value=MODULE.lane("pass", "clean")),
+                    patch.object(MODULE, "worktree_lane", return_value=MODULE.lane("pass", "valid worktree")),
+                    patch.object(MODULE, "changed_paths", return_value=["source.py"]),
+                    patch.object(MODULE, "recheck_hosted_state", return_value=None) as recheck,
+                    patch.object(MODULE._scope, "readiness_repository", return_value="o/r"),
+                    patch.object(MODULE._scope, "require_policy_repository_path"),
+                    patch.object(MODULE._scope, "policy_repository_identity"),
+                    patch.object(MODULE._scope, "require_policy_repository_identity"),
+                    patch.object(MODULE._scope, "policy_repository_read", side_effect=lambda _, path: path.read_bytes()),
+                ):
+                    scope_args = []
+                    if scope_text is not None:
+                        scope_file.write_text(scope_text, encoding="utf-8")
+                        scope_args = ["--scope-file", str(scope_file)]
+                    with patch("sys.argv", argv + scope_args):
+                        self.assertEqual(MODULE.main(), status, output.getvalue())
+                    self.assertEqual(recheck.call_count, int(status == 0))
+                    self.assertEqual(receipt.read_bytes(), original)
+                    self.assertEqual(receipt.stat().st_mtime_ns, mtime)
+
     def test_published_receipt_schema_matches_python_validation(self):
         from jsonschema import Draft202012Validator
 
