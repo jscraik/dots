@@ -129,6 +129,12 @@
       "candidate_sha256": "089c638b39280a69bbc0951e0f25a30b920e7fc958ef5f213eababd1c4b0faa0"
     },
     {
+      "path": "codex/scripts/tests/fixtures/coderabbit-standalone-quota.txt",
+      "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "candidate_sha256": "e7801b29d8db6598137d0badcabff42f6240f56bd7d3e208d899973f023cbb66",
+      "transformation": "Synthetic identifiers and paths in a standalone provider quota notice."
+    },
+    {
       "path": "codex/scripts/tests/fixtures/codex-security.txt",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "candidate_sha256": "95da5a078d13c299cc6d5f5eac09921f2c6f4ee9ecf0bc0ca5ffc7ae3df05be0"
