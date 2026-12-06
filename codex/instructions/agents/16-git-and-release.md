@@ -252,8 +252,8 @@ or activation authority.
   no-findings text bound to the full or abbreviated HEAD SHA count. Bare or
   blank submissions (including blank `APPROVED`), quota/rate-limit/error
   responses, stale, unknown, human, or `CHANGES_REQUESTED` reviews do not
-  satisfy the bot quorum. A current-head human `APPROVED` review remains valid
-  through the strict human-approval path.
+  satisfy the bot quorum. Outside the documentation-only route, a current-head
+  human `APPROVED` review remains valid through the strict human-approval path.
 - Native completion needs no duplicate clearance. A later empty current-head CodeRabbit approval
   must not replace an already verified current-head native completion with an
   empty verdict. Keep the original completion timestamp and all later-finding

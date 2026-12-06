@@ -797,7 +797,7 @@ class PrReadinessTests(unittest.TestCase):
         records = [{"path": path, "old_mode": "100644", "new_mode": "100644"} for path in pairs]
         self.assertTrue(committed_review_requirement(records, read_document_pair=pairs.get)["documentation_only"])
         self.assertFalse(committed_review_requirement(records)["documentation_only"])
-        for markup in (b"```sh\n", b"<details>\n"):
+        for markup in (b"```sh\n", b"```sh\r\n", b"<details>\n", b"-->\n<!--\n"):
             hidden_policy = after.replace(b"New usage guide.\n", b"New usage guide.\n" + markup)
             hidden_pairs = {doc: (before, hidden_policy),
                             manifest: (digest_record(before), digest_record(hidden_policy))}
@@ -829,6 +829,11 @@ class PrReadinessTests(unittest.TestCase):
         runs, filtered = MODULE._optional_coderabbit_rollup(pr, [run, ci], available, head)
         self.assertEqual(runs, [ci])
         self.assertEqual(MODULE.observed_checks_lane(filtered, head)["status"], "fail")
+        pending = {**run, "status": "IN_PROGRESS", "conclusion": "", "completedAt": None}
+        reported = {**rollup, "status": "IN_PROGRESS", "conclusion": "", "completedAt": "0001-01-01T00:00:00Z"}
+        active_pr = {**pr, "statusCheckRollup": [reported, ci]}
+        self.assertEqual(MODULE._optional_coderabbit_rollup(active_pr, [pending, ci], available, head),
+                         ([ci], {**active_pr, "statusCheckRollup": [ci]}))
         required = {"required_checks": [{"context": "CodeRabbit"}]}
         for candidate, policy in ((run, required), ({**run, "isRequired": True}, available),
                                   ({**run, "head_sha": "c" * 40}, available),
@@ -841,6 +846,25 @@ class PrReadinessTests(unittest.TestCase):
         failed_rollup = {**pr, "statusCheckRollup": [{**rollup, "conclusion": "FAILURE"}, ci]}
         self.assertEqual(MODULE._optional_coderabbit_rollup(failed_rollup, [failure, ci], available, head),
                          ([failure, ci], failed_rollup))
+
+    def test_docs_only_uses_one_classification_and_blocks_on_lookup_failure(self) -> None:
+        head = "a" * 40
+        rabbit = {"user": {"login": "coderabbitai[bot]"}, "state": "COMMENTED",
+                  "commit_id": head, "body": f"No findings for {head}."}
+        pr = {"number": 7, "reviews": [rabbit]}
+        with (patch.object(MODULE, "review_threads", return_value=({"unresolved_threads": 0}, None)),
+              patch.object(MODULE, "review_comments", return_value=([], None)),
+              patch.object(MODULE, "issue_comments", return_value=([], None)),
+              patch.object(MODULE, "review_requirement", side_effect=ValueError("base unavailable")) as classify):
+            result = MODULE.reviews_lane(Path.cwd(), pr, head)
+            self.assertEqual(result["status"], "blocked")
+            self.assertIn("base unavailable", result["evidence"])
+            classify.assert_called_once()
+
+    def test_docs_only_clearance_guidance_keeps_concern_owner_and_requires_codex(self) -> None:
+        reviewers = MODULE.reviewers_for_clearance(
+            ["CodeRabbit"], set(), 1, required_reviewers={"chatgpt-codex-connector": "Codex"})
+        self.assertEqual(set(reviewers), {"CodeRabbit", "Codex"})
 
     def test_docs_only_does_not_treat_standalone_quota_as_a_finding(self) -> None:
         head = "a" * 40

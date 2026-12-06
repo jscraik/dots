@@ -172,7 +172,12 @@ def _balanced_operator_markup(section: bytes) -> bool:
             fence = marker
         elif marker.startswith(fence) and not rest.strip():
             fence = b""
-    return not fence and section.count(b"<!--") == section.count(b"-->")
+    inside_comment = False
+    for marker in re.findall(rb"<!--|-->", section):
+        if (marker == b"<!--") == inside_comment:
+            return False
+        inside_comment = not inside_comment
+    return not fence and not inside_comment
 
 
 def _hook_operator_docs_only(before: bytes, after: bytes) -> bool:
@@ -180,7 +185,8 @@ def _hook_operator_docs_only(before: bytes, after: bytes) -> bool:
     headings = re.compile(rb"(?m)^(## [^\r\n]+\n)")
     old, new = headings.split(before), headings.split(after)
     names = old[1::2]
-    if before == after or names != new[1::2] or len(set(names)) != len(names) or old[0] != new[0]:
+    if (before == after or b"\r" in before or b"\r" in after
+            or names != new[1::2] or len(set(names)) != len(names) or old[0] != new[0]):
         return False
     operator_headings = {
         b"## Overview\n", b"## Files\n", b"## Runtime install\n",
@@ -196,7 +202,9 @@ def _hook_operator_docs_only(before: bytes, after: bytes) -> bool:
         if heading == b"## Testing\n":
             if previous.count(authority) != 1 or current.count(authority) != 1:
                 return False
-            if previous.split(authority, 1)[1] != current.split(authority, 1)[1]:
+            previous_prose, previous_footer = previous.split(authority, 1)
+            current_prose, current_footer = current.split(authority, 1)
+            if previous_footer != current_footer or not all(map(_balanced_operator_markup, (previous_prose, current_prose))):
                 return False
         elif heading not in operator_headings and previous != current:
             return False

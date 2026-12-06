@@ -1528,8 +1528,11 @@ def _optional_coderabbit_rollup(
         return runs, pr
 
     def identity(item):
-        return (item.get("__typename"), item.get("name"), item.get("startedAt"),
-                item.get("completedAt"), _check_lifecycle(item))
+        state = _check_lifecycle(item)
+        completed = item.get("completedAt")
+        if state in PENDING_CHECKS and completed == "0001-01-01T00:00:00Z":
+            completed = None
+        return (item.get("__typename"), item.get("name"), item.get("startedAt"), completed, state)
 
     optional = set()
     for item in runs:
@@ -3996,16 +3999,17 @@ def native_review_diagnostics(entries: list[dict[str, Any]]) -> list[dict[str, A
 
 def reviewers_for_clearance(
     concerns: list[str], qualifying: set[str], required_count: int,
-    observed_reviewers: set[str] | None = None,
+    observed_reviewers: set[str] | None = None, *,
+    required_reviewers: dict[str, str] = REQUIRED_BOT_REVIEWERS,
 ) -> list[str]:
     """Name concern owners, prefer unobserved reviewers, and meet only the quorum."""
     requested = {
         login for login, name in BOT_REVIEWERS.items() if name in concerns
     }
-    remaining = max(0, required_count - len((qualifying | requested) & set(REQUIRED_BOT_REVIEWERS)))
+    remaining = max(0, required_count - len((qualifying | requested) & required_reviewers.keys()))
     observed = observed_reviewers or set()
     candidates = [
-        login for login in REQUIRED_BOT_REVIEWERS
+        login for login in required_reviewers
         if login not in qualifying and login not in requested
     ]
     # If one provider already returned an unavailable or invalid response,
@@ -4094,7 +4098,8 @@ def _bot_response_is_only_unavailability(body: str, *, login: str = "") -> bool:
 
 def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
                             reviews: list[dict], inline: list[dict], comments: list[dict],
-                            *, require_protected_run: bool = True) -> dict[str, Any]:
+                            *, require_protected_run: bool = True,
+                             requirement: dict[str, Any] | None = None) -> dict[str, Any]:
     """Use authenticated independent evidence without synthesizing a review."""
     try:
         try:
@@ -4129,7 +4134,8 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
         base = pr.get("baseRefOid")
         if not isinstance(base, str) or not SHA_RE.fullmatch(base):
             raise ValueError("complete committed diff requires the hosted base SHA")
-        requirement = review_requirement(root, pr, head)
+        if requirement is None:
+            requirement = review_requirement(root, pr, head)
         required_count = requirement["required_bot_review_count"]
         documentation_only = requirement.get("documentation_only") is True
         if type(required_count) is not int or required_count not in {1, 2}:
@@ -4483,8 +4489,13 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
     unresolved = int(threads.get("unresolved_threads", 0))
     if unresolved:
         return lane("fail", "unresolved review threads remain", head_sha=head_sha, current_head_approvals=current_approvals, unresolved_threads=unresolved)
-    documentation = _documentation_requirement(root, pr, head_sha)
-    documentation_only = bool(documentation)
+    try:
+        requirement = review_requirement(root, pr, head_sha)
+        classification_error = None
+    except (ValueError, CommandFailure) as exc:
+        requirement = {}
+        classification_error = str(exc)
+    documentation_only = requirement.get("documentation_only") is True
     approval_mode: str | None = None
     approval_details: dict[str, Any] = {}
     if review_waiver is not None:
@@ -4524,7 +4535,7 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
     issue_entries = recorded_review_entries(pr, authentic_issue_entries, head_sha)
     if documentation_only:
         issue_entries = [entry for entry in issue_entries if not _standalone_coderabbit_quota(
-            entry, pr, head_sha, documentation["documentary_paths"])]
+            entry, pr, head_sha, requirement["documentary_paths"])]
     # Chat history never grants clearance; only verified automatic completion
     # or independent formal review evidence may fill CodeRabbit's quorum slot.
     issue_entries = [{**entry, "record_only_reply": True} if _review_login(entry) == "coderabbitai"
@@ -4546,11 +4557,12 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
             # A later failed request does not undo an independently completed review.
             bot_issue_comments[login] = completed
 
-    if any(_review_login(entry) in BOT_REVIEWERS
+    if classification_error is None and any(_review_login(entry) in BOT_REVIEWERS
            and _review_login(entry).casefold() != _review_login({"user": pr.get("author")}).casefold()
            and _review_body(entry).startswith("pr-repair-endorsement/v1\n")
            for entry in reviews + comments + issue_entries):
-        return repair_endorsement_lane(root, pr, head_sha, reviews, comments, authentic_issue_entries)
+        return repair_endorsement_lane(root, pr, head_sha, reviews, comments, authentic_issue_entries,
+                                       requirement=requirement)
 
     reviews = [_join_tessl_review_check(review, pr)
                if _review_login(review) == "tessl-reviewer" else review for review in reviews]
@@ -4609,6 +4621,21 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
            for review in bot_evidence.values()):
         return lane("fail", "CodeRabbit inspection provenance does not match this PR/base/head or authenticated source",
                     head_sha=head_sha, unresolved_threads=0)
+    if classification_error is not None:
+        if not concerns:
+            return lane("blocked", f"review risk could not be established: {classification_error}", head_sha=head_sha)
+        detail = "; ".join(
+            f"{name}={','.join(categories)}" for name, categories in sorted(diagnostics.items())
+        ).replace("changes_requested", "CHANGES_REQUESTED")
+        concern_reviewers = reviewers_for_clearance(concerns, set(), 0, set(bot_evidence))
+        return lane(
+            "blocked",
+            f"review risk could not be established: {classification_error}; known bot concerns: {detail}",
+            head_sha=head_sha,
+            outstanding_bot_concerns=concerns,
+            review_blocker_categories=diagnostics,
+            next_action=review_clearance_guidance(head_sha, concern_reviewers, diagnostics=diagnostics),
+        )
     if approval_mode is not None and not documentation_only:
         if concerns:
             detail = "; ".join(
@@ -4655,23 +4682,6 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
             unresolved_threads=0,
             review_mode=approval_mode,
         )
-    try:
-        requirement = review_requirement(root, pr, head_sha)
-    except (ValueError, CommandFailure) as exc:
-        if not concerns:
-            return lane("blocked", f"review risk could not be established: {exc}", head_sha=head_sha)
-        detail = "; ".join(
-            f"{name}={','.join(categories)}" for name, categories in sorted(diagnostics.items())
-        ).replace("changes_requested", "CHANGES_REQUESTED")
-        concern_reviewers = reviewers_for_clearance(concerns, set(), 0, set(bot_evidence))
-        return lane(
-            "blocked",
-            f"review risk could not be established: {exc}; known bot concerns: {detail}",
-            head_sha=head_sha,
-            outstanding_bot_concerns=concerns,
-            review_blocker_categories=diagnostics,
-            next_action=review_clearance_guidance(head_sha, concern_reviewers, diagnostics=diagnostics),
-        )
     required_reviewers = ({"chatgpt-codex-connector": "Codex"} if documentation_only
                           else REQUIRED_BOT_REVIEWERS)
     qualifying = {login for login, review in bot_evidence.items()
@@ -4696,7 +4706,7 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
             evidence += "; unrecognised text may contain findings and requires inspection"
 
         reviewer_names = reviewers_for_clearance(
-            concerns, qualifying, required_count, set(bot_evidence)
+            concerns, qualifying, required_count, set(bot_evidence), required_reviewers=required_reviewers
         )
 
         return lane("fail", evidence,
@@ -4720,7 +4730,7 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
         if unknown_commit:
             reason += "; hosted review records omitted commit identity"
         missing_reviewers = reviewers_for_clearance(
-            concerns, qualifying, required_count, set(bot_evidence)
+            concerns, qualifying, required_count, set(bot_evidence), required_reviewers=required_reviewers
         )
         return lane("fail", reason, next_action=review_clearance_guidance(head_sha, missing_reviewers), head_sha=head_sha, current_head_approvals=[], current_head_bot_reviews={}, current_head_bot_comments=sorted(bot_comments), required_bot_reviewers=REQUIRED_BOT_REVIEWERS, unresolved_threads=0, **quorum_details)
     invalid = {
@@ -4732,7 +4742,7 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
     if invalid and not quorum:
         detail = ", ".join(f"{name}={state or 'UNKNOWN'}" for name, state in sorted(invalid.items()))
         missing_reviewers = reviewers_for_clearance(
-            concerns, qualifying, required_count, set(bot_evidence)
+            concerns, qualifying, required_count, set(bot_evidence), required_reviewers=required_reviewers
         )
         return lane("fail", f"current-head bot review lacks explicit no-findings evidence or is blocked: {detail}", next_action=review_clearance_guidance(head_sha, missing_reviewers), head_sha=head_sha, current_head_approvals=[], current_head_bot_reviews=bot_state_details, current_head_bot_comments=sorted(bot_comments), current_head_bot_issue_comments=sorted(bot_issue_comments), required_bot_reviewers=REQUIRED_BOT_REVIEWERS, unresolved_threads=0, **quorum_details)
     if str(pr.get("reviewDecision", "")).upper() == "CHANGES_REQUESTED":
