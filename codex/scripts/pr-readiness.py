@@ -5178,12 +5178,6 @@ def validate_receipt(path: Path, args: argparse.Namespace) -> tuple[dict[str, An
     declared_paths = scope_details.get("declared_paths")
     if not isinstance(declared_paths, list):
         return {}, "receipt does not contain declared scope paths"
-    if args.scope_file is not None:
-        requested_paths, digest_or_error = parse_scope(args.scope_file.expanduser().resolve(), root)
-        if not is_scope_digest(digest_or_error):
-            return {}, digest_or_error
-        if requested_paths != sorted(declared_paths):
-            return {}, "requested scope paths differ from the receipt's declared paths"
     current_changed = changed_paths(root, str(receipt_repo.get("base_sha")), head_sha)
     undeclared = sorted(set(current_changed) - set(declared_paths))
     if undeclared:
@@ -5191,6 +5185,17 @@ def validate_receipt(path: Path, args: argparse.Namespace) -> tuple[dict[str, An
     expected_digest = hashlib.sha256(("\n".join(sorted(set(declared_paths))) + "\n").encode("utf-8")).hexdigest()
     if expected_digest != payload.get("receipt", {}).get("scope_digest"):
         return {}, "receipt scope digest does not match its declared paths"
+    worker_update = args.phase == "update" and bound_repository
+    if worker_update and args.scope_file is None:
+        return {}, "worker update receipt recheck requires the requested scope file"
+    if args.scope_file is not None:
+        requested_paths, digest_or_error = parse_scope(args.scope_file.expanduser().resolve(), root)
+        if not is_scope_digest(digest_or_error):
+            return {}, digest_or_error
+        if digest_or_error != expected_digest or requested_paths != sorted(declared_paths):
+            return {}, "requested scope does not match the receipt's declared paths"
+    if worker_update and set(current_changed) != set(declared_paths):
+        return {}, "current changes do not match the worker update receipt scope"
     review_waiver_record = None
     if args.phase == "update":
         review_details = payload.get("lanes", {}).get("reviews", {}).get("details", {})

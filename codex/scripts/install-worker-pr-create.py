@@ -27,6 +27,8 @@ FILES = {
 }
 
 
+# The update launcher loads the pinned parser from the protected Python payload.
+# The disposable validation wrapper and its fixture admission stay out of this profile.
 UPDATE_FILES = (
     'pr_coderabbit_summary.py',
     'pr_review_clearance.py',

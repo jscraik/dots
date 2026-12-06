@@ -3097,6 +3097,54 @@ class PrReadinessTests(unittest.TestCase):
 
         return payload
 
+    def test_worker_update_recheck_requires_exact_requested_scope_and_preserves_receipt(self):
+        payload = self.passing_receipt()
+        head = payload['repo']['head_sha']
+        payload['lanes']['scope']['details'] = {'declared_paths': ['README.md']}
+        payload['receipt']['scope_digest'] = hashlib.sha256(b'README.md\n').hexdigest()
+        payload['lanes']['pull_request']['details'] = {
+            'number': 7, 'url': 'https://github.com/example/sdk/pull/7',
+        }
+        payload['lanes']['required_checks']['details'] = {'policy_digest': 'e' * 64}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            receipt = root / 'receipt.json'
+            receipt.write_text(json.dumps(payload))
+            before = (receipt.read_bytes(), receipt.stat().st_mtime_ns)
+            scope = root / 'scope.txt'
+            args = MODULE.argparse.Namespace(
+                repo_root=root, remote='origin', phase='update', scope_file=scope,
+                base='main', expected_base='main', expected_head='candidate',
+                expected_repo='example/sdk', expected_pr=7, expected_thread_id=None,
+                max_receipt_age=900,
+            )
+            with (
+                patch.object(MODULE._scope, 'policy_repository_read', side_effect=lambda _root, file: file.read_bytes()),
+                patch.object(MODULE._scope, 'readiness_repository', return_value='example/sdk'),
+                patch.object(MODULE, 'resolve_root', return_value=root),
+                patch.object(MODULE, 'current_worktree', return_value=('candidate', head, 'main', '.git', '.git')),
+                patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}),
+                patch.object(MODULE, 'worktree_lane', return_value={'status': 'pass'}),
+                patch.object(MODULE, 'remote_sha', return_value=head),
+                patch.object(MODULE, 'changed_paths', return_value=['README.md']) as paths,
+                patch.object(MODULE, 'recheck_hosted_state', return_value=None) as hosted,
+            ):
+                args.scope_file = None
+                self.assertIn('requires the requested scope file', MODULE.validate_receipt(receipt, args)[1])
+                hosted.assert_not_called()
+                args.scope_file = scope
+                scope.write_text('README.md\nextra.md\n')
+                self.assertIn('requested scope does not match', MODULE.validate_receipt(receipt, args)[1])
+                hosted.assert_not_called()
+                scope.write_text('README.md\n')
+                paths.return_value = []
+                self.assertIn('current changes do not match', MODULE.validate_receipt(receipt, args)[1])
+                hosted.assert_not_called()
+                paths.return_value = ['README.md']
+                self.assertEqual(MODULE.validate_receipt(receipt, args), (payload, None))
+                hosted.assert_called_once()
+            self.assertEqual((receipt.read_bytes(), receipt.stat().st_mtime_ns), before)
+
     def test_check_receipt_binds_requested_scope_without_refreshing_receipt(self):
         payload = self.passing_receipt()
         head = payload["repo"]["head_sha"]
@@ -3126,7 +3174,8 @@ class PrReadinessTests(unittest.TestCase):
                     patch.object(MODULE, "worktree_lane", return_value=MODULE.lane("pass", "valid worktree")),
                     patch.object(MODULE, "changed_paths", return_value=["source.py"]),
                     patch.object(MODULE, "recheck_hosted_state", return_value=None) as recheck,
-                    patch.object(MODULE._scope, "readiness_repository", return_value="o/r"),
+                    patch.object(MODULE._scope, "readiness_repository", return_value=None),
+                    patch.object(MODULE, "repository_slug", return_value=("o/r", None)),
                     patch.object(MODULE._scope, "require_policy_repository_path"),
                     patch.object(MODULE._scope, "policy_repository_identity"),
                     patch.object(MODULE._scope, "require_policy_repository_identity"),
