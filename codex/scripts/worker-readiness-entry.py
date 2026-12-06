@@ -26,7 +26,7 @@ def check_installation(checkout):
 
 
 def validate_update_request(args, checkout):
-    if (not args.write_receipt or not args.scope_file
+    if (not args.scope_file
             or args.expected_repo != context()['repository']
             or not args.expected_pr or args.expected_pr < 1
             or args.expected_base != 'main' or not args.expected_head
@@ -81,11 +81,12 @@ def run_update(command, args, checkout, tools):
              '--expected-head', args.expected_head]
     if args.receipt:
         scope.extend(['--receipt', args.receipt])
-    write = subprocess.run([*command, *scope, '--write-receipt'], cwd=checkout,
-                           env=environment, capture_output=True, text=True, timeout=300)
-    if write.returncode:
-        raise ValueError('Dots update gate did not admit the request')
-    verify_update_result(write.stdout, args)
+    if args.write_receipt:
+        write = subprocess.run([*command, *scope, '--write-receipt'], cwd=checkout,
+                               env=environment, capture_output=True, text=True, timeout=300)
+        if write.returncode:
+            raise ValueError('Dots update gate did not admit the request')
+        verify_update_result(write.stdout, args)
     check = subprocess.run(
         [*command, *scope, '--check-receipt'],
         cwd=checkout, env=environment, capture_output=True, text=True, timeout=300,
@@ -100,12 +101,14 @@ def gate_command(tools, checkout, phase):
     gate = Path(__file__).resolve().with_name('pr-readiness.py')
     command = [str(tools / 'python3'), '-I', '-S', '-B']
     if phase == 'update':
-        # Isolated Python omits the script directory. Load only siblings from
-        # this verified administrator-owned profile, never from the checkout.
-        loader = ('import runpy,sys; from pathlib import Path; script=sys.argv.pop(1); '
-                  'sys.path.insert(0,str(Path(script).resolve().parent)); '
+        # Keep -S and add only the sealed profile and its pinned dependencies.
+        loader = ('import runpy,sys; from pathlib import Path; '
+                  'packages=Path(sys.argv.pop(1)); script=sys.argv.pop(1); '
+                  'sys.path.insert(0,str(Path(script).resolve().parent)); sys.path.append(str(packages)); '
                   'runpy.run_path(script,run_name="__main__")')
-        command.extend(['-c', loader])
+        version = f'python{sys.version_info.major}.{sys.version_info.minor}'
+        packages = tools.parent / 'python' / 'lib' / version / 'site-packages'
+        command.extend(['-c', loader, str(packages)])
     return [*command, str(gate), '--repo-root', str(checkout), '--phase', phase,
             '--base', 'main', '--json']
 

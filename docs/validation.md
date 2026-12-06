@@ -138,6 +138,8 @@ python3 -I -B "$HOME/.codex/scripts/pr-readiness.py" --phase update --write-rece
 
 The scope must match every changed path exactly. The helper returns a receipt
 only after the standard Dots update checks and hosted recheck both pass.
+To recheck an existing receipt without extending its lifetime, substitute
+`--check-receipt` and keep the same target and scope arguments.
 Treat a nonzero exit as a blocked receipt handoff, even if the disposable
 checkout contains a file from an earlier attempt. Keep the receipt in the
 authorised CI artifact store with access restricted to its consumer. The
@@ -145,8 +147,10 @@ consumer must verify the trusted job origin, exact target and freshness before
 using the result. Deployment, consumer integration and hosted verification
 require separate evidence.
 
-The worker profile can check normal hosted reviews. A PR that relies on a
-protected repair endorsement still needs the existing endorsement verifier.
+The worker profile can check normal hosted reviews. It loads the supported
+CodeRabbit reply parser from the hash-pinned protected Python toolchain. A PR
+that relies on a protected repair endorsement still needs the existing
+endorsement verifier.
 
 #### CircleCI integration
 

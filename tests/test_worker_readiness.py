@@ -3,11 +3,13 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from importlib.metadata import distribution
 from types import SimpleNamespace
 from unittest import mock
 
@@ -162,6 +164,22 @@ class WorkerReadinessTests(unittest.TestCase):
             launcher.run_update(['python3', 'pr-readiness.py'], args, self.checkout, tools)
             output.assert_called_once_with(proof, end='')
 
+    def test_update_can_recheck_without_rewriting(self):
+        launcher, tools, args, payload = self.update_fixture()
+        args.write_receipt = False
+        proof = json.dumps(payload)
+        with (
+            mock.patch.object(launcher, 'validate_update_request'),
+            mock.patch.dict(os.environ, {'GH_TOKEN': 'fixture-read'}),
+            mock.patch.object(subprocess, 'run', return_value=SimpleNamespace(returncode=0, stdout=proof)) as run,
+            mock.patch('builtins.print') as output,
+        ):
+            launcher.run_update(['python3', 'pr-readiness.py'], args, self.checkout, tools)
+            run.assert_called_once()
+            self.assertIn('--check-receipt', run.call_args.args[0])
+            self.assertNotIn('--write-receipt', run.call_args.args[0])
+            output.assert_called_once_with(proof, end='')
+
     def test_update_gate_loads_only_its_protected_siblings_in_isolated_python(self):
         launcher, _, _, _ = self.update_fixture()
         protected = self.parent / 'protected'
@@ -180,6 +198,46 @@ class WorkerReadinessTests(unittest.TestCase):
         result = subprocess.run(command, cwd=self.checkout, capture_output=True,
                                 text=True, check=True, timeout=5)
         self.assertEqual(result.stdout.strip(), 'protected')
+
+    def test_update_gate_parses_a_reply_using_only_the_protected_toolchain(self):
+        launcher, _, _, _ = self.update_fixture()
+        protected = self.parent / 'protected'
+        protected.mkdir()
+        tools = protected / 'bin'
+        tools.mkdir()
+        (tools / 'python3').symlink_to(sys.executable)
+        version = f'python{sys.version_info.major}.{sys.version_info.minor}'
+        site = protected / 'python' / 'lib' / version / 'site-packages'
+        site.mkdir(parents=True)
+        markdown = distribution('markdown-it-py')
+        metadata = next(item.parent for item in markdown.files if item.name == 'METADATA')
+        for installed, name in ((markdown, metadata), (markdown, 'markdown_it'),
+                                (distribution('mdurl'), 'mdurl')):
+            shutil.copytree(installed.locate_file(name), site / name)
+        shutil.copyfile(SCRIPTS / 'pr-readiness.py', protected / 'readiness_impl.py')
+        (protected / 'migration_scope.py').write_text(
+            'require_policy_scope = require_policy_environment = lambda: None\n'
+            'require_policy_path = require_policy_output = lambda *args: None\n'
+            'readiness_repository = lambda: "example/sdk"\n'
+        )
+        (protected / 'pr-readiness.py').write_text(
+            'from pathlib import Path\nimport runpy, sys\n'
+            'module = runpy.run_path(str(Path(__file__).with_name("readiness_impl.py")))\n'
+            'print(module["_coderabbit_reply_statement"](sys.stdin.read()))\n'
+        )
+        (self.checkout / 'markdown_it.py').write_text('raise RuntimeError("candidate package ran")\n')
+        with mock.patch.object(launcher, '__file__', str(protected / 'worker-readiness-entry.py')):
+            command = launcher.gate_command(tools, self.checkout, 'update')
+        statement = f'No findings for {"a" * 40}.'
+        reply = (
+            '<!-- This is an auto-generated reply by CodeRabbit -->\n\n'
+            f'`@example`\n\n{statement}\n\n_You are interacting with an AI system._'
+        )
+        for body, expected in ((reply, statement), (reply + '\n\nRate limit exceeded.', '')):
+            with self.subTest(expected=expected):
+                result = subprocess.run(command, cwd=self.checkout, input=body, capture_output=True,
+                                        text=True, check=True, timeout=5)
+                self.assertEqual(result.stdout.strip(), expected)
 
     def test_update_does_not_export_a_gate_that_failed_review(self):
         launcher, tools, args, payload = self.update_fixture()

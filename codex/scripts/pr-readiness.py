@@ -1838,7 +1838,7 @@ def _coderabbit_reply_statement(body: str, *, allow_runtime: bool = True, disclo
     body = _coderabbit_reply_body(body)
     if not body:
         return ""
-    if allow_runtime:
+    if allow_runtime and not _scope.readiness_repository():
         return _reply_statement_in_pinned_runtime(body, True) if disclosure_only else _reply_statement_in_pinned_runtime(body)
     if not sys.flags.isolated:
         return ""
