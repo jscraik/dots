@@ -193,10 +193,12 @@ def _hook_operator_docs_only(before: bytes, after: bytes) -> bool:
         b"## Runtime validation modes\n", b"## Testing\n",
     }
     authority = b"Protected PR mutations require one direct operation per tool call."
+    # Incomplete HTML openers can also change the meaning of later sections.
+    html_lines = re.compile(rb"(?m)^.*<[/!?A-Za-z].*$")
     for heading, previous, current in zip(names, old[2::2], new[2::2], strict=True):
         if heading in operator_headings and (
             not all(map(_balanced_operator_markup, (previous, current)))
-            or re.findall(rb"<[/!?A-Za-z][^>]*>", previous) != re.findall(rb"<[/!?A-Za-z][^>]*>", current)
+            or html_lines.findall(previous) != html_lines.findall(current)
         ):
             return False
         if heading == b"## Testing\n":

@@ -800,7 +800,7 @@ class PrReadinessTests(unittest.TestCase):
         records = [{"path": path, "old_mode": "100644", "new_mode": "100644"} for path in pairs]
         self.assertTrue(committed_review_requirement(records, read_document_pair=pairs.get)["documentation_only"])
         self.assertFalse(committed_review_requirement(records)["documentation_only"])
-        for markup in (b"```sh\n", b"```sh\r\n", b"<details>\n", b"-->\n<!--\n"):
+        for markup in (b"```sh\n", b"```sh\r\n", b"<details>\n", b"<section\n", b"-->\n<!--\n"):
             hidden_policy = after.replace(b"New usage guide.\n", b"New usage guide.\n" + markup)
             hidden_pairs = {doc: (before, hidden_policy),
                             manifest: (digest_record(before), digest_record(hidden_policy))}
