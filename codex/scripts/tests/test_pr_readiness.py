@@ -785,8 +785,11 @@ class PrReadinessTests(unittest.TestCase):
             self.assertIn(protected, result["high_risk_reasons"])
 
     def test_docs_only_requires_complete_document_and_provenance_proof(self) -> None:
-        from pr_review_risk import committed_review_requirement
+        from pr_review_risk import _balanced_operator_markup, committed_review_requirement
 
+        self.assertTrue(_balanced_operator_markup(b"<!-- comment -->"))
+        self.assertTrue(_balanced_operator_markup(b"<!-- comment --!>"))
+        self.assertFalse(_balanced_operator_markup(b"--!> <!-- unterminated"))
         doc = "codex/hooks/README.md"
         manifest = "codex/templates/helper-provenance.json"
         before = b"## Runtime install\nOld usage guide.\n## Git Hook Bypass Policy\nRequire a receipt.\n"

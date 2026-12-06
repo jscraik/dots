@@ -173,7 +173,7 @@ def _balanced_operator_markup(section: bytes) -> bool:
         elif marker.startswith(fence) and not rest.strip():
             fence = b""
     inside_comment = False
-    for marker in re.findall(rb"<!--|-->", section):
+    for marker in re.findall(rb"<!--|--!?>", section):
         if (marker == b"<!--") == inside_comment:
             return False
         inside_comment = not inside_comment
