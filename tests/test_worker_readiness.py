@@ -1,6 +1,8 @@
 """Exercise worker readiness containment without a privileged installation."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -199,45 +201,108 @@ class WorkerReadinessTests(unittest.TestCase):
                                 text=True, check=True, timeout=5)
         self.assertEqual(result.stdout.strip(), 'protected')
 
-    def test_update_gate_parses_a_reply_using_only_the_protected_toolchain(self):
+    def install_update_fixture(self, tools):
+        installer = load('worker_installer', 'install-worker-pr-create.py')
+        destination = self.parent / 'installed'
+        lstat = Path.lstat
+
+        def source_lstat(path):
+            info = lstat(path)
+            if path.parent == SCRIPTS:
+                # Model the reviewed source tree as root owned without sudo.
+                return SimpleNamespace(st_uid=0, st_mode=info.st_mode, st_nlink=info.st_nlink)
+            return info
+
+        binding = {'schema_version': 1, 'bin_dir': str(tools), 'payload_sha256': tools.parent.name}
+        with (
+            mock.patch.object(installer, 'DESTINATION', destination),
+            mock.patch.object(installer, 'owned_directory'),
+            mock.patch.object(installer.pwd, 'getpwuid', return_value=SimpleNamespace(pw_dir=str(self.parent))),
+            mock.patch.object(Path, 'lstat', source_lstat),
+            mock.patch.object(installer.importlib.util, 'spec_from_file_location'),
+            mock.patch.object(installer.importlib.util, 'module_from_spec',
+                              return_value=SimpleNamespace(identity=lambda: binding)),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            installer.install(os.getuid(), self.checkout, 'example/sdk', phase='update')
+        return destination / 'codex/scripts'
+
+    def test_installed_update_gate_checks_formal_coderabbit_reviews(self):
         launcher, _, _, _ = self.update_fixture()
-        protected = self.parent / 'protected'
-        protected.mkdir()
-        tools = protected / 'bin'
-        tools.mkdir()
+        tools = self.parent / 'toolchain' / 'bin'
+        tools.mkdir(parents=True)
         (tools / 'python3').symlink_to(sys.executable)
         version = f'python{sys.version_info.major}.{sys.version_info.minor}'
-        site = protected / 'python' / 'lib' / version / 'site-packages'
+        site = tools.parent / 'python' / 'lib' / version / 'site-packages'
         site.mkdir(parents=True)
         markdown = distribution('markdown-it-py')
         metadata = next(item.parent for item in markdown.files if item.name == 'METADATA')
         for installed, name in ((markdown, metadata), (markdown, 'markdown_it'),
                                 (distribution('mdurl'), 'mdurl')):
             shutil.copytree(installed.locate_file(name), site / name)
-        shutil.copyfile(SCRIPTS / 'pr-readiness.py', protected / 'readiness_impl.py')
-        (protected / 'migration_scope.py').write_text(
-            'require_policy_scope = require_policy_environment = lambda: None\n'
-            'require_policy_path = require_policy_output = lambda *args: None\n'
-            'readiness_repository = lambda: "example/sdk"\n'
+        scripts = self.install_update_fixture(tools)
+        probe = scripts / 'review_probe.py'
+        probe.write_text(
+            'import json, runpy, sys\n'
+            'from pathlib import Path\n'
+            'from types import SimpleNamespace\n'
+            'assert sys.flags.isolated and sys.flags.no_site\n'
+            'marker = Path(__file__).resolve().parents[1] / ".deployment.json"\n'
+            'lstat = Path.lstat\n'
+            'def fixture_lstat(path):\n'
+            '    info = lstat(path)\n'
+            '    if path in (marker, *marker.parents):\n'
+            '        return SimpleNamespace(st_uid=0, st_mode=info.st_mode & ~0o022)\n'
+            '    return info\n'
+            '# Model administrator ownership; keep real worker admission and parser.\n'
+            'Path.lstat = fixture_lstat\n'
+            'gate = runpy.run_path(str(Path(__file__).with_name("pr-readiness.py")))\n'
+            'results = []\n'
+            'for reviews, inline, head in json.load(sys.stdin):\n'
+            '    selected = gate["current_head_bot_reviews"](reviews, head).get("coderabbitai")\n'
+            '    accepted = bool(selected and gate["_bot_review_is_acceptable"](selected, head))\n'
+            '    results.append([accepted, gate["outstanding_bot_concerns"](reviews, inline, [], head)])\n'
+            'print(json.dumps(results))\n'
         )
-        (protected / 'pr-readiness.py').write_text(
-            'from pathlib import Path\nimport runpy, sys\n'
-            'module = runpy.run_path(str(Path(__file__).with_name("readiness_impl.py")))\n'
-            'print(module["_coderabbit_reply_statement"](sys.stdin.read()))\n'
-        )
-        (self.checkout / 'markdown_it.py').write_text('raise RuntimeError("candidate package ran")\n')
-        with mock.patch.object(launcher, '__file__', str(protected / 'worker-readiness-entry.py')):
+        for name in ('markdown_it.py', 'sitecustomize.py'):
+            (self.checkout / name).write_text('raise RuntimeError("candidate module ran")\n')
+        with mock.patch.object(launcher, '__file__', str(scripts / 'worker-readiness-entry.py')):
             command = launcher.gate_command(tools, self.checkout, 'update')
-        statement = f'No findings for {"a" * 40}.'
-        reply = (
+        command[command.index(str(scripts / 'pr-readiness.py'))] = str(probe)
+
+        head, stale = 'a' * 40, 'b' * 40
+        body = (
             '<!-- This is an auto-generated reply by CodeRabbit -->\n\n'
-            f'`@example`\n\n{statement}\n\n_You are interacting with an AI system._'
+            f'`@example`\n\nNo findings for {head}.\n\n_You are interacting with an AI system._'
         )
-        for body, expected in ((reply, statement), (reply + '\n\nRate limit exceeded.', '')):
-            with self.subTest(expected=expected):
-                result = subprocess.run(command, cwd=self.checkout, input=body, capture_output=True,
-                                        text=True, check=True, timeout=5)
-                self.assertEqual(result.stdout.strip(), expected)
+        user = {'login': 'coderabbitai[bot]', 'type': 'Bot'}
+        review = {'state': 'COMMENTED', 'commit_id': head, 'body': body, 'user': user,
+                  'submitted_at': '2026-11-01T10:02:10Z'}
+        finding = {'user': user, 'commit_id': head, 'body': 'P1: unsafe input',
+                   'created_at': '2026-11-01T10:02:11Z'}
+        cases = (
+            ('current formal review', [review], [], [True, []]),
+            ('stale formal review', [{**review, 'commit_id': stale, 'body': body.replace(head, stale)}],
+             [finding], [False, ['CodeRabbit']]),
+            ('different identity', [{**review, 'user': {'login': 'contributor', 'type': 'User'}}],
+             [finding], [False, ['CodeRabbit']]),
+            ('later inline finding', [review], [finding], [True, ['CodeRabbit']]),
+            ('rate limited reply', [{**review, 'body': body + '\n\nRate limit exceeded.'}],
+             [], [False, ['CodeRabbit']]),
+        )
+        environment = {'HOME': str(self.parent), 'PATH': f'{tools}:/usr/bin:/bin',
+                       'PYTHONPATH': str(self.checkout)}
+        result = subprocess.run(
+            command, cwd=self.checkout, env=environment, capture_output=True, text=True,
+            input=json.dumps([(reviews, inline, head) for _, reviews, inline, _ in cases]),
+            check=False, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        actual = json.loads(result.stdout)
+        self.assertEqual(len(actual), len(cases))
+        for (name, _, _, expected), observed in zip(cases, actual, strict=True):
+            with self.subTest(name=name):
+                self.assertEqual(observed, expected)
 
     def test_update_does_not_export_a_gate_that_failed_review(self):
         launcher, tools, args, payload = self.update_fixture()
