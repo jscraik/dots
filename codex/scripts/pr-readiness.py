@@ -5185,6 +5185,14 @@ def validate_receipt(path: Path, args: argparse.Namespace) -> tuple[dict[str, An
     expected_digest = hashlib.sha256(("\n".join(sorted(set(declared_paths))) + "\n").encode("utf-8")).hexdigest()
     if expected_digest != payload.get("receipt", {}).get("scope_digest"):
         return {}, "receipt scope digest does not match its declared paths"
+    if args.phase == "update" and bound_repository:
+        if args.scope_file is None:
+            return {}, "worker update receipt recheck requires the requested scope file"
+        requested, digest = parse_scope(args.scope_file.expanduser().resolve(), root)
+        if digest != expected_digest or set(requested) != set(declared_paths):
+            return {}, "requested scope does not match the worker update receipt"
+        if set(current_changed) != set(declared_paths):
+            return {}, "current changes do not match the worker update receipt scope"
     review_waiver_record = None
     if args.phase == "update":
         review_details = payload.get("lanes", {}).get("reviews", {}).get("details", {})
