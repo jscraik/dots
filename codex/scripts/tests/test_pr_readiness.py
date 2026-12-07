@@ -62,6 +62,65 @@ def required_check_pr(
 
 
 class PrReadinessTests(unittest.TestCase):
+    def test_draft_create_requires_exact_binding_and_verifies_readback(self):
+        root = Path('/fixture')
+        slug, base, branch = 'owner/website', 'main', 'candidate'
+        head_sha, base_sha = 'a' * 40, 'b' * 40
+        args = MODULE.argparse.Namespace(expected_repo=slug, expected_base=base,
+            expected_head=branch, draft_head_sha=head_sha, draft_title='Visual baseline',
+            draft_body_file=root / '.tmp/body.md')
+        receipt = {'repo': {'base_branch': base, 'branch': branch, 'head_sha': head_sha,
+                            'remote_base_sha': base_sha}}
+        draft = {'number': 7, 'html_url': f'https://github.com/{slug}/pull/7',
+                 'state': 'open', 'draft': True, 'node_id': 'test-pr',
+                 'title': args.draft_title, 'body': 'Evidence',
+                 'head': {'sha': head_sha, 'ref': branch, 'repo': {'full_name': slug}},
+                 'base': {'sha': base_sha, 'ref': base, 'repo': {'full_name': slug}}}
+        first, readback = (subprocess.CompletedProcess([], 0, json.dumps(draft), ''),
+                           subprocess.CompletedProcess([], 0, json.dumps(draft), ''))
+        with patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'), \
+                patch.object(MODULE._scope, 'require_policy_repository_identity'), \
+                patch.object(MODULE._scope, 'create_readiness_repository', return_value=slug), \
+                patch.object(MODULE, 'origin_repository_slug', return_value=slug), \
+                patch.object(MODULE, 'current_worktree', return_value=(branch, head_sha, base, '', '')), \
+                patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}), \
+                patch.object(MODULE, 'hosted_remote_sha', side_effect=[base_sha, head_sha]), \
+                patch.object(MODULE, 'run_command', side_effect=[first, readback]) as run:
+            with self.assertRaises(ValueError):
+                MODULE.apply_draft_create(root, args, receipt, None, 'owner/sibling')
+            run.assert_not_called()
+            result = MODULE.apply_draft_create(root, args, receipt, None, slug)
+        self.assertEqual(result['mutation_outcome'], 'verified')
+        self.assertEqual(result['target']['head'], head_sha)
+        command = run.call_args_list[0].args[0]
+        self.assertIn('draft=true', command)
+        self.assertIn(f'repos/{slug}/pulls', command)
+        self.assertEqual(run.call_count, 2)
+
+        with patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'), \
+                patch.object(MODULE._scope, 'require_policy_repository_identity'), \
+                patch.object(MODULE._scope, 'create_readiness_repository', return_value=slug), \
+                patch.object(MODULE, 'origin_repository_slug', return_value=slug), \
+                patch.object(MODULE, 'current_worktree', return_value=(branch, head_sha, base, '', '')), \
+                patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}), \
+                patch.object(MODULE, 'hosted_remote_sha', side_effect=[base_sha, 'c' * 40]), \
+                patch.object(MODULE, 'run_command') as run:
+            with self.assertRaises(ValueError):
+                MODULE.apply_draft_create(root, args, receipt, None, slug)
+            run.assert_not_called()
+
+        with patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'), \
+                patch.object(MODULE._scope, 'require_policy_repository_identity'), \
+                patch.object(MODULE._scope, 'create_readiness_repository', return_value='owner/sibling'), \
+                patch.object(MODULE, 'origin_repository_slug', return_value=slug), \
+                patch.object(MODULE, 'current_worktree', return_value=(branch, head_sha, base, '', '')), \
+                patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}), \
+                patch.object(MODULE, 'hosted_remote_sha', side_effect=[base_sha, head_sha]), \
+                patch.object(MODULE, 'run_command') as run:
+            with self.assertRaisesRegex(ValueError, 'grant changed'):
+                MODULE.apply_draft_create(root, args, receipt, None, slug)
+            run.assert_not_called()
+
     def test_required_check_run_needs_exact_pr_eligibility(self):
         head = 'a' * 40
         check = {'__typename': 'CheckRun', 'name': 'build', 'app': {'id': 42},

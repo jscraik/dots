@@ -435,6 +435,28 @@ new native-only parent contains a previously helper-admitted project, only
 that exact existing child keeps its helper access. Native-only exclusions
 still apply through aliases. Preparation refuses a parent update that would
 change helper access through an existing project alias.
+
+To allow create readiness for one existing native-only Git checkout, set
+`create_readiness_project` to an object with `path` (the canonical absolute
+checkout path) and `repository` (the exact GitHub `OWNER/REPO`) in the same
+reviewed proof. Use an empty `additional_projects` list for a create-only
+grant and preserve the existing reviewed project and MCP tables. The sealed
+policy applies the grant only to create-phase receipt generation and
+verification in managed worktrees linked to that checkout. Sibling checkouts,
+general helper access, PR update, and lifecycle operations retain their
+existing restrictions. Check the candidate's receipt and an excluded sibling
+after applying the reviewed plan.
+
+Run the installed checker from an already admitted working directory with
+`--phase create --repo-root WORKTREE --scope-file SCOPE --write-receipt`.
+Use absolute, worktree-contained scope and body paths. To open a draft, use
+`--phase create --repo-root WORKTREE --check-receipt --apply-draft-create`
+with `--expected-repo`, `--expected-base`, `--expected-head` (the branch),
+`--draft-head-sha` (the full commit), `--draft-title`, and
+`--draft-body-file`. The protected operation rechecks the receipt and
+reads back the created draft. If the outcome is unverified, inspect GitHub
+before any retry. Ordinary hook event access stays excluded.
+
 Use the ordinary digest-bound apply, check and rollback sequence. Rollback
 restores the observed config, including the approved native additions.
 
