@@ -303,9 +303,12 @@ def check_runtime_instructions(root: Path, runtime: Path, *, errors: list[str] |
         desktop = observed.get("desktop", {})
         if not isinstance(desktop, dict):
             raise ValueError("Installed Desktop instruction configuration is malformed")
-        for key in ("git-commit-instructions", "git-pr-instructions", "git-pr-watch-instructions"):
-            if canonical["desktop"][key] != desktop.get(key):
-                errors.append(f"Installed instruction differs from canonical source: desktop.{key}")
+        rows = []
+        if any(row["path"] == installer.MACHINE_POLICY for row in marker["files"]):
+            policy, _ = installer.installed_machine_policy(runtime.parent, verified_reference=reference_bytes)
+            rows = policy["desktop"]
+        errors.extend(compat.desktop_instruction_errors(
+            canonical, observed, rows, installer.STUDIO_INSTRUCTION_PATHS))
         profile_overrides = (*model_overrides, "compact_prompt", "experimental_compact_prompt_file")
         paths = (*installer.INSTRUCTION_PROMPTS, *((key,) for key in profile_overrides))
         for name, profile in bundle.items():

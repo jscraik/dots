@@ -1591,6 +1591,48 @@ def checks_lane(pr: dict[str, Any], head_sha: str) -> dict[str, Any]:
     return observed
 
 
+def _reconciliation_rate_limit_view(pr: dict[str, Any], head_sha: str) -> dict[str, Any]:
+    """Treat one authenticated quota result as pending for thread actions only."""
+    evidence = pr.get("requiredCheckEvidence")
+    rollup = pr.get("statusCheckRollup")
+    if (pr.get("headRefOid") != head_sha or not isinstance(evidence, list)
+            or not isinstance(rollup, list) or any(not isinstance(item, dict) for item in evidence + rollup)):
+        return pr
+
+    def signature(item: dict[str, Any]) -> tuple:
+        return (item.get("__typename"), item.get("name"), item.get("startedAt"), item.get("completedAt"))
+
+    limits = []
+    for item in evidence:
+        suite = item.get("coderabbitSuite")
+        started, completed = (_codex_event_time(item.get(key)) for key in ("startedAt", "completedAt"))
+        if (signature(item)[:2] == ("CheckRun", "CodeRabbit")
+                and item.get("app") == CODERABBIT_CHECK_APP and item.get("head_sha") == head_sha
+                and type(suite) is int and suite > 0 and item.get("coderabbitPullRequest") == pr.get("number")
+                and item.get("coderabbitBase") == pr.get("baseRefOid")
+                and item.get("coderabbitTitle") == "Review rate limited"
+                and _check_lifecycle(item) == "neutral"
+                and started is not None and completed is not None and started <= completed):
+            limits.append(item)
+    if len(limits) != 1:
+        return pr
+    limit = limits[0]
+    # The PR rollup lacks check IDs. Require an unambiguous timestamp join to
+    # the current-head execution record already authenticated by the collector.
+    key = signature(limit)
+    matching = [item for item in rollup if signature(item) == key]
+    if (sum(signature(item) == key for item in evidence) != 1
+            or len(matching) != 1 or _check_lifecycle(matching[0]) != "neutral"):
+        return pr
+    return {
+        **pr,
+        "requiredCheckEvidence": [{**item, "status": "queued", "conclusion": None} if item is limit else item
+                                  for item in evidence],
+        "statusCheckRollup": [{**item, "status": "QUEUED", "conclusion": None} if item is matching[0] else item
+                              for item in rollup],
+    }
+
+
 def phase_checks_lane(pr: dict[str, Any], head_sha: str, phase: str) -> dict[str, Any]:
     """Inspection observes CI failures; mutation and readiness retain their gates."""
     checks = checks_lane(pr, head_sha)
@@ -1601,20 +1643,23 @@ def phase_checks_lane(pr: dict[str, Any], head_sha: str, phase: str) -> dict[str
                     head_sha=head_sha, ci_status=checks["status"],
                     ci_evidence=checks["evidence"], ci_details=checks.get("details", {}),
                     acceptance_claims_proven=False)
-    details = checks.get("details", {})
-    rollup = pr.get("statusCheckRollup")
+    if phase != "review_reconciliation" or checks["status"] != "blocked":
+        return checks
+    snapshot = _reconciliation_rate_limit_view(pr, head_sha)
+    eligible = checks if snapshot is pr else checks_lane(snapshot, head_sha)
+    details = eligible.get("details", {})
+    rollup = snapshot.get("statusCheckRollup")
     known_states = (isinstance(rollup, list) and bool(rollup)
                     and all(isinstance(item, dict) for item in rollup)
-                    and not observed_checks_lane(pr, head_sha).get('details', {}).get('unknown_checks'))
-    if (phase == "review_reconciliation"
-            and checks["status"] == "blocked" and details.get("pending")
+                    and not observed_checks_lane(snapshot, head_sha).get('details', {}).get('unknown_checks'))
+    if (eligible["status"] == "blocked" and details.get("pending")
             and details.get("failures") == [] and not details.get("missing")
             and not details.get("unknown_required") and known_states):
         return lane("pass", "review actions only; required CI is still pending",
                     head_sha=head_sha, ci_status=checks["status"],
                     ci_evidence=checks["evidence"], pending=details["pending"],
                     policy_digest=details.get("policy_digest"), missing=[],
-                    acceptance_claims_proven=False)
+                    coderabbit_rate_limited=snapshot is not pr, acceptance_claims_proven=False)
     return checks
 
 

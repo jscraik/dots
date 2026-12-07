@@ -731,9 +731,17 @@ LOCAL_DESKTOP_PATHS = (
     *(('plugins', plugin) for plugin in sorted(LOCAL_DESKTOP_PLUGINS)),
 )
 STUDIO_MODEL_PATHS = (('model',), ('model_reasoning_effort',))
+STUDIO_INSTRUCTION_PATHS = (
+    ('desktop', 'git-commit-instructions'),
+    ('desktop', 'git-pr-instructions'),
+    ('desktop', 'code-review-local-instructions'),
+)
+STUDIO_PREFERENCE_PATHS = (
+    ('desktop', 'autoInstallUpdatesWhenIdle'), ('desktop', 'toys-audio-visualizer-enabled'),
+)
 STUDIO_DESKTOP_PATHS = STUDIO_MODEL_PATHS + (
     ('mcp_servers', 'node_repl'), ('plugins', 'computer-history@openai-bundled'),
-)
+) + STUDIO_INSTRUCTION_PATHS + STUDIO_PREFERENCE_PATHS
 STUDIO_CATALOGS = ('openai-bundled', 'openai-primary-runtime')
 STUDIO_NODE_ENV = {'BROWSER_USE_CODEX_APP_VERSION', 'NODE_REPL_TRUSTED_SERVICES'}
 SIGNED_BUNDLED_CATALOG = Path('/Applications/ChatGPT.app/Contents/Resources/plugins/openai-bundled')
@@ -742,8 +750,8 @@ NATIVE_BUNDLED_CATALOG = Path('.codex/.tmp/bundled-marketplaces/openai-bundled')
 
 
 def studio_baseline_preferences(compat):
-    return tuple(path for path in compat.PATHS if path in STUDIO_MODEL_PATHS
-                 or (path[0] == 'desktop' and path not in LOCAL_DESKTOP_PATHS))
+    return tuple(path for path in dict.fromkeys((*compat.PATHS, *STUDIO_INSTRUCTION_PATHS, *STUDIO_PREFERENCE_PATHS))
+                 if path in STUDIO_MODEL_PATHS or (path[0] == 'desktop' and path not in LOCAL_DESKTOP_PATHS))
 
 
 def installation_projection(mapping):
@@ -1145,8 +1153,11 @@ def selected_machine_policy(generated, template, observed, previous, approved,
                     prior_row = desktop.get(path, {})
                     desktop[path] = {'path': row['path'], 'after': row['after']}
                     if path in baseline_paths:
-                        # Keep the canonical anchor when the same preference is reviewed again.
-                        desktop[path]['before'] = prior_row.get('before', row.get('before', compat.get(old, path)))
+                        # A prior approval can become canonical before the next review.
+                        anchor = compat.get(old, path)
+                        if not compat.equal(anchor, prior_row.get('after')):
+                            anchor = prior_row.get('before', row.get('before', anchor))
+                        desktop[path]['before'] = anchor
             policy['desktop'] = list(desktop.values())
         node_repl = desktop.get(('mcp_servers', 'node_repl'))
         if node_repl:
@@ -1686,7 +1697,8 @@ def reviewed_project_config(home, state, reference, proof):
             or hashlib.sha256(reference).hexdigest() != proof['reference_sha256']):
         raise ValueError('Invalid reviewed project trust proof or changed package reference')
     additions = proof['additional_projects']
-    if (type(additions) is not list or not additions or any(type(name) is not str for name in additions)
+    if (type(additions) is not list or (not additions and 'studio' not in proof)
+            or any(type(name) is not str for name in additions)
             or len(additions) != len(set(additions))):
         raise ValueError('Reviewed project additions must be explicit and unique')
     private_runtime = home / '.codex'
@@ -2856,7 +2868,8 @@ def finish_prepare(state):
         merged = update_desktop_text(canonical, original)
         if (local_review and (ROOT / MACHINE_POLICY).exists()
                 and read_json(ROOT / MACHINE_POLICY).get('instruction_update') is True):
-            verify_instruction_prompts(tomllib.loads(canonical), tomllib.loads(merged), desktop)
+            verify_instruction_prompts(tomllib.loads(canonical), tomllib.loads(merged), desktop,
+                                       local_review['changes'])
         after, directory_identities = {}, {}
         backup = state / 'backups'
         backup.mkdir(mode=0o700)
@@ -4013,7 +4026,7 @@ def verify_instruction_policy(generated, previous, payload, *, project_additions
             if project_additions:
                 old.setdefault('projects', {}).update(
                     {path: {'trust_level': 'trusted'} for path in project_additions})
-            else:
+            elif studio_catalogs is None:
                 for path in INSTRUCTION_PROMPTS:
                     compat.put(new, path, compat.get(old, path))
         if braid_retirement:
@@ -4046,11 +4059,14 @@ def selected_compact_prompt(value, package):
     return None
 
 
-def verify_instruction_prompts(canonical, observed, compat):
+def verify_instruction_prompts(canonical, observed, compat, desktop_rows):
     if {'profile', 'profiles'} & observed.keys() or any(
            not compat.equal(compat.get(canonical, path), compat.get(observed, path))
-           for path in INSTRUCTION_PROMPTS):
+           for path in INSTRUCTION_PROMPTS if path[0] != 'desktop'):
         raise ValueError('Live instruction settings differ from reviewed source')
+    errors = compat.desktop_instruction_errors(canonical, observed, desktop_rows, STUDIO_INSTRUCTION_PATHS)
+    if errors:
+        raise ValueError('; '.join(errors))
 
 
 def prepare_instruction_update(args):
@@ -4070,10 +4086,11 @@ def prepare_instruction_update(args):
             if Path(json.loads(reference, object_pairs_hook=SCOPE.unique)['state_dir']) != state or config_snapshot is None:
                 raise ValueError('Previous installation reference changed during instruction verification')
             compat = module('unchanged_instruction_gate', ROOT / 'codex/scripts/desktop_compatibility.py')
-            if installed_machine_policy(home, verified_reference=reference) is None:
+            machine = installed_machine_policy(home, verified_reference=reference)
+            if machine is None:
                 raise ValueError('Reviewed instruction update requires the pinned full machine installation')
-            before = tomllib.loads(SCOPE.read_regular(state / 'payload/codex/config.toml').decode())
-            verify_instruction_prompts(before, tomllib.loads(config_snapshot.decode()), compat)
+            policy, before = machine
+            verify_instruction_prompts(before, tomllib.loads(config_snapshot.decode()), compat, policy['desktop'])
             return {'schema_version': 1, 'status': 'unchanged', 'source_revision': args.source_revision}
         raw = SCOPE.read_regular(state / 'plan.json')
         args.instruction_state = state
