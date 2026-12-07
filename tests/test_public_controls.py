@@ -228,6 +228,12 @@ class PublicGuidanceTests(unittest.TestCase):
         self.assertEqual(compat.desktop_instruction_errors(canonical, observed, [], (path,)), [
             f"Installed instruction differs from canonical source: desktop.{key}",
         ])
+        missing = {"desktop": {watch: canonical["desktop"][watch]}}
+        removal = row | {"after": {"present": False}}
+        self.assertEqual(compat.desktop_instruction_errors(canonical, missing, [removal], (path,)), [])
+        self.assertEqual(compat.desktop_instruction_errors(canonical, missing, [], (path,)), [
+            f"Installed instruction differs from canonical source: desktop.{key}",
+        ])
         newer = {"desktop": {**canonical["desktop"], key: "new canonical PR instructions"}}
         self.assertEqual(compat.desktop_instruction_errors(newer, observed, [row], (path,)), [
             f"Installed Desktop instruction approval differs from canonical source: desktop.{key}",

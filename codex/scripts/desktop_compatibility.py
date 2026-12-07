@@ -141,12 +141,11 @@ def desktop_instruction_errors(canonical, observed, rows, approved_paths):
                 continue
             before = selected[0].get('before')
             approved = selected[0].get('after')
-            if (not isinstance(approved, dict) or set(approved) != {'present', 'value'} or approved['present'] is not True
-                    or not isinstance(before, dict) or type(before.get('present')) is not bool
-                    or set(before) != ({'present', 'value'} if before['present'] else {'present'})):
-                raise ValueError('Installed Desktop instruction approval is malformed')
-            validate_desktop_change(path, approved)
-            validate_desktop_change(path, before)
+            for value in (before, approved):
+                if (not isinstance(value, dict) or type(value.get('present')) is not bool
+                        or set(value) != ({'present', 'value'} if value['present'] else {'present'})):
+                    raise ValueError('Installed Desktop instruction approval is malformed')
+                validate_desktop_change(path, value)
             if not equal(before, expected) and not equal(approved, expected):
                 errors.append(f"Installed Desktop instruction approval differs from canonical source: {'.'.join(path)}")
                 continue
