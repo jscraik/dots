@@ -2610,14 +2610,15 @@ raise SystemExit(module.main())
         before = self.snapshot()
         combined = self.success(self.run_cli(*args))['plan_digest']
         self.assert_restored_snapshot(before)
-        rendered = (self.payload / 'codex/config.toml').read_text()
-        unexpected_prompt = tomllib.loads(rendered)
-        unexpected_prompt['project_doc_max_bytes'] += 1
+        policy_fixture = tomllib.loads((adopted_state / 'payload/codex/config.toml').read_text())
+        for name, selection in catalogs.items():
+            policy_fixture['marketplaces'][name].update(selection)
         installer = self.import_installer(self.payload)
-        installer.verify_instruction_policy({'config': rendered}, adopted_state, self.payload,
-                                            studio_catalogs=catalogs)
+        installer.verify_instruction_policy({'config': GEN.toml_document(policy_fixture)},
+                                            adopted_state, self.payload, studio_catalogs=catalogs)
+        policy_fixture['project_doc_max_bytes'] += 1
         with self.assertRaisesRegex(ValueError, 'Rendered policy changed'):
-            installer.verify_instruction_policy({'config': GEN.toml_document(unexpected_prompt)},
+            installer.verify_instruction_policy({'config': GEN.toml_document(policy_fixture)},
                 adopted_state, self.payload, studio_catalogs=catalogs)
         self.assertEqual((self.state / 'backups/config.toml').read_bytes(), observed_bytes)
         self.assertEqual((self.state / 'backups/.dots-package.json').read_bytes(),
