@@ -21,6 +21,7 @@
 !/.coderabbit/instructions/
 !/.coderabbit/instructions/provider-pr-descriptions.md
 !/codex/
+!/codex/SYNC.md
 !/codex/policy.md
 !/codex/templates/
 !/codex/templates/preview.toml

@@ -596,8 +596,15 @@
       "path": "AGENTS.md",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
-      "candidate_sha256": "eb26d28c88bde7a0c6b192763fe7ffab99876a91a7aa1fb6b23724f707b01092",
-      "transformation": "State installation authority separately from each machine's verified active or rollback state."
+      "candidate_sha256": "ceb21827be1ce4eb0856a38f09972f7d9cfd7f596541e90295c52fae630e4c47",
+      "transformation": "State installation authority separately from each machine's verified active or rollback state. Route GitHub clones through checkout verification, local checks and the Codex sync specification."
+    },
+    {
+      "path": "codex/SYNC.md",
+      "origin": "local Dots specification",
+      "decision": "Route provision and update work through the existing installer while preserving machine-local configuration and consent.",
+      "candidate_sha256": "3d622873556f3adbd6034ba971529102dfc84806e281a08bb0c8c9cbeac2db28",
+      "transformation": "Document native ChatGPT Desktop installation and verification, reviewed release selection, target preparation, managed copies, readback and recovery."
     },
     {
       "path": "codex/instructions/migration-scope.md",
