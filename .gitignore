@@ -19,6 +19,7 @@
 !/.circleci/config.yml
 !/.coderabbit/
 !/.coderabbit/instructions/
+!/.coderabbit/instructions/git-policy.md
 !/.coderabbit/instructions/provider-pr-descriptions.md
 !/codex/
 !/codex/policy.md
