@@ -17,8 +17,10 @@
 !/migration-sources.json
 !/.circleci/
 !/.circleci/config.yml
+!/.coderabbit.yaml
 !/.coderabbit/
 !/.coderabbit/instructions/
+!/.coderabbit/instructions/git-policy.md
 !/.coderabbit/instructions/provider-pr-descriptions.md
 !/codex/
 !/codex/policy.md
@@ -368,3 +370,6 @@
 !/tests/test_body_managed_input.py
 
 !/tests/test_hook_consent_review.py
+
+!/scripts/normalize-squash-message.py
+!/tests/test_normalize_squash_message.py

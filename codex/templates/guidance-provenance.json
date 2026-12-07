@@ -208,8 +208,8 @@
       "source_sha256": "dfd4f91164e826bd903b05a2e90d2d83767a8df26a532525089e3498c2e23d94",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "72f8e9f5bdc8d710358a2fdc4774def247890c577f89d361dacd411d2577a3c4",
-      "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
+      "candidate_sha256": "d44198b5846d09d123b6bc5a7a9245cc3c5dcc32743b71f4a8ea87b5e034a201",
+      "transformation": "Qualify Daybreak security, document normalized Codex squash attribution, and admit verified rate limits for thread reconciliation."
     },
     {
       "path": "codex/instructions/agents/16a-review-reply-parsing.md",
@@ -616,13 +616,13 @@
       "path": "scripts/check-public-guidance.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "cc1a92d99db38549c9daad680283995b967b393f01f4db2d063cb24e6668dd17"
+      "candidate_sha256": "1a10449f232cc63bc60438beb0f74ca7b2c11e96d6dd945e3611e778977b21e4"
     },
     {
       "path": "tests/test_public_controls.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "c315b5553642a5502ffb978e692a055c0cbc52bd0c0915a6b1ef04fc1a12ff21",
+      "candidate_sha256": "3c1dc60700d3131029371bbf44b7d4eedfcc6dcc6bf4be7f3ff69e2ebd273e92",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     }
   ]

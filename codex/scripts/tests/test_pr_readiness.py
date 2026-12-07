@@ -192,6 +192,47 @@ class PrReadinessTests(unittest.TestCase):
                 result = MODULE.phase_checks_lane(pr, head, 'review_reconciliation')
                 self.assertEqual(result['status'], expected)
 
+    def test_authenticated_rate_limit_admits_thread_resolution_only(self):
+        head = "a" * 40
+        quota = {"__typename": "CheckRun", "name": "CodeRabbit", "status": "COMPLETED",
+                 "conclusion": "NEUTRAL", "startedAt": "2026-12-07T10:44:47Z",
+                 "completedAt": "2026-12-07T10:44:47Z"}
+        execution = {**quota, "app": MODULE.CODERABBIT_CHECK_APP, "coderabbitSuite": 1234,
+                     "coderabbitPullRequest": 7, "coderabbitBase": "b" * 40,
+                     "coderabbitTitle": "Review rate limited"}
+        build = {"__typename": "StatusContext", "context": "build", "state": "PENDING"}
+
+        def snapshot(record=execution, extra=()):
+            result = required_check_pr([record, build, *extra], head, [{"context": "build", "app_id": None}])
+            result["headRefOid"] = head
+            result["statusCheckRollup"] = [quota, build, *extra]
+            return result
+
+        pr = snapshot()
+        original = json.dumps(pr, sort_keys=True)
+        result = MODULE.phase_checks_lane(pr, head, "review_reconciliation")
+        self.assertEqual(result["status"], "pass")
+        self.assertTrue(result["details"]["coderabbit_rate_limited"])
+        self.assertFalse(result["details"]["acceptance_claims_proven"])
+        self.assertEqual(MODULE.phase_checks_lane(pr, head, "update")["status"], "blocked")
+        self.assertEqual(json.dumps(pr, sort_keys=True), original)
+        for changes in ({"app": {"id": 1}}, {"coderabbitTitle": "Review paused"},
+                        {"coderabbitSuite": None}, {"coderabbitPullRequest": 8},
+                        {"coderabbitBase": "c" * 40}, {"completedAt": None}):
+            with self.subTest(changes=changes):
+                result = MODULE.phase_checks_lane(snapshot({**execution, **changes}), head, "review_reconciliation")
+                self.assertEqual(result["status"], "blocked")
+        for state, expected in (("UNKNOWN", "blocked"), ("FAILURE", "fail")):
+            pr = snapshot(extra=({"__typename": "StatusContext", "context": "lint", "state": state},))
+            self.assertEqual(MODULE.phase_checks_lane(pr, head, "review_reconciliation")["status"], expected)
+        missing = snapshot()
+        missing["requiredCheckEvidence"].pop()
+        result = MODULE.phase_checks_lane(missing, head, "review_reconciliation")
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["details"]["missing"], ["build"])
+        ambiguous = snapshot(extra=(quota,))
+        self.assertEqual(MODULE.phase_checks_lane(ambiguous, head, "review_reconciliation")["status"], "blocked")
+
     def test_coderabbit_unavailable_attempts_need_a_verified_later_success(self):
         head = "a" * 40
         app = {"id": 347564, "slug": "coderabbitai"}

@@ -13,6 +13,9 @@ from pathlib import Path
 
 MAX_REVIEW_BYTES = 2 * 1024 * 1024
 DESKTOP_PRESENTATION_VALUES = {'model_verbosity': frozenset({'low', 'medium', 'high'}), 'model_reasoning_summary': frozenset({'auto', 'concise', 'detailed', 'none'})}
+STUDIO_BOOLEAN_PREFERENCES = (
+    ('desktop', 'autoInstallUpdatesWhenIdle'), ('desktop', 'toys-audio-visualizer-enabled'),
+)
 
 
 def invalid_presentation(config: dict[str, object]) -> list[str]:
@@ -126,12 +129,43 @@ def equal(left: object, right: object) -> bool:
     return left == right
 
 
+def desktop_instruction_errors(canonical, observed, rows, approved_paths):
+    """Compare instruction settings using only exact, canonically anchored approvals."""
+    errors = []
+    for path in (*approved_paths, ('desktop', 'git-pr-watch-instructions')):
+        expected = get(canonical, path)
+        selected = [row for row in rows if row.get('path') == list(path) and path in approved_paths]
+        if selected:
+            if len(selected) != 1:
+                errors.append(f"Installed Desktop instruction approval differs from canonical source: {'.'.join(path)}")
+                continue
+            before = selected[0].get('before')
+            approved = selected[0].get('after')
+            for value in (before, approved):
+                if (not isinstance(value, dict) or type(value.get('present')) is not bool
+                        or set(value) != ({'present', 'value'} if value['present'] else {'present'})):
+                    raise ValueError('Installed Desktop instruction approval is malformed')
+                validate_desktop_change(path, value)
+            if not equal(before, expected) and not equal(approved, expected):
+                errors.append(f"Installed Desktop instruction approval differs from canonical source: {'.'.join(path)}")
+                continue
+            expected = approved
+        if not equal(expected, get(observed, path)):
+            errors.append(f"Installed instruction differs from canonical source: {'.'.join(path)}")
+    return errors
+
+
 def delta(installed: str, observed: str, *, hook_source: str | None = None) -> list:
     """Permit only finite reviewed slots; all other policy must agree exactly."""
     before, after = tomllib.loads(installed), tomllib.loads(observed)
     reduced = copy.deepcopy(after)
     changes = []
-    for path in PATHS:
+    # Reset proposals need the same installation binding as hook consent review.
+    studio_resets = tuple(
+        path for path in (('desktop', 'code-review-local-instructions'), *STUDIO_BOOLEAN_PREFERENCES)
+        if hook_source is not None and get(before, path)['present'] and not get(after, path)['present']
+    )
+    for path in (*PATHS, *studio_resets):
         old, new = get(before, path), get(after, path)
         if not equal(old, new):
             validate_desktop_change(path, new)
@@ -224,8 +258,11 @@ def validate_desktop_change(path: tuple, new: dict) -> None:
     if path in {('model',), ('model_reasoning_effort',)} and (type(value) is not str or not value.strip()
             or len(value) > 256 or any(ord(char) < 32 for char in value)):
         raise ValueError('Selected model or reasoning effort must be a bounded nonempty identifier')
-    if path in {('desktop', 'git-commit-instructions'), ('desktop', 'git-pr-instructions')} and type(value) is not str:
-        raise ValueError('Git instructions must be text')
+    if path in {('desktop', 'git-commit-instructions'), ('desktop', 'git-pr-instructions'),
+                ('desktop', 'code-review-local-instructions')} and type(value) is not str:
+        raise ValueError('Desktop instructions must be text')
+    if path in STUDIO_BOOLEAN_PREFERENCES and type(value) is not bool:
+        raise ValueError('Studio Desktop preference must be a boolean')
     if path == ('desktop', 'daybreak-enabled') and (
             type(value) is not dict or set(value) != {'accountId', 'userId', 'enabled'}
             or type(value['enabled']) is not bool
