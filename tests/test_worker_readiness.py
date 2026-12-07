@@ -204,17 +204,23 @@ class WorkerReadinessTests(unittest.TestCase):
     def install_update_fixture(self, tools):
         installer = load('worker_installer', 'install-worker-pr-create.py')
         destination = self.parent / 'installed'
+        source = self.parent / 'reviewed-source'
+        source.mkdir(mode=0o700)
+        for name in (*installer.FILES, *installer.UPDATE_FILES, 'install-hook-toolchain.py'):
+            shutil.copyfile(SCRIPTS / name, source / name)
+            (source / name).chmod(0o600)
         lstat = Path.lstat
 
         def source_lstat(path):
             info = lstat(path)
-            if path.parent == SCRIPTS:
+            if path.parent == source:
                 # Model the reviewed source tree as root owned without sudo.
                 return SimpleNamespace(st_uid=0, st_mode=info.st_mode, st_nlink=info.st_nlink)
             return info
 
         binding = {'schema_version': 1, 'bin_dir': str(tools), 'payload_sha256': tools.parent.name}
         with (
+            mock.patch.object(installer, 'SOURCE', source),
             mock.patch.object(installer, 'DESTINATION', destination),
             mock.patch.object(installer, 'owned_directory'),
             mock.patch.object(installer.pwd, 'getpwuid', return_value=SimpleNamespace(pw_dir=str(self.parent))),
