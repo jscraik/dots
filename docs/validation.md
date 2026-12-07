@@ -89,7 +89,53 @@ default. Publishing a copy there is a separate step. If a repository’s
 validator reads a template from its own Git tree, keep a tracked local copy and
 verify it against that validator before adopting the shared format.
 
-For receipt and review requirements, read [Git and release governance](../codex/instructions/agents/16-git-and-release.md).
+Use [Git and release governance](../codex/instructions/agents/16-git-and-release.md)
+as the source for Git operations, readiness receipts and review requirements
+when using PR Shepherd on Dots. Apply the policy from the trusted base when the
+PR proposes changes to governance.
+
+- **PR Writer** uses the Dots validation commands above and records only checks
+  that ran. Apply the provider-description workflow when Dependabot or Codex
+  Security provenance is verified.
+- **PR Review** uses the repository's receipt-backed request helper for
+  authorised hosted CodeRabbit requests. The CodeRabbit CLI can provide source
+  review feedback. Hosted clearance depends on evidence accepted by the Dots
+  readiness gate. Hosted CodeRabbit reviews use the
+  [Dots review instructions](../.coderabbit/instructions/git-policy.md).
+  On the current candidate, verify material findings against the affected
+  execution path, repository contract and existing safeguards. Record the
+  original reference, evidence and disposition. Leave unverified threads open
+  and use the repository's reconciliation route for authorised resolution.
+- **PR Green Sweep** uses the current-head Dots readiness receipt for the
+  applicable action. Apply the policy's risk-based review requirements and
+  verify required checks and unresolved threads. For an authorised squash
+  merge, follow the current Git policy for the guarded merge and commit message.
+
+### CodeRabbit feedback and merge decisions
+
+The [repository configuration](../.coderabbit.yaml) specifies on-request
+CodeRabbit reviews and disables new automatic approvals and requests for
+changes. Verify the effective hosted configuration after rollout because
+enforced organisation overrides can take precedence. Request a hosted
+review through the documented helper when its feedback is useful or the
+guarded workflow requires it. A rate limit establishes that a review was
+unavailable.
+
+GitHub applies the required CircleCI validation check and applicable review
+and conversation rules when a maintainer makes a merge decision. Check the
+current head and the disposition of any material findings before merging.
+For PR Shepherd closeout, the Dots readiness receipt still applies. Ordinary
+changes can qualify with Codex or CodeRabbit. For high-risk changes, use the
+two-bot route or the existing qualifying independent human approval route
+in [Git and release governance](../codex/instructions/agents/16-git-and-release.md).
+
+Existing formal requests for changes remain on the PR after the settings change.
+Verify each finding and its disposition at the current head. A
+`CHANGES_REQUESTED` review is cleared only by a later non-requesting formal
+review from the same reviewer that clears the hosted decision, or by a
+maintainer's dismissal of the specific obsolete review with a recorded reason.
+Another reviewer's clean review or a no-findings comment does not clear it.
+Keep unresolved findings open and satisfy the other readiness requirements.
 
 ## Linux PR-create worker profile
 

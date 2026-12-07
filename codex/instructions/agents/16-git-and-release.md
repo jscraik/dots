@@ -50,6 +50,29 @@ baseline; its safeguards apply only to the selected authorized workflow.
   bypasses, admin merges, branch deletion, and unverified review-state mutation
   remain outside that lifecycle authority.
 
+### Codex attribution in squash merges
+
+For a Codex-assisted squash merge, use an explicit commit body. GitHub's
+commit-messages default can carry forward one attribution from each source
+commit and add another at the end. Write a short squash body and retain the
+applicable co-authors and other trailers.
+
+From a Dots checkout, run the [message normalizer](../../../scripts/normalize-squash-message.py)
+on the proposed body. Use separate files for input and output.
+
+```sh
+python3 -B scripts/normalize-squash-message.py < proposed-body.txt > squash-body.txt
+python3 -B scripts/normalize-squash-message.py --check < squash-body.txt
+```
+
+For a guarded CLI merge, pass the checked body with `--body-file`, alongside
+`--squash` and `--match-head-commit`. Apply the target repository's normal
+readiness and approval requirements. In GitHub's merge dialog, replace the
+generated body with the checked body and check the visible message before
+confirming. Read back the resulting commit message and verify one final
+`Co-authored-by: Codex <noreply@openai.com>` line. If readback differs,
+report the discrepancy and preserve the existing history.
+
 ## Receipts, review and worktrees
 
 ### Operation-bound lifecycle transitions
@@ -95,9 +118,10 @@ or activation authority.
 - Review inspection can proceed with pending, failed, missing or unknown CI;
   its receipt records the observed CI outcome and proves no acceptance or merge
   readiness. Current published identity and HEAD remain mandatory. Evidence-backed
-  thread reconciliation permits pending CI but still blocks failed, missing or
-  unknown check evidence. Update receipts and merge readiness continue to
-  require all current-head checks and final review gates to pass. Receipt
+  thread reconciliation permits pending CI and an authenticated CodeRabbit
+  rate limit bound to the current PR, head and base. Failed, missing or unknown
+  checks still block reconciliation. Update receipts and merge readiness continue
+  to require all current-head checks and final review gates to pass. Receipt
   consumption rechecks hosted identity, CI state and target-thread eligibility.
 - An explicitly authorised independent review request or verdict clarification
   may use a `--phase review_inspection --scope-file <scope-file> --write-receipt`
