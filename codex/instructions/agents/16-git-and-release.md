@@ -95,9 +95,10 @@ or activation authority.
 - Review inspection can proceed with pending, failed, missing or unknown CI;
   its receipt records the observed CI outcome and proves no acceptance or merge
   readiness. Current published identity and HEAD remain mandatory. Evidence-backed
-  thread reconciliation permits pending CI but still blocks failed, missing or
-  unknown check evidence. Update receipts and merge readiness continue to
-  require all current-head checks and final review gates to pass. Receipt
+  thread reconciliation permits pending CI and an authenticated CodeRabbit
+  rate limit bound to the current PR, head and base. Failed, missing or unknown
+  checks still block reconciliation. Update receipts and merge readiness continue
+  to require all current-head checks and final review gates to pass. Receipt
   consumption rechecks hosted identity, CI state and target-thread eligibility.
 - An explicitly authorised independent review request or verdict clarification
   may use a `--phase review_inspection --scope-file <scope-file> --write-receipt`
