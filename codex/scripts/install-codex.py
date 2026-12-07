@@ -1153,8 +1153,11 @@ def selected_machine_policy(generated, template, observed, previous, approved,
                     prior_row = desktop.get(path, {})
                     desktop[path] = {'path': row['path'], 'after': row['after']}
                     if path in baseline_paths:
-                        # Keep the canonical anchor when the same preference is reviewed again.
-                        desktop[path]['before'] = prior_row.get('before', row.get('before', compat.get(old, path)))
+                        # A prior approval can become canonical before the next review.
+                        anchor = compat.get(old, path)
+                        if not compat.equal(anchor, prior_row.get('after')):
+                            anchor = prior_row.get('before', row.get('before', anchor))
+                        desktop[path]['before'] = anchor
             policy['desktop'] = list(desktop.values())
         node_repl = desktop.get(('mcp_servers', 'node_repl'))
         if node_repl:

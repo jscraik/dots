@@ -2677,15 +2677,22 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         with self.assertRaisesRegex(ValueError, 'Installed instruction differs.*git-pr-instructions'):
             installer.verify_instruction_prompts(parsed_canonical, installed, compat, [])
         approved_model = 'fixture-next-approved-model'
+        prompt = 'git-pr-instructions'
+        converged = parsed_canonical | {'desktop': parsed_canonical['desktop'] | {prompt: desktop_instructions[prompt]}}
+        next_prompt = {'present': True, 'value': 'New reviewed PR instructions.'}
         template = json.loads((self.source_root / 'codex/templates/policy-bundle.json').read_text())['config']
         approved = {name: installed[name] for name in ('mcp_servers', 'projects')}
-        _, refreshed = installer.selected_machine_policy(local_canonical, template, None,
-            (local_policy, parsed_canonical), approved, desktop_review={'changes': [
-                {'path': ['model'], 'after': {'present': True, 'value': approved_model}}]},
+        _, refreshed = installer.selected_machine_policy(GEN.toml_document(converged), template, None,
+            (local_policy, converged), approved, desktop_review={'changes': [
+                {'path': ['model'], 'after': {'present': True, 'value': approved_model}},
+                {'path': ['desktop', prompt], 'after': next_prompt}]},
         )
         refreshed_model = next(row for row in refreshed['desktop'] if row['path'] == ['model'])
         self.assertEqual(refreshed_model['after'], {'present': True, 'value': approved_model})
         self.assertEqual(refreshed_model['before'], model_row['before'])
+        refreshed_prompt = next(row for row in refreshed['desktop'] if row['path'] == ['desktop', prompt])
+        self.assertEqual(refreshed_prompt['before'], compat.get(converged, ('desktop', prompt)))
+        self.assertEqual(refreshed_prompt['after'], next_prompt)
         canonical_conflicts = (
             parsed_canonical | {'model': 'fixture-conflicting-canonical-model'},
             parsed_canonical | {'desktop': parsed_canonical['desktop'] | {
