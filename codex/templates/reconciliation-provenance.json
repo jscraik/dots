@@ -65,8 +65,8 @@
     {
       "path": "codex/instructions/agents/16-git-and-release.md",
       "prior_candidate_sha256": "6831a23a8697fba882b6561d7e528f0842f4aeded557ddac580ff3b0283f5068",
-      "candidate_sha256": "72f8e9f5bdc8d710358a2fdc4774def247890c577f89d361dacd411d2577a3c4",
-      "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
+      "candidate_sha256": "404abcfb5ac29f17f0db0b2c63876956c2e329faead165d005acb9a94ee693cc",
+      "transformation": "Qualify the Daybreak security contract and document explicit, normalized Codex attribution for squash merges."
     },
     {
       "path": "codex/instructions/agents/16a-review-reply-parsing.md",
