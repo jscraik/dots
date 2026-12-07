@@ -208,8 +208,8 @@
       "source_sha256": "dfd4f91164e826bd903b05a2e90d2d83767a8df26a532525089e3498c2e23d94",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "404abcfb5ac29f17f0db0b2c63876956c2e329faead165d005acb9a94ee693cc",
-      "transformation": "Qualify the Daybreak security contract and document explicit, normalized Codex attribution for squash merges."
+      "candidate_sha256": "d44198b5846d09d123b6bc5a7a9245cc3c5dcc32743b71f4a8ea87b5e034a201",
+      "transformation": "Qualify Daybreak security, document normalized Codex squash attribution, and admit verified rate limits for thread reconciliation."
     },
     {
       "path": "codex/instructions/agents/16a-review-reply-parsing.md",
