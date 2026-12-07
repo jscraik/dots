@@ -368,3 +368,6 @@
 !/tests/test_body_managed_input.py
 
 !/tests/test_hook_consent_review.py
+
+!/scripts/normalize-squash-message.py
+!/tests/test_normalize_squash_message.py
