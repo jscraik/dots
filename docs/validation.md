@@ -111,6 +111,30 @@ PR proposes changes to governance.
   verify required checks and unresolved threads. For an authorised squash
   merge, follow the current Git policy for the guarded merge and commit message.
 
+### CodeRabbit feedback and merge decisions
+
+The [repository configuration](../.coderabbit.yaml) specifies on-request
+CodeRabbit reviews and disables new automatic approvals and requests for
+changes. Verify the effective hosted configuration after rollout because
+enforced organisation overrides can take precedence. Request a hosted
+review through the documented helper when its feedback is useful or the
+guarded workflow requires it. A rate limit establishes that a review was
+unavailable.
+
+GitHub applies the required CircleCI validation check and applicable review
+and conversation rules when a maintainer makes a merge decision. Check the
+current head and the disposition of any material findings before merging.
+For PR Shepherd closeout, the Dots readiness receipt still applies. Ordinary
+changes can qualify with Codex or CodeRabbit. For high-risk changes, use the
+two-bot route or the existing qualifying independent human approval route
+in [Git and release governance](../codex/instructions/agents/16-git-and-release.md).
+
+Existing formal requests for changes remain on the PR after the settings change.
+Verify each finding and its disposition at the current head. A fresh eligible
+review can clear a superseded decision. A maintainer may also explicitly
+authorise dismissal of the specific obsolete review with a recorded reason.
+Keep unresolved findings open.
+
 ## Linux PR-create worker profile
 
 Use this profile on a disposable Linux x86_64 worker that opens pull requests
