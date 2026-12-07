@@ -130,10 +130,12 @@ two-bot route or the existing qualifying independent human approval route
 in [Git and release governance](../codex/instructions/agents/16-git-and-release.md).
 
 Existing formal requests for changes remain on the PR after the settings change.
-Verify each finding and its disposition at the current head. A fresh eligible
-review can clear a superseded decision. A maintainer may also explicitly
-authorise dismissal of the specific obsolete review with a recorded reason.
-Keep unresolved findings open.
+Verify each finding and its disposition at the current head. A
+`CHANGES_REQUESTED` review is cleared only by a later non-requesting formal
+review from the same reviewer that clears the hosted decision, or by a
+maintainer's dismissal of the specific obsolete review with a recorded reason.
+Another reviewer's clean review or a no-findings comment does not clear it.
+Keep unresolved findings open and satisfy the other readiness requirements.
 
 ## Linux PR-create worker profile
 
