@@ -4338,7 +4338,7 @@ def _normalize_standalone_quota(body: str) -> str:
     body = re.sub(r"(?m)^(?:> \* `[A-Za-z0-9_./-]+`\n)+", "> SELECTED FILES\n", body)
     body = re.sub(r"(?m)^(> Reviewing files that changed from the base of the PR and between )[0-9a-f]{40} and [0-9a-f]{40}(\.)$", r"\1BASE and HEAD\2", body)
     body = re.sub(r"(?m)^(> \*\*Next included review available in )[0-9]+ minutes?(\.\*\*)$", r"\1MINUTES\2", body)
-    body = re.sub(r"(Your )[0-9]+( included PR review attempts over the past 7 days set your current allowance at )[0-9]+( reviews? per hour\.)", r"\1COUNT\2LIMIT\3", body)
+    body = re.sub(r"(Your )[0-9]+( included PR review attempts over the past 7 days set your current allowance at )[0-9]+ reviews? per hour\.", r"\1COUNT\2LIMIT review per hour.", body)
     body = re.sub(r"(Files selected for processing: )[0-9]+", r"\1COUNT", body)
     uuid = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
     return re.sub(r"(orgId=|Run ID\*\*: `|\"checkboxId\":\")" + uuid, r"\1UUID", body).strip()

@@ -167,12 +167,13 @@ def _docs_allowlist_only(before: bytes, after: bytes, added_docs: set[str]) -> b
 
 def _balanced_operator_markup(section: bytes) -> bool:
     fence = b""
-    for marker, rest in re.findall(rb"(?m)^ {0,3}(`{3,}|~{3,})([^\r\n]*)$", section):
+    # Only unambiguous top-level fences qualify for the documentation exception.
+    for prefix, marker, rest in re.findall(rb"(?m)^([^\r\n]*?)(`{3,}|~{3,})([^\r\n]*)$", section):
         if not fence:
-            if marker.startswith(b"`") and b"`" in rest:
+            if prefix or (marker.startswith(b"`") and b"`" in rest):
                 return False
             fence = marker
-        elif marker.startswith(fence) and not rest.strip(b" \t"):
+        elif not prefix and marker.startswith(fence) and not rest.strip(b" \t"):
             fence = b""
     inside_comment = False
     for marker in re.findall(rb"<!--|--!?>", section):

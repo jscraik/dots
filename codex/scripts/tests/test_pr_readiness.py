@@ -804,6 +804,8 @@ class PrReadinessTests(unittest.TestCase):
         self.assertFalse(_balanced_operator_markup(b"--!> <!-- unterminated"))
         self.assertTrue(_balanced_operator_markup(b"```text\nExample\n``` \t\n"))
         self.assertTrue(_balanced_operator_markup(b"~~~info`text\nExample\n~~~\n"))
+        self.assertFalse(_balanced_operator_markup(b"  ```text\nExample\n  ```\n"))
+        self.assertFalse(_balanced_operator_markup(b"> ~~~text\n> Example\n> ~~~\n"))
         self.assertFalse(_balanced_operator_markup(b"```info`text\nExample\n```\n"))
         self.assertFalse(_balanced_operator_markup(b"```text\nExample\n```\v\n"))
         doc = "codex/hooks/README.md"
@@ -893,6 +895,9 @@ class PrReadinessTests(unittest.TestCase):
                  "user": {"id": 136622811, "login": "coderabbitai[bot]", "type": "Bot"},
                  "performed_via_github_app": MODULE.CODERABBIT_CHECK_APP}
         self.assertTrue(MODULE._standalone_coderabbit_quota(entry, pr, head, ["README.md"]))
+        plural = {**entry, "body": body.replace("1 review per hour.", "2 reviews per hour.")}
+        self.assertNotEqual(plural["body"], body)
+        self.assertTrue(MODULE._standalone_coderabbit_quota(plural, pr, head, ["README.md"]))
         for other in ({**entry, "body": body + "\nUnresolved finding."},
                       {**entry, "body": body.replace("> <br>", "> <br>\n> Unresolved finding", 1)},
                       {**entry, "body": body.replace(head, "c" * 40)},

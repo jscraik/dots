@@ -299,7 +299,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "e39ea05e809121267cadc97ebe7147ad100140089cef5086c0a32d10dd6785be"
+      "candidate_sha256": "2206b6f127f264029562bcc65d771f360a50869e6721c4f700d53c426382df05"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",
@@ -330,7 +330,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Classify OAuth, OAuth2, login, password and JWT path words as high risk"
       ],
-      "candidate_sha256": "3eef34b7e21aec2d6d231138f6470e9468ce27e6904825b60649bb2bf95c6318"
+      "candidate_sha256": "065a22555e1a336cc0d54e4ac4a2a98670a86ad372fe7729dd5926219e29d66a"
     },
     {
       "path": "codex/scripts/codex-validation-lib.sh",
