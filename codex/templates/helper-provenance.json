@@ -345,7 +345,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "4fc8cb31b20045f20a937a1f1c8002d220937353cf268a06c17a145994fd8483"
+      "candidate_sha256": "e871be29736ea1c98bf06af87ea99eb4db74bad6bf6f1834b74c7ff0be74884e"
     },
     {
       "path": "codex/duplication-policy.json",
@@ -759,7 +759,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "c10e51325838ac2db6c8edf2e5e2b30b8c2a7ad59fc52e47414c7c09da2992d9"
+      "candidate_sha256": "81248b8d239c0f810b66835b76fe7b2801e419db5eecd4f6628ba058ab7f1687"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
@@ -874,7 +874,7 @@
         "Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance.",
         "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence."
       ],
-      "candidate_sha256": "8a0a1785da9674d8fc6d6a9612c907fcfeb3a336cfd23964b07e9ba1011b3eb3"
+      "candidate_sha256": "7ebbb30b505348ebe60d274388d5ccd8cc8ee1918713bdee72e738adf43c6b6a"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",

@@ -17,8 +17,10 @@
 !/migration-sources.json
 !/.circleci/
 !/.circleci/config.yml
+!/.coderabbit.yaml
 !/.coderabbit/
 !/.coderabbit/instructions/
+!/.coderabbit/instructions/git-policy.md
 !/.coderabbit/instructions/provider-pr-descriptions.md
 !/codex/
 !/codex/SYNC.md

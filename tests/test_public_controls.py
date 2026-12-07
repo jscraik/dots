@@ -206,6 +206,43 @@ class PublicControlsTests(unittest.TestCase):
 
 
 class PublicGuidanceTests(unittest.TestCase):
+    def test_desktop_instruction_overlay_preserves_canonical_anchor(self):
+        spec = importlib.util.spec_from_file_location(
+            "fixture_desktop_compatibility", ROOT / "codex/scripts/desktop_compatibility.py")
+        compat = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(compat)
+        path = ("desktop", "git-pr-instructions")
+        key = path[-1]
+        watch = "git-pr-watch-instructions"
+        canonical = {"desktop": {key: "canonical PR instructions", watch: "canonical watch instructions"}}
+        observed = {"desktop": {**canonical["desktop"], key: "reviewed local PR instructions"}}
+        row = {"path": list(path), "before": compat.get(canonical, path), "after": compat.get(observed, path)}
+        self.assertEqual(compat.desktop_instruction_errors(canonical, observed, [row], (path,)), [])
+        self.assertEqual(compat.desktop_instruction_errors(observed, observed, [row], (path,)), [])
+        self.assertEqual(compat.desktop_instruction_errors(observed, canonical, [row], (path,)), [
+            f"Installed instruction differs from canonical source: desktop.{key}",
+        ])
+        malformed = row | {"before": {"present": True, "value": 123}}
+        with self.assertRaisesRegex(ValueError, "Desktop instructions must be text"):
+            compat.desktop_instruction_errors(observed, observed, [malformed], (path,))
+        self.assertEqual(compat.desktop_instruction_errors(canonical, observed, [], (path,)), [
+            f"Installed instruction differs from canonical source: desktop.{key}",
+        ])
+        missing = {"desktop": {watch: canonical["desktop"][watch]}}
+        removal = row | {"after": {"present": False}}
+        self.assertEqual(compat.desktop_instruction_errors(canonical, missing, [removal], (path,)), [])
+        self.assertEqual(compat.desktop_instruction_errors(canonical, missing, [], (path,)), [
+            f"Installed instruction differs from canonical source: desktop.{key}",
+        ])
+        newer = {"desktop": {**canonical["desktop"], key: "new canonical PR instructions"}}
+        self.assertEqual(compat.desktop_instruction_errors(newer, observed, [row], (path,)), [
+            f"Installed Desktop instruction approval differs from canonical source: desktop.{key}",
+        ])
+        drift = {"desktop": {**observed["desktop"], watch: "unreviewed watch instructions"}}
+        self.assertEqual(compat.desktop_instruction_errors(canonical, drift, [row], (path,)), [
+            f"Installed instruction differs from canonical source: desktop.{watch}",
+        ])
+
     def test_read_rejects_replacement_of_an_instruction_parent(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

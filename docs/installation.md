@@ -332,7 +332,9 @@ python3 -B scripts/check-public-guidance.py --runtime-home "$HOME/.codex"
 
 This read-only check compares installed `AGENTS.md`, the instruction documents,
 the compact prompt selected in the active package, and instruction-related settings
-against the selected checkout's committed Git tree. Each comparison describes the input
+against the selected checkout's committed Git tree. For the three Studio
+Desktop instruction settings selected by a sealed review, the checker verifies
+the approved local value and its canonical baseline. Each comparison describes the input
 when it was read. The installer lock serializes Dots deployments, but Desktop or
 an editor can change a file between reads. Rerun the check after such edits finish.
 The compact prompt path must
@@ -437,7 +439,8 @@ Use the ordinary digest-bound apply, check and rollback sequence. Rollback
 restores the observed config, including the approved native additions.
 
 For Studio's combined update, the same proof may include a private `studio`
-object. If the previous installation already retired Braid, this review also
+object. Set `additional_projects` to `[]` when existing trust is unchanged.
+If the previous installation already retired Braid, this review also
 carries explicitly changed enable flags for currently defined user hooks.
 The pinned baseline and observed config must agree on every trusted hash,
 retired identity and plugin consent record. List only the changed
@@ -447,9 +450,17 @@ retired identity and plugin consent record. List only the changed
 2. `["model_reasoning_effort"]`
 3. `["mcp_servers", "node_repl"]`
 4. `["plugins", "computer-history@openai-bundled"]`
+5. `["desktop", "git-commit-instructions"]`
+6. `["desktop", "git-pr-instructions"]`
+7. `["desktop", "code-review-local-instructions"]`
+8. `["desktop", "autoInstallUpdatesWhenIdle"]`
+9. `["desktop", "toys-audio-visualizer-enabled"]`
 
 The exact observed config digest binds their values. The existing Node REPL launcher and its other
 environment variables must match the applied baseline.
+The three Desktop instruction settings must be text. They stay in the private
+reviewed overlay and retain their previous canonical values as conflict checks.
+The two Desktop preferences must be explicit booleans and use the same overlay.
 
 The `catalogs` object selects `openai-bundled` and `openai-primary-runtime`
 with a `source` and `last_revision` SHA-256 tree pin for each. Select the same
@@ -554,9 +565,12 @@ returns its SHA-256; it does not approve the proposal or change runtime files.
 Later proposals use digest-named files, preserving earlier proposals and pins.
 The explicit digest selects the reviewed snapshot; a changed runtime still
 invalidates an older snapshot. Oversized proposals are rejected before writing.
-Only twelve named Desktop slots and newly granted native user-hook consent
-for this installation may differ. All remaining parsed policy must
-agree with the installed baseline, and every other managed target must match.
+Only the named Desktop slots and newly granted native user-hook consent for
+this installation may differ. An ordinary review can also record a reset of
+an installed local review instruction, idle app update preference or audio
+visualizer preference. Use the combined Studio review for new values in those
+three slots. The remaining parsed policy and all other managed targets must
+match the installed baseline.
 
 After independent review and explicit operator acceptance, `check` or `rollback`
 can receive `--desktop-review-sha256` with that exact digest. Checks never learn
