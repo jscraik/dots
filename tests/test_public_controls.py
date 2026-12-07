@@ -218,6 +218,13 @@ class PublicGuidanceTests(unittest.TestCase):
         observed = {"desktop": {**canonical["desktop"], key: "reviewed local PR instructions"}}
         row = {"path": list(path), "before": compat.get(canonical, path), "after": compat.get(observed, path)}
         self.assertEqual(compat.desktop_instruction_errors(canonical, observed, [row], (path,)), [])
+        self.assertEqual(compat.desktop_instruction_errors(observed, observed, [row], (path,)), [])
+        self.assertEqual(compat.desktop_instruction_errors(observed, canonical, [row], (path,)), [
+            f"Installed instruction differs from canonical source: desktop.{key}",
+        ])
+        malformed = row | {"before": {"present": True, "value": 123}}
+        with self.assertRaisesRegex(ValueError, "Desktop instructions must be text"):
+            compat.desktop_instruction_errors(observed, observed, [malformed], (path,))
         self.assertEqual(compat.desktop_instruction_errors(canonical, observed, [], (path,)), [
             f"Installed instruction differs from canonical source: desktop.{key}",
         ])

@@ -136,13 +136,20 @@ def desktop_instruction_errors(canonical, observed, rows, approved_paths):
         expected = get(canonical, path)
         selected = [row for row in rows if row.get('path') == list(path) and path in approved_paths]
         if selected:
-            if len(selected) != 1 or not equal(selected[0].get('before'), expected):
+            if len(selected) != 1:
                 errors.append(f"Installed Desktop instruction approval differs from canonical source: {'.'.join(path)}")
                 continue
+            before = selected[0].get('before')
             approved = selected[0].get('after')
-            if not isinstance(approved, dict) or set(approved) != {'present', 'value'} or approved['present'] is not True:
+            if (not isinstance(approved, dict) or set(approved) != {'present', 'value'} or approved['present'] is not True
+                    or not isinstance(before, dict) or type(before.get('present')) is not bool
+                    or set(before) != ({'present', 'value'} if before['present'] else {'present'})):
                 raise ValueError('Installed Desktop instruction approval is malformed')
             validate_desktop_change(path, approved)
+            validate_desktop_change(path, before)
+            if not equal(before, expected) and not equal(approved, expected):
+                errors.append(f"Installed Desktop instruction approval differs from canonical source: {'.'.join(path)}")
+                continue
             expected = approved
         if not equal(expected, get(observed, path)):
             errors.append(f"Installed instruction differs from canonical source: {'.'.join(path)}")
