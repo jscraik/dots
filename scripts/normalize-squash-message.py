@@ -16,7 +16,8 @@ def ends_with_trailers(message: str) -> bool:
     """Let Git identify the footer, including mixed trailer paragraphs."""
     result = subprocess.run(
         ["git", "interpret-trailers", "--parse", "--no-divider"],
-        input=message + "\n", text=True, capture_output=True, check=True, timeout=5,
+        input=f"Squash commit\n\n{message}\n", text=True, capture_output=True,
+        check=True, timeout=5,
     )
     return bool(result.stdout)
 
