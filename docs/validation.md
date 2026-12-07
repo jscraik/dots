@@ -89,7 +89,27 @@ default. Publishing a copy there is a separate step. If a repository’s
 validator reads a template from its own Git tree, keep a tracked local copy and
 verify it against that validator before adopting the shared format.
 
-For receipt and review requirements, read [Git and release governance](../codex/instructions/agents/16-git-and-release.md).
+Use [Git and release governance](../codex/instructions/agents/16-git-and-release.md)
+as the source for Git operations, readiness receipts and review requirements
+when using PR Shepherd on Dots. Apply the policy from the trusted base when the
+PR proposes changes to governance.
+
+- **PR Writer** uses the Dots validation commands above and records only checks
+  that ran. Apply the provider-description workflow when Dependabot or Codex
+  Security provenance is verified.
+- **PR Review** uses the repository's receipt-backed request helper for
+  authorised hosted CodeRabbit requests. The CodeRabbit CLI can provide source
+  review feedback. Hosted clearance depends on evidence accepted by the Dots
+  readiness gate. Hosted CodeRabbit reviews use the
+  [Dots review instructions](../.coderabbit/instructions/git-policy.md).
+  On the current candidate, verify material findings against the affected
+  execution path, repository contract and existing safeguards. Record the
+  original reference, evidence and disposition. Leave unverified threads open
+  and use the repository's reconciliation route for authorised resolution.
+- **PR Green Sweep** uses the current-head Dots readiness receipt for the
+  applicable action. Apply the policy's risk-based review requirements and
+  verify required checks and unresolved threads. For an authorised squash
+  merge, follow the current Git policy for the guarded merge and commit message.
 
 ## Linux PR-create worker profile
 
