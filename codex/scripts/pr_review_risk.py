@@ -191,10 +191,10 @@ def _hook_operator_docs_only(before: bytes, after: bytes) -> bool:
             or names != new[1::2] or len(set(names)) != len(names) or old[0] != new[0]):
         return False
     operator_headings = {
-        b"## Overview\n", b"## Files\n", b"## Runtime install\n",
+        b"## Files\n", b"## Runtime install\n",
         b"## Runtime validation modes\n", b"## Testing\n",
     }
-    authority = b"Protected PR mutations require one direct operation per tool call."
+    authority = b"\n\nProtected PR mutations require one direct operation per tool call."
     # Incomplete HTML openers can also change the meaning of later sections.
     html_lines = re.compile(rb"(?m)^.*<[/!?A-Za-z].*$")
     for heading, previous, current in zip(names, old[2::2], new[2::2], strict=True):

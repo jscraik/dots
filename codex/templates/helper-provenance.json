@@ -882,7 +882,7 @@
         "Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance.",
         "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence."
       ],
-      "candidate_sha256": "6f8a2e8a30defa3aeb95b385abd12c24b982d77a8e7a33dadccb0a795a9fac1f"
+      "candidate_sha256": "00294c346a1d86e3db8280c7f4b509554c7b1c3c888759e8a5b60bccb8f02cbb"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",

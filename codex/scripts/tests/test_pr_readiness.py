@@ -784,6 +784,18 @@ class PrReadinessTests(unittest.TestCase):
             result = committed_review_requirement(expanded, read_document_pair=pairs.get, guide_exists=guide_exists)
             self.assertIn(protected, result["high_risk_reasons"])
 
+    def test_docs_only_keeps_hook_authority_in_protected_sections(self) -> None:
+        from pr_review_risk import _hook_operator_docs_only
+
+        authority = b"Protected PR mutations require one direct operation per tool call."
+        overview = b"## Overview\nKeep the installation boundary.\n\n"
+        guide = overview + b"## Testing\n\nRun checks.\n\n" + authority + b"\n"
+        updated = guide.replace(b"Run checks.", b"Run local checks.")
+        self.assertTrue(_hook_operator_docs_only(guide, updated))
+        self.assertFalse(_hook_operator_docs_only(guide, updated.replace(authority, b"    " + authority)))
+        changed = updated.replace(b"Keep the installation boundary.", b"See the setup guide.")
+        self.assertFalse(_hook_operator_docs_only(guide, changed))
+
     def test_docs_only_requires_complete_document_and_provenance_proof(self) -> None:
         from pr_review_risk import _balanced_operator_markup, committed_review_requirement
 

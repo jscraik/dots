@@ -232,14 +232,15 @@ or activation authority.
   human maintainer is not required. Content review can still identify consequential
   risk that a path-based classifier cannot infer.
   Dots requires qualifying current-head Codex review for changes confined to
-  its named public guides and verified documentation-only changes to routing
-  links, file allowlists and provenance hashes. The classifier reads the
+  additions or edits to its named public guides and verified documentation-only
+  changes to routing links, file allowlists and provenance hashes. The classifier reads the
   committed files. Authenticated, optional CodeRabbit availability checks do
   not block that review route. Required CI, unresolved threads, outstanding
   findings and an active GitHub changes request still block merge. Changes to
   instruction text, security policy, executable code under protected paths or
   broad ignore rules retain the existing risk checks. Missing document proof
-  retains the protected classification.
+  retains the protected classification. Deletions follow the ordinary risk
+  classifier.
   Once the bot-quorum check classifies the diff, its result reports the
   paths and reasons that drive the tier, the qualifying reviewers and the
   remaining count. A current-head Codex App summary reporting an in-progress review
