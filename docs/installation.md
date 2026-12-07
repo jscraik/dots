@@ -332,7 +332,9 @@ python3 -B scripts/check-public-guidance.py --runtime-home "$HOME/.codex"
 
 This read-only check compares installed `AGENTS.md`, the instruction documents,
 the compact prompt selected in the active package, and instruction-related settings
-against the selected checkout's committed Git tree. Each comparison describes the input
+against the selected checkout's committed Git tree. For the three Studio
+Desktop instruction settings selected by a sealed review, the checker verifies
+the approved local value and its canonical baseline. Each comparison describes the input
 when it was read. The installer lock serializes Dots deployments, but Desktop or
 an editor can change a file between reads. Rerun the check after such edits finish.
 The compact prompt path must
@@ -447,9 +449,14 @@ retired identity and plugin consent record. List only the changed
 2. `["model_reasoning_effort"]`
 3. `["mcp_servers", "node_repl"]`
 4. `["plugins", "computer-history@openai-bundled"]`
+5. `["desktop", "git-commit-instructions"]`
+6. `["desktop", "git-pr-instructions"]`
+7. `["desktop", "code-review-local-instructions"]`
 
 The exact observed config digest binds their values. The existing Node REPL launcher and its other
 environment variables must match the applied baseline.
+The three Desktop instruction settings must be text. They stay in the private
+reviewed overlay and retain their previous canonical values as conflict checks.
 
 The `catalogs` object selects `openai-bundled` and `openai-primary-runtime`
 with a `source` and `last_revision` SHA-256 tree pin for each. Select the same

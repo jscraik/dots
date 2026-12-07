@@ -2534,6 +2534,12 @@ raise SystemExit(module.main())
         observed['mcp_servers']['node_repl']['env']['NODE_REPL_TRUSTED_SERVICES'] = 'fixture-new'
         observed['notify'] = ['/fixture/SkyComputerUseClient', 'turn-ended']
         observed['plugins']['computer-history@openai-bundled'] = {'enabled': False}
+        desktop_instructions = {
+            'git-commit-instructions': 'Fixture commit instructions.',
+            'git-pr-instructions': 'Fixture pull request instructions.',
+            'code-review-local-instructions': 'Fixture local review instructions.',
+        }
+        observed['desktop'].update(desktop_instructions)
         old_catalog = Path(observed['marketplaces']['openai-bundled']['source'])
         signed_catalog = self.home / '.codex/.tmp/bundled-marketplaces/openai-bundled'
         signed_catalog.parent.mkdir(parents=True, exist_ok=True)
@@ -2568,7 +2574,8 @@ raise SystemExit(module.main())
             'additional_projects': [str(project)], 'source_revision': revision,
             'studio': {'catalogs': catalogs, 'retire_legacy_notifier': True,
                        'desktop_paths': [['model'], ['model_reasoning_effort'], ['mcp_servers', 'node_repl'],
-                                         ['plugins', 'computer-history@openai-bundled']]},
+                                         ['plugins', 'computer-history@openai-bundled'],
+                                         *[['desktop', name] for name in desktop_instructions]]},
         }
         self.state = self.home / 'installation/studio-update'
         self.payload = self.state / 'payload'
@@ -2631,6 +2638,14 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         for key in ('mcp_servers', 'projects', 'model', 'model_reasoning_effort'):
             self.assertEqual(installed[key], observed[key])
         self.assertEqual(installed['desktop']['selected-avatar-id'], avatar)
+        for name, text in desktop_instructions.items():
+            self.assertEqual(installed['desktop'][name], text)
+        freshness = subprocess.run(
+            [sys.executable, '-B', str(self.source_root / 'scripts/check-public-guidance.py'),
+             '--runtime-home', str(self.runtime)],
+            cwd=self.source_root, env=self.env, text=True, capture_output=True, timeout=30, check=False,
+        )
+        self.assertEqual(freshness.returncode, 0, freshness.stdout + freshness.stderr)
         for name, pin in catalogs.items():
             self.assertEqual({k: installed['marketplaces'][name][k] for k in pin}, pin)
         self.assertNotIn('notify', installed)

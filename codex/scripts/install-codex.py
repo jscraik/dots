@@ -731,9 +731,14 @@ LOCAL_DESKTOP_PATHS = (
     *(('plugins', plugin) for plugin in sorted(LOCAL_DESKTOP_PLUGINS)),
 )
 STUDIO_MODEL_PATHS = (('model',), ('model_reasoning_effort',))
+STUDIO_INSTRUCTION_PATHS = (
+    ('desktop', 'git-commit-instructions'),
+    ('desktop', 'git-pr-instructions'),
+    ('desktop', 'code-review-local-instructions'),
+)
 STUDIO_DESKTOP_PATHS = STUDIO_MODEL_PATHS + (
     ('mcp_servers', 'node_repl'), ('plugins', 'computer-history@openai-bundled'),
-)
+) + STUDIO_INSTRUCTION_PATHS
 STUDIO_CATALOGS = ('openai-bundled', 'openai-primary-runtime')
 STUDIO_NODE_ENV = {'BROWSER_USE_CODEX_APP_VERSION', 'NODE_REPL_TRUSTED_SERVICES'}
 SIGNED_BUNDLED_CATALOG = Path('/Applications/ChatGPT.app/Contents/Resources/plugins/openai-bundled')
@@ -742,8 +747,8 @@ NATIVE_BUNDLED_CATALOG = Path('.codex/.tmp/bundled-marketplaces/openai-bundled')
 
 
 def studio_baseline_preferences(compat):
-    return tuple(path for path in compat.PATHS if path in STUDIO_MODEL_PATHS
-                 or (path[0] == 'desktop' and path not in LOCAL_DESKTOP_PATHS))
+    return tuple(path for path in dict.fromkeys((*compat.PATHS, *STUDIO_INSTRUCTION_PATHS))
+                 if path in STUDIO_MODEL_PATHS or (path[0] == 'desktop' and path not in LOCAL_DESKTOP_PATHS))
 
 
 def installation_projection(mapping):

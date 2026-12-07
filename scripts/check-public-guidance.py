@@ -209,6 +209,25 @@ def skill_instruction_override(config: dict) -> bool | None:
     return value
 
 
+def desktop_instruction_errors(compat, canonical, observed, rows, approved_paths):
+    errors = []
+    for path in (*approved_paths, ("desktop", "git-pr-watch-instructions")):
+        expected = compat.get(canonical, path)
+        selected = [row for row in rows if row.get("path") == list(path) and path in approved_paths]
+        if selected:
+            if len(selected) != 1 or not compat.equal(selected[0].get("before"), expected):
+                errors.append(f"Installed Desktop instruction approval differs from canonical source: {'.'.join(path)}")
+                continue
+            approved = selected[0].get("after")
+            if not isinstance(approved, dict) or set(approved) != {"present", "value"} or approved["present"] is not True:
+                raise ValueError("Installed Desktop instruction approval is malformed")
+            compat.validate_desktop_change(path, approved)
+            expected = approved
+        if not compat.equal(expected, compat.get(observed, path)):
+            errors.append(f"Installed instruction differs from canonical source: {'.'.join(path)}")
+    return errors
+
+
 def check_runtime_instructions(root: Path, runtime: Path, *, errors: list[str] | None = None) -> list[str]:
     """Compare managed files and prompt settings without displaying runtime content."""
     spec = importlib.util.spec_from_file_location(
@@ -303,9 +322,12 @@ def check_runtime_instructions(root: Path, runtime: Path, *, errors: list[str] |
         desktop = observed.get("desktop", {})
         if not isinstance(desktop, dict):
             raise ValueError("Installed Desktop instruction configuration is malformed")
-        for key in ("git-commit-instructions", "git-pr-instructions", "git-pr-watch-instructions"):
-            if canonical["desktop"][key] != desktop.get(key):
-                errors.append(f"Installed instruction differs from canonical source: desktop.{key}")
+        rows = []
+        if any(row["path"] == installer.MACHINE_POLICY for row in marker["files"]):
+            policy, _ = installer.installed_machine_policy(runtime.parent, verified_reference=reference_bytes)
+            rows = policy["desktop"]
+        errors.extend(desktop_instruction_errors(
+            compat, canonical, observed, rows, installer.STUDIO_INSTRUCTION_PATHS))
         profile_overrides = (*model_overrides, "compact_prompt", "experimental_compact_prompt_file")
         paths = (*installer.INSTRUCTION_PROMPTS, *((key,) for key in profile_overrides))
         for name, profile in bundle.items():
