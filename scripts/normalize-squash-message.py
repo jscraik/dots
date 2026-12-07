@@ -2,6 +2,7 @@
 
 import argparse
 import re
+import subprocess
 import sys
 
 CODEX_TRAILER = "Co-authored-by: Codex <noreply@openai.com>"
@@ -9,15 +10,15 @@ CODEX_LINE = re.compile(
     r"co-authored-by[ \t]*:[ \t]*codex[ \t]+<noreply@openai\.com>[ \t]*",
     re.IGNORECASE | re.ASCII,
 )
-TRAILER_LINE = re.compile(r"(?:[A-Za-z0-9-]+|BREAKING CHANGE)[ \t]*:")
 
 
 def ends_with_trailers(message: str) -> bool:
-    """Recognize the final trailer paragraph, including continuation lines."""
-    footer = re.split(r"\n[ \t]*\n", message)[-1].split("\n")
-    if not TRAILER_LINE.match(footer[0]):
-        return False
-    return all(TRAILER_LINE.match(line) or line.startswith((" ", "\t")) for line in footer)
+    """Let Git identify the footer, including mixed trailer paragraphs."""
+    result = subprocess.run(
+        ["git", "interpret-trailers", "--parse", "--no-divider"],
+        input=message + "\n", text=True, capture_output=True, check=True, timeout=5,
+    )
+    return bool(result.stdout)
 
 
 def normalize(message: str) -> str:
@@ -35,7 +36,11 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="verify the message without rewriting it")
     args = parser.parse_args()
     message = sys.stdin.read()
-    normalized = normalize(message)
+    try:
+        normalized = normalize(message)
+    except (OSError, subprocess.SubprocessError):
+        print("Git could not identify the commit message trailers.", file=sys.stderr)
+        return 1
     if not args.check:
         sys.stdout.write(normalized)
         return 0

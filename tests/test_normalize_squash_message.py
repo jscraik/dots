@@ -46,6 +46,19 @@ class NormalizeSquashMessageTests(unittest.TestCase):
         self.assertEqual(run_command(expected).stdout, expected)
         self.assertEqual(run_command(expected, "--check").returncode, 0)
 
+    def test_keeps_git_recognized_mixed_trailer_paragraph(self) -> None:
+        signoff = "Signed-off-by: Author <author@example.invalid>"
+        message = f"Fix guide.\n\n{signoff}\nRelated to the rollout\n"
+        result = run_command(message)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, message + TRAILER + "\n")
+        parsed = subprocess.run(
+            ["git", "interpret-trailers", "--parse", "--no-divider"],
+            input=result.stdout, text=True, capture_output=True, check=True, timeout=5,
+        )
+        self.assertEqual(parsed.stdout.splitlines(), [signoff, TRAILER])
+        self.assertEqual(run_command(result.stdout, "--check").returncode, 0)
+
     def test_supplies_missing_trailer_and_checks_final_placement(self) -> None:
         self.assertEqual(run_command("").stdout, TRAILER + "\n")
         self.assertEqual(run_command("Summary\n").stdout, "Summary\n\n" + TRAILER + "\n")
