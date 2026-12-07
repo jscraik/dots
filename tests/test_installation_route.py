@@ -2525,15 +2525,20 @@ raise SystemExit(module.main())
         baseline = config.read_text()
         observed = tomllib.loads(baseline)
         self.assertEqual(observed['desktop']['selected-avatar-id'], avatar)
-        project = self.home / 'dev/native-studio'
-        project.mkdir()
-        observed['projects'][str(project)] = {'trust_level': 'trusted'}
         observed['model'] = 'fixture-studio-model'
         observed['model_reasoning_effort'] = 'low' if observed['model_reasoning_effort'] != 'low' else 'high'
         observed['mcp_servers']['node_repl']['env']['BROWSER_USE_CODEX_APP_VERSION'] = '2.0'
         observed['mcp_servers']['node_repl']['env']['NODE_REPL_TRUSTED_SERVICES'] = 'fixture-new'
         observed['notify'] = ['/fixture/SkyComputerUseClient', 'turn-ended']
         observed['plugins']['computer-history@openai-bundled'] = {'enabled': False}
+        desktop_instructions = {
+            'git-commit-instructions': 'Fixture commit instructions.',
+            'git-pr-instructions': 'Fixture pull request instructions.',
+            'code-review-local-instructions': 'Fixture local review instructions.',
+        }
+        observed['desktop'].update(desktop_instructions)
+        desktop_preferences = {'autoInstallUpdatesWhenIdle': False, 'toys-audio-visualizer-enabled': True}
+        observed['desktop'].update(desktop_preferences)
         old_catalog = Path(observed['marketplaces']['openai-bundled']['source'])
         signed_catalog = self.home / '.codex/.tmp/bundled-marketplaces/openai-bundled'
         signed_catalog.parent.mkdir(parents=True, exist_ok=True)
@@ -2565,16 +2570,22 @@ raise SystemExit(module.main())
         proof = {
             'reference_sha256': sha(self.runtime / '.dots-package.json'), 'plan_sha256': digest,
             'baseline_config': baseline, 'observed_config_sha256': sha(config), 'bindings_sha256': sha(self.bindings),
-            'additional_projects': [str(project)], 'source_revision': revision,
+            'additional_projects': [], 'source_revision': revision,
             'studio': {'catalogs': catalogs, 'retire_legacy_notifier': True,
                        'desktop_paths': [['model'], ['model_reasoning_effort'], ['mcp_servers', 'node_repl'],
-                                         ['plugins', 'computer-history@openai-bundled']]},
+                                         ['plugins', 'computer-history@openai-bundled'],
+                                         *[['desktop', name] for name in desktop_instructions | desktop_preferences]]},
         }
         self.state = self.home / 'installation/studio-update'
         self.payload = self.state / 'payload'
         args = ('prepare', '--home', self.home, '--state-dir', self.state,
                 '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid',
                 '--mode', 'rehearsal', '--reviewed-project-trust', trust_proof, '--source-revision', revision)
+        trust_proof.write_text(json.dumps({key: value for key, value in proof.items() if key != 'studio'}))
+        refusal = self.run_cli(*args)
+        self.assertNotEqual(refusal.returncode, 0)
+        self.assertIn('Reviewed project additions must be explicit and unique', refusal.stdout)
+        self.assertFalse(self.state.exists())
         consent = tomllib.loads(observed_bytes.decode())
         consent.setdefault('hooks', {})['state'] = {
             str(self.runtime / 'hooks.json') + ':pre_tool_use:0:0': {'trusted_hash': 'sha256:' + 'a' * 64},
@@ -2599,6 +2610,16 @@ raise SystemExit(module.main())
         before = self.snapshot()
         combined = self.success(self.run_cli(*args))['plan_digest']
         self.assert_restored_snapshot(before)
+        policy_fixture = tomllib.loads((adopted_state / 'payload/codex/config.toml').read_text())
+        for name, selection in catalogs.items():
+            policy_fixture['marketplaces'][name].update(selection)
+        installer = self.import_installer(self.payload)
+        installer.verify_instruction_policy({'config': GEN.toml_document(policy_fixture)},
+                                            adopted_state, self.payload, studio_catalogs=catalogs)
+        policy_fixture['project_doc_max_bytes'] += 1
+        with self.assertRaisesRegex(ValueError, 'Rendered policy changed'):
+            installer.verify_instruction_policy({'config': GEN.toml_document(policy_fixture)},
+                adopted_state, self.payload, studio_catalogs=catalogs)
         self.assertEqual((self.state / 'backups/config.toml').read_bytes(), observed_bytes)
         self.assertEqual((self.state / 'backups/.dots-package.json').read_bytes(),
                          before['.dots-package.json'][1])
@@ -2631,6 +2652,14 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         for key in ('mcp_servers', 'projects', 'model', 'model_reasoning_effort'):
             self.assertEqual(installed[key], observed[key])
         self.assertEqual(installed['desktop']['selected-avatar-id'], avatar)
+        for name, value in (desktop_instructions | desktop_preferences).items():
+            self.assertEqual(installed['desktop'][name], value)
+        freshness = subprocess.run(
+            [sys.executable, '-B', str(self.source_root / 'scripts/check-public-guidance.py'),
+             '--runtime-home', str(self.runtime)],
+            cwd=self.source_root, env=self.env, text=True, capture_output=True, timeout=30, check=False,
+        )
+        self.assertEqual(freshness.returncode, 0, freshness.stdout + freshness.stderr)
         for name, pin in catalogs.items():
             self.assertEqual({k: installed['marketplaces'][name][k] for k in pin}, pin)
         self.assertNotIn('notify', installed)
@@ -2641,19 +2670,47 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         prior_model = tomllib.loads((adopted_state / 'payload/codex/config.toml').read_text())['model']
         model_row = next(row for row in local_policy['desktop'] if row['path'] == ['model'])
         self.assertEqual(model_row['before'], {'present': True, 'value': prior_model})
-        installer = self.import_installer(self.payload)
         local_canonical = (self.payload / 'codex/config.toml').read_text()
         parsed_canonical = tomllib.loads(local_canonical)
+        compat = installer.module('studio_update_instructions', self.payload / 'codex/scripts/desktop_compatibility.py')
+        installer.verify_instruction_prompts(parsed_canonical, installed, compat, local_policy['desktop'])
+        with self.assertRaisesRegex(ValueError, 'Installed instruction differs.*git-pr-instructions'):
+            installer.verify_instruction_prompts(parsed_canonical, installed, compat, [])
         approved_model = 'fixture-next-approved-model'
+        prompt = 'git-pr-instructions'
+        converged = parsed_canonical | {'desktop': parsed_canonical['desktop'] | {prompt: desktop_instructions[prompt]}}
+        next_prompt = {'present': True, 'value': 'New reviewed PR instructions.'}
         template = json.loads((self.source_root / 'codex/templates/policy-bundle.json').read_text())['config']
         approved = {name: installed[name] for name in ('mcp_servers', 'projects')}
-        _, refreshed = installer.selected_machine_policy(local_canonical, template, None,
-            (local_policy, parsed_canonical), approved, desktop_review={'changes': [
-                {'path': ['model'], 'after': {'present': True, 'value': approved_model}}]},
+        _, refreshed = installer.selected_machine_policy(GEN.toml_document(converged), template, None,
+            (local_policy, converged), approved, desktop_review={'changes': [
+                {'path': ['model'], 'after': {'present': True, 'value': approved_model}},
+                {'path': ['desktop', prompt], 'after': next_prompt}]},
         )
         refreshed_model = next(row for row in refreshed['desktop'] if row['path'] == ['model'])
         self.assertEqual(refreshed_model['after'], {'present': True, 'value': approved_model})
         self.assertEqual(refreshed_model['before'], model_row['before'])
+        refreshed_prompt = next(row for row in refreshed['desktop'] if row['path'] == ['desktop', prompt])
+        self.assertEqual(refreshed_prompt['before'], compat.get(converged, ('desktop', prompt)))
+        self.assertEqual(refreshed_prompt['after'], next_prompt)
+        installed_raw = config.read_bytes()
+        removed = ('code-review-local-instructions', *desktop_preferences)
+        reset = installed | {'desktop': {key: value for key, value in installed['desktop'].items()
+                                        if key not in removed}}
+        changed = installed | {'desktop': installed['desktop'] | {'autoInstallUpdatesWhenIdle': True}}
+        config.write_text(GEN.toml_document(changed))
+        refusal = self.operation('prepare-desktop-review', combined)
+        self.assertNotEqual(refusal.returncode, 0)
+        self.assertIn('Desktop delta contains an unreviewable policy change',
+                      (self.state / 'diagnostic.json').read_text())
+        self.assertFalse((self.state / 'desktop-review.json').exists())
+        config.write_text(GEN.toml_document(reset))
+        with self.assertRaisesRegex(ValueError, 'unreviewable policy change'):
+            compat.delta(installed_raw.decode(), config.read_text())
+        proposal = self.success(self.operation('prepare-desktop-review', combined))
+        self.assertEqual(proposal['changed_paths'], [['desktop', key] for key in removed])
+        self.assertEqual(tomllib.loads(config.read_text()), reset)
+        config.write_bytes(installed_raw)
         canonical_conflicts = (
             parsed_canonical | {'model': 'fixture-conflicting-canonical-model'},
             parsed_canonical | {'desktop': parsed_canonical['desktop'] | {
