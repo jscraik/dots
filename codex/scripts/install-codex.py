@@ -2865,7 +2865,8 @@ def finish_prepare(state):
         merged = update_desktop_text(canonical, original)
         if (local_review and (ROOT / MACHINE_POLICY).exists()
                 and read_json(ROOT / MACHINE_POLICY).get('instruction_update') is True):
-            verify_instruction_prompts(tomllib.loads(canonical), tomllib.loads(merged), desktop)
+            verify_instruction_prompts(tomllib.loads(canonical), tomllib.loads(merged), desktop,
+                                       local_review['changes'])
         after, directory_identities = {}, {}
         backup = state / 'backups'
         backup.mkdir(mode=0o700)
@@ -4055,11 +4056,14 @@ def selected_compact_prompt(value, package):
     return None
 
 
-def verify_instruction_prompts(canonical, observed, compat):
+def verify_instruction_prompts(canonical, observed, compat, desktop_rows):
     if {'profile', 'profiles'} & observed.keys() or any(
            not compat.equal(compat.get(canonical, path), compat.get(observed, path))
-           for path in INSTRUCTION_PROMPTS):
+           for path in INSTRUCTION_PROMPTS if path[0] != 'desktop'):
         raise ValueError('Live instruction settings differ from reviewed source')
+    errors = compat.desktop_instruction_errors(canonical, observed, desktop_rows, STUDIO_INSTRUCTION_PATHS)
+    if errors:
+        raise ValueError('; '.join(errors))
 
 
 def prepare_instruction_update(args):
@@ -4079,10 +4083,11 @@ def prepare_instruction_update(args):
             if Path(json.loads(reference, object_pairs_hook=SCOPE.unique)['state_dir']) != state or config_snapshot is None:
                 raise ValueError('Previous installation reference changed during instruction verification')
             compat = module('unchanged_instruction_gate', ROOT / 'codex/scripts/desktop_compatibility.py')
-            if installed_machine_policy(home, verified_reference=reference) is None:
+            machine = installed_machine_policy(home, verified_reference=reference)
+            if machine is None:
                 raise ValueError('Reviewed instruction update requires the pinned full machine installation')
-            before = tomllib.loads(SCOPE.read_regular(state / 'payload/codex/config.toml').decode())
-            verify_instruction_prompts(before, tomllib.loads(config_snapshot.decode()), compat)
+            policy, before = machine
+            verify_instruction_prompts(before, tomllib.loads(config_snapshot.decode()), compat, policy['desktop'])
             return {'schema_version': 1, 'status': 'unchanged', 'source_revision': args.source_revision}
         raw = SCOPE.read_regular(state / 'plan.json')
         args.instruction_state = state

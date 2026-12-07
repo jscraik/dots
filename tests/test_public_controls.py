@@ -217,16 +217,16 @@ class PublicGuidanceTests(unittest.TestCase):
         canonical = {"desktop": {key: "canonical PR instructions", watch: "canonical watch instructions"}}
         observed = {"desktop": {**canonical["desktop"], key: "reviewed local PR instructions"}}
         row = {"path": list(path), "before": compat.get(canonical, path), "after": compat.get(observed, path)}
-        self.assertEqual(GUIDANCE.desktop_instruction_errors(compat, canonical, observed, [row], (path,)), [])
-        self.assertEqual(GUIDANCE.desktop_instruction_errors(compat, canonical, observed, [], (path,)), [
+        self.assertEqual(compat.desktop_instruction_errors(canonical, observed, [row], (path,)), [])
+        self.assertEqual(compat.desktop_instruction_errors(canonical, observed, [], (path,)), [
             f"Installed instruction differs from canonical source: desktop.{key}",
         ])
         newer = {"desktop": {**canonical["desktop"], key: "new canonical PR instructions"}}
-        self.assertEqual(GUIDANCE.desktop_instruction_errors(compat, newer, observed, [row], (path,)), [
+        self.assertEqual(compat.desktop_instruction_errors(newer, observed, [row], (path,)), [
             f"Installed Desktop instruction approval differs from canonical source: desktop.{key}",
         ])
         drift = {"desktop": {**observed["desktop"], watch: "unreviewed watch instructions"}}
-        self.assertEqual(GUIDANCE.desktop_instruction_errors(compat, canonical, drift, [row], (path,)), [
+        self.assertEqual(compat.desktop_instruction_errors(canonical, drift, [row], (path,)), [
             f"Installed instruction differs from canonical source: desktop.{watch}",
         ])
 

@@ -129,6 +129,26 @@ def equal(left: object, right: object) -> bool:
     return left == right
 
 
+def desktop_instruction_errors(canonical, observed, rows, approved_paths):
+    """Compare instruction settings using only exact, canonically anchored approvals."""
+    errors = []
+    for path in (*approved_paths, ('desktop', 'git-pr-watch-instructions')):
+        expected = get(canonical, path)
+        selected = [row for row in rows if row.get('path') == list(path) and path in approved_paths]
+        if selected:
+            if len(selected) != 1 or not equal(selected[0].get('before'), expected):
+                errors.append(f"Installed Desktop instruction approval differs from canonical source: {'.'.join(path)}")
+                continue
+            approved = selected[0].get('after')
+            if not isinstance(approved, dict) or set(approved) != {'present', 'value'} or approved['present'] is not True:
+                raise ValueError('Installed Desktop instruction approval is malformed')
+            validate_desktop_change(path, approved)
+            expected = approved
+        if not equal(expected, get(observed, path)):
+            errors.append(f"Installed instruction differs from canonical source: {'.'.join(path)}")
+    return errors
+
+
 def delta(installed: str, observed: str, *, hook_source: str | None = None) -> list:
     """Permit only finite reviewed slots; all other policy must agree exactly."""
     before, after = tomllib.loads(installed), tomllib.loads(observed)

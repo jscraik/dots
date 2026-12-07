@@ -2610,9 +2610,12 @@ raise SystemExit(module.main())
         before = self.snapshot()
         combined = self.success(self.run_cli(*args))['plan_digest']
         self.assert_restored_snapshot(before)
-        unexpected_prompt = tomllib.loads((self.payload / 'codex/config.toml').read_text())
+        rendered = (self.payload / 'codex/config.toml').read_text()
+        unexpected_prompt = tomllib.loads(rendered)
         unexpected_prompt['project_doc_max_bytes'] += 1
         installer = self.import_installer(self.payload)
+        installer.verify_instruction_policy({'config': rendered}, adopted_state, self.payload,
+                                            studio_catalogs=catalogs)
         with self.assertRaisesRegex(ValueError, 'Rendered policy changed'):
             installer.verify_instruction_policy({'config': GEN.toml_document(unexpected_prompt)},
                 adopted_state, self.payload, studio_catalogs=catalogs)
@@ -2668,6 +2671,10 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertEqual(model_row['before'], {'present': True, 'value': prior_model})
         local_canonical = (self.payload / 'codex/config.toml').read_text()
         parsed_canonical = tomllib.loads(local_canonical)
+        compat = installer.module('studio_update_instructions', self.payload / 'codex/scripts/desktop_compatibility.py')
+        installer.verify_instruction_prompts(parsed_canonical, installed, compat, local_policy['desktop'])
+        with self.assertRaisesRegex(ValueError, 'Installed instruction differs.*git-pr-instructions'):
+            installer.verify_instruction_prompts(parsed_canonical, installed, compat, [])
         approved_model = 'fixture-next-approved-model'
         template = json.loads((self.source_root / 'codex/templates/policy-bundle.json').read_text())['config']
         approved = {name: installed[name] for name in ('mcp_servers', 'projects')}
