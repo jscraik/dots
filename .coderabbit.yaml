@@ -2,3 +2,8 @@
 # Give default-branch source selection a tracked entry point. Keep existing
 # repository and organization review settings through inheritance.
 inheritance: true
+reviews:
+  auto_approvals:
+    enabled: false
+  auto_review:
+    enabled: false
