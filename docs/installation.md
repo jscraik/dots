@@ -439,7 +439,8 @@ Use the ordinary digest-bound apply, check and rollback sequence. Rollback
 restores the observed config, including the approved native additions.
 
 For Studio's combined update, the same proof may include a private `studio`
-object. If the previous installation already retired Braid, this review also
+object. Set `additional_projects` to `[]` when existing trust is unchanged.
+If the previous installation already retired Braid, this review also
 carries explicitly changed enable flags for currently defined user hooks.
 The pinned baseline and observed config must agree on every trusted hash,
 retired identity and plugin consent record. List only the changed
@@ -452,11 +453,14 @@ retired identity and plugin consent record. List only the changed
 5. `["desktop", "git-commit-instructions"]`
 6. `["desktop", "git-pr-instructions"]`
 7. `["desktop", "code-review-local-instructions"]`
+8. `["desktop", "autoInstallUpdatesWhenIdle"]`
+9. `["desktop", "toys-audio-visualizer-enabled"]`
 
 The exact observed config digest binds their values. The existing Node REPL launcher and its other
 environment variables must match the applied baseline.
 The three Desktop instruction settings must be text. They stay in the private
 reviewed overlay and retain their previous canonical values as conflict checks.
+The two Desktop preferences must be explicit booleans and use the same overlay.
 
 The `catalogs` object selects `openai-bundled` and `openai-primary-runtime`
 with a `source` and `last_revision` SHA-256 tree pin for each. Select the same

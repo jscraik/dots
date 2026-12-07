@@ -736,9 +736,12 @@ STUDIO_INSTRUCTION_PATHS = (
     ('desktop', 'git-pr-instructions'),
     ('desktop', 'code-review-local-instructions'),
 )
+STUDIO_PREFERENCE_PATHS = (
+    ('desktop', 'autoInstallUpdatesWhenIdle'), ('desktop', 'toys-audio-visualizer-enabled'),
+)
 STUDIO_DESKTOP_PATHS = STUDIO_MODEL_PATHS + (
     ('mcp_servers', 'node_repl'), ('plugins', 'computer-history@openai-bundled'),
-) + STUDIO_INSTRUCTION_PATHS
+) + STUDIO_INSTRUCTION_PATHS + STUDIO_PREFERENCE_PATHS
 STUDIO_CATALOGS = ('openai-bundled', 'openai-primary-runtime')
 STUDIO_NODE_ENV = {'BROWSER_USE_CODEX_APP_VERSION', 'NODE_REPL_TRUSTED_SERVICES'}
 SIGNED_BUNDLED_CATALOG = Path('/Applications/ChatGPT.app/Contents/Resources/plugins/openai-bundled')
@@ -747,7 +750,7 @@ NATIVE_BUNDLED_CATALOG = Path('.codex/.tmp/bundled-marketplaces/openai-bundled')
 
 
 def studio_baseline_preferences(compat):
-    return tuple(path for path in dict.fromkeys((*compat.PATHS, *STUDIO_INSTRUCTION_PATHS))
+    return tuple(path for path in dict.fromkeys((*compat.PATHS, *STUDIO_INSTRUCTION_PATHS, *STUDIO_PREFERENCE_PATHS))
                  if path in STUDIO_MODEL_PATHS or (path[0] == 'desktop' and path not in LOCAL_DESKTOP_PATHS))
 
 
@@ -1691,7 +1694,8 @@ def reviewed_project_config(home, state, reference, proof):
             or hashlib.sha256(reference).hexdigest() != proof['reference_sha256']):
         raise ValueError('Invalid reviewed project trust proof or changed package reference')
     additions = proof['additional_projects']
-    if (type(additions) is not list or not additions or any(type(name) is not str for name in additions)
+    if (type(additions) is not list or (not additions and 'studio' not in proof)
+            or any(type(name) is not str for name in additions)
             or len(additions) != len(set(additions))):
         raise ValueError('Reviewed project additions must be explicit and unique')
     private_runtime = home / '.codex'
@@ -4018,7 +4022,7 @@ def verify_instruction_policy(generated, previous, payload, *, project_additions
             if project_additions:
                 old.setdefault('projects', {}).update(
                     {path: {'trust_level': 'trusted'} for path in project_additions})
-            else:
+            elif studio_catalogs is None:
                 for path in INSTRUCTION_PROMPTS:
                     compat.put(new, path, compat.get(old, path))
         if braid_retirement:

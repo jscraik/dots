@@ -13,6 +13,9 @@ from pathlib import Path
 
 MAX_REVIEW_BYTES = 2 * 1024 * 1024
 DESKTOP_PRESENTATION_VALUES = {'model_verbosity': frozenset({'low', 'medium', 'high'}), 'model_reasoning_summary': frozenset({'auto', 'concise', 'detailed', 'none'})}
+STUDIO_BOOLEAN_PREFERENCES = (
+    ('desktop', 'autoInstallUpdatesWhenIdle'), ('desktop', 'toys-audio-visualizer-enabled'),
+)
 
 
 def invalid_presentation(config: dict[str, object]) -> list[str]:
@@ -227,6 +230,8 @@ def validate_desktop_change(path: tuple, new: dict) -> None:
     if path in {('desktop', 'git-commit-instructions'), ('desktop', 'git-pr-instructions'),
                 ('desktop', 'code-review-local-instructions')} and type(value) is not str:
         raise ValueError('Desktop instructions must be text')
+    if path in STUDIO_BOOLEAN_PREFERENCES and type(value) is not bool:
+        raise ValueError('Studio Desktop preference must be a boolean')
     if path == ('desktop', 'daybreak-enabled') and (
             type(value) is not dict or set(value) != {'accountId', 'userId', 'enabled'}
             or type(value['enabled']) is not bool
