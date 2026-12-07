@@ -2693,6 +2693,24 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         refreshed_prompt = next(row for row in refreshed['desktop'] if row['path'] == ['desktop', prompt])
         self.assertEqual(refreshed_prompt['before'], compat.get(converged, ('desktop', prompt)))
         self.assertEqual(refreshed_prompt['after'], next_prompt)
+        installed_raw = config.read_bytes()
+        removed = ('code-review-local-instructions', *desktop_preferences)
+        reset = installed | {'desktop': {key: value for key, value in installed['desktop'].items()
+                                        if key not in removed}}
+        changed = installed | {'desktop': installed['desktop'] | {'autoInstallUpdatesWhenIdle': True}}
+        config.write_text(GEN.toml_document(changed))
+        refusal = self.operation('prepare-desktop-review', combined)
+        self.assertNotEqual(refusal.returncode, 0)
+        self.assertIn('Desktop delta contains an unreviewable policy change',
+                      (self.state / 'diagnostic.json').read_text())
+        self.assertFalse((self.state / 'desktop-review.json').exists())
+        config.write_text(GEN.toml_document(reset))
+        with self.assertRaisesRegex(ValueError, 'unreviewable policy change'):
+            compat.delta(installed_raw.decode(), config.read_text())
+        proposal = self.success(self.operation('prepare-desktop-review', combined))
+        self.assertEqual(proposal['changed_paths'], [['desktop', key] for key in removed])
+        self.assertEqual(tomllib.loads(config.read_text()), reset)
+        config.write_bytes(installed_raw)
         canonical_conflicts = (
             parsed_canonical | {'model': 'fixture-conflicting-canonical-model'},
             parsed_canonical | {'desktop': parsed_canonical['desktop'] | {

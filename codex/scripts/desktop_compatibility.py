@@ -160,7 +160,12 @@ def delta(installed: str, observed: str, *, hook_source: str | None = None) -> l
     before, after = tomllib.loads(installed), tomllib.loads(observed)
     reduced = copy.deepcopy(after)
     changes = []
-    for path in PATHS:
+    # Reset proposals need the same installation binding as hook consent review.
+    studio_resets = tuple(
+        path for path in (('desktop', 'code-review-local-instructions'), *STUDIO_BOOLEAN_PREFERENCES)
+        if hook_source is not None and get(before, path)['present'] and not get(after, path)['present']
+    )
+    for path in (*PATHS, *studio_resets):
         old, new = get(before, path), get(after, path)
         if not equal(old, new):
             validate_desktop_change(path, new)

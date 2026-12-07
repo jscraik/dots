@@ -565,9 +565,12 @@ returns its SHA-256; it does not approve the proposal or change runtime files.
 Later proposals use digest-named files, preserving earlier proposals and pins.
 The explicit digest selects the reviewed snapshot; a changed runtime still
 invalidates an older snapshot. Oversized proposals are rejected before writing.
-Only twelve named Desktop slots and newly granted native user-hook consent
-for this installation may differ. All remaining parsed policy must
-agree with the installed baseline, and every other managed target must match.
+Only the named Desktop slots and newly granted native user-hook consent for
+this installation may differ. An ordinary review can also record a reset of
+an installed local review instruction, idle app update preference or audio
+visualizer preference. Use the combined Studio review for new values in those
+three slots. The remaining parsed policy and all other managed targets must
+match the installed baseline.
 
 After independent review and explicit operator acceptance, `check` or `rollback`
 can receive `--desktop-review-sha256` with that exact digest. Checks never learn
