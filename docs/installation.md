@@ -447,15 +447,28 @@ general helper access, PR update, and lifecycle operations retain their
 existing restrictions. Check the candidate's receipt and an excluded sibling
 after applying the reviewed plan.
 
+Before writing a receipt, create a real, user-owned `.tmp` directory in
+`WORKTREE` (for example, with `mkdir -m 700 -p "$worktree/.tmp"`).
+Ensure Git ignores `.tmp/pr-readiness.v1.json`; if needed, add
+`/.tmp/pr-readiness.v1.json` to the repository's local exclude file. From the
+worktree, confirm with `git check-ignore .tmp/pr-readiness.v1.json`.
+
 Run the installed checker from an already admitted working directory with
 `--phase create --repo-root WORKTREE --scope-file SCOPE --write-receipt`.
 Use absolute, worktree-contained scope and body paths. To open a draft, use
 `--phase create --repo-root WORKTREE --check-receipt --apply-draft-create`
 with `--expected-repo`, `--expected-base`, `--expected-head` (the branch),
 `--draft-head-sha` (the full commit), `--draft-title`, and
-`--draft-body-file`. The protected operation rechecks the receipt and
-reads back the created draft. If the outcome is unverified, inspect GitHub
-before any retry. Ordinary hook event access stays excluded.
+`--draft-body-file`. GitHub's create request takes a branch name, so the
+receipt's SHA is checked before creation and against the response and readback.
+If the readback identifies the newly created draft on an unexpected head, the
+checker attempts to close that draft and verifies closure. A verified rollback
+still blocks creation. If the outcome is unverified, locate the PR by the
+reported number or by the repository, head branch and base branch. Verify its
+identity and current state in GitHub. If the unexpected draft is still open,
+have an authorized operator close it and confirm closure. Check that the
+intended branch points to the approved commit and write a fresh receipt before
+retrying. Ordinary hook event access stays excluded.
 
 Use the ordinary digest-bound apply, check and rollback sequence. Rollback
 restores the observed config, including the approved native additions.
