@@ -5,11 +5,12 @@
 Read the active repository's `AGENTS.md` and applicable local instructions.
 For Dots Codex work, use the [Codex baseline](../AGENTS.md) and the
 [Dots validation commands](../../docs/validation.md#local-checks). Resolve
-shared references from the canonical `codex/` directory.
+checkout-relative references from the canonical `codex/` directory.
+Discover skills in the current environment when the task calls for them.
 
 ## References by task
 
-- For implementation and technical review, start with [CODESTYLE.md](CODESTYLE.md)
+- For implementation and technical review, start with [CODESTYLE.md](./CODESTYLE.md)
   and open the modules relevant to the change.
 - For approval, release, review or audit work, use the
   [agent governance index](agents/README.md).

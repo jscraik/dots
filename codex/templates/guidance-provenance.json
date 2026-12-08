@@ -80,7 +80,7 @@
       "source_sha256": "18be875d667e852204ddae427df97c8c14bbead291573be8b78ba71065be82e5",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "3db1a1b068f4b86d7afd790095c817d1e26f6a983373aa8b74b4b1bcb67263b2"
+      "candidate_sha256": "8879106b9c803956ba9c23edd2180c3018155ad279e1069e215befa846d1425e"
     },
     {
       "path": "codex/instructions/agent-first-scaffold-spec.md",
