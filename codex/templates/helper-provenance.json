@@ -759,7 +759,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "81248b8d239c0f810b66835b76fe7b2801e419db5eecd4f6628ba058ab7f1687"
+      "candidate_sha256": "5f0fcfa4936abde4ab3ba485dade2767ff648d41e18d95a4ef890e96cc051ced"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
@@ -794,6 +794,14 @@
         "synthetic fixture resources; original selected checks retained"
       ],
       "candidate_sha256": "089c638b39280a69bbc0951e0f25a30b920e7fc958ef5f213eababd1c4b0faa0"
+    },
+    {
+      "path": "codex/scripts/tests/fixtures/coderabbit-standalone-quota.txt",
+      "origin": "reconciled public source recorded in reconciliation-provenance.json",
+      "transformations": [
+        "Synthetic identifiers and paths in a standalone provider quota notice."
+      ],
+      "candidate_sha256": "e7801b29d8db6598137d0badcabff42f6240f56bd7d3e208d899973f023cbb66"
     },
     {
       "path": "codex/scripts/tests/fixtures/codex-security.txt",
@@ -856,7 +864,7 @@
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks.",
         "Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection."
       ],
-      "candidate_sha256": "f809a42ce634f5cae9092dee1c40d5f37d5d4faaaf1c14162008a739227d5d22"
+      "candidate_sha256": "f016792b6f6394cdee40800d17c4a165b3fefc13f632cd46876e71982a278d3a"
     },
     {
       "path": "codex/scripts/tests/test_pr_readiness.py",
@@ -874,7 +882,7 @@
         "Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance.",
         "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence."
       ],
-      "candidate_sha256": "7ebbb30b505348ebe60d274388d5ccd8cc8ee1918713bdee72e738adf43c6b6a"
+      "candidate_sha256": "ea4babd6ef5fcf5965dbb60c1c9a338fd5c367c4f45701a7dbde63db2fbef937"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",

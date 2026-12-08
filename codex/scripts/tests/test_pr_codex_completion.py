@@ -1866,12 +1866,14 @@ class CodexCompletionTests(unittest.TestCase):
             patch.object(
                 MODULE, "codex_completion_review", return_value=(candidate, None)
             ),
+            patch.object(MODULE, "review_requirement", return_value={"required_bot_review_count": 1}),
             patch.object(
                 MODULE, "repair_endorsement_lane", return_value={"status": "blocked"}
             ) as repair,
         ):
             MODULE.reviews_lane(Path.cwd(), self.pr, HEAD)
             self.assertEqual(repair.call_args.args[-1], entries)
+            self.assertEqual(repair.call_args.kwargs["requirement"], {"required_bot_review_count": 1})
 
     def test_code_only_summary_is_neutral_without_reaction(self) -> None:
         self.assertTrue(MODULE._codex_informational_report(self.entry))
