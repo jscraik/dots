@@ -712,6 +712,21 @@ def hook_event_directory(data):
     return _sealed_machine_policy(digest).get('hook_event_directory') if digest else None
 
 
+def require_workspace_event_path(path, data):
+    home = Path(data['home'])
+    protected = (home / '.codex', home / '.config', home / '.ssh', home / '.aws',
+                 home / 'Library', Path(data['state_dir']), Path(data['session_evidence_root']))
+    if any(_within(path, root.resolve()) for root in protected):
+        raise ValueError('Private runtime storage is not a project directory')
+
+
+def trusted_project_event_stat(path):
+    info = physical(path).stat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+        raise ValueError('Unsafe runtime project directory')
+    return info
+
+
 def require_event_directory(value, *, data, hook_cwd=False):
     """Recognise Desktop trust for event directories without granting output access."""
     try:
@@ -725,10 +740,7 @@ def require_event_directory(value, *, data, hook_cwd=False):
     native_only = native_only_path(requested, path, data)
     if native_only and not (hook_cwd and str(requested) == str(path) == hook_event_directory(data)):
         raise ValueError('Native-only project is not a helper event directory')
-    protected = (home / '.codex', home / '.config', home / '.ssh', home / '.aws',
-                 home / 'Library', Path(data['state_dir']), Path(data['session_evidence_root']))
-    if any(_within(path, root.resolve()) for root in protected):
-        raise ValueError('Private runtime storage is not a project directory')
+    require_workspace_event_path(path, data)
     config_path = home / '.codex/config.toml'
     original = read_regular(config_path)
     projects = tomllib.loads(original.decode()).get('projects', {})
@@ -745,11 +757,10 @@ def require_event_directory(value, *, data, hook_cwd=False):
         if not _within(path, root):
             continue
         physical(root)
-        watched = {item: item.stat() for item in (path, *path.parents) if _within(item, root)}
-        if any(not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
-               or info.st_mode & 0o022 for info in watched.values()):
-            raise ValueError('Unsafe runtime project directory')
-        if read_regular(config_path) != original or any(physical(item).stat() != info for item, info in watched.items()):
+        watched = {item: trusted_project_event_stat(item)
+                   for item in (path, *path.parents) if _within(item, root)}
+        if read_regular(config_path) != original or any(
+                trusted_project_event_stat(item) != info for item, info in watched.items()):
             raise ValueError('Runtime project changed during admission')
         return path
     raise ValueError('Event directory is not a trusted project')

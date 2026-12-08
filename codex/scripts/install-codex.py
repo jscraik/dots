@@ -1714,14 +1714,16 @@ def validate_exact_readiness_project(home, value, projects, policy, *, label):
         raise ValueError(f'{label} requires an existing native-only trusted checkout')
 
 
-def validate_hook_event_directory(home, value, projects, policy):
+def validate_hook_event_directory(data, value, projects, policy):
+    home = Path(data['home'])
     if type(value) is not str:
         raise ValueError('Hook event review must name one canonical checkout')
     path = Path(value)
     if (not path.is_absolute() or path == home or not path.is_relative_to(home)
-            or path.is_relative_to(home / '.codex') or not path.is_dir()
             or str(SCOPE.physical(path)) != value or not SCOPE.physical(path / '.git').is_dir()):
         raise ValueError('Hook event review must name one canonical checkout')
+    SCOPE.require_workspace_event_path(path, data)
+    SCOPE.trusted_project_event_stat(path)
     excluded = SCOPE.native_only_exclusions(policy.get('native_only_projects', []),
         policy.get('native_only_project_exceptions', {}), requested=path, resolved=path)
     if (path not in SCOPE.trusted_project_roots({'projects': projects})
@@ -1784,7 +1786,7 @@ def reviewed_project_config(home, state, reference, proof):
         policy = read_json(package / MACHINE_POLICY)
         add_reviewed_native_projects(policy, projects, additions)
         selected_projects = projects | {name: {'trust_level': 'trusted'} for name in additions}
-        validate_hook_event_directory(home, proof['hook_event_directory'], selected_projects, policy)
+        validate_hook_event_directory(marker, proof['hook_event_directory'], selected_projects, policy)
     projects.update({name: {'trust_level': 'trusted'} for name in additions})
     compat = module('reviewed_project_comparison', ROOT / 'codex/scripts/desktop_compatibility.py')
     observed_config = tomllib.loads(observed.decode())

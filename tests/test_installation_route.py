@@ -326,10 +326,20 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                 'files': [{'path': 'codex/.machine-policy.json', 'sha256': 'fixture'}]}
         policy = {'native_only_projects': [str(parent)]}
         projects = tomllib.loads(parent_trust + exact_trust)['projects']
-        self.installer.validate_hook_event_directory(self.root, str(checkout), projects, policy)
+        self.installer.validate_hook_event_directory(data, str(checkout), projects, policy)
         for denied in (parent, alias, sibling):
             with self.subTest(review=denied), self.assertRaises(ValueError):
-                self.installer.validate_hook_event_directory(self.root, str(denied), projects, policy)
+                self.installer.validate_hook_event_directory(data, str(denied), projects, policy)
+        private = self.root / '.config/site'
+        (private / '.git').mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, 'Private runtime storage'):
+            self.installer.validate_hook_event_directory(
+                data, str(private), {str(private): {'trust_level': 'trusted'}},
+                {'native_only_projects': [str(private)]})
+        checkout.chmod(0o775)
+        with self.assertRaisesRegex(ValueError, 'Unsafe runtime project directory'):
+            self.installer.validate_hook_event_directory(data, str(checkout), projects, policy)
+        checkout.chmod(0o755)
         with (mock.patch.object(scope, 'context', return_value=data),
               mock.patch.object(scope, 'require_environment'),
               mock.patch.object(scope, 'resource_roots', return_value=[parent]),
