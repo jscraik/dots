@@ -522,12 +522,15 @@ retired identity and plugin consent record. List only the changed
 7. `["desktop", "code-review-local-instructions"]`
 8. `["desktop", "autoInstallUpdatesWhenIdle"]`
 9. `["desktop", "toys-audio-visualizer-enabled"]`
+10. `["desktop", "git-pull-request-merge-method"]`
 
 The exact observed config digest binds their values. The existing Node REPL launcher and its other
 environment variables must match the applied baseline.
 The three Desktop instruction settings must be text. They stay in the private
 reviewed overlay and retain their previous canonical values as conflict checks.
 The two Desktop preferences must be explicit booleans and use the same overlay.
+The GitHub merge-method preference uses the same overlay and accepts the
+verified Desktop value `squash`.
 
 The `catalogs` object selects `openai-bundled` and `openai-primary-runtime`
 with a `source` and `last_revision` SHA-256 tree pin for each. Select the same

@@ -2599,7 +2599,8 @@ raise SystemExit(module.main())
             'code-review-local-instructions': 'Fixture local review instructions.',
         }
         observed['desktop'].update(desktop_instructions)
-        desktop_preferences = {'autoInstallUpdatesWhenIdle': False, 'toys-audio-visualizer-enabled': True}
+        desktop_preferences = {'autoInstallUpdatesWhenIdle': False, 'toys-audio-visualizer-enabled': True,
+                               'git-pull-request-merge-method': 'squash'}
         observed['desktop'].update(desktop_preferences)
         old_catalog = Path(observed['marketplaces']['openai-bundled']['source'])
         signed_catalog = self.home / '.codex/.tmp/bundled-marketplaces/openai-bundled'
@@ -2666,6 +2667,14 @@ raise SystemExit(module.main())
         refusal = self.run_cli(*args)
         self.assertNotEqual(refusal.returncode, 0)
         self.assertIn('only the known Desktop environment values', refusal.stdout)
+        self.assertFalse(self.state.exists())
+        altered = tomllib.loads(observed_bytes.decode())
+        altered['desktop']['git-pull-request-merge-method'] = 'unsupported'
+        config.write_text(GEN.toml_document(altered))
+        trust_proof.write_text(json.dumps(proof | {'observed_config_sha256': sha(config)}))
+        refusal = self.run_cli(*args)
+        self.assertNotEqual(refusal.returncode, 0)
+        self.assertIn('Only the verified Desktop squash merge preference', refusal.stdout)
         self.assertFalse(self.state.exists())
         config.write_bytes(observed_bytes)
         trust_proof.write_text(json.dumps(proof))
