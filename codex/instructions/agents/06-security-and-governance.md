@@ -21,15 +21,13 @@
 
 ## Command-policy baseline
 
-- `instructions/agents/02-tooling-policy.md` is the canonical source for repo-safe command use.
+- Use the [Tooling Contract](../tooling.md) for repo-safe command use.
 - Preferred discovery tools may use safe equivalents. A missing validator
   dependency blocks that validator, not independent work; report the distinction.
 
 ## Security defaults
 
 - Do not store secrets, tokens, keys, or PII in repository docs or memory notes.
-- `codex/FORJAMIE.md` remains internal-only and uncommitted, but must be kept current.
-- If `AGENTS.md` or `codex/instructions/**` changes durable Jamie guidance, update `codex/FORJAMIE.md` on the same day before closeout.
 - Validate path and command facts from repository content before documenting them.
 
 ## Approval and review triggers

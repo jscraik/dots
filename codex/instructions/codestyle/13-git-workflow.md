@@ -1,16 +1,10 @@
 # Git Workflow Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Scope](#scope)
 - [Branch and sync discipline](#branch-and-sync-discipline)
-- [Commit discipline](#commit-discipline)
-- [Pull request discipline](#pull-request-discipline)
+- [Commit and pull request discipline](#commit-and-pull-request-discipline)
 - [Stacked pull requests](#stacked-pull-requests)
 - [Enforcement](#enforcement)
 
@@ -26,19 +20,10 @@
   - `git diff <base-branch>...HEAD`
 - Do not bypass hooks or governance checks with `--no-verify`.
 
-## Commit discipline
+## Commit and pull request discipline
 
-- Commit messages MUST follow the repository commit contract in [04-docs-config-and-release.md](./04-docs-config-and-release.md).
-- Keep commits atomic: one logical change per commit.
-- Commit validation claims MUST be evidence-backed and match commands actually run.
-
-## Pull request discipline
-
-- PR summaries MUST cover the full branch delta, not only the latest commit.
-- When the active repository has `.github/PULL_REQUEST_TEMPLATE.md`, follow it
-  exactly. A missing template does not justify inventing required sections.
-- Testing sections MUST include exact commands and outcomes.
-- If checks are blocked, record concrete blocker reasons rather than placeholders.
+Follow [Git and release governance](../agents/16-git-and-release.md) for
+commits, pull requests and publication.
 
 ## Stacked pull requests
 

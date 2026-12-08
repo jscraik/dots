@@ -1,10 +1,5 @@
 # Common Patterns Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Scope](#scope)
@@ -34,7 +29,7 @@
 
 - Validate all external input at boundaries before domain logic.
 - Keep error structures and API envelopes consistent within a service surface.
-- Use named constants for thresholds, limits, and policy values; avoid magic numbers.
+- Name thresholds and units where they carry meaning. Prefer one domain owner for shared invariants.
 
 ## Pattern-scope checks
 
@@ -44,5 +39,5 @@
 
 ## Enforcement
 
-- Pattern changes SHOULD be reviewed with targeted examples in PR notes.
+- Trace the caller's success, failure and retry paths. Use Improve Codebase Architecture or Simplify for consequential boundaries, and test behavior before and after an authorized refactor.
 - Any deliberate deviation from these defaults MUST include rationale and a tracker reference.

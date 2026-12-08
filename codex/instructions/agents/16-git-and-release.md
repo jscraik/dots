@@ -12,6 +12,7 @@ baseline; its safeguards apply only to the selected authorized workflow.
 ## Table of Contents
 
 - [Git authority and signing](#git-authority-and-signing)
+  - [Commit and pull request content](#commit-and-pull-request-content)
 - [Receipts, review and worktrees](#receipts-review-and-worktrees)
 - [Provider-generated PR descriptions](#provider-generated-pr-descriptions)
 
@@ -50,6 +51,22 @@ baseline; its safeguards apply only to the selected authorized workflow.
   bypasses, admin merges, branch deletion, and unverified review-state mutation
   remain outside that lifecycle authority.
 
+### Commit and pull request content
+
+Keep one logical change per commit. Use a specific imperative Conventional
+Commit subject up to 72 characters, following the active repository's
+conventions. Explain the reason, mechanism and impact when they help a
+reviewer. Preserve applicable trailers and use exactly one final
+`Co-authored-by: Codex <noreply@openai.com>` line on each Codex-assisted
+commit. Record results using the [validator evidence format](../validator-contracts.md#evidence-output).
+
+Use PR Shepherd's PR Writer for the description, PR Review for findings and
+Green Sweep for authorised closeout. If the active repository adopts a PR
+template, preserve its sections, order, fields and checklist text. Fill its
+required testing and review fields with observed evidence and concrete reasons
+for blocked items. Use the repository's canonical checks for the candidate's
+scope.
+
 ### Codex attribution in squash merges
 
 For a Codex-assisted squash merge, use an explicit commit body. GitHub's
@@ -57,7 +74,7 @@ commit-messages default can carry forward one attribution from each source
 commit and add another at the end. Write a short squash body and retain the
 applicable co-authors and other trailers.
 
-From a Dots checkout, run the [message normalizer](../../../scripts/normalize-squash-message.py)
+From a Dots checkout, run the [message normalizer](https://github.com/jscraik/dots/blob/main/scripts/normalize-squash-message.py)
 on the proposed body. Use separate files for input and output.
 
 ```sh

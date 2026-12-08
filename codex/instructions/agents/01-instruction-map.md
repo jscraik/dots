@@ -29,4 +29,3 @@
 - Coding standards pack: `codex/instructions/CODESTYLE.md` front door and `codex/instructions/codestyle/*` detail modules.
 - Repo-local recurring workflows: `.codex/skills/*`.
 - Governance subset: `codex/instructions/agents/*`.
-- Living memory: `codex/FORJAMIE.md` (do not commit).

@@ -1,10 +1,5 @@
 # Shell Standards (Bash and Zsh)
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Scope](#scope)
@@ -26,7 +21,7 @@
 
 ## Bash
 
-- Use explicit shebangs and strict mode for script files where compatible.
+- Match the declared shell and supported versions. Use strict mode where suitable and handle expected failures explicitly, including pipeline and command-substitution status.
 - Quote expansions by default and avoid unbounded globbing.
 - Use `[[ ... ]]` tests and clear exit-code paths.
 
@@ -44,6 +39,6 @@
 
 ## Enforcement
 
-- Use the shared Configs validation contract in [CODESTYLE.md](../CODESTYLE.md#enforcement-model); a passing aggregate covers its unchanged components.
-- Shell snippets in docs MUST use executable contract forms (for example, `bash script.sh`) and avoid sourced-CLI patterns.
-- Any exception to strict-mode, quoting, or destructive-command policy requires waiver metadata (reason, tracker, expiry/ADR).
+- Use the active repository's contract in [CODESTYLE.md](../CODESTYLE.md#enforcement-model); a passing aggregate covers its unchanged components.
+- Check syntax using the intended shell. Use configured [ShellCheck](https://www.shellcheck.net/) for supported dialects and test behavior with disposable inputs. Use executable command forms in documentation.
+- Explain justified shell or lint exceptions where they occur. Destructive commands still require the owning authority.

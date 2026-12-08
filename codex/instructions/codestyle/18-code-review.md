@@ -1,10 +1,5 @@
 # Code Review Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Scope](#scope)
@@ -68,4 +63,4 @@
 ## Enforcement
 
 - Review artifacts MUST reference concrete file paths and impacted behavior.
-- Validation and review outcomes MUST be explicit and evidence-backed.
+- Route deterministic checks through project-owned commands. Reserve review for behavior, risk and judgement. PR Shepherd keeps required validators, independent reviews, approval, current-head CI and release authority distinct.

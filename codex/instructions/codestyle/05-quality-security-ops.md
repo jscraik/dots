@@ -1,16 +1,11 @@
 # Quality, Security, and Operations Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Scope](#scope)
 - [Detailed modules](#detailed-modules)
 - [15. Quality Gates: Coverage, Mutation, TDD](#15-quality-gates-coverage-mutation-tdd)
-- [16. Fast Tools (MANDATORY for agents)](#16-fast-tools-mandatory-for-agents)
+- [16. Tool discovery](#16-tool-discovery)
 - [17. Security, Supply Chain & Compliance](#17-security-supply-chain--compliance)
 - [18. Accessibility](#18-accessibility)
 - [19. Observability, Logging & Streaming](#19-observability-logging--streaming)
@@ -47,12 +42,12 @@ Coverage and mutation thresholds MAY be enforced only when wired to executable r
 
 ---
 
-## 16. Fast Tools (MANDATORY for agents)
+## 16. Tool discovery
 
-- Use `rg` not `grep` for project-wide search.
+- Prefer `rg` for project-wide search.
 - Prefer `fd` for file finding.
 - Use `jq` for JSON parsing/transformations.
-- Read limits: cap reads at ~250 lines; prefer targeted context flags.
+- Prefer focused reads and the active project's toolchain. See [tooling](../tooling.md) for equivalent discovery commands.
 
 ---
 
@@ -72,28 +67,24 @@ Coverage and mutation thresholds MAY be enforced only when wired to executable r
 
 ## 18. Accessibility
 
-- Baseline: WCAG 2.2 AA.
+- Target [WCAG 2.2 AA](https://www.w3.org/TR/WCAG22/) for web interfaces. Combine automated checks with keyboard and assistive-technology testing.
 - Full keyboard operation required.
 - Screen reader compatibility required.
-- CLI/TUI: `--plain` / `--no-color` modes required.
+- Keep CLI output understandable without color. Provide a plain mode where terminal output requires it.
 
 ---
 
 ## 19. Observability, Logging & Streaming
 
-- OpenTelemetry SHOULD be used where services/CLIs exist.
+- Use the project's configured observability stack. Instrument bounded operations with an owner and a consumer.
 - Logs SHOULD be structured and include `service` at app boundaries.
-- Streaming:
-
-  - default token delta streaming for CLIs,
-  - optional aggregated mode,
-  - JSON event streaming optional if supported.
+- Document the event and completion contract for streaming consumers. Keep partial output distinguishable from a completed result.
 
 ---
 
 ## 20. Resource Management & Memory Discipline
 
-- Respect repo-defined concurrency limits for pnpm/CI tasks.
+- Respect the project's concurrency, cancellation and time limits.
 - Measure before increasing parallelism; attach before/after results to PR when changing.
 
 ---
@@ -116,18 +107,10 @@ Coverage and mutation thresholds MAY be enforced only when wired to executable r
 
 ## 23. Config References (Authoritative)
 
-- Package contract: the active repository's manifest, lockfile and command wrapper
-- JS/formatting: `biome.json`; ESLint config only when present in a touched project
-- Docs: `.markdownlint.yaml`; `.vale.ini` only when present
-- Python: `ruff` and `pyright` only where configured for the touched project
-- Rust: `rustfmt.toml`, `Cargo.toml`, and Clippy only where configured for the touched project
-- Mise/tooling: `.mise.toml` for repository pins; `mise/config.toml` for the
-  separate workstation-wide configuration
-- Codex runtime: `codex/config.toml`, `codex/projection-map.json`, `codex/requirements.toml`
-- Hooks and projection: `codex/hooks/**`, `codex/scripts/install-codex-hooks.sh`, `codex/scripts/audit-codex-symlinks.sh`
-- CI/policy: `.circleci/config.yml`, `.github/workflows/**`, `harness.contract.json`
-
-Only existing, adopted configuration is authoritative for a project.
+Resolve the tool versions and conventions from the active project's manifests,
+lockfiles, hooks and CI. For Dots, see the [policy bundle](https://github.com/jscraik/dots/blob/main/codex/templates/policy-bundle.json),
+[projection map](https://github.com/jscraik/dots/blob/main/codex/templates/projection-map.json) and [installation guide](https://github.com/jscraik/dots/blob/main/docs/installation.md).
+A retired or fixture-only Configs file remains historical context.
 
 ### Private self-hosted CI
 

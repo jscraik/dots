@@ -1,10 +1,5 @@
 # Swift Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Scope](#scope)
@@ -22,7 +17,7 @@
 ## Language and API design
 
 - Prefer value semantics and protocol-oriented composition for shared logic.
-- Keep API surfaces explicit and readable at call sites.
+- Follow the [Swift API Design Guidelines](https://www.swift.org/documentation/api-design-guidelines/). Name APIs for clarity at the call site.
 - Avoid hidden global state in core logic.
 
 ## Domain value types
@@ -40,7 +35,7 @@
 ## Concurrency
 
 - Prefer structured concurrency (`async/await`, task groups) over unmanaged thread patterns.
-- Define actor or synchronization boundaries for mutable shared state.
+- Define actor isolation and Sendable boundaries for shared state. Use the compiler's strict concurrency checks on the project's supported modes. Test cancellation and actor handoff.
 - Keep UI-affecting updates on the appropriate main-thread or actor context.
 
 ## Error handling and state
@@ -57,8 +52,8 @@
 
 ## Enforcement
 
-- Use the shared Configs validation contract in [CODESTYLE.md](../CODESTYLE.md#enforcement-model); a passing aggregate covers its unchanged components.
+- Use the active repository's contract in [CODESTYLE.md](../CODESTYLE.md#enforcement-model); a passing aggregate covers its unchanged components.
 - Swift projects SHOULD also run native gates where available:
   - `swift test`
   - `xcodebuild test` (or project-defined equivalent)
-- Concurrency and actor-boundary exceptions require explicit waiver metadata (reason, tracker, expiry/ADR).
+- Audit actor-isolation exceptions against the toolchain and caller invariants. Record narrow suppressions under the project's rules.

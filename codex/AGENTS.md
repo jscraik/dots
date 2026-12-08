@@ -31,9 +31,9 @@ verified target state. This file grants no installation or activation authority.
   [instruction front door](instructions/README.md). Configs-only skills and
   aggregate commands remain scoped to their source repository.
 - Shared references resolve from this canonical `codex/` directory,
-  including when reached through a fixture symlink. Read the
-  [migration scope](instructions/migration-scope.md) for dependencies and
-  private/local boundaries. Other projects retain their own instructions.
+  including when reached through a fixture symlink. For Dots installation,
+  recovery or inherited Configs guidance, read the
+  [migration scope](instructions/migration-scope.md).
 
 ## Operating posture
 
@@ -70,22 +70,17 @@ verified target state. This file grants no installation or activation authority.
 
 ## Core defaults
 
-- For Jamie's new projects, create or update the root documentation set.
-  When available, use Technical Writer for the repository overview,
-  `CONTRIBUTING.md`, and `ARCHITECTURE.md`; Users Documentation for end-user
-  guidance in `README.md`; State Map for `ARCHITECTURE.md`; Glossary for
-  `GLOSSARY.md`; Agents-MD for `AGENTS.md`; and Red Team's security policy
-  workflow for `SECURITY.md`. If a named skill or workflow is unavailable,
-  follow the repository's existing documentation and security policy, verify
-  links and commands, and state which named skill or workflow was
-  unavailable. Tailor `.gitignore` to the project's generated files,
-  local configuration and private data.
-- Add `CODESTYLE.md` using the relevant [dots codestyle modules](instructions/codestyle/README.md)
-  as guidance. Enforce a maximum of 40 lines per function and 600 lines per
-  source file in new projects. Define the counting rules for the language and
-  share the executable check between local hooks and CI.
-- Use Vale for documentation, prek for pre-commit checks, and uv for Python
-  projects. Use the CI provider Jamie specifies for each project. If the
+- For Jamie's projects, follow the [minimum documentation set](instructions/codestyle/04-docs-config-and-release.md#minimum-repository-documentation)
+  for root and maintained subfolders. Tailor `.gitignore` to the project's
+  generated files, local configuration and private data.
+- Add `CODESTYLE.md` using the [shared baselines](instructions/CODESTYLE.md#baselines)
+  and relevant [language modules](instructions/codestyle/README.md). Use the
+  15-line function limit, three-level nesting limit and 150–500-line range for
+  handwritten implementation files. Define counting for the language. Reuse
+  one deterministic check in local validation and CI.
+- For new projects, select the shared tooling and relevant profile in the
+  [project baselines](instructions/project-baselines.md). Use the CI provider
+  Jamie specifies for each project. If the
   provider is missing, continue the local setup and ask before wiring CI.
   Verify the files, relative links and applicable local commands. Report
   planned behaviour as planned and hosted checks only when observed.
@@ -252,9 +247,9 @@ a finding for an actual boundary violation, not merely because a file changed.
 
 ## Memory surfaces
 
-- Dots uses Codex memory and task-local worklogs. The library's Project Brain
-  reference applies only to repositories that explicitly adopt it; do not
-  create that scaffold or copy local sessions as part of this migration.
+- Dots uses Codex memory and task-local worklogs. Follow another repository's
+  own Project Brain guidance if it adopts that workflow. Do not create that
+  scaffold or copy local sessions as part of this migration.
 - In any repo with Project Brain, learning ledgers, review logs, or decision records, treat those as operational surfaces. Verify live paths before relying on them.
 - Keep tracked durable memory separate from local runtime databases, caches, backups, and generated run outputs. Do not promote secrets, private telemetry, or local-only provenance into durable memory.
 

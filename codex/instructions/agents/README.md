@@ -69,5 +69,3 @@ by the repository's named deliverable; ordinary completion needs no artifact.
   - Keep the human-facing interaction low-branching and easy to follow.
 - Internal execution may use bounded parallelism only when Jamie explicitly
   requests it or an independent-review requirement makes it necessary.
-- `codex/FORJAMIE.md` remains required as uncommitted living memory when the repo workflow asks for it.
-- If a task changes durable Jamie guidance in `AGENTS.md` or `codex/instructions/**`, update `codex/FORJAMIE.md` before closeout and mention the changed files.

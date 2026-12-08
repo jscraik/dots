@@ -1,10 +1,5 @@
 # Appendices and Project Overrides
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Appendix A — EU AI Act (dates for governance)](#appendix-a--eu-ai-act-dates-for-governance)
@@ -13,40 +8,22 @@
 
 ## Appendix A — EU AI Act (dates for governance)
 
-- Act in force: 1 Aug 2024
-- GPAI/foundation-model obligations applicable: 2 Aug 2025
-- Most provisions fully applicable: 2 Aug 2026
-
----
+Regulatory applicability belongs to the responsible project's compliance
+record. Use [the European Commission's AI Act guidance](https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai)
+when a task depends on dates or obligations, and check the applicable scope.
 
 ## Appendix B — Waivers (Uniform Model)
 
-Any waiver across ESLint, Vale, Semgrep, Clippy, CI checks MUST include:
-
-- Rule ID
-- Reason
-- Ticket/issue reference
-- Expiry (date) OR ADR reference
-
-Expired waivers MUST fail CI.
-
-Example waiver file:
-
-```yaml
-id: WAIVER-001
-rule: no-unsafe-type-assertion
-reason: "Temporary migration of legacy API; runtime validator landing next"
-ticket: GOV-999
-expires: 2027-02-01
-```
-
----
+For an adopted check, follow the owning project's exception mechanism. Scope
+the exception to the failing rule and affected path. Keep the reason, owner
+and any required tracking or expiry with the exception. Expiry is enforceable
+only where the project has a checker. Inapplicable guidance needs no waiver.
 
 <!-- PROJECT-SPECIFIC: START -->
 
 ## Project-Specific Style Rules
 
-> Add project-specific linting, formatting, or architectural rules here. This section is NOT overwritten when upgrading the governance pack.
+> Keep project-specific lint, formatting and architecture rules in the project's own CODESTYLE, check configuration or architecture record.
 
 ### Additional Rules
 

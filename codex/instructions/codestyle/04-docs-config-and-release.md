@@ -1,12 +1,8 @@
 # Docs, Config, and Release Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
+- [Minimum repository documentation](#minimum-repository-documentation)
 - [10. Documentation & Prose (Vale)](#10-documentation--prose-vale)
 - [11. Data & Config Formats (YAML / TOML / JSON)](#11-data--config-formats-yaml--toml--json)
 - [11a. Artifact and non-code formats](#11a-artifact-and-non-code-formats)
@@ -14,49 +10,39 @@
 - [13. Commits, Releases, ADRs](#13-commits-releases-adrs)
 - [14. Toolchain & Lockfiles](#14-toolchain--lockfiles)
 
+## Minimum repository documentation
+
+Keep these files at the root of each project:
+
+| File | Authoring workflow |
+| --- | --- |
+| `AGENTS.md` | Agents-MD for scope, task routing and verified commands |
+| `README.md` | Technical Writer for the project overview and first useful action |
+| `ARCHITECTURE.md` | Technical Writer and State Map for responsibilities, connections and important state changes |
+| `CONTRIBUTING.md` | Setup, affected checks, contribution scope and the project's delivery process |
+| `SECURITY.md` | Red Team and Technical Writer for supported security boundaries and private reporting |
+| `GLOSSARY.md` | Glossary for terms with project-specific meanings |
+
+Put `README.md` and `AGENTS.md` in maintained project subfolders. Use the README
+to explain the folder's purpose and the scoped AGENTS file for local commands,
+constraints or links to the applicable parent instructions. Keep shared rules
+in their owning document. Keep VCS internals, caches, vendor trees, generated
+output and synthetic fixtures out of this documentation requirement.
+
+Use the [project documentation check](https://github.com/jscraik/dots/blob/main/docs/validation.md#project-documentation)
+with the repository's maintained directory scope. Presence is mechanical.
+Verify that the documents describe the real project and route readers correctly.
+If a named plugin is unavailable, apply the owning repository's guidance, check
+links and commands, and report the unavailable workflow.
+
 ## 10. Documentation & Prose (Vale)
 
-Maintained docs and long-form prose MUST be linted with Vale and MUST fail CI on Vale errors.
-The parent repo currently runs broad Markdown linting through `pnpm docs:lint`; `docs:style:changed` MUST run Vale for staged scoped prose files.
-Maintained prose files matching `**/*.{md,mdx,adoc,rst}` MUST be covered by the repository's Vale configuration.
-Large generated resource directories, including `codex/memories_extensions/chronicle/resources/**`, are governed by the artifact-format rules in [21-artifact-formats.md](./21-artifact-formats.md) and dedicated validators instead of broad Vale prose linting.
-
-### Scope
-
-- `**/*.md`, `**/*.mdx`, `**/*.adoc`, `**/*.rst`
-- Excluded from broad Vale: generated resource directories with dedicated artifact validation, including `codex/memories_extensions/chronicle/resources/**`
-
-### Configuration
-
-- Repo root MUST include `.markdownlint.yaml` when `pnpm docs:lint` is part of the contract.
-- Repo root MUST include and maintain `.vale.ini` when `docs:style:changed` is part of the contract.
-- If Vale package styles are configured, style checks MUST run `vale sync` before linting.
-
-### Severity
-
-- markdownlint failures MUST fail the docs lint contract.
-- Vale errors MUST fail CI.
-- Warnings/suggestions MAY be elevated repo-wide.
-
-### Suppression / waivers (required discipline)
-
-Markdown:
-
-```md
-<!-- vale off -- reason: legacy quote; ticket: GOV-123; expires: 2027-03-01 -->
-...
-<!-- vale on -->
-```
-
-MDX:
-
-```mdx
-{/* vale off -- reason: legal text; ticket: GOV-124; expires: 2027-03-01 */}
-...
-{/* vale on */}
-```
-
----
+For maintained prose, use the project's configured Vale and Markdown checks
+and their supported exceptions. Use No AI Slop when prose needs editing.
+Check links, code examples and terminology with their owning tools where
+possible. Keep generated reports under their format-specific validators.
+Record why a narrow suppression is necessary and follow the project's
+[exception policy](06-appendices-and-project-overrides.md#appendix-b--waivers-uniform-model).
 
 ## 11. Data & Config Formats (YAML / TOML / JSON)
 
@@ -64,7 +50,7 @@ MDX:
 
 - JSON MUST be valid UTF-8.
 - Prefer machine-generated JSON for large files; minimize hand-edited large JSON.
-- Transformations MUST use `jq` (not regex).
+- Transform JSON with a parser, such as `jq` or the runtime's JSON library.
 - In JS/TS, JSON inputs at boundaries MUST be schema-validated.
 
 ### YAML
@@ -91,7 +77,7 @@ Detailed rules for Mermaid, HTML, plist/XML, KDL, `.env`, signatures, checksums,
 
 ## 12. Naming Conventions
 
-- Directories & files: `kebab-case`
+- Follow filenames expected by the language, framework and package loader. Use `kebab-case` for new general-purpose documents where no local convention applies.
 
   - Exception: constitutional governance docs may use `UPPER_SNAKE_CASE` or `PascalCase`.
 - JS/TS vars/functions: `camelCase`
@@ -103,60 +89,16 @@ Detailed rules for Mermaid, HTML, plist/XML, KDL, `.env`, signatures, checksums,
 
 ## 13. Commits, Releases, ADRs
 
-### Commit format (enforced)
+### Commit and pull request delivery
 
-- Commits MUST be concise and atomic.
-- Prefer Conventional Commits: `feat|fix|refactor|docs|test|chore`.
-- Subject MUST follow `<type>(optional-scope): <imperative summary>`.
-- Subject MUST be specific and <= 72 characters.
-- One logical change per commit; split unrelated edits.
-
-### Commit body requirements
-
-- Include `Why`, `What`, and `Impact/Risk` sections when helpful.
-- `Validation` section MUST include only commands actually run.
-- Validation lines MUST use this format:
-  - `Command: <exact command> -> pass|fail|blocked (<reason>)`
-- Never invent validation.
-- If no validation was run, state:
-  - `Validation: not run (<reason>)`
-
-### Commit trailer requirement
-
-- Preserve existing trailers.
-- For every commit prepared with Codex, include this trailer exactly once as the final trailer line:
-  - `Co-authored-by: Codex <noreply@openai.com>`
-
-### Pull request template contract (enforced)
-
-- Follow the repository PR template exactly.
-- Do not add, remove, rename, or reorder template sections.
-- Keep checklist item text exactly as written.
-- Fill required fields with concrete, non-placeholder content.
-
-### PR prep requirements
-
-- Before generating PR title/description, read:
-  - `AGENTS.md`
-  - `CONTRIBUTING.md`
-  - `.github/PULL_REQUEST_TEMPLATE.md`
-- Use repo-defined command contracts from scripts/docs; do not assume `npm`.
-- Prefer repository wrapper gates when defined (for example `bash codex/scripts/verify-work.sh --fast`) over ad hoc equivalents.
-
-### PR testing and artifacts
-
-- Populate required structured testing fields exactly as the template defines.
-- Record exact commands and explicit outcomes using:
-  - `Command: <exact command> -> pass|fail|blocked (<reason>)`
-- If a planned step cannot run, mark it `blocked` with the concrete blocker.
-- Never hardcode `npm test`; use the repository canonical command contract.
-- Run aggregate/deep gates when defined and required by change scope.
-- Keep `CodeRabbit` and `Codex` review artifact fields non-empty when present in template.
-- Preserve independent review requirements; the coding agent cannot self-approve.
+Use the active repository's [Git governance](../agents/16-git-and-release.md)
+for commit messages, attribution, template selection and publication. Use the
+[validator evidence format](../validator-contracts.md#evidence-output) for
+recording validation results.
 
 ### Release and architecture records
 
-- Commits/tags MUST be signed (GPG/SSH or Sigstore/Gitsign in CI).
+- Follow repository signing, release and [Git governance](../agents/16-git-and-release.md) for commits and tags.
 - Releases SHOULD follow SemVer with generated changelogs.
 - ADRs are REQUIRED for significant decisions; store under `docs/adr/` (MADR template).
 - Public API changes SHOULD require an ADR where the repo enables the ADR gate.

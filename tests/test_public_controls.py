@@ -276,7 +276,13 @@ class PublicGuidanceTests(unittest.TestCase):
             for row in provenance["files"]
             if row["path"].startswith("codex/instructions/")
         }
-        self.assertGreater(len(instructions), 55)
+        tracked = subprocess.check_output(
+            ["git", "ls-files", "-z", "--", "codex/instructions"], cwd=ROOT,
+        )
+        tracked_instructions = {
+            entry.decode() for entry in tracked.split(b"\0") if entry
+        }
+        self.assertEqual(instructions, tracked_instructions)
         self.assertTrue(
             any(row.get("deferred_context_pointers") for row in provenance["files"])
         )
@@ -565,10 +571,14 @@ class PublicGuidanceTests(unittest.TestCase):
                 shutil.copyfile(ROOT / name, target)
             (root / "codex/AGENTS.md").write_text(
                 "unsafe replacement\n[missing](instructions/no-such-doc.md)\n"
+                "`[inline example](instructions/example-inline.md)`\n\n"
+                "<!-- [comment example](instructions/example-comment.md) -->\n\n"
+                "```markdown\n[fenced example](instructions/example-fenced.md)\n```\n"
             )
             errors = GUIDANCE.check_tree(root)
             self.assertTrue(any("provenance drift" in error for error in errors))
-            self.assertTrue(
-                any("missing local Context Pointer" in error for error in errors)
+            self.assertIn(
+                "codex/AGENTS.md: missing local Context Pointer instructions/no-such-doc.md", errors,
             )
+            self.assertNotIn("instructions/example-", "\n".join(errors))
             self.assertTrue(any("lost a safeguard" in error for error in errors))

@@ -1,10 +1,5 @@
 # Security Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Scope](#scope)
@@ -20,14 +15,14 @@
 
 ## Mandatory checks
 
-- Before commit/PR handoff, verify:
-  - No hardcoded secrets or credentials.
-  - Input validation exists at trust boundaries.
-  - Auth/authz logic changes are explicitly reviewed.
-  - Error outputs do not leak sensitive data.
-  - Semgrep static analysis scans passed on PRs and CI.
-  - Policy-guard (or equivalent policy-as-code) checks passed.
-  - Supply-chain scanning (SCA/Dependency review) completed for PRs and CI.
+Use Red Team's defensive policy and review guidance for material security
+changes. Identify trusted actors, supported inputs and trust boundaries. Use
+the active project's secret scanner, dependency review, static analysis and
+policy checks where configured. Verify the exact invocation and coverage.
+Exercise changed authorization, parser and recovery boundaries with synthetic
+inputs in a credential-free isolated environment. A passing scanner covers
+its configured rules and paths. Verify that error responses omit sensitive and
+customer data. Preserve required security review.
 
 ## Secret handling
 
@@ -39,7 +34,7 @@
 ## Secure coding defaults
 
 - Use parameterized queries for data access.
-- Sanitize untrusted content before rendering/execution.
+- Apply context-appropriate output encoding or sanitization before rendering. Keep untrusted values out of shell, query and configuration code.
 - Apply least-privilege defaults for runtime permissions and network access.
 - For untrusted paths, destructive operations, or consequential publication,
   validate path type and containment, reject traversal and symlink escapes,
@@ -56,4 +51,4 @@
 ## Enforcement
 
 - Security findings at CRITICAL severity are merge blockers.
-- Exceptions MUST include waiver metadata with rule ID or section, reason, tracking ticket, and either an expiry date or ADR reference.
+- Use the owning security policy for exception authority. Bind the rationale and owner to the specific check and affected boundary.

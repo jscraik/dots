@@ -1,10 +1,5 @@
 # Web Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Scope](#scope)
@@ -22,7 +17,7 @@
 ## React
 
 - Use semantic HTML first; add ARIA only where semantics are insufficient.
-- Hooks MUST follow Rules of Hooks and keep side effects in effect hooks.
+- Follow the [Rules of React](https://react.dev/reference/rules). Keep rendering pure, use event handlers for user actions, and use effects to synchronize external systems.
 - Prefer controlled inputs unless uncontrolled behavior is intentional and documented.
 - Keep state local by default; avoid global mutable state drift.
 
@@ -48,10 +43,10 @@
 ## Accessibility
 
 - Target WCAG 2.2 AA for interactive web surfaces.
-- Ensure full keyboard operation, visible focus, and screen-reader-meaningful labels.
+- Check keyboard operation, visible focus, labels and meaningful state changes. Combine automated accessibility checks with rendered keyboard and assistive-technology checks.
 
 ## Enforcement
 
-- Use the shared Configs validation contract in [CODESTYLE.md](../CODESTYLE.md#enforcement-model); a passing aggregate covers its unchanged components.
+- Use the active repository's contract in [CODESTYLE.md](../CODESTYLE.md#enforcement-model); a passing aggregate covers its unchanged components.
 - For component-system work, include Storybook/accessibility checks when configured in the touched project.
-- All bypasses require documented waiver metadata (reason, tracker, expiry/ADR).
+- Treat skipped component or accessibility checks as a limitation.

@@ -15,7 +15,7 @@
 
 ## Change classification
 
-- **Doc-only edits**: updates to AGENTS, category docs, or `codex/FORJAMIE.md`.
+- **Doc-only edits** update AGENTS or category docs.
 - **Governance edits**: policy, approvals, role definitions, testing gates.
 - **Process edits**: checks, automation instructions, workflows.
 
@@ -51,5 +51,3 @@
 - Preserve the actual authorization scope; include named approval records when
   required by the selected release contract.
 - Confirm if manual gates are required and completed.
-- If `AGENTS.md` or `codex/instructions/**` changed durable Jamie guidance, update `codex/FORJAMIE.md` the same day before closeout and mention the changed files.
-- Archive any temporary branch notes in `codex/FORJAMIE.md` if the change was cross-session critical.

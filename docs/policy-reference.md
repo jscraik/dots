@@ -411,8 +411,7 @@ native capability cannot pass the standalone controls validator, and a skipped
 native test is not full coverage. The pointer check parses active CommonMark
 links and verifies local targets/headings and provenance. It does not contact
 external sites, establish hosted review clearance, run Configs aggregates or
-prove active session enforcement. The ignored local `codex/FORJAMIE.md` handoff
-is excluded from publication and projection.
+prove active session enforcement.
 
 ## Deferred integration
 

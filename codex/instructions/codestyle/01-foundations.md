@@ -50,8 +50,7 @@ Annotations alone do not validate runtime data. Do not add a dependency just for
 - Keep responsibilities cohesive and side effects explicit.
 - Prefer simple functions; use classes when they improve a real domain model,
   lifecycle or state boundary.
-- Split functions when doing so improves understanding or independent testing,
-  not to meet an arbitrary line count.
+- Follow the [shared code limits](../CODESTYLE.md#baselines). Separate responsibilities at a real seam and explain non-obvious constraints in comments.
 - Follow the package's established exports and framework conventions.
 - Preserve errors with useful context; handle expected absence explicitly.
 - Bound long-running operations and support cancellation where callers need it.
