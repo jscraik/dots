@@ -1,5 +1,7 @@
 """Exercise readiness resources in real disposable managed Git worktrees."""
+import hashlib
 import importlib.util
+import json
 import os
 import subprocess
 import tempfile
@@ -85,6 +87,39 @@ class ReadinessRepositoryTests(unittest.TestCase):
                     mock.patch.object(SCOPE, 'create_readiness_project', return_value={'path': str(unrelated), 'repository': 'owner/website'}):
                 with self.subTest(grant=unrelated), self.assertRaises(ValueError):
                     SCOPE.repository_identity(self.root, create_readiness=True)
+
+    def test_body_repair_uses_the_sealed_machine_policy_digest(self):
+        grant = {'path': str(self.source), 'repository': 'owner/website'}
+        payload = json.dumps({'body_repair_project': grant}).encode()
+        files = [{'path': 'codex/.machine-policy.json', 'sha256': hashlib.sha256(payload).hexdigest()}]
+        with mock.patch.object(SCOPE, 'read_regular', return_value=payload) as read:
+            self.assertEqual(SCOPE.body_repair_project({}), {})
+            read.assert_not_called()
+            self.assertEqual(SCOPE.body_repair_project({'files': files}), grant)
+            read.return_value = b'{}'
+            with self.assertRaisesRegex(ValueError, 'Deployment machine policy changed'):
+                SCOPE.body_repair_project({'files': files})
+
+    def test_body_repair_grant_is_read_only_and_operation_specific(self):
+        origin = {'path': str(self.source), 'repository': 'owner/website'}
+        with mock.patch.object(SCOPE, 'native_only_path', side_effect=lambda path, resolved, _: (
+                path.is_relative_to(self.source.parent) or resolved.is_relative_to(self.source.parent)
+        )), mock.patch.object(SCOPE, 'body_repair_project', return_value=origin):
+            self.assertEqual(SCOPE.body_repair_binding(self.root), 'owner/website')
+            self.assertEqual(SCOPE.repository_read(self.root, self.scope, body_repair=True),
+                             b'src/example.py\n')
+            with self.assertRaises(ValueError):
+                SCOPE.repository_read(self.root, self.scope)
+            for path in (self.source, self.root / '.git'):
+                with self.subTest(path=path), self.assertRaises(ValueError):
+                    SCOPE.repository_read(self.root, path, body_repair=True)
+            with self.assertRaisesRegex(ValueError, 'does not admit repository outputs'):
+                SCOPE.require_repository_path(self.root, self.receipt, output=True, body_repair=True)
+            with mock.patch.object(SCOPE, 'body_repair_project', return_value=origin | {
+                    'path': str(self.source.parent / 'sibling')
+            }), self.assertRaises(ValueError):
+                SCOPE.repository_read(self.root, self.scope, body_repair=True)
+            self.assertFalse(self.receipt.exists())
 
     def test_outside_alias_hardlink_and_git_paths_are_refused(self):
         outside = self.home / 'private'

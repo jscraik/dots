@@ -1176,8 +1176,9 @@ def selected_machine_policy(generated, template, observed, previous, approved,
         expected['projects'].update({name: {'trust_level': 'trusted'} for name in additions})
         policy['native_only_projects'] = sorted(set(policy.get('native_only_projects', [])) | set(additions))
         policy['project_review'] = project_review
-        if 'create_readiness_project' in project_review:
-            policy['create_readiness_project'] = project_review['create_readiness_project']
+        for key in ('create_readiness_project', 'body_repair_project'):
+            if key in project_review:
+                policy[key] = project_review[key]
         retirement = project_review.get('studio', {}).get('braid_retirement')
         if desktop_review and 'retained_hook_state' in desktop_review:
             policy['braid_retirement']['hooks_state'] = desktop_review['retained_hook_state']
@@ -1200,7 +1201,7 @@ def machine_desktop_review():
         return None
     policy = read_json(path)
     if (type(policy) is not dict or set(policy) - {'instruction_update', 'project_review', 'native_only_projects',
-                                      'native_only_project_exceptions', 'braid_retirement', 'create_readiness_project'} != {'schema_version', 'upstream', 'desktop', 'predecessor'}
+                                      'native_only_project_exceptions', 'braid_retirement', 'create_readiness_project', 'body_repair_project'} != {'schema_version', 'upstream', 'desktop', 'predecessor'}
             or type(policy['schema_version']) is not int or policy['schema_version'] != 1
             or type(policy['desktop']) is not list):
         raise ValueError('Invalid installation-local policy')
@@ -1688,29 +1689,29 @@ def studio_config_delta(expected, observed, studio, home, *, mode, retired=False
     return changes
 
 
-def validate_create_readiness_project(home, value, projects, policy):
+def validate_exact_readiness_project(home, value, projects, policy, *, label):
     if (type(value) is not dict or set(value) != {'path', 'repository'}
             or type(value['path']) is not str or type(value['repository']) is not str
             or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', value['repository'])
             or any(part in {'.', '..'} for part in value['repository'].split('/'))):
-        raise ValueError('Create readiness requires one checkout path and GitHub repository')
+        raise ValueError(f'{label} requires one checkout path and GitHub repository')
     path = Path(value['path'])
     if (not path.is_absolute() or path == home or not path.is_relative_to(home)
             or path.is_relative_to(home / '.codex') or not path.is_dir()
             or str(SCOPE.physical(path)) != value['path'] or not SCOPE.physical(path / '.git').is_dir()):
-        raise ValueError('Create readiness requires one canonical home Git checkout')
+        raise ValueError(f'{label} requires one canonical home Git checkout')
     trusted = SCOPE.trusted_project_roots({'projects': projects})
     excluded = SCOPE.native_only_exclusions(policy.get('native_only_projects', []),
         policy.get('native_only_project_exceptions', {}), requested=path, resolved=path)
     if (not any(path.is_relative_to(root) and path.is_relative_to(root.resolve()) and root != home
                 for root in trusted) or not SCOPE.path_under_native_only_root(path, path, excluded)):
-        raise ValueError('Create readiness requires an existing native-only trusted checkout')
+        raise ValueError(f'{label} requires an existing native-only trusted checkout')
 
 
 def reviewed_project_config(home, state, reference, proof):
     pins = {'reference_sha256', 'plan_sha256', 'observed_config_sha256', 'bindings_sha256'}
     if (type(proof) is not dict
-            or set(proof) - {'reviewed_source_tree', 'studio', 'create_readiness_project'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
+            or set(proof) - {'reviewed_source_tree', 'studio', 'create_readiness_project', 'body_repair_project'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
             or any(type(proof[key]) is not str or not re.fullmatch('[0-9a-f]{64}', proof[key]) for key in pins)
             or not git_object_id(proof['source_revision'])
             or 'reviewed_source_tree' in proof and not git_object_id(proof['reviewed_source_tree'])
@@ -1718,7 +1719,7 @@ def reviewed_project_config(home, state, reference, proof):
             or hashlib.sha256(reference).hexdigest() != proof['reference_sha256']):
         raise ValueError('Invalid reviewed project trust proof or changed package reference')
     additions = proof['additional_projects']
-    if (type(additions) is not list or (not additions and not {'studio', 'create_readiness_project'} & proof.keys())
+    if (type(additions) is not list or (not additions and not {'studio', 'create_readiness_project', 'body_repair_project'} & proof.keys())
             or any(type(name) is not str for name in additions)
             or len(additions) != len(set(additions))):
         raise ValueError('Reviewed project additions must be explicit and unique')
@@ -1746,9 +1747,10 @@ def reviewed_project_config(home, state, reference, proof):
     projects = expected.setdefault('projects', {})
     if not isinstance(projects, dict) or any(name in projects for name in additions):
         raise ValueError('Reviewed project trust cannot replace an existing entry')
-    if 'create_readiness_project' in proof:
-        validate_create_readiness_project(home, proof['create_readiness_project'], projects,
-                                          read_json(package / MACHINE_POLICY))
+    for key, label in (('create_readiness_project', 'Create readiness'), ('body_repair_project', 'Body repair')):
+        if key in proof:
+            validate_exact_readiness_project(home, proof[key], projects,
+                                             read_json(package / MACHINE_POLICY), label=label)
     old_workspaces = [Path(name) for name in projects if Path(name).is_absolute() and Path(name).is_dir()]
     for path in workspace_paths:
         if any(path.samefile(existing) for existing in old_workspaces):
