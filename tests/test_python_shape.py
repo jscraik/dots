@@ -93,6 +93,15 @@ class PythonShapeTests(unittest.TestCase):
         self.assert_outcome(imports + '__all__: list[str] = [str(Item)]\n', b"min 150")
         self.assert_outcome(imports + '__all__: register() = ["Item"]\n', b"min 150")
 
+    def test_annotated_exports_reject_dynamic_or_shadowed_type_names(self) -> None:
+        imports = "from .domain import Item\n"
+        self.assert_outcome(imports + '__all__: tuple[str, ...] = ("Item",)\n', b"")
+        self.assert_outcome(imports + '__all__: "list[str]" = ["Item"]\n', b"")
+        self.assert_outcome(imports + '__all__: Item[str] = ["Item"]\n', b"min 150")
+        self.assert_outcome(imports + '__all__: Item.dynamic = ["Item"]\n', b"min 150")
+        self.assert_outcome(imports + 'from .types import Alias as list\n__all__: list[str] = ["Item"]\n', b"min 150")
+        self.assert_outcome(imports + 'from .types import *\n__all__: list[str] = ["Item"]\n', b"min 150")
+
     def test_invalid_source_and_empty_selection_fail(self) -> None:
         self.assert_outcome("def \n", b"could not read or parse")
         result = self.run_check("--stdin0", stdin=b"")

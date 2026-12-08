@@ -45,7 +45,7 @@ its language and platform. Established projects keep their verified
 tooling and adopt changes through the owning repository.
 
 Use the owning project's manifest, lock and configured wrappers. Dots uses
-[workstation pins](../../mise/config.toml), Python 3.12 or newer and its
+[workstation pins](https://github.com/jscraik/dots/blob/main/mise/config.toml), Python 3.12 or newer and its
 [declared validation environment](https://github.com/jscraik/dots/blob/main/docs/validation.md#local-checks).
 See [workstation toolchains](codestyle/22-workstation-toolchains.md) for mise and Homebrew ownership, updates and checks.
 

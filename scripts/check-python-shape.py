@@ -49,12 +49,26 @@ def function_findings(tree: ast.Module) -> Iterator[str]:
             yield f"{node.lineno}: function-depth: {node.name} has depth {depth} (max {MAX_BLOCK_DEPTH})"
 
 
-def export_value(node: ast.stmt) -> ast.expr | None:
+def is_inert_export_annotation(annotation: ast.expr, imported: set[str]) -> bool:
+    # Attribute access and subscripting imported objects can execute Python code.
+    match annotation:
+        case ast.Constant(value=str()):
+            return True
+        case ast.Subscript(value=ast.Name(id="list"), slice=ast.Name(id="str")):
+            return imported.isdisjoint({"list", "str", "*"})
+        case ast.Subscript(
+            value=ast.Name(id="tuple"),
+            slice=ast.Tuple(elts=[ast.Name(id="str"), ast.Constant(value=end)]),
+        ):
+            return end is Ellipsis and imported.isdisjoint({"tuple", "str", "*"})
+    return False
+
+
+def export_value(node: ast.stmt, imported: set[str]) -> ast.expr | None:
     if isinstance(node, ast.Assign) and len(node.targets) == 1:
         target = node.targets[0]
     elif isinstance(node, ast.AnnAssign) and node.simple:
-        passive = (ast.Name, ast.Attribute, ast.Subscript, ast.Tuple, ast.Constant, ast.Load)
-        if not all(isinstance(part, passive) for part in ast.walk(node.annotation)):
+        if not is_inert_export_annotation(node.annotation, imported):
             return None
         target = node.target
     else:
@@ -62,8 +76,8 @@ def export_value(node: ast.stmt) -> ast.expr | None:
     return node.value if isinstance(target, ast.Name) and target.id == "__all__" else None
 
 
-def declared_exports(node: ast.stmt) -> set[str]:
-    value = export_value(node)
+def declared_exports(node: ast.stmt, imported: set[str]) -> set[str]:
+    value = export_value(node, imported)
     if not isinstance(value, (ast.List, ast.Tuple)):
         return set()
     names = {item.value for item in value.elts
@@ -75,19 +89,20 @@ def declared_exports(node: ast.stmt) -> set[str]:
 def imported_names(nodes: list[ast.stmt]) -> set[str]:
     return {alias.asname or alias.name.partition(".")[0]
             for node in nodes if isinstance(node, (ast.Import, ast.ImportFrom))
-            for alias in node.names if alias.name != "*"}
+            for alias in node.names}
 
 
 def is_small_module(path: Path, tree: ast.Module) -> bool:
     body = tree.body[1:] if ast.get_docstring(tree) is not None else tree.body
     if not body:
         return path.name == "__init__.py"
-    names = declared_exports(body[-1])
+    imported = imported_names(body[:-1])
+    names = declared_exports(body[-1], imported)
     imports = body[:-1] if names else body
     if not imports or not all(isinstance(stmt, (ast.Import, ast.ImportFrom)) for stmt in imports):
         return False
     if names:
-        return names <= imported_names(imports)
+        return names <= imported
     # A redundant alias expressly exports a binding without an __all__ assignment.
     return all(alias.name == alias.asname and alias.name.isidentifier()
                for stmt in imports for alias in stmt.names)
