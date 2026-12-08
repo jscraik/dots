@@ -22,6 +22,62 @@ SPEC.loader.exec_module(PREPARE)
 
 
 class HookToolchainTests(unittest.TestCase):
+    def test_aikido_rotation_checks_both_inventories_receipt_and_selection(self):
+        validator = self.load_toolchain_module('validate-hook-toolchain')
+        publisher = self.load_toolchain_module('install-hook-toolchain')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            old, new = self.aikido_toolchain_pair(root, publisher)
+            with (mock.patch.object(validator, 'PREFIX', root),
+                  mock.patch.object(validator, 'protected_version', side_effect=lambda pin: root / pin / 'bin'),
+                  mock.patch.object(validator, 'selected_root', return_value=root / new) as selected):
+                validator.aikido_transition(old, new)
+                validator.aikido_rollback(old, new)
+                selected.return_value = root / old
+                with self.assertRaisesRegex(ValueError, 'not selected'):
+                    validator.aikido_transition(old, new)
+                validator.aikido_rollback(old, new)
+                selected.return_value = root / 'unrelated'
+                with self.assertRaisesRegex(ValueError, 'requires a reviewed toolchain selection'):
+                    validator.aikido_rollback(old, new)
+                selected.return_value = root / new
+                (root / old / 'bin/gh').write_text('changed predecessor')
+                with self.assertRaisesRegex(ValueError, 'contents changed'):
+                    validator.aikido_transition(old, new)
+
+    def load_toolchain_module(self, name):
+        spec = importlib.util.spec_from_file_location(name, ROOT / f'codex/scripts/{name}.py')
+        loaded = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(loaded)
+        return loaded
+
+    def test_aikido_inventory_cannot_add_unrelated_executables(self):
+        validator = self.load_toolchain_module('validate-hook-toolchain')
+        before = {'bin/gh': {'sha256': 'old'}}
+        after = before | {'bin/aikido-mcp': {}, 'providers/aikido-mcp.json': {}, 'lib/aikido-mcp/node': {}}
+        validator.aikido_only_inventory(before, after)
+        for change in ({'bin/gh': {'sha256': 'changed'}}, {'bin/another-tool': {}}):
+            with self.assertRaisesRegex(ValueError, 'unrelated protected toolchain files'):
+                validator.aikido_only_inventory(before, after | change)
+
+    def aikido_toolchain_pair(self, root, publisher):
+        for name in ('old', 'new'):
+            (root / name / 'bin').mkdir(parents=True)
+            (root / name / 'bin/gh').write_text('same protected tool')
+        provider = root / 'new/bin/aikido-mcp'
+        provider.write_text('#!/bin/sh\nexit 0\n')
+        provider.chmod(0o700)
+        receipt = root / 'new/providers/aikido-mcp.json'
+        receipt.parent.mkdir()
+        receipt.write_text(json.dumps({'schema_version': 1, 'package': '@aikidosec/mcp', 'version': '1.0.36',
+                                       'executable_sha256': hashlib.sha256(provider.read_bytes()).hexdigest()}))
+        return tuple(self.seal_fixture_toolchain(root / name, publisher) for name in ('old', 'new'))
+
+    def seal_fixture_toolchain(self, path, publisher):
+        pin = publisher.digest(publisher.inventory(path))
+        path.rename(path.with_name(pin))
+        return pin
+
     def test_intel_macos_selects_its_own_artifact_lock(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
@@ -378,7 +434,7 @@ class HookToolchainTests(unittest.TestCase):
             receipt = payload / 'providers/aikido-mcp.json'
             receipt.parent.mkdir()
             executable = payload / 'bin/aikido-mcp'
-            record = {'schema_version': 1, 'package': '@aikidosec/mcp', 'version': '1.0.10',
+            record = {'schema_version': 1, 'package': '@aikidosec/mcp', 'version': '1.0.36',
                       'executable_sha256': hashlib.sha256(executable.read_bytes()).hexdigest()}
             receipt.write_text(json.dumps(record))
             self.assertEqual(publisher.aikido_provider(payload), executable)

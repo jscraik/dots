@@ -479,7 +479,7 @@
       "path": "codex/SYNC.md",
       "origin": "local Dots specification",
       "decision": "Route provision and update work through the existing installer while preserving machine-local configuration and consent.",
-      "candidate_sha256": "3d622873556f3adbd6034ba971529102dfc84806e281a08bb0c8c9cbeac2db28",
+      "candidate_sha256": "02b55e90d6c5552e267232c5c1df11d9aa3f7efdc3c63331fa2cf62fecf69eff",
       "transformation": "Document native ChatGPT Desktop installation and verification, reviewed release selection, target preparation, managed copies, readback and recovery."
     },
     {

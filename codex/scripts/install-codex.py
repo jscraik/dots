@@ -1128,7 +1128,7 @@ def add_reviewed_native_projects(policy, previous_projects, additions):
 
 
 def selected_machine_policy(generated, template, observed, previous, approved,
-                            project_review=None, native_only=(), *, desktop_review=None):
+                            project_review=None, native_only=(), *, desktop_review=None, aikido_launcher=None):
     compat = module('local_installation_policy', ROOT / 'codex/scripts/desktop_compatibility.py')
     upstream = {key: hashlib.sha256(json.dumps(template[key], sort_keys=True).encode()).hexdigest()
                 for key in LOCAL_POLICY_TABLES}
@@ -1193,6 +1193,8 @@ def selected_machine_policy(generated, template, observed, previous, approved,
             or not compat.equal(expected, approved)):
         raise ValueError('Explicit reviewed machine policy must match the pinned MCP and project trust tables')
     selected = copy.deepcopy(approved)
+    if aikido_launcher is not None:
+        selected['mcp_servers']['aikido']['command'] = str(aikido_launcher)
     selected['mcp_servers'].pop('node_repl', None)
     changes = [{'path': [key], 'after': {'present': True, 'value': value}}
                for key, value in selected.items()]
@@ -1731,10 +1733,45 @@ def validate_hook_event_directory(data, value, projects, policy):
         raise ValueError('Hook event review requires an existing exact native-only trust entry')
 
 
+def validate_aikido_migration(home, proof, plan, observed):
+    migration = proof['aikido_launcher']
+    keys = {'legacy_command', 'previous_toolchain_sha256', 'toolchain_sha256'}
+    if (type(migration) is not dict or set(migration) != keys
+            or any(type(value) is not str for value in migration.values())
+            or proof['additional_projects'] or 'reviewed_source_tree' not in proof
+            or {'studio', 'create_readiness_project', 'body_repair_project', 'hook_event_directory'} & proof.keys()):
+        raise ValueError('Aikido requires an isolated reviewed launcher migration')
+    if migration['previous_toolchain_sha256'] != plan['hook_toolchain']['payload_sha256']:
+        raise ValueError('Aikido migration predecessor toolchain changed')
+    validate_legacy_aikido(home, observed.get('mcp_servers', {}).get('aikido'), migration['legacy_command'])
+
+
+def validate_legacy_aikido(home, registration, command):
+    if type(registration) is not dict or registration.get('command') != command:
+        raise ValueError('Aikido migration requires the exact installed legacy command')
+    canonical = home / 'Dev/configs/codex/scripts/aikido-mcp.sh'
+    if (str(canonical).casefold() != command.casefold()
+            or set(registration) - {'command', 'args', 'enabled', 'required', 'startup_timeout_sec'}
+            or registration.get('args', []) != [] or registration.get('enabled', True) is not True):
+        raise ValueError('Aikido registration is outside the supported legacy shape')
+
+
+def verify_aikido_toolchain(review, toolchain, *, rollback=False):
+    if review['toolchain_sha256'] != toolchain['payload_sha256']:
+        raise ValueError('Aikido migration does not bind the selected toolchain')
+    validator = ROOT / 'codex/scripts/validate-hook-toolchain.py'
+    operation = '--aikido-rollback' if rollback else '--aikido-transition'
+    result = subprocess.run(['/usr/bin/python3', '-I', '-S', '-B', str(validator), operation,
+                             review['previous_toolchain_sha256'], review['toolchain_sha256']],
+                            env=child_environment(), capture_output=True, timeout=90, check=False)
+    if result.returncode:
+        raise ValueError('Protected toolchain failed the Aikido-only inventory and provider checks')
+
+
 def reviewed_project_config(home, state, reference, proof):
     pins = {'reference_sha256', 'plan_sha256', 'observed_config_sha256', 'bindings_sha256'}
     if (type(proof) is not dict
-            or set(proof) - {'reviewed_source_tree', 'studio', 'create_readiness_project',
+            or set(proof) - {'reviewed_source_tree', 'studio', 'create_readiness_project', 'aikido_launcher',
                              'body_repair_project', 'hook_event_directory'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
             or any(type(proof[key]) is not str or not re.fullmatch('[0-9a-f]{64}', proof[key]) for key in pins)
             or not git_object_id(proof['source_revision'])
@@ -1745,7 +1782,7 @@ def reviewed_project_config(home, state, reference, proof):
     additions = proof['additional_projects']
     if (type(additions) is not list
             or (not additions and not {'studio', 'create_readiness_project', 'body_repair_project',
-                                       'hook_event_directory'} & proof.keys())
+                                       'hook_event_directory', 'aikido_launcher'} & proof.keys())
             or any(type(name) is not str for name in additions)
             or len(additions) != len(set(additions))):
         raise ValueError('Reviewed project additions must be explicit and unique')
@@ -1790,6 +1827,8 @@ def reviewed_project_config(home, state, reference, proof):
     projects.update({name: {'trust_level': 'trusted'} for name in additions})
     compat = module('reviewed_project_comparison', ROOT / 'codex/scripts/desktop_compatibility.py')
     observed_config = tomllib.loads(observed.decode())
+    if 'aikido_launcher' in proof:
+        validate_aikido_migration(home, proof, plan, observed_config)
     changes = []
     retained_hook_state = None
     if 'studio' in proof:
@@ -2677,6 +2716,9 @@ def assemble(args, *, policy_update=False):
         source_tree = project_review.get('reviewed_source_tree')
         if source_tree != source['tree'] and (source_tree is not None or files != previous_files):
             raise ValueError('Project trust requires the predecessor source or an explicitly reviewed replacement tree')
+    aikido_review = project_review.get('aikido_launcher') if project_review is not None else None
+    if aikido_review is not None:
+        verify_aikido_toolchain(aikido_review, toolchain)
     excluded = set(native_only)
     if local_policy:
         excluded.update(local_policy[0].get('native_only_projects', []))
@@ -2725,6 +2767,7 @@ def assemble(args, *, policy_update=False):
     state.mkdir(mode=0o700, parents=True)
     payload = state / 'payload'
     payload.mkdir(mode=0o700)
+    aikido_launcher = payload / 'codex/scripts/aikido-mcp.sh' if aikido_review is not None else None
     packaged_files = packaged_source_files(files)
     for row, raw in zip(packaged_files, source_blobs(ROOT, packaged_files)):
         target = payload / row['path']
@@ -2765,7 +2808,7 @@ def assemble(args, *, policy_update=False):
         template = read_json(payload / 'codex/templates/policy-bundle.json')['config']
         generated['config'], machine = selected_machine_policy(
             generated['config'], template, observed, local_policy, approved_machine_policy,
-            project_review, native_only, desktop_review=desktop_review)
+            project_review, native_only, desktop_review=desktop_review, aikido_launcher=aikido_launcher)
         if required_predecessor is not None:
             machine['instruction_update'] = True
         else:
@@ -2777,7 +2820,7 @@ def assemble(args, *, policy_update=False):
         studio = project_review.get('studio', {})
         verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'],
                                   studio_catalogs=studio.get('catalogs'),
-                                  braid_retirement='braid_retirement' in studio)
+                                  braid_retirement='braid_retirement' in studio, aikido_launcher=aikido_launcher)
     for name, text in generated.items():
         filename = 'config.toml' if name == 'config' else name + '.config.toml'
         write(payload / 'codex' / filename, text.encode())
@@ -2795,9 +2838,9 @@ def assemble(args, *, policy_update=False):
     if required_predecessor is not None or project_review is not None:
         prior_state = args.instruction_state if required_predecessor is not None else previous
         prior_payload = prior_state / 'payload'
-        if read_json(prior_payload / 'codex/scripts/.hook-toolchain.json') != toolchain:
+        if aikido_review is None and read_json(prior_payload / 'codex/scripts/.hook-toolchain.json') != toolchain:
             raise ValueError('Reviewed update cannot replace the protected toolchain')
-        if (required_predecessor is not None
+        if ((required_predecessor is not None or aikido_review is not None)
                 and SCOPE.read_regular(prior_payload / 'codex/hooks/hooks.json') != manifest):
             raise ValueError('Instruction update cannot change hook definitions')
     write(payload / 'codex/hooks/hooks.json', manifest)
@@ -3183,6 +3226,11 @@ def apply(state, digest):
     verify_hook_toolchain(plan)
     runtime = Path(plan['home']) / '.codex'
     with installation_lock(Path(plan['home'])) as fd:
+        project_review = (read_json(ROOT / MACHINE_POLICY).get('project_review')
+                          if (ROOT / MACHINE_POLICY).exists() else None)
+        if project_review is not None and 'aikido_launcher' in project_review:
+            # The predecessor toolchain must still be recoverable at publication.
+            verify_aikido_toolchain(project_review['aikido_launcher'], plan['hook_toolchain'])
         recover_rename_permissions(state, runtime)
         recover_copied_publication(state, runtime, plan['before'], plan['expected'])
         result = load_result(state, plan)
@@ -3205,14 +3253,12 @@ def apply(state, digest):
                 proof = read_json(ROOT / FIRST_ADOPTION)['proof']
                 if 'previous_plan_sha256' in proof:
                     managed_adoption_predecessor(Path(plan['home']), proof)
-            if (ROOT / MACHINE_POLICY).exists():
-                project_review = read_json(ROOT / MACHINE_POLICY).get('project_review')
-                if project_review is not None:
-                    origin = read_json(state / 'origin.json')
-                    if (origin['revision'] != project_review['source_revision']
-                            or project_review.get('reviewed_source_tree', origin['tree']) != origin['tree']):
-                        raise ValueError('Reviewed project trust source differs from its prepared revision')
-                    verify_previous(Path(plan['home']), project_review=project_review)
+            if project_review is not None:
+                origin = read_json(state / 'origin.json')
+                if (origin['revision'] != project_review['source_revision']
+                        or project_review.get('reviewed_source_tree', origin['tree']) != origin['tree']):
+                    raise ValueError('Reviewed project trust source differs from its prepared revision')
+                verify_previous(Path(plan['home']), project_review=project_review)
         else:
             validate_rollback_predecessor(state, plan)
         if transition:
@@ -3477,6 +3523,10 @@ def restore_selected(state, digest, review_digest=None):
     plan = load_plan(state, digest)
     runtime = Path(plan['home']) / '.codex'
     with installation_lock(Path(plan['home'])):
+        project_review = (read_json(ROOT / MACHINE_POLICY).get('project_review')
+                          if (ROOT / MACHINE_POLICY).exists() else None)
+        if project_review is not None and 'aikido_launcher' in project_review:
+            verify_aikido_toolchain(project_review['aikido_launcher'], plan['hook_toolchain'], rollback=True)
         recover_rename_permissions(state, runtime)
         recover_copied_publication(state, runtime, plan['before'], plan['expected'])
         hook_recovery = verify_hook_recovery(state, runtime, plan)
@@ -4053,7 +4103,7 @@ def instruction_predecessor(home, revision):
 
 
 def verify_instruction_policy(generated, previous, payload, *, project_additions=(), studio_catalogs=None,
-                              braid_retirement=False):
+                              braid_retirement=False, aikido_launcher=None):
     """Block changed private bindings outside the guidance delta."""
     compat = module('installed_instruction_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
     previous_payload = previous / 'payload'
@@ -4064,6 +4114,8 @@ def verify_instruction_policy(generated, previous, payload, *, project_additions
         new = tomllib.loads(text)
         relocations = {('mcp_servers', 'aikido', 'command'): 'value_0070'}
         if name == 'config':
+            if aikido_launcher is not None:
+                old['mcp_servers']['aikido']['command'] = str(aikido_launcher)
             relocations[('experimental_compact_prompt_file',)] = 'value_0002'
         if name in model_catalogs:
             relocations[('model_catalog_json',)] = model_catalogs[name]
@@ -4083,7 +4135,7 @@ def verify_instruction_policy(generated, previous, payload, *, project_additions
             if project_additions:
                 old.setdefault('projects', {}).update(
                     {path: {'trust_level': 'trusted'} for path in project_additions})
-            elif studio_catalogs is None:
+            elif studio_catalogs is None and aikido_launcher is None:
                 for path in INSTRUCTION_PROMPTS:
                     compat.put(new, path, compat.get(old, path))
         if braid_retirement:

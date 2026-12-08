@@ -1,11 +1,10 @@
 # Codex sync specification
 
-Use this specification when installing ChatGPT Desktop with Codex on a Mac
-and aligning its Codex configuration with the Studio-led Dots release. The
-Studio is the reference machine for reviewing releases. The shared source is
-an exact reviewed Dots
-commit, and each Mac's installation receipt identifies what is active there.
-See [installation and recovery](../docs/installation.md).
+Use this guide to set up Codex on another Mac and match Studio's reviewed
+Dots release. The shared source is an exact reviewed Git commit. Each Mac
+selects its own native packages, private bindings and approved capabilities,
+and keeps a receipt for its active installation. Use the
+[installation guide](../docs/installation.md) for exact commands and recovery.
 
 ## Install and verify ChatGPT Desktop
 
@@ -37,6 +36,20 @@ See [installation and recovery](../docs/installation.md).
    sign-in. Record the app and bundled CLI versions separately from the Dots
    revision. The vendor installer owns the app bundle. Dots then installs the
    managed configuration and [native protected hook tools](../docs/installation.md#protected-hook-tools-prerequisite).
+
+## Prepare workstation tools
+
+Use the [Brewfile](../Brewfile), [mise configuration](../mise/config.toml) and
+[mise lock](../mise/mise.lock) for the target's tool inventory. Follow the
+[workstation toolchain guidance](instructions/codestyle/22-workstation-toolchains.md)
+to verify the platform and installed tools. Prepare the protected toolchain
+on the target architecture and record its reviewed inventory digest before
+selection.
+
+Verify 1Password CLI and the configured SSH signing on the target account.
+Check `gh` availability in the shell or service that actually runs GitHub
+operations, including a LaunchAgent if used. A GUI sign-in or 1Password unlock
+does not establish that the service can find `gh`.
 
 ## Install the reviewed GitHub version
 
@@ -96,6 +109,9 @@ when refreshing shared skills.
    or conflicting fields on the target.
    A successful render confirms TOML generation. Installation preparation
    still needs to validate the predecessor, resources and toolchain.
+   Compare MCP and plugin selections, project trust and tool settings against
+   Studio. Omit Studio-only paths and devices. Apply only the grants approved
+   for the target.
 3. Select the supported route in the [installation guide](../docs/installation.md).
    Use the [first installation or adoption route](../docs/installation.md#adopt-an-unmanaged-first-installation)
    for a legacy home and the [instruction-only route](../docs/installation.md#instruction-only-updates)
@@ -106,6 +122,10 @@ when refreshing shared skills.
    unsupported condition. For a refused review, retain the failed check and
    identify the affected field, resource or consent source when the local
    diagnostic supplies it.
+   When the selected route requires marketplace review, verify the signed
+   app catalog and its native copy on this Mac. Verify the primary runtime
+   catalog against its vendor artifact. Retain any earlier catalog needed for
+   rollback.
 
 ## Apply, verify and recover
 
@@ -125,7 +145,47 @@ when refreshing shared skills.
    is already open. Verify that Codex loaded the intended instructions, the
    required providers are available, and the local automation registrations
    agree with the target's pre-update inventory.
+   From the reviewed checkout, run
+   `python3 -B scripts/check-public-guidance.py --runtime-home "$HOME/.codex"`
+   to compare installed instruction files and prompt settings with source.
+   Verify a provider's local MCP initialization and any required authentication
+   separately from config discovery.
 4. Report per Mac the source revision, installer result, matching managed
    files, any remaining symlinks, pending native approvals and recovery
    reference. A failed verification leaves that Mac pending. Continue
    independent checks on the other targets and retain private evidence locally.
+
+## Verify ongoing updates
+
+Use the [instruction-only update procedure](../docs/installation.md#instruction-only-updates)
+for an eligible sealed installation. Send mixed releases through a reviewed
+full update. A target-local updater uses the active sealed package, exact
+reviewed bindings and a clean deployment checkout at the accepted revision.
+Retain the repository, exact-head review, required-check and drift safeguards.
+
+After setup or a manual cutover, run the existing scheduled updater once on
+each Mac where it is provisioned. Verify its exit status and read back the
+installed revision and hosted `main`. Record an actual successful application
+separately from a current-status result. The Studio LaunchAgent and its
+private state belong to Studio. Use manual managed updates on a new Mac until
+the target's updater is provisioned and verified.
+
+## Optional Aikido integration
+
+Use a reviewed, self-contained provider for the target architecture. Review
+its dependency audit before selecting the protected package. If an existing
+registration points to the retired Configs launcher, follow the
+[managed Aikido migration](../docs/installation.md#migrate-the-legacy-aikido-launcher).
+Record the old toolchain and package reference before changing the selector.
+Verify MCP initialization and tool discovery, then authenticate separately
+if the target's approved workflow needs access.
+
+## Repository QA
+
+The synced instructions include the [project baselines](instructions/project-baselines.md),
+[CODESTYLE](instructions/CODESTYLE.md) and [validator contracts](instructions/validator-contracts.md).
+The [Dots validation guide](../docs/validation.md) lists the local checks and
+their prerequisites. Verify CI, secret scanning, CodeQL, coverage uploads and
+dependency checks in each repository. Require a check only after it passes
+on real PRs from the expected publisher. GitHub settings are repository-owned
+and stay outside the Mac installation.
