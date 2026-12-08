@@ -467,7 +467,7 @@
     {
       "path": "codex/scripts/validate-execpolicy-rules.py",
       "source_sha256": "dba70e04d94ab617ca5b59e8bf02a757d87d45a62b04d504077e374c79e60aea",
-      "decision": "Preserve all 93 native rule cases, hygiene, alias, timeout and retry checks; fixture-only paths, exact managed constraints and required CLI",
+      "decision": "Preserve native rule coverage, hygiene, alias, timeout and retry checks; fixture-only paths, exact managed constraints and required CLI",
       "candidate_sha256": "2ab8a64a4d2be1168855a0480bbdfce008420da72c9909e7a3072d465f8f5760",
       "transformation": "Retain fixed packaged and disposable admission. Cover Daybreak policy and ordinary content reader fallback in native regression cases."
     },
