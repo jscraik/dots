@@ -29,7 +29,7 @@ constraints or links to the applicable parent instructions. Keep shared rules
 in their owning document. Keep VCS internals, caches, vendor trees, generated
 output and synthetic fixtures out of this documentation requirement.
 
-Use the [project documentation check](../../../docs/validation.md#project-documentation)
+Use the [project documentation check](https://github.com/jscraik/dots/blob/main/docs/validation.md#project-documentation)
 with the repository's maintained directory scope. Presence is mechanical.
 Verify that the documents describe the real project and route readers correctly.
 If a named plugin is unavailable, apply the owning repository's guidance, check
@@ -89,54 +89,12 @@ Detailed rules for Mermaid, HTML, plist/XML, KDL, `.env`, signatures, checksums,
 
 ## 13. Commits, Releases, ADRs
 
-### Commit format (enforced)
+### Commit and pull request delivery
 
-- Commits MUST be concise and atomic.
-- Prefer Conventional Commits: `feat|fix|refactor|docs|test|chore`.
-- Subject MUST follow `<type>(optional-scope): <imperative summary>`.
-- Subject MUST be specific and <= 72 characters.
-- One logical change per commit; split unrelated edits.
-
-### Commit body requirements
-
-- Include `Why`, `What`, and `Impact/Risk` sections when helpful.
-- `Validation` section MUST include only commands actually run.
-- Validation lines MUST use this format:
-  - `Command: <exact command> -> pass|fail|blocked (<reason>)`
-- Never invent validation.
-- If no validation was run, state:
-  - `Validation: not run (<reason>)`
-
-### Commit trailer requirement
-
-- Preserve existing trailers.
-- For every commit prepared with Codex, include this trailer exactly once as the final trailer line:
-  - `Co-authored-by: Codex <noreply@openai.com>`
-
-### Pull request template contract (enforced)
-
-- Follow the repository PR template exactly.
-- Do not add, remove, rename, or reorder template sections.
-- Keep checklist item text exactly as written.
-- Fill required fields with concrete, non-placeholder content.
-
-### PR prep requirements
-
-Use the repository's instructions and actual template, including required
-section order and exact checklist items. Dots uses its own validation and
-[Git governance](../agents/16-git-and-release.md), with PR Shepherd for
-authorised writing, review and readiness work.
-
-### PR testing and artifacts
-
-- Populate required structured testing fields exactly as the template defines.
-- Record exact commands and explicit outcomes using:
-  - `Command: <exact command> -> pass|fail|blocked (<reason>)`
-- If a planned step cannot run, mark it `blocked` with the concrete blocker.
-- Never hardcode `npm test`; use the repository canonical command contract.
-- Run aggregate/deep gates when defined and required by change scope.
-- Keep `CodeRabbit` and `Codex` review artifact fields non-empty when present in template.
-- Preserve project-required independent review. Use PR Shepherd and the active repository template for evidence and freshness.
+Use the active repository's [Git governance](../agents/16-git-and-release.md)
+for commit messages, attribution, template selection and publication. Use the
+[validator evidence format](../validator-contracts.md#evidence-output) for
+recording validation results.
 
 ### Release and architecture records
 

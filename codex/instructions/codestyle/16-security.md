@@ -21,7 +21,8 @@ the active project's secret scanner, dependency review, static analysis and
 policy checks where configured. Verify the exact invocation and coverage.
 Exercise changed authorization, parser and recovery boundaries with synthetic
 inputs in a credential-free isolated environment. A passing scanner covers
-its configured rules and paths. Preserve required security review.
+its configured rules and paths. Verify that error responses omit sensitive and
+customer data. Preserve required security review.
 
 ## Secret handling
 

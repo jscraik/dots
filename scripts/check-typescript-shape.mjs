@@ -87,14 +87,39 @@ function isModuleMarker(ts, stmt) {
     && stmt.exportClause.elements.length === 0;
 }
 
-function isShortModule(ts, source) {
-  if (source.statements.length === 1 && isModuleMarker(ts, source.statements[0])) {
-    return true;
+function importNames(ts, stmt) {
+  const clause = stmt.importClause;
+  if (!clause || stmt.attributes || !ts.isStringLiteral(stmt.moduleSpecifier)) return [];
+  const { name, namedBindings } = clause;
+  const defaultName = name ? [name.text] : [];
+  if (!namedBindings) return defaultName;
+  if (ts.isNamespaceImport(namedBindings)) return [...defaultName, namedBindings.name.text];
+  return [...defaultName, ...namedBindings.elements.map(({ name }) => name.text)];
+}
+
+function trackExport(ts, stmt, localNames) {
+  if (!ts.isExportDeclaration(stmt) || stmt.attributes) return false;
+  if (stmt.moduleSpecifier) return ts.isStringLiteral(stmt.moduleSpecifier);
+  const clause = stmt.exportClause;
+  if (!clause || !ts.isNamedExports(clause) || !clause.elements.length) return false;
+  for (const element of clause.elements) {
+    localNames.add((element.propertyName ?? element.name).text);
   }
-  return source.statements.length > 0 && source.statements.every(
-    (stmt) => ts.isExportDeclaration(stmt) && stmt.moduleSpecifier
-      && ts.isStringLiteral(stmt.moduleSpecifier) && !stmt.attributes,
-  );
+  return true;
+}
+
+function isShortModule(ts, source) {
+  const statements = source.statements;
+  if (statements.length === 1 && isModuleMarker(ts, statements[0])) return true;
+  const imports = statements.filter((stmt) => ts.isImportDeclaration(stmt));
+  const exports = statements.filter((stmt) => !ts.isImportDeclaration(stmt));
+  const groups = imports.map((stmt) => importNames(ts, stmt));
+  const imported = new Set(groups.flat());
+  const localNames = new Set();
+  // Side-effect-only imports and unused bindings are outside the re-export exception.
+  return exports.length > 0 && groups.every((names) => names.length > 0)
+    && exports.every((stmt) => trackExport(ts, stmt, localNames))
+    && imported.size === localNames.size && [...localNames].every((name) => imported.has(name));
 }
 
 function physicalLines(text) {

@@ -73,11 +73,15 @@ def is_small_module(path: Path, tree: ast.Module) -> bool:
     body = tree.body[1:] if ast.get_docstring(tree) is not None else tree.body
     if not body:
         return path.name == "__init__.py"
-    imports = body[:-1]
+    names = declared_exports(body[-1])
+    imports = body[:-1] if names else body
     if not imports or not all(isinstance(stmt, (ast.Import, ast.ImportFrom)) for stmt in imports):
         return False
-    names = declared_exports(body[-1])
-    return bool(names) and names <= imported_names(imports)
+    if names:
+        return names <= imported_names(imports)
+    # A redundant alias expressly exports a binding without an __all__ assignment.
+    return all(alias.name == alias.asname and alias.name.isidentifier()
+               for stmt in imports for alias in stmt.names)
 
 
 def file_findings(path: Path, text: str, tree: ast.Module) -> Iterator[str]:

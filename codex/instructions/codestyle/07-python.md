@@ -65,7 +65,7 @@
 ## Enforcement
 
 Follow the [repository validation contract](../CODESTYLE.md#enforcement-model).
-Dots exposes a [Python file and function check](../../../docs/validation.md#python-source-shape)
+Dots exposes a [Python file and function check](https://github.com/jscraik/dots/blob/main/docs/validation.md#python-source-shape)
 for explicit handwritten implementation paths. It counts physical file and
 function lines and parsed control-flow nesting. Review still owns cohesion,
 complexity that the configured lint does not measure, and the value of a comment.

@@ -27,7 +27,7 @@ not automatic denial or permission.
 
 ## Validation
 
-Use the [Dots policy validation procedure](../../docs/policy-reference.md#public-instructions-rules-and-managed-constraints).
+Use the [Dots policy validation procedure](https://github.com/jscraik/dots/blob/main/docs/policy-reference.md#public-instructions-rules-and-managed-constraints).
 Its disposable fixture checks the complete rule set and the interaction of
 allow, prompt and forbid rules without executing the sample commands. A spot
 check covers only the selected rules and command arguments.

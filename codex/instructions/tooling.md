@@ -22,8 +22,8 @@ scope: workstation routing, not an installed-package inventory
 
 Resolve the toolchain from the owning repository's manifests, lockfiles and
 documented scripts. Dots pins workstation tools in
-[`mise/config.toml`](../../mise/config.toml) and
-[`mise/mise.lock`](../../mise/mise.lock). Use the active project's package
+[`mise/config.toml`](https://github.com/jscraik/dots/blob/main/mise/config.toml) and
+[`mise/mise.lock`](https://github.com/jscraik/dots/blob/main/mise/mise.lock). Use the active project's package
 manager and wrappers.
 
 Use `command -v <tool>` to check what the current shell resolves. Check the
@@ -39,7 +39,7 @@ the current environment can run.
   `bash`.
 - Start with the smallest check that proves the requested change. Use the
   active project's validation contract, such as the
-  [Dots local checks](../../docs/validation.md#local-checks).
+  [Dots local checks](https://github.com/jscraik/dots/blob/main/docs/validation.md#local-checks).
 - CircleCI CLI probes use the documented opt-out variable:
   `CIRCLECI_CLI_TELEMETRY_OPTOUT=1 circleci version`.
 
@@ -48,7 +48,7 @@ the current environment can run.
 Use the active project's browser or Computer Use workflow. When the selected
 harness uses `agent-browser`, `agentation`, or `agentation-mcp`, resolve the
 tools from its declared pins. Dots records those pins in
-[`mise/config.toml`](../../mise/config.toml). When a harness requires rendered
+[`mise/config.toml`](https://github.com/jscraik/dots/blob/main/mise/config.toml). When a harness requires rendered
 evidence, preserve the output and its specified metadata.
 
 ## Authentication and integrations
@@ -64,7 +64,7 @@ Follow [1Password.md](./1Password.md) for value-blind probes and boundaries.
 Never source, copy, print, or substitute an environment FIFO. Use `codex mcp
 list` to inspect MCP registration; a listed server does not prove a successful
 handshake or tool call. For Dots, edit shared server descriptors in the
-[policy bundle](../templates/policy-bundle.json) and use the documented
+[policy bundle](https://github.com/jscraik/dots/blob/main/codex/templates/policy-bundle.json) and use the documented
 [managed configuration procedure](managed-configuration.md) for the runtime
 copy. Keep credentials in their supported authentication channel and outside
 tracked config.

@@ -41,7 +41,7 @@ fails to start. CLI availability and Desktop signing are separate checks.
 
 Use [run-auth-backed.sh](../scripts/run-auth-backed.sh) from the policy source
 selected for the session. The examples use `CODEX_POLICY_SOURCE` for that
-Codex source directory and `CODEX_HOME` for the active Codex home. Use the
+Codex source directory. The wrapper accepts only the default FIFO path. Use the
 exact configured command when relying on a fixed-output canary rule.
 
 1Password Desktop owns the local `.env` FIFO. If it is missing, confirm the
@@ -52,7 +52,7 @@ file, read, source or copy the FIFO, or share a descriptor.
 
 ```sh
 bash "${CODEX_POLICY_SOURCE}/scripts/run-auth-backed.sh" \
-  --env-file "${CODEX_HOME}/.env" --canary OLLAMA_API_KEY
+  --env-file "$HOME/.codex/.env" --canary OLLAMA_API_KEY
 ```
 
 For an approved credential-bearing child, replace `--canary …` with

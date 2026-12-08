@@ -25,7 +25,8 @@ stops at its first failure to preserve the traceback.
 python3 -m unittest discover -s tests -v
 ruff check --no-cache .
 ruff check --no-cache --preview --select RUF055 .
-python3 -B scripts/check-project-docs.py codex docs scripts tests
+python3 -B scripts/check-project-docs.py codex codex/scripts docs scripts tests
+python3 -B scripts/check-python-shape.py scripts/check-python-shape.py
 python3 scripts/check-source.py
 python3 -B scripts/check-public-guidance.py
 bash -n scripts/resolve-homebrew-bin.sh
@@ -85,13 +86,14 @@ count and per-file diagnostics. Select only maintained implementation files
 covered by the policy.
 The checker rejects an empty selection and uses the [shared counting rules](../codex/instructions/CODESTYLE.md#baselines).
 The existing unit-test job exercises its positive and negative controls.
-An adopter must wire its selected files at the repository's intended gate.
-For Dots, the command is scoped to explicitly selected files.
+Dots runs the same selected-file command in local validation and CircleCI.
+The hosted selection covers the checker itself. Add files to both commands
+when the repository adopts the gate for more implementation paths.
 
 ## Project documentation
 
 From the root of the project being checked, run
-`python3 -B scripts/check-project-docs.py codex docs scripts tests` in Dots.
+`python3 -B scripts/check-project-docs.py codex codex/scripts docs scripts tests` in Dots.
 The command checks
 the six root documents and `README.md` and `AGENTS.md` in each supplied
 directory. From another project use the path to this validator and that
@@ -102,7 +104,7 @@ Use `--tracked` to inventory directories containing tracked paths. Provide
 `tests/fixtures`. Explicit operands also cover newly created directories
 before staging. Use `--json` for a versioned result. Missing, blank, symlinked
 or unreadable documents cause a failing exit. The Dots CI command checks the
-root and the four supplied directories.
+root and the five supplied directories.
 
 ## TypeScript and JavaScript source shape
 

@@ -1,9 +1,9 @@
 # Workstation toolchains and package manifests
 
 Use the [shared standards](../CODESTYLE.md) and the project's declared runtime.
-For Dots, the [Brewfile](../../../Brewfile) owns Homebrew workstation
-dependencies. [mise/config.toml](../../../mise/config.toml) and
-[mise.lock](../../../mise/mise.lock) own managed executable requests and their
+For Dots, the [Brewfile](https://github.com/jscraik/dots/blob/main/Brewfile) owns Homebrew workstation
+dependencies. [mise/config.toml](https://github.com/jscraik/dots/blob/main/mise/config.toml) and
+[mise.lock](https://github.com/jscraik/dots/blob/main/mise/mise.lock) own managed executable requests and their
 resolved versions. A project's own mise files and language lockfiles stay in
 that project.
 
@@ -33,14 +33,14 @@ that project.
   surprising ownership or compatibility choices.
 - Keep local verification and installation separate. A source edit or preview
   does not change the live machine. For authorized changes, use the
-  [installation procedure](../../../docs/installation.md) and verify the
+  [installation procedure](https://github.com/jscraik/dots/blob/main/docs/installation.md) and verify the
   target platform, source and resolved binary after applying the change.
 
 ## Deterministic checks
 
 From Dots, run `python3 -B scripts/check-source.py` for source and mise lock
 consistency. Run `ruby -c Brewfile` for Ruby syntax without executing the
-manifest. The [staging tests](../../../tests/test_stage_home.py) verify the
+manifest. The [staging tests](https://github.com/jscraik/dots/blob/main/tests/test_stage_home.py) verify the
 disposable projection. Use the exact resolved binary's `--version` or documented
 equivalent for PATH and runtime proof.
 

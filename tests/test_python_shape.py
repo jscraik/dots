@@ -78,6 +78,9 @@ class PythonShapeTests(unittest.TestCase):
     def test_narrow_small_file_exception(self) -> None:
         self.assert_outcome('"""Package marker."""\n', b"", "__init__.py")
         self.assert_outcome('from .domain import Item\n__all__ = ["Item"]\n', b"")
+        self.assert_outcome("from .domain import Item as Item\n", b"")
+        self.assert_outcome("from .domain import Item\n", b"min 150")
+        self.assert_outcome("from .domain import Item as Item\nregister(Item)\n", b"min 150")
         self.assert_outcome('from .domain import Item\n__all__ = ["Missing"]\n', b"min 150")
         self.assert_outcome('from .domain import *\n__all__ = ["Item"]\n', b"min 150")
         self.assert_outcome('from .domain import Item\nregister(Item)\n__all__ = ["Item"]\n', b"min 150")

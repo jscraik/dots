@@ -571,8 +571,8 @@ class PublicGuidanceTests(unittest.TestCase):
             )
             errors = GUIDANCE.check_tree(root)
             self.assertTrue(any("provenance drift" in error for error in errors))
-            self.assertTrue(
-                any("missing local Context Pointer" in error for error in errors)
+            self.assertIn(
+                "codex/AGENTS.md: missing local Context Pointer instructions/no-such-doc.md", errors,
             )
             self.assertNotIn("instructions/example-", "\n".join(errors))
             self.assertTrue(any("lost a safeguard" in error for error in errors))

@@ -4,7 +4,7 @@
 
 Read the active repository's `AGENTS.md` and applicable local instructions.
 For Dots Codex work, use the [Codex baseline](../AGENTS.md) and the
-[Dots validation commands](../../docs/validation.md#local-checks). Resolve
+[Dots validation commands](https://github.com/jscraik/dots/blob/main/docs/validation.md#local-checks). Resolve
 checkout-relative references from the canonical `codex/` directory.
 Discover skills in the current environment when the task calls for them.
 
@@ -19,8 +19,8 @@ Discover skills in the current environment when the task calls for them.
   [1Password](1Password.md) as needed.
 - For installation, recovery or inherited Configs guidance, read
   [migration scope](migration-scope.md). Use the
-  [installation guide](../../docs/installation.md) and
+  [installation guide](https://github.com/jscraik/dots/blob/main/docs/installation.md) and
   [managed configuration](managed-configuration.md) for the installed state.
 - For what each check proves, see [validation contracts](validator-contracts.md).
 - For the source and review history of imported guidance, see
-  [instruction provenance](../templates/guidance-provenance.json).
+  [instruction provenance](https://github.com/jscraik/dots/blob/main/codex/templates/guidance-provenance.json).

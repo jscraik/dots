@@ -20,16 +20,6 @@
       "decision": "public reusable library; Configs recipes retain their source scope"
     },
     {
-      "surface": "codex/instructions/USER_PROFILE.md",
-      "scope": "supplemental",
-      "decision": "public pointer only; private profile remains local"
-    },
-    {
-      "surface": "codex/instructions/project-brain.md",
-      "scope": "supplemental",
-      "decision": "reference for explicit adopters only; dots uses Codex memory"
-    },
-    {
       "surface": "codex/templates/rules/",
       "scope": "linked reference",
       "decision": "preserve six command-policy layers; render paths only inside fixtures"
@@ -53,7 +43,7 @@
       "deferred_context_pointers": [
         "../../docs/adr/0001-native-git-1password-signing.md"
       ],
-      "candidate_sha256": "1a23db48b9a8514204f2bb8b009a5d7bc1ef291c5775fb084abb8932917c6f8e",
+      "candidate_sha256": "25af00847199e86eba0dff86af94b0648625ccf9db35ffd818e7609b69e548db",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {
@@ -80,7 +70,7 @@
       "source_sha256": "18be875d667e852204ddae427df97c8c14bbead291573be8b78ba71065be82e5",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "8879106b9c803956ba9c23edd2180c3018155ad279e1069e215befa846d1425e"
+      "candidate_sha256": "d1550edacc0b7bd0243d373dd0c114750e4817160e26f58a1b08d4b4677f8382"
     },
     {
       "path": "codex/instructions/agent-first-scaffold-spec.md",
@@ -110,7 +100,7 @@
       "source_sha256": "52c77daee8643e82b6b8d49fe75a3bfd7f5ffc96a82e4c93b5fe552395a24fd6",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "7a67a3a40b2778343bb2b4463a56fe1917583f1cb97d0e513887e2bb0ef351d0"
+      "candidate_sha256": "4c0aaa58a9634b199470d0dc6edfdff28a6220deaf6b0e1654238f1ebd2aebab"
     },
     {
       "path": "codex/instructions/agents/05-contradictions-and-cleanup.md",
@@ -173,7 +163,7 @@
       "source_sha256": "dfd4f91164e826bd903b05a2e90d2d83767a8df26a532525089e3498c2e23d94",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "ff2d2208d9d6e953139f413e9191a80a4e33c859affc9f48042c4e4aafb685c3",
+      "candidate_sha256": "bbd881b0c5f3ff3ec45def9029d9fd265f77aa39be06deaa0ced173762d4f227",
       "transformation": "Qualify Daybreak security, document normalized Codex squash attribution, and admit verified rate limits for thread reconciliation."
     },
     {
@@ -230,14 +220,14 @@
       "source_sha256": "0be9fb65d396f6ac275f3b65672e0944996805cfdac032b3483c414ed29dbf97",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "29a9e3f98fd181cf69c0cd2f84ae76f5a084426ebaaa253e3886438e748fbc40"
+      "candidate_sha256": "2ff507e8d4cedcb6a2b21d9c9a3a043cb032acb6af082185844bc807e9395451"
     },
     {
       "path": "codex/instructions/codestyle/05-quality-security-ops.md",
       "source_sha256": "c87ec9c5849863c464bffc41453066b295d1e12f2d859a8cf636ee84fc4e45e1",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "cbb1000b9f897dce60989fb977066f6ace1832c82984ad78a0f2c23d910f5fc8"
+      "candidate_sha256": "c31db9965a65f73fa5943c8bc4f4cd92b57af0cac0614558a90357c77ccfe9f7"
     },
     {
       "path": "codex/instructions/codestyle/06-appendices-and-project-overrides.md",
@@ -251,14 +241,14 @@
       "source_sha256": "eb80c6ac81175c922f167ced1cf7f7c397f68d5056b8cdb43090ba2e962d27f6",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "7ed3aaa72953c7375e65a3b51695429ee71d9b8a17b92463966711d39b113fa1"
+      "candidate_sha256": "c63dd59ee72b15490fd381c7385e66d7c56884ed170d6c4fcfb77e5c55d6cf90"
     },
     {
       "path": "codex/instructions/codestyle/08-typescript.md",
       "source_sha256": "106320d06502a333b002767bd2777510345a8d1c977eb8865de60292db924900",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "f9172279fef47e3b031ac5a81cd342d00dab30b7de3771328507b661a88a1edd"
+      "candidate_sha256": "1a067bc1dcd38190fb37513819d71cbdd25a830ac60480fbd0dc52eb8b1b52f5"
     },
     {
       "path": "codex/instructions/codestyle/09-web.md",
@@ -293,7 +283,7 @@
       "source_sha256": "f14e9344e58347f8ebfcd2bbbe80deefc22843a90a1ae8a0eda657d5d2534923",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "5eb8ffa6a1085b01541a54e351ed626979e600d47d8f2457288aa6f0a0349c65"
+      "candidate_sha256": "59954ce20459bc63890939b743ec51cb4e090e84d8ce95e285ee5c21fc67caa9"
     },
     {
       "path": "codex/instructions/codestyle/14-patterns.md",
@@ -307,14 +297,14 @@
       "source_sha256": "c79185ea8abedb112e306f520deff7ae79c3e32c47c625dd819f4a2e0068c27b",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "b9173fdac946c481b25f41a7cdc7a7e65340c5263c96c5daed8992ecedf8bfa8"
+      "candidate_sha256": "e6b0b362058bf764e028d4661fcdecfec5e5783770dbaac7e8a210d8fa731bcb"
     },
     {
       "path": "codex/instructions/codestyle/16-security.md",
       "source_sha256": "1ff69e54e135a34ca4f632da1efad1a3a4b1ac8a5dca68b37d1c63f8d491e183",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "ebb81a6a10537a5efb5e02ae009e28d1b6f4d39f8d9bdbe0f9d321e384d90b27"
+      "candidate_sha256": "8f0c5fbbb0ba9fe060de68c4ab0ccd195818440d00aea2771ca775eea1e3c46b"
     },
     {
       "path": "codex/instructions/codestyle/17-testing.md",
@@ -370,7 +360,7 @@
       "source_sha256": "1bfd0fdffd8bcb17fd6fb3aae74119aa221ac8f46698651b5aed87edab61bd42",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "fc065a9d4c11e78525f272678e1f835208bcaaf980160c8cac049ba70fc50505"
+      "candidate_sha256": "f1b592e2036a1bc58aada262c01b1ad374b18144ddac0e0594d3a988accb2048"
     },
     {
       "path": "codex/instructions/review-repair-evidence.md",
@@ -387,21 +377,21 @@
       "source_sha256": "f6f0d2ed5cb959f601eca9686b3cdea91ca4fc18012eae3646efacd3a577eb18",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "59d26f7b669de078cd0bffdc40b073048ba801bd56d3979b229e2f22af2bf91f"
+      "candidate_sha256": "9eb2de7b92390b2af70cb9001a63d7ac115c543bd37d956352cb81ccea6c4224"
     },
     {
       "path": "codex/instructions/validator-contracts.md",
       "source_sha256": "d71677815765125f4514293d83b772b0fcb3c3dc2f311c1b449a6e548773a5a0",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "f1dc63e01beca3b5155be759965c5f9b53c508346c5066e6d2eea2f38800b4dc"
+      "candidate_sha256": "dc11dd6c16d1c96a037685e9feb6f21b67534696cdc66e9c9df4e0d275f618a0"
     },
     {
       "path": "codex/instructions/work-rules.md",
       "source_sha256": "39ca20607bbb86d18065cc5348eba916c0cad9156b4ea6875ad6a0f41b9a61c8",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "1d6b881b6d8cc2a2fac10fad6d586e5313ef149c5ff0187cba38f4dcb79d0a17"
+      "candidate_sha256": "c53a104a8732f9d8b238b5de933b437f537493b79e890064a338e23d8c59de09"
     },
     {
       "path": "codex/AGENTS.md",
@@ -515,14 +505,14 @@
       "path": "tests/test_public_controls.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "baa4bf16be7e2b128df4f55c5eda6cc3ce301cf4abe62d11b64051f0c6f88c91",
+      "candidate_sha256": "f62ff25a3e4915807bbc0753a6c1aea1c3da797d5c88486216a1d30319533692",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {
       "path": "codex/instructions/codestyle/22-workstation-toolchains.md",
       "origin": "local Dots guidance",
       "decision": "Document mise and Brewfile ownership and deterministic checks",
-      "candidate_sha256": "b840edd3463a29261c2e5b2b2ab6d50229f62c9abfab6f2b69979cba77572027"
+      "candidate_sha256": "7177ccbdd9dca657049cba4eda1b69ff3b3aaea4e7ceb8a1574c0d9aa8c290f7"
     }
   ]
 }

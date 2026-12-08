@@ -14,7 +14,7 @@
 ## Standard checks
 
 Read the active repository's AGENTS and validation contract. Dots uses the
-commands in [README local checks](../../../README.md#local-checks) and the
+commands in [README local checks](https://github.com/jscraik/dots/blob/main/README.md#local-checks) and the
 [CODESTYLE front door](../CODESTYLE.md). It has no pnpm lint/typecheck/test
 pipeline. Retained Configs helpers and their source-only skills do not become
 dots prerequisites merely because they are present in the library.
@@ -22,7 +22,7 @@ dots prerequisites merely because they are present in the library.
 ## Required Check Parity
 
 Dots currently declares `validate` and `secret-scan` in
-[CircleCI](../../../.circleci/config.yml). Hosted required-check settings must
+[CircleCI](https://github.com/jscraik/dots/blob/main/.circleci/config.yml). Hosted required-check settings must
 be inspected separately; a workflow file does not prove branch protection.
 Other projects use their own configured GitHub Actions or CircleCI jobs.
 
@@ -45,8 +45,7 @@ Do not change tool trust or bypass a hook to make a check pass.
 
 Run the narrowest meaningful regression check first. Run the active repository's
 required baseline once for the final candidate; repeat only after a relevant
-change, failure or uncovered risk. An aggregate covers its recorded components.
-Record exact commands and `pass`, `fail` or `blocked` outcomes.
+change, failure or uncovered risk. Use the [validator evidence format](../validator-contracts.md#evidence-output).
 
 ## Quality assurance
 

@@ -36,6 +36,8 @@
 !/codex/templates/hook-copy-provenance.json
 !/codex/templates/hooks.json
 !/codex/scripts/
+!/codex/scripts/AGENTS.md
+!/codex/scripts/README.md
 !/codex/scripts/migration_scope.py
 !/codex/scripts/marketplace_identity.py
 !/codex/scripts/validate-codex-config.py

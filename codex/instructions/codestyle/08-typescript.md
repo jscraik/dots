@@ -48,7 +48,7 @@
 - Keep ownership and imports acyclic. Use the configured import-boundary lint or dependency checker when the layering rule is stable.
 - For helpers shared across layers, enforce the allowed dependency direction.
   Validate unknown values at the owning boundary before constructing domain types.
-- Use the [TypeScript and JavaScript parser check](../../../docs/validation.md#typescript-and-javascript-source-shape)
+- Use the [TypeScript and JavaScript parser check](https://github.com/jscraik/dots/blob/main/docs/validation.md#typescript-and-javascript-source-shape)
   for exact function, nesting and file limits where the project adopts it.
 
 ## Async and cancellation

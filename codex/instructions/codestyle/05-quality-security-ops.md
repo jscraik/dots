@@ -108,8 +108,8 @@ Coverage and mutation thresholds MAY be enforced only when wired to executable r
 ## 23. Config References (Authoritative)
 
 Resolve the tool versions and conventions from the active project's manifests,
-lockfiles, hooks and CI. For Dots, see the [policy bundle](../../templates/policy-bundle.json),
-[projection map](../../templates/projection-map.json) and [installation guide](../../../docs/installation.md).
+lockfiles, hooks and CI. For Dots, see the [policy bundle](https://github.com/jscraik/dots/blob/main/codex/templates/policy-bundle.json),
+[projection map](https://github.com/jscraik/dots/blob/main/codex/templates/projection-map.json) and [installation guide](https://github.com/jscraik/dots/blob/main/docs/installation.md).
 A retired or fixture-only Configs file remains historical context.
 
 ### Private self-hosted CI

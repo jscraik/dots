@@ -15,7 +15,7 @@
 ## Performance workflow
 
 - Measure first, optimize second.
-- Match load, environment and correctness assertions before and after. Report the workload and a relevant measure such as tail latency, throughput, peak memory or completed operations.
+- Match load, environment and correctness assertions before and after. Report the workload and both measurements using the same metric, such as tail latency, throughput, peak memory or completed operations.
 - Prefer incremental performance changes over broad rewrites.
 
 ## Runtime and context discipline

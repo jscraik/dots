@@ -49,6 +49,13 @@ Reuse recorded aggregate coverage for unchanged inputs and scope.
 
 ## Evidence output
 
-Record the exact command, tested revision or input, exit code and outcome.
+Record the tested revision or input, environment and exit code. For each
+executed or blocked check, use this line format in commit and PR evidence:
+
+```
+Command: <exact command> -> pass|fail|blocked (<reason>)
+```
+
 Give the reason for each failure, block or skip. Record local and hosted
-results against the environments where the checks ran.
+results against the environments where the checks ran. If no validation ran,
+write `Validation: not run (<reason>)`.

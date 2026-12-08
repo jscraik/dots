@@ -71,6 +71,11 @@ test("checks JavaScript and TSX as source, including arrow functions", (t) => {
 test("allows short pure re-exports and explicit module markers", (t) => {
   assertRules(t, "export { Item } from './item';\n", []);
   assertRules(t, "export type { Item } from './item';\n", []);
+  assertRules(t, "import { Item } from './item';\nexport { Item };\n", []);
+  assertRules(t, "import type { Item } from './item';\nexport type { Item as Alias };\n", []);
+  assertRules(t, "import { Item } from './item';\nexport { Missing };\n", ["file-size"]);
+  assertRules(t, "import { Item } from './item';\nexport { Item };\nregister();\n", ["file-size"]);
+  assertRules(t, "import './register';\nexport { Item } from './item';\n", ["file-size"]);
   assertRules(t, "export {};\n", []);
   assertRules(t, "export { Item } from './item';\nregister();\n", ["file-size"]);
   assertRules(t, "export const item = 1;\n", ["file-size"]);

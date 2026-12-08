@@ -1,16 +1,16 @@
 # Managed Codex configuration
 
 Dots packages Codex policy and instructions for installation on each Mac. Use
-the [installation guide](../../docs/installation.md) for install, update,
+the [installation guide](https://github.com/jscraik/dots/blob/main/docs/installation.md) for install, update,
 verification and rollback. Check the local installation receipt before
 diagnosing an existing home.
 
 ## Source and runtime ownership
 
-- Edit policy in the [policy bundle](../templates/policy-bundle.json). The
+- Edit policy in the [policy bundle](https://github.com/jscraik/dots/blob/main/codex/templates/policy-bundle.json). The
   generator applies target-local bindings, and the
-  [projection map](../templates/projection-map.json) identifies the installed
-  surfaces. The [policy reference](../../docs/policy-reference.md) describes
+  [projection map](https://github.com/jscraik/dots/blob/main/codex/templates/projection-map.json) identifies the installed
+  surfaces. The [policy reference](https://github.com/jscraik/dots/blob/main/docs/policy-reference.md) describes
   those boundaries.
 - The installer publishes files and physical directories from a sealed
   package. The installed home contains a `.dots-package.json` reference to
@@ -68,6 +68,6 @@ at the time of the check. Source validation establishes the schema and policy
 contract.
 
 The
-[managed-constraint fixtures](../../docs/policy-reference.md#public-instructions-rules-and-managed-constraints)
+[managed-constraint fixtures](https://github.com/jscraik/dots/blob/main/docs/policy-reference.md#public-instructions-rules-and-managed-constraints)
 exercise `requirements.toml` in disposable targets. Enterprise managed
 requirements are a separate deployment from the Codex home package.
