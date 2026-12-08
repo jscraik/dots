@@ -2,7 +2,30 @@
 
 import os
 import pwd
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
+
+
+_CREATE_READINESS = ContextVar('create_readiness', default=False)
+
+
+@contextmanager
+def readiness_resources(phase):
+    token = _CREATE_READINESS.set(phase == 'create')
+    try:
+        yield
+    finally:
+        _CREATE_READINESS.reset(token)
+
+
+def _readiness_options():
+    # Other scoped deployment modules, including worker profiles, keep their
+    # existing repository contract unless they implement a machine grant.
+    module = deployment_module()
+    if _CREATE_READINESS.get() and hasattr(module, 'create_readiness_project'):
+        return {'create_readiness': True}
+    return {}
 
 
 def require_disposable_scope():
@@ -176,30 +199,30 @@ def require_policy_repository_path(repository, path, *, output=False):
     if module is None:
         require_fixture_path(repository)
         return require_fixture_path(path)
-    return module.require_repository_path(repository, path, output=output)
+    return module.require_repository_path(repository, path, output=output, **_readiness_options())
 
 
 def policy_repository_read(repository, path):
     module = deployment_module()
     if module is None:
         return require_fixture_path(path).read_bytes()
-    return module.repository_read(repository, path)
+    return module.repository_read(repository, path, **_readiness_options())
 
 
 def policy_repository_receipt(repository, fallback):
     module = deployment_module()
-    return fallback if module is None else module.repository_receipt(repository, fallback)
+    return fallback if module is None else module.repository_receipt(repository, fallback, **_readiness_options())
 
 
 def policy_repository_identity(repository):
     module = deployment_module()
-    return None if module is None else module.repository_identity(repository)
+    return None if module is None else module.repository_identity(repository, **_readiness_options())
 
 
 def require_policy_repository_identity(repository, expected):
     module = deployment_module()
     if module is not None:
-        module.require_repository_identity(repository, expected)
+        module.require_repository_identity(repository, expected, **_readiness_options())
 
 
 def write_policy_repository_receipt(repository, path, raw, expected_identity=None):
@@ -209,7 +232,7 @@ def write_policy_repository_receipt(repository, path, raw, expected_identity=Non
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(raw)
         return
-    module.write_repository_receipt(repository, path, raw, expected_identity)
+    module.write_repository_receipt(repository, path, raw, expected_identity, **_readiness_options())
 
 
 def require_policy_environment():
@@ -228,6 +251,11 @@ def readiness_repository():
     module = deployment_module()
     binding = getattr(module, 'readiness_repository', None)
     return binding() if binding is not None else None
+
+
+def create_readiness_repository(root):
+    binding = getattr(deployment_module(), 'create_readiness_repository', None)
+    return binding(root) if _CREATE_READINESS.get() and binding is not None else None
 
 
 def policy_source_root(fallback):
