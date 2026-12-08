@@ -135,7 +135,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Bind body update receipt consumption to its explicit repository and PR."
       ],
-      "candidate_sha256": "5e110df0fccb0dc1eaa2c7061e023ad386d5588ef7ae18b2575e71686713d098"
+      "candidate_sha256": "5ac4e891d97e65ddd646e65165518eaf7ef85d1562fd5f35140db5990105d36e"
     },
     {
       "path": "codex/scripts/pr-review-request.py",
@@ -563,7 +563,7 @@
         "accepted regression logic; synthetic local paths and fixture I/O confinement",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "e58d52ac1847a5a24676434e69dc3ad9c238cace98def435e8f6a5ae57395187"
+      "candidate_sha256": "e8e669f92309aa52df2806a181d97c7e56430efab5af5dd0ef05c8b5ef631dd9"
     },
     {
       "path": "codex/scripts/tests/test_pr_review_request.py",
@@ -759,7 +759,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "f7ff43c74db43b7cb50b72a4f3ce2788b5e9d94347b981dac2e396e80cc32a6c"
+      "candidate_sha256": "ff97b9245a22cb231280d0e12a1e1ed7a45661907376e9fae38d3e9b6dccdf59"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
@@ -882,7 +882,7 @@
         "Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance.",
         "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence."
       ],
-      "candidate_sha256": "57005a9e952e49d04770c6d3c8895b292c16c9c2b55ed74c2a909d0a1de0a78c"
+      "candidate_sha256": "75210e185b35962c1ed284d9eeac42123f5faa0e4bcdaf62aae7a16be64ece44"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",

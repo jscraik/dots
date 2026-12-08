@@ -122,6 +122,13 @@ worktree inputs. It snapshots the admitted body and template, then rechecks the
 worktree identity before a hosted operation. Its current-head receipt or explicit
 metadata-repair preflight, PR number and repository checks remain required.
 
+A reviewed installation-local project proof may include a separate
+`body_repair_project` with the same canonical `path` and GitHub `repository`
+fields as `create_readiness_project`. This grant admits contained inputs in
+managed worktrees only during explicit `pr-body-refresh.py --repair`. It
+requires the current hosted head and its tracked PR template, and grants no
+receipt writes, sibling access, or general project access.
+
 `scripts/install-codex.py` provides one local procedure: `prepare`, `apply`,
 `check` and `rollback`. It reuses the existing projector, full policy validator,
 Desktop-setting preservation and atomic config/hook publishers. It installs no

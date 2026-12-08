@@ -5641,7 +5641,7 @@ def apply_draft_create(root, args, receipt, identity, granted_repository):
     if branch != args.expected_head or head_sha != args.draft_head_sha or dirty_lane(root)['status'] != 'pass':
         raise ValueError('Draft checkout changed before creation')
     _scope.require_policy_repository_identity(root, identity)
-    if not _github_repository_matches(_scope.create_readiness_repository(root), granted_repository):
+    if not _github_repository_matches(_scope.scoped_readiness_repository(root), granted_repository):
         raise ValueError('Sealed draft repository grant changed before creation')
     command = ['gh', 'api', '--hostname', 'github.com', '--method', 'POST',
                f'repos/{granted_repository}/pulls', '-f', 'title=' + title, '-f', 'body=' + body,
@@ -5727,7 +5727,7 @@ def run_readiness(args: argparse.Namespace) -> int:
         repository = resolve_root(repository)
         _scope.require_policy_repository_path(repository, repository)
         repository_identity = _scope.policy_repository_identity(repository)
-        granted_repository = _scope.create_readiness_repository(repository)
+        granted_repository = _scope.scoped_readiness_repository(repository)
         if granted_repository and not _lifecycle_origin_matches(repository, granted_repository):
             raise ValueError('GitHub origin differs from the sealed create grant')
         apply_draft = getattr(args, 'apply_draft_create', False)

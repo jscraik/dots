@@ -7,24 +7,22 @@ from contextvars import ContextVar
 from pathlib import Path
 
 
-_CREATE_READINESS = ContextVar('create_readiness', default=False)
+_READINESS_PURPOSE = ContextVar('readiness_purpose', default=None)
 
 
 @contextmanager
-def readiness_resources(phase):
-    token = _CREATE_READINESS.set(phase == 'create')
+def readiness_resources(purpose):
+    token = _READINESS_PURPOSE.set(purpose if purpose in {'create', 'body_repair'} else None)
     try:
         yield
     finally:
-        _CREATE_READINESS.reset(token)
+        _READINESS_PURPOSE.reset(token)
 
 
 def _readiness_options():
-    # Other scoped deployment modules, including worker profiles, keep their
-    # existing repository contract unless they implement a machine grant.
-    module = deployment_module()
-    if _CREATE_READINESS.get() and hasattr(module, 'create_readiness_project'):
-        return {'create_readiness': True}
+    purpose = _READINESS_PURPOSE.get()
+    if purpose is not None and hasattr(deployment_module(), 'repository_grant_binding'):
+        return {'purpose': purpose}
     return {}
 
 
@@ -253,9 +251,10 @@ def readiness_repository():
     return binding() if binding is not None else None
 
 
-def create_readiness_repository(root):
-    binding = getattr(deployment_module(), 'create_readiness_repository', None)
-    return binding(root) if _CREATE_READINESS.get() and binding is not None else None
+def scoped_readiness_repository(root):
+    binding = getattr(deployment_module(), 'repository_grant_binding', None)
+    purpose = _READINESS_PURPOSE.get()
+    return binding(root, purpose) if purpose is not None and binding is not None else None
 
 
 def policy_source_root(fallback):

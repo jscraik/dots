@@ -80,7 +80,7 @@ class PrReadinessTests(unittest.TestCase):
                            subprocess.CompletedProcess([], 0, json.dumps(draft | {'html_url': f'https://github.com/{slug}/pull/7'}), ''))
         with patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'), \
                 patch.object(MODULE._scope, 'require_policy_repository_identity'), \
-                patch.object(MODULE._scope, 'create_readiness_repository', return_value=slug.upper()), \
+                patch.object(MODULE._scope, 'scoped_readiness_repository', return_value=slug.upper()), \
                 patch.object(MODULE, 'origin_repository_slug', return_value='Owner/Website'), \
                 patch.object(MODULE, 'current_worktree', return_value=(branch, head_sha, base, '', '')), \
                 patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}), \
@@ -100,7 +100,7 @@ class PrReadinessTests(unittest.TestCase):
 
         with patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'), \
                 patch.object(MODULE._scope, 'require_policy_repository_identity'), \
-                patch.object(MODULE._scope, 'create_readiness_repository', return_value=slug), \
+                patch.object(MODULE._scope, 'scoped_readiness_repository', return_value=slug), \
                 patch.object(MODULE, 'origin_repository_slug', return_value=slug), \
                 patch.object(MODULE, 'current_worktree', return_value=(branch, head_sha, base, '', '')), \
                 patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}), \
@@ -112,7 +112,7 @@ class PrReadinessTests(unittest.TestCase):
 
         with patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'), \
                 patch.object(MODULE._scope, 'require_policy_repository_identity'), \
-                patch.object(MODULE._scope, 'create_readiness_repository', return_value='owner/sibling'), \
+                patch.object(MODULE._scope, 'scoped_readiness_repository', return_value='owner/sibling'), \
                 patch.object(MODULE, 'origin_repository_slug', return_value=slug), \
                 patch.object(MODULE, 'current_worktree', return_value=(branch, head_sha, base, '', '')), \
                 patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}), \
@@ -162,7 +162,7 @@ class PrReadinessTests(unittest.TestCase):
             with (self.subTest(label),
                   patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'),
                   patch.object(MODULE._scope, 'require_policy_repository_identity'),
-                  patch.object(MODULE._scope, 'create_readiness_repository', return_value=slug),
+                  patch.object(MODULE._scope, 'scoped_readiness_repository', return_value=slug),
                   patch.object(MODULE, 'origin_repository_slug', return_value=slug),
                   patch.object(MODULE, 'current_worktree', return_value=('candidate', head, 'main', '', '')),
                   patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}),

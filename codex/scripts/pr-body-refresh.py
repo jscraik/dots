@@ -33,7 +33,8 @@ def _fixture_args(arguments):
     scope = _fixture_scope()
     scope.admit_file(__file__)
     root = arguments.repo_root.expanduser().absolute()
-    scope.SCOPE.require_policy_repository_path(root, root)
+    with scope.SCOPE.readiness_resources('body_repair' if arguments.repair else None):
+        scope.SCOPE.require_policy_repository_path(root, root)
     # Keep the body's spelling until execute checks traversal and symlinks.
     return arguments
 
@@ -666,13 +667,16 @@ def _execute_snapshot(args: argparse.Namespace) -> dict[str, object]:
     if current_repository_slug(root) != args.repo:
         raise RefreshBlocked("--repo does not match the current repository")
     destination = args.repo
-    if not template_path.exists():
+    grant = getattr(args, "_scoped_repository", None)
+    if grant is not None:
+        destination = require_scoped_repair_destination(root, args, receipt, template_path)
+    elif not template_path.exists():
         host = repair_repository_host(receipt.get("url"), args.repo, args.pr)
         require_no_local_template(root, receipt.get("head_sha"))
         require_no_hosted_template(root, args.repo, host)
         destination = f"{host}/{args.repo}"
     if hasattr(args, "_repository_identity"):
-        _fixture_scope().SCOPE.require_policy_repository_identity(root, args._repository_identity)
+        args._repository_scope.require_policy_repository_identity(root, args._repository_identity)
     command = build_edit_command(args.pr, destination, body_path)
     if args.dry_run:
         return {
@@ -700,14 +704,37 @@ def _execute_snapshot(args: argparse.Namespace) -> dict[str, object]:
     }
 
 
+def require_scoped_repair_destination(root, args, receipt, template_path):
+    if args.repo != args._scoped_repository:
+        raise RefreshBlocked("The repair repository differs from the sealed grant")
+    host = repair_repository_host(receipt.get("url"), args.repo, args.pr)
+    if host != "github.com" or not template_path.is_file():
+        raise RefreshBlocked("Scoped repair requires GitHub.com and the tracked PR template")
+    ref = receipt["head_sha"]
+    if not re.fullmatch(r"[0-9a-f]{40}", ref):
+        raise RefreshBlocked("Scoped repair requires the exact hosted head")
+    tracked = run_command(
+        ["git", "--no-replace-objects", "show", f"{ref}:.github/PULL_REQUEST_TEMPLATE.md"], root
+    )
+    snapshot = _fixture_resource(template_path).read_text(encoding="utf-8")
+    if tracked.returncode or tracked.stdout != snapshot:
+        raise RefreshBlocked("The PR template differs from the exact candidate tree")
+    return f"{host}/{args.repo}"
+
+
 def execute(args: argparse.Namespace) -> dict[str, object]:
+    scope = _fixture_scope().SCOPE
+    with scope.readiness_resources('body_repair' if args.repair else None):
+        return _execute_in_scope(args, scope)
+
+
+def _execute_in_scope(args: argparse.Namespace, scope) -> dict[str, object]:
     """Validate and upload the same private copy of a regular, non-symlink body."""
     supplied = args.body_file.expanduser()
     if ".." in supplied.parts:
         raise RefreshBlocked("PR body path must not contain parent-directory traversal")
     source = supplied.absolute()
     root = args.repo_root.expanduser().absolute()
-    scope = _fixture_scope().SCOPE
     identity = scope.policy_repository_identity(root)
     try:
         scope.require_policy_repository_path(root, source)
@@ -746,7 +773,11 @@ def execute(args: argparse.Namespace) -> dict[str, object]:
         _fixture_scope().output(snapshot).chmod(384)
         copied = argparse.Namespace(**vars(args))
         copied.body_file = snapshot
+        copied._repository_scope = scope
         copied._repository_identity = identity
+        copied._scoped_repository = scope.scoped_readiness_repository(root)
+        if copied._scoped_repository is not None and copied.repo != copied._scoped_repository:
+            raise RefreshBlocked("The repair repository differs from the sealed grant")
         template = root / ".github" / "PULL_REQUEST_TEMPLATE.md"
         copied._template_snapshot = Path(directory) / 'template.md'
         if template.exists():

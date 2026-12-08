@@ -305,6 +305,32 @@ class PrBodyRefreshTests(unittest.TestCase):
         )
         self.assertEqual(MODULE.missing_template_fields(template, body_path), [])
 
+    def test_scoped_repair_requires_matching_repository_host_and_tracked_template(self):
+        root, template, _ = self._write_template_and_body(body="completed")
+        args = MODULE.argparse.Namespace(pr=66, repo="owner/website", _scoped_repository="owner/website")
+        url = "https://github.com/owner/website/pull/66"
+        receipt = {"head_sha": "a" * 40, "url": url}
+        tracked = MODULE.subprocess.CompletedProcess([], 0, template.read_text(), "")
+        with patch.object(MODULE, "run_command", return_value=tracked) as command:
+            destination = MODULE.require_scoped_repair_destination(root, args, receipt, template)
+            self.assertEqual(destination, "github.com/owner/website")
+            command.assert_called_once_with(
+                ["git", "--no-replace-objects", "show", f"{receipt['head_sha']}:.github/PULL_REQUEST_TEMPLATE.md"],
+                root,
+            )
+            template.write_text("untracked replacement")
+            with self.assertRaisesRegex(MODULE.RefreshBlocked, "differs from the exact candidate tree"):
+                MODULE.require_scoped_repair_destination(root, args, receipt, template)
+        with patch.object(MODULE, "run_command") as command:
+            with self.assertRaisesRegex(MODULE.RefreshBlocked, "requires GitHub.com"):
+                MODULE.require_scoped_repair_destination(
+                    root, args, receipt | {"url": url.replace("github.com", "example.invalid")}, template,
+                )
+            args.repo = "owner/sibling"
+            with self.assertRaisesRegex(MODULE.RefreshBlocked, "differs from the sealed grant"):
+                MODULE.require_scoped_repair_destination(root, args, receipt, template)
+            command.assert_not_called()
+
     def test_build_edit_command_has_only_the_body_file_mutation(self) -> None:
         command = MODULE.build_edit_command(
             357, "jscraik/configs", Path("/private/tmp/pr357.md")

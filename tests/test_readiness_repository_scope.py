@@ -61,30 +61,50 @@ class ReadinessRepositoryTests(unittest.TestCase):
             return path.is_relative_to(native_parent) or resolved.is_relative_to(native_parent)
 
         with mock.patch.object(SCOPE, 'native_only_path', side_effect=native_only), \
-                mock.patch.object(SCOPE, 'create_readiness_project', return_value={'path': str(self.source), 'repository': 'owner/website'}):
+                mock.patch.object(SCOPE, '_repository_grant', return_value={'path': str(self.source), 'repository': 'owner/website'}):
             with self.assertRaises(ValueError):
                 SCOPE.require_event_directory(self.root, data=self.data)
             with self.assertRaises(ValueError):
                 SCOPE.repository_read(self.root, self.scope)
             with self.assertRaises(ValueError):
                 SCOPE.require_path(self.source)
-            identity = SCOPE.repository_identity(self.root, create_readiness=True)
-            self.assertEqual(SCOPE.repository_read(self.root, self.scope, create_readiness=True),
+            identity = SCOPE.repository_identity(self.root, purpose='create')
+            self.assertEqual(SCOPE.repository_read(self.root, self.scope, purpose='create'),
                              b'src/example.py\n')
-            SCOPE.write_repository_receipt(self.root, self.receipt, b'{}', identity, create_readiness=True)
-            self.assertEqual(SCOPE.repository_read(self.root, self.receipt, create_readiness=True), b'{}')
+            SCOPE.write_repository_receipt(self.root, self.receipt, b'{}', identity, purpose='create')
+            self.assertEqual(SCOPE.repository_read(self.root, self.receipt, purpose='create'), b'{}')
             with self.assertRaises(ValueError):
                 SCOPE.repository_read(self.root, self.receipt)
             with self.assertRaises(ValueError):
-                SCOPE.require_repository_path(self.root, self.source, create_readiness=True)
+                SCOPE.require_repository_path(self.root, self.source, purpose='create')
             with self.assertRaises(ValueError):
-                SCOPE.require_repository_path(self.root, self.root / '.git', create_readiness=True)
+                SCOPE.require_repository_path(self.root, self.root / '.git', purpose='create')
 
         for unrelated in (native_parent, native_parent / 'sibling'):
             with mock.patch.object(SCOPE, 'native_only_path', side_effect=native_only), \
-                    mock.patch.object(SCOPE, 'create_readiness_project', return_value={'path': str(unrelated), 'repository': 'owner/website'}):
+                    mock.patch.object(SCOPE, '_repository_grant', return_value={'path': str(unrelated), 'repository': 'owner/website'}):
                 with self.subTest(grant=unrelated), self.assertRaises(ValueError):
-                    SCOPE.repository_identity(self.root, create_readiness=True)
+                    SCOPE.repository_identity(self.root, purpose='create')
+
+    def test_body_repair_grant_is_read_only_and_operation_specific(self):
+        origin = {'path': str(self.source), 'repository': 'owner/website'}
+        with mock.patch.object(SCOPE, 'native_only_path', side_effect=lambda path, resolved, _: (
+                path.is_relative_to(self.source.parent) or resolved.is_relative_to(self.source.parent)
+        )), mock.patch.object(SCOPE, '_repository_grant', side_effect=lambda _, purpose: (
+                origin if purpose == 'body_repair' else {}
+        )):
+            self.assertEqual(SCOPE.repository_grant_binding(self.root, 'body_repair'), 'owner/website')
+            self.assertEqual(SCOPE.repository_read(self.root, self.scope, purpose='body_repair'),
+                             b'src/example.py\n')
+            for purpose in (None, 'create'):
+                with self.subTest(purpose=purpose), self.assertRaises(ValueError):
+                    SCOPE.repository_read(self.root, self.scope, purpose=purpose)
+            for path in (self.source, self.root / '.git'):
+                with self.subTest(path=path), self.assertRaises(ValueError):
+                    SCOPE.repository_read(self.root, path, purpose='body_repair')
+            with self.assertRaisesRegex(ValueError, 'does not admit repository outputs'):
+                SCOPE.write_repository_receipt(self.root, self.receipt, b'{}', purpose='body_repair')
+            self.assertFalse(self.receipt.exists())
 
     def test_outside_alias_hardlink_and_git_paths_are_refused(self):
         outside = self.home / 'private'
