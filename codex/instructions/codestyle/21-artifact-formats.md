@@ -1,10 +1,5 @@
 # Artifact Format Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Scope](#scope)
@@ -24,7 +19,7 @@
 
 ## Mermaid diagrams
 
-- Mermaid files and fenced `mermaid` blocks MUST parse before a diagram change is considered verified.
+- Verify Mermaid syntax with the [installed parser](https://mermaid.js.org/config/usage.html) when available. Inspect the rendered diagram when layout or visual meaning changes.
 - Prefer `flowchart` syntax for new flow diagrams unless an existing diagram family already uses another Mermaid diagram type.
 - Keep labels quoted when they contain punctuation, parentheses, or markdown-sensitive characters.
 - Avoid embedding large HTML fragments in diagram labels; use Markdown strings or shorter labels where possible.
@@ -60,17 +55,14 @@
 ## Generated resources, signatures, and checksums
 
 - Generated JSON, Markdown, HTML, diagrams, and media assets MUST identify or imply their generator through nearby script names, docs, or validation evidence.
-- Generated Chronicle resource filenames preserve source timestamps and capture IDs for traceability; those generated names are exempt from the general kebab-case filename rule.
+- Preserve generator-owned identity and filenames where downstream tools rely on them.
 - Signature (`.sig`) and checksum (`.sha256`) files MUST be refreshed together with the artifact they protect.
 - Binary/media assets (`.png`, `.webp`, `.svg`) MUST have a review path appropriate to their use: visual diff, checksum, render check, or source-generator evidence.
 - Large generated artifacts SHOULD be excluded from broad prose/style lint unless a dedicated validator owns them.
 
 ## Enforcement
 
-- Artifact-format changes MUST run the nearest executable validator:
-  - `pnpm lint` from the parent repo root for JSON/YAML/frontmatter/config checks.
-  - `pnpm docs:lint` from the parent repo root for maintained Markdown when in scope.
-  - `bash scripts/verify-work.sh --fast` from the codex subtree root for Codex runtime and instruction changes.
-  - Format-specific checks such as `plutil -lint`, Mermaid parsing, `jq`, `yq`, or consuming-tool validation when the touched format has a tool.
-- Validation evidence MUST include exact command text, working directory when ambiguous, and outcome:
-  - `Command: <exact command> -> pass|fail|blocked (<reason>)`
+Use the owning format's parser and consumer. Examples include schema
+validation for JSON, workflow validation for CI YAML, `plutil -lint` for
+launchd assets and a parser plus render check for Mermaid. Compare generated
+output through the documented generator. Preserve exact commands and outcomes.

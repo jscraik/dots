@@ -1,10 +1,5 @@
 # Codestyle Instruction Set
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 Use this directory for detailed coding standards. Keep [../CODESTYLE.md](../CODESTYLE.md) concise as the front door and route details to these focused modules.
 
 ## Table of Contents
@@ -17,7 +12,7 @@ Use this directory for detailed coding standards. Keep [../CODESTYLE.md](../CODE
 ## Scope
 
 - This directory is the detailed, layered coding standards pack for the `codex/` subtree.
-- `instructions/CODESTYLE.md` remains the canonical entrypoint and link index.
+- `instructions/CODESTYLE.md` defines common rules and routes into these modules.
 - Technical work under `codex/` MUST route through `instructions/CODESTYLE.md` before these modules.
 
 ## Modules
@@ -43,11 +38,12 @@ Use this directory for detailed coding standards. Keep [../CODESTYLE.md](../CODE
 - [19-development-workflow.md](./19-development-workflow.md)
 - [20-go.md](./20-go.md)
 - [21-artifact-formats.md](./21-artifact-formats.md)
+- [22-workstation-toolchains.md](./22-workstation-toolchains.md)
 
 ## Enforcement defaults
 
-- Treat this directory as policy, not guidance: `MUST` and `MUST NOT` are enforced defaults.
-- Temporary exceptions require a waiver with reason, tracker, and expiry/ADR reference.
+- Use the active repository's configured checks to establish enforcement. The modules supply conventions and guidance for applicable technologies.
+- Follow the repository's exception process for an adopted check.
 - Record validation evidence using exact command lines and `pass|fail|blocked` outcomes.
 
 ## Maintenance rules

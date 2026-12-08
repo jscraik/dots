@@ -28,6 +28,12 @@ jobs:
           name: Check Python style
           command: /tmp/dots-validation-venv/bin/ruff check --no-cache .
       - run:
+          name: Check unnecessary Python regex
+          command: /tmp/dots-validation-venv/bin/ruff check --no-cache --preview --select RUF055 .
+      - run:
+          name: Check project documentation
+          command: /tmp/dots-validation-venv/bin/python -B scripts/check-project-docs.py codex docs scripts tests
+      - run:
           name: Install pinned policy-checking tools
           command: |
             mkdir -p /tmp/dots-ci-tools /tmp/dots-ci-downloads

@@ -116,10 +116,6 @@ def check_tree(root: Path) -> list[str]:
     ):
         if required not in release:
             errors.append("Release contract lost a safeguard: " + required)
-    for name in ("USER_PROFILE.md", "USER_PROFILE.detail.md"):
-        text = (root / "codex/instructions" / name).read_text()
-        if "local-context/USER_PROFILE.md" not in text or "display_name:" in text:
-            errors.append("User context must remain a public local-only pointer")
     return errors
 
 

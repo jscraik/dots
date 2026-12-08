@@ -1,10 +1,5 @@
 # Git Workflow Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Scope](#scope)
@@ -34,7 +29,7 @@
 
 ## Pull request discipline
 
-- PR summaries MUST cover the full branch delta, not only the latest commit.
+- In PR Shepherd, use PR Writer for the full candidate description, PR Review for findings and validator evidence, and Green Sweep for authorised closeout. Each uses the active repository's [Git governance](../agents/16-git-and-release.md).
 - When the active repository has `.github/PULL_REQUEST_TEMPLATE.md`, follow it
   exactly. A missing template does not justify inventing required sections.
 - Testing sections MUST include exact commands and outcomes.

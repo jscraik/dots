@@ -27,9 +27,10 @@ not authorise a cutover.
   inventory, databases, caches and generated reports stay outside Git.
 - Do not push, start hosted CI, install into the live home, change system policy,
   merge or deploy without the corresponding explicit authority.
-- Read [the Codex baseline](codex/AGENTS.md) and its
-  [migration scope](codex/instructions/migration-scope.md) for Codex work. Read
+- Read [the Codex baseline](codex/AGENTS.md) for Codex work and
   [CODESTYLE](codex/instructions/CODESTYLE.md) before technical implementation.
+  Use [migration scope](codex/instructions/migration-scope.md) for installation,
+  recovery or inherited Configs guidance.
 - Before validating changes, use the [Dots validation commands](docs/validation.md#local-checks). The Configs
   aggregate commands retained in the library remain Configs requirements;
   dots tests do not replace them. Missing dependencies block only that lane.
@@ -41,8 +42,7 @@ not authorise a cutover.
   commands and receipt routes actually available for the target repository.
   When drafting, reviewing, or repairing a Dependabot or Codex Security PR,
   follow the [provider PR workflow](codex/instructions/agents/16-git-and-release.md#provider-generated-pr-descriptions).
-- Update the local, ignored `codex/FORJAMIE.md` handoff for guidance changes.
-  Do not commit it. Preserve task-local ownership and validation evidence.
+- Preserve task-local ownership and validation evidence.
 - Use one implementation writer. Sensitive policy changes need a bounded
   independent review. Reviews and local tests do not grant publication or
   activation authority.

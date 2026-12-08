@@ -1,10 +1,5 @@
 # JavaScript and UI Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [4. JavaScript / TypeScript](#4-javascript--typescript)
@@ -39,4 +34,4 @@
 
 - Keep JS/UI standards split by domain and avoid parallel copies.
 - If a rule applies to TypeScript and web UI, place it in the domain-specific module and link to it.
-- Use this file as an index, not a second source of truth.
+- Use the framework and TypeScript modules above, with the checks declared by the project.

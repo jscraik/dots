@@ -20,17 +20,16 @@ scope: workstation routing, not an installed-package inventory
 
 ## Source of truth
 
-Do not treat this document as a version or installation inventory. Resolve the
-toolchain from the owning repository's `package.json`, lockfile, `.mise.toml`,
-`Brewfile`, and documented scripts. In Configs, `.mise.toml` owns deterministic
-repository pins, including the browser-evidence tools; `mise/config.toml` owns
-the broader workstation inventory. Use the repository's package manager and
-wrappers rather than installing a global substitute.
+Resolve the toolchain from the owning repository's manifests, lockfiles and
+documented scripts. Dots pins workstation tools in
+[`mise/config.toml`](../../mise/config.toml) and
+[`mise/mise.lock`](../../mise/mise.lock). Use the active project's package
+manager and wrappers.
 
-For Configs, `pnpm`, `package.json`, `Makefile`, and the scripts under
-`codex/scripts/` define the local command contract. Check a tool's presence with
-`command -v <tool>` and its supported flags with `<tool> --help`; do not infer a
-version or installed MCP state from this file.
+Use `command -v <tool>` to check what the current shell resolves. Check the
+resolved executable's version and supported flags before relying on it. A
+repository pin records the intended version. A local probe confirms what
+the current environment can run.
 
 ## Discovery and validation
 
@@ -38,21 +37,19 @@ version or installed MCP state from this file.
   `jq` for JSON.
 - Use the tool's configured non-login shell and invoke shell scripts explicitly with
   `bash`.
-- Use the narrowest repository-native validation first. In Configs, the normal
-  baseline is `pnpm lint`, `pnpm typecheck`, and `pnpm test`; Codex-subtree work
-  also uses `bash codex/scripts/verify-work.sh --fast`.
+- Start with the smallest check that proves the requested change. Use the
+  active project's validation contract, such as the
+  [Dots local checks](../../docs/validation.md#local-checks).
 - CircleCI CLI probes use the documented opt-out variable:
   `CIRCLECI_CLI_TELEMETRY_OPTOUT=1 circleci version`.
 
 ## Browser evidence
 
-Resolve the pinned `agent-browser`, `agentation`, and `agentation-mcp` versions
-from `.mise.toml`; do not install ad hoc global copies. Use `agent-browser` for
-the repository's browser rendering path and `agentation` through the
-`agentation-mcp` executable for annotation feedback. When a harness stage
-requires `browser-evidence-artifacts`, preserve the rendered output and its
-repository-defined evidence metadata; tool availability alone does not prove
-that the browser evidence stage passed.
+Use the active project's browser or Computer Use workflow. When the selected
+harness uses `agent-browser`, `agentation`, or `agentation-mcp`, resolve the
+tools from its declared pins. Dots records those pins in
+[`mise/config.toml`](../../mise/config.toml). When a harness requires rendered
+evidence, preserve the output and its specified metadata.
 
 ## Authentication and integrations
 
@@ -66,12 +63,16 @@ The supported 1Password routes are deliberately separate:
 Follow [1Password.md](./1Password.md) for value-blind probes and boundaries.
 Never source, copy, print, or substitute an environment FIFO. Use `codex mcp
 list` to inspect MCP registration; a listed server does not prove a successful
-handshake or tool call. Managed server descriptors belong in the canonical
-`codex/config.toml`, then the runtime copy is reconciled from it. Credentials
-remain in their supported authentication channel, never in tracked config.
+handshake or tool call. For Dots, edit shared server descriptors in the
+[policy bundle](../templates/policy-bundle.json) and use the documented
+[managed configuration procedure](managed-configuration.md) for the runtime
+copy. Keep credentials in their supported authentication channel and outside
+tracked config.
 
-The unused local GitHub and RepoPrompt MCP transports are retired. GitHub
-access uses the connected plugin. Reintroducing the local GitHub server still
+The unused local GitHub and RepoPrompt MCP transports are retired. Prefer
+the GitHub connector for reads it supports. For GitHub mutations, follow the
+repository's [Git and release governance](agents/16-git-and-release.md).
+Reintroducing the local GitHub server still
 requires every existing per-tool approval guard; absence is not permission to
 configure a malformed or less restrictive replacement.
 
@@ -79,14 +80,14 @@ configure a malformed or less restrictive replacement.
 
 When the desktop hook bridge omits a shell tool's requested working directory,
 relative validation paths are resolved against the chat directory and can be
-rejected. Invoke the owned entrypoint with its canonical absolute path, such as
-`bash ${CODEX_POLICY_SOURCE}/scripts/verify-work.sh --fast`.
-This is the same allowlisted script, not a policy bypass. Do not relax the
-hook or infer an unreported execution directory. Hook callers that supply
-`tool_input.workdir` are supported alongside `tool_input.cwd`.
+rejected. Use the documented absolute path for a repository-owned entrypoint
+when the workflow supports that form. Confirm the effective working directory
+and keep the existing hook checks. Hook callers can supply
+`tool_input.workdir` or `tool_input.cwd`.
 
 If a configured tool is unavailable, first identify whether the failure is a
 repository dependency, shell PATH, authentication, sandbox, or runtime-startup
-problem. For MCP, Browser, Computer Use, `mise`, or Desktop startup failures,
-use `$mcp-startup-triage`. Keep an external or provider failure separate from
-source and local-validation claims.
+problem. Use the owning tool's supported diagnostics. A command can be
+installed and absent from the current PATH. An authenticated CLI can still
+fail at a separate signing, MCP, or hosted-service step. Record the failing
+step and preserve any independent local validation.

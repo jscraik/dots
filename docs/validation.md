@@ -24,6 +24,8 @@ stops at its first failure to preserve the traceback.
 ```sh
 python3 -m unittest discover -s tests -v
 ruff check --no-cache .
+ruff check --no-cache --preview --select RUF055 .
+python3 -B scripts/check-project-docs.py codex docs scripts tests
 python3 scripts/check-source.py
 python3 -B scripts/check-public-guidance.py
 bash -n scripts/resolve-homebrew-bin.sh
@@ -66,6 +68,59 @@ Policy-update preparation renders its explicitly selected bindings unchanged in
 both preview and payload. A transition from a physically bound installation
 must select the reviewed physical binding with its exact pin; it cannot
 silently switch back to an alias or accept an unselected writable-root change.
+
+## Python source shape
+
+For a new or deliberately migrated handwritten implementation file, use the
+explicit Python shape check. From the checkout root, for example:
+
+```sh
+python3 -B scripts/check-python-shape.py scripts/check-python-shape.py
+python3 -B -m unittest discover -s tests -p test_python_shape.py -v
+```
+
+Pass the applicable `.py` paths explicitly or supply NUL-delimited paths with
+`--stdin0`. Add `--json` for a versioned result containing the checked file
+count and per-file diagnostics. Select only maintained implementation files
+covered by the policy.
+The checker rejects an empty selection and uses the [shared counting rules](../codex/instructions/CODESTYLE.md#baselines).
+The existing unit-test job exercises its positive and negative controls.
+An adopter must wire its selected files at the repository's intended gate.
+For Dots, the command is scoped to explicitly selected files.
+
+## Project documentation
+
+From the root of the project being checked, run
+`python3 -B scripts/check-project-docs.py codex docs scripts tests` in Dots.
+The command checks
+the six root documents and `README.md` and `AGENTS.md` in each supplied
+directory. From another project use the path to this validator and that
+project's owned directory list.
+
+Use `--tracked` to inventory directories containing tracked paths. Provide
+`--exclude <directory>` for documented out-of-scope trees, such as
+`tests/fixtures`. Explicit operands also cover newly created directories
+before staging. Use `--json` for a versioned result. Missing, blank, symlinked
+or unreadable documents cause a failing exit. The Dots CI command checks the
+root and the four supplied directories.
+
+## TypeScript and JavaScript source shape
+
+Run the Dots checker from a project that already declares and installs
+TypeScript using its pinned toolchain. Supply the path to Dots and explicit
+maintained implementation files:
+
+```sh
+node /path/to/dots/scripts/check-typescript-shape.mjs src/example.ts
+node --test /path/to/dots/tests/test_typescript_shape.mjs
+```
+
+The first command checks parsed functions, control-flow depth, physical file
+length and the short-module exceptions. It accepts `--json` and NUL-delimited
+paths with `--stdin0`. The compiler and existing lint and type checks still
+own syntax beyond the parser's diagnostics, type relationships, and project
+configuration. The same command can be wired into an adopting project's
+local checks and CI after its scope is established.
 
 ## Native Codex CLI checks
 

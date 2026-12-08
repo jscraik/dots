@@ -1,10 +1,5 @@
 # Testing Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Scope](#scope)
@@ -34,9 +29,9 @@ already covered by meaningful tests. Choose proof proportional to the change.
 
 ## Test quality standards
 
-- Keep tests deterministic and isolated.
+- Use the Testing skill to choose the smallest real proof. Keep tests deterministic and isolated. Take expected results from the contract or independent examples.
 - Use Arrange-Act-Assert structure when practical.
-- Name tests by behavior and expected outcome.
+- Name tests by behavior and expected outcome. For UI, use user-facing queries and observable assertions. See [Testing Library](https://testing-library.com/docs/guiding-principles/) and [Playwright](https://playwright.dev/docs/best-practices).
 - Fix implementation when behavior is wrong; only rewrite tests when assertions are invalid.
 - Exercise the real entrypoint and observable behavior for regressions. Cover
   the reported failure and a valid neighboring case, isolate fixtures from
@@ -55,5 +50,5 @@ already covered by meaningful tests. Choose proof proportional to the change.
 
 ## Enforcement
 
-- Testing evidence MUST list exact commands and outcomes.
+- For an objective rule, run the existing linter, parser, schema checker or test first. Test a valid case, a rejected neighbour and relevant limits through the exact command. Record actual outcomes and whether the caller propagates failure.
 - Blocked test steps MUST include concrete blocker reasons.

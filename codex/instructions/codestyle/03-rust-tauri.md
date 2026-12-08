@@ -1,10 +1,5 @@
 # Rust and Tauri Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [9. Rust & Tauri Standards](#9-rust--tauri-standards)
@@ -14,13 +9,12 @@
 ### Formatting (Required)
 
 - **rustfmt** is the formatter of record.
-- Formatting MUST be enforced in CI (`cargo fmt --check`).
+- Use the pinned toolchain and run the project's read-only formatting check, commonly `cargo fmt --all -- --check`.
 - Formatting config is shared repo-wide.
 
 ### Linting (Required)
 
-- **Clippy** is required.
-- Allow-lists MUST include reason + ticket (+ expiry if temporary) per waiver model.
+- Run [Clippy](https://doc.rust-lang.org/stable/clippy/) for the configured targets and features. Keep local lint exceptions narrow and explain the invariant or compatibility constraint.
 
 ### Concurrency (Required)
 
@@ -30,12 +24,12 @@
 
   - ADR exists,
   - mitigation is documented,
-  - concurrency test exists.
+  - tests or an appropriate checker cover the affected safety boundary.
 
 ### Tauri
 
 - Commands MUST validate inputs and return typed errors.
-- UI-facing state MUST be deterministic and testable.
+- UI-facing state must be testable. Keep Tauri [capabilities](https://v2.tauri.app/security/capabilities/) scoped to the intended windows, origins and commands.
 - Avoid blocking the main thread; spawn heavy work to worker tasks.
 
 ### Testing

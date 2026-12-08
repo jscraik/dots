@@ -10,7 +10,7 @@ conflicting guidance. Update the conflicting passage rather than adding another
 exception above it. Ask only when live requirements remain incompatible or the
 decision would change authorized scope.
 
-- Tool discovery and safe fallbacks follow [02-tooling-policy.md](./02-tooling-policy.md).
+- Tool discovery and safe fallbacks follow the [Tooling Contract](../tooling.md).
 - Delegation admission follows [AGENTS.md](../../AGENTS.md); useful parallel
   work alone is not admission.
 - Validation scope follows [04-validation.md](./04-validation.md). Missing

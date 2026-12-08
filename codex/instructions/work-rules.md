@@ -27,15 +27,10 @@ not automatic denial or permission.
 
 ## Validation
 
-From the Configs repository root:
-
-```bash
-python3 codex/scripts/validate-execpolicy-rules.py
-```
-
-The validator checks the complete loaded rule set, rejects aliases, and tests
-important allow/prompt/forbid interactions. A hand-picked subset is only a spot
-check, not proof of effective policy.
+Use the [Dots policy validation procedure](../../docs/policy-reference.md#public-instructions-rules-and-managed-constraints).
+Its disposable fixture checks the complete rule set and the interaction of
+allow, prompt and forbid rules without executing the sample commands. A spot
+check covers only the selected rules and command arguments.
 
 ## Changes and authority
 

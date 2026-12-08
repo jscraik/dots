@@ -1,10 +1,5 @@
 # Python Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Scope](#scope)
@@ -23,7 +18,7 @@
 
 ## Runtime and environment
 
-- Use the Python version pinned by repo toolchain configuration.
+- Use the project's pinned Python. For uv projects use the owning wrapper or [locked sync](https://docs.astral.sh/uv/concepts/projects/sync/) when provisioning is in scope.
 - Keep Python invocations deterministic and scriptable (`python3 ...` from repo root when possible).
 - Avoid user-specific paths and implicit global state in scripts.
 
@@ -50,14 +45,14 @@
 
 ## Linting and formatting
 
-- Ruff is the primary Python linter and MUST pass for changed Python paths.
+- Dots uses Ruff. Run the owning project's formatter, lint and type checks. Where adopted, a [complexity lint](https://docs.astral.sh/ruff/rules/complex-structure/) gives a reproducible signal alongside review.
 - Keep style and import ordering consistent with repo lint configuration.
-- Pyright MUST be used for static type checks where configured; failing type checks MUST block merge.
-- Waivers or suppressions MUST include reason, tracking reference, and expiry when temporary.
+- Use the existing type checker with its configured project scope. Do not layer a duplicate checker onto a working contract.
+- Keep suppressions narrow and follow the active project's exception record.
 
 ## Testing
 
-- Use the repository's maintained Python test runner; Configs includes unittest suites. Do not replace it solely to adopt pytest.
+- Use the repository's maintained test runner. Dots uses unittest.
 - Keep tests deterministic and avoid network or clock coupling unless explicitly mocked.
 - Co-locate tests near Python modules when practical.
 
@@ -69,10 +64,8 @@
 
 ## Enforcement
 
-- Use the shared Configs validation contract in [CODESTYLE.md](../CODESTYLE.md#enforcement-model); a passing aggregate covers its unchanged components.
-- Python-focused checks MUST be run when relevant tooling is present in the touched project:
-  - `ruff check <changed-python-paths>`
-  - `pyright <changed-python-paths>`
-  - the repository's affected-test command
-- Validation records MUST include exact commands and outcomes:
-  - `Command: <exact command> -> pass|fail|blocked (<reason>)`
+Follow the [repository validation contract](../CODESTYLE.md#enforcement-model).
+Dots exposes a [Python file and function check](../../../docs/validation.md#python-source-shape)
+for explicit handwritten implementation paths. It counts physical file and
+function lines and parsed control-flow nesting. Review still owns cohesion,
+complexity that the configured lint does not measure, and the value of a comment.

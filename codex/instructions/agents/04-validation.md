@@ -30,8 +30,8 @@ Other projects use their own configured GitHub Actions or CircleCI jobs.
 
 Use each repository's documented aggregate when it covers the changed scope.
 Do not substitute command names from another project or require missing skills.
-The imported [validator contracts](../validator-contracts.md) describe their
-source consumers; follow them only where the active project adopts them.
+Use the [validator evidence guide](../validator-contracts.md) to interpret
+what each check establishes.
 
 ## Command preflight
 

@@ -1,10 +1,5 @@
 # Package Manager Standards (pnpm and npm)
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Scope](#scope)
@@ -20,14 +15,13 @@
 
 ## Primary contract
 
-- Prefer `pnpm` as the default workflow tool in this repository.
-- `npm` MAY be used only when the repository contract explicitly requires it.
+- Use the manager declared by the project and keep it consistent within the workspace.
 - Keep package-manager usage consistent within a given command sequence.
 
 ## Lockfiles and installs
 
 - Treat lockfiles as authoritative dependency state.
-- Use deterministic install flags in CI (for example frozen lockfile behavior).
+- Use the owning project's frozen installation, such as [pnpm frozen lockfile](https://pnpm.io/cli/install) or [npm ci](https://docs.npmjs.com/cli/v11/commands/npm-ci), with the project's lifecycle-script policy.
 - Do not mix ad hoc install strategies that rewrite dependency trees without intent.
 
 ## Script conventions
@@ -44,11 +38,6 @@
 
 ## Enforcement
 
-- In this repository, package-manager validation MUST use:
-  - `pnpm lint` (parent repo root)
-  - `pnpm typecheck` (parent repo root)
-  - `pnpm test` (parent repo root)
-  - `pnpm run test:deep` (parent repo root, when change scope requires deep validation)
-  - `bash scripts/verify-work.sh --fast` (codex subtree root) or `bash codex/scripts/verify-work.sh --fast` (parent repo root)
-- Do not default to `npm test` or mixed manager command chains unless the repository contract explicitly requires it.
-- Lockfile rewrites and dependency mutations MUST be intentional and reflected in validation evidence.
+Run the active repository's documented lint, type, test and build commands
+when selected by scope. Choose the declared manager and lockfile. Report an
+unavailable required check as blocked and keep lockfile changes intentional.

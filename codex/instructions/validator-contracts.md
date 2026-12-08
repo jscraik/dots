@@ -1,10 +1,5 @@
 # Validator Contracts
 
-> Public library port. Read [migration scope](migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Purpose](#purpose)
@@ -17,91 +12,43 @@
 
 ## Purpose
 
-Define minimum contracts for scaffold and governance validators so agents run checks consistently.
+Use the active repository's documented commands. This guide explains what
+the result of each kind of check can establish.
 
 ## Contract: codex preflight
 
-Evidence format:
-
-```bash
-Command: cd ${CONFIGS_CHECKOUT} && bash codex/scripts/codex-preflight.sh -> pass|fail|blocked (<reason>)
-```
-
-Pass criteria:
-
-- Required binaries exist for the workflow.
-- Required repo paths exist before edits or deeper validation.
-- Git/workspace context and requested repository fragment match.
-- Local Memory is retired. Preflight never probes or starts it; legacy
-  `--mode` values are accepted but ignored.
-
-Preflight does not validate TOML or the security configuration. Use the config
-validator below for those checks. A preflight pass does not prove a live MCP,
-or Computer Use connection.
+A pass confirms the prerequisites checked for the selected workflow, such
+as checkout identity, expected paths and required tools. Configuration
+validity and service connectivity need their own checks.
 
 ## Contract: codex config validation
 
-Evidence format:
-
-```bash
-Command: python3 codex/scripts/validate-codex-config.py -> pass|fail|blocked (<reason>)
-```
-
-Pass criteria:
-
-- Root config keeps the safe solo-dev baseline.
-- `plan_mode_reasoning_effort` (when present) must match supported reasoning enum values.
-- The tracked root config remains the canonical policy source and `~/.codex/config.toml` is a parseable regular runtime copy that does not share its inode.
-- Every profile explicitly declares the five key execution axes.
-- Exceptional profiles using `never`, `danger-full-access`, or `live` are narrowly scoped and intentional.
-- Active MCP servers declare stable startup metadata and avoid ephemeral package execution.
-- OTel and shell-environment settings remain aligned with the current privacy baseline.
+A pass confirms the supplied configuration parses and meets the selected
+policy checks. A source-to-runtime comparison establishes agreement for
+the fields it examines. Check a running Codex process to establish what
+it loaded and whether providers work.
 
 ## Contract: plan graph lint
 
-Evidence format:
-
-```bash
-Command: python3 ${CODEX_POLICY_SOURCE}/scripts/plan-graph-lint.py <plan-file> -> pass|fail|blocked (<reason>)
-```
-
-Pass criteria:
-
-- Plan parses successfully.
-- Task IDs are nonempty and unique; no particular prefix is enforced.
-- `depends_on` references valid in-plan tasks.
-- No self-dependencies.
-- Graph is acyclic.
+A pass confirms the supplied task graph parses, task IDs are nonempty and
+unique, dependencies resolve within the plan, and the graph is acyclic.
+Review the plan to judge whether its tasks cover the requested outcome.
 
 ## Contract: verify-work
 
-Evidence format:
-
-```bash
-Command: bash ${CODEX_POLICY_SOURCE}/scripts/verify-work.sh -> pass|fail|blocked (<reason>)
-```
-
-Pass criteria:
-
-- All required checks pass.
-- `codex-preflight` passes.
-- `execpolicy-rule-validation` passes.
-- `codex-config-validation` passes.
-- `plan-graph-lint` is available when present and passes if invoked.
-- `verify-work` reports skips explicitly with reason.
-- Zero failed checks in summary.
+An aggregate covers the component checks recorded as passed for the tested
+revision and selected options. Check the summary for the components your
+change requires. Keep skipped or blocked components visible with their
+reasons.
 
 ## Failure policy
 
-- Stop checks and claims that depend on a failed validator; continue independent authorized work.
-- Fix introduced failures and classify pre-existing or environmental blockers.
-- Do not claim a blocked lane passed. Reuse unchanged aggregate coverage.
+Stop checks that depend on a failed validator. Continue independent work.
+Fix introduced failures and classify existing or environmental blockers.
+Reuse recorded aggregate coverage for unchanged inputs and scope.
 
 ## Evidence output
 
-For each validator run, capture:
-
-- command executed
-- exit code
-- one-line result (`pass`, `failed`, or `skipped`)
-- short reason for failures/skips
+Record the exact command, tested revision or input, exit code and outcome.
+Give the reason for each failure, block or skip. Record local and hosted
+results against the environments where the checks ran.

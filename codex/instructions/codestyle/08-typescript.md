@@ -1,10 +1,5 @@
 # TypeScript Standards
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Scope](#scope)
@@ -23,7 +18,7 @@
 ## Type discipline
 
 - Explicit types at public API boundaries (functions, modules, component props) SHOULD be provided.
-- Use strict TypeScript configuration and keep boundary validation explicit.
+- Use [strict TypeScript](https://www.typescriptlang.org/tsconfig/strict.html) for new projects. Keep existing check settings explicit and validate runtime boundaries.
 - `any` is discouraged in production paths; use concrete types or `unknown` plus narrowing.
 
 ## Schema-owned domain types
@@ -50,7 +45,11 @@
 - Use the repository-selected linter. If ESLint supplies semantic TS checks, configure it with type information; do not add it alongside a sufficient existing linter just for this reference.
 - Biome handles formatting and style-level lint where configured and MUST pass where enabled.
 - Prefer ESM and explicit module syntax for Node/TS packages.
-- Keep imports acyclic; avoid barrels that create circular dependency chains.
+- Keep ownership and imports acyclic. Use the configured import-boundary lint or dependency checker when the layering rule is stable.
+- For helpers shared across layers, enforce the allowed dependency direction.
+  Validate unknown values at the owning boundary before constructing domain types.
+- Use the [TypeScript and JavaScript parser check](../../../docs/validation.md#typescript-and-javascript-source-shape)
+  for exact function, nesting and file limits where the project adopts it.
 
 ## Async and cancellation
 
@@ -66,7 +65,7 @@
 
 ## Enforcement
 
-- Use the shared Configs validation contract in [CODESTYLE.md](../CODESTYLE.md#enforcement-model); a passing aggregate covers its unchanged components.
-- Avoid soft bypasses for type/lint errors; temporary suppressions require a waiver with reason, tracker, and expiry/ADR.
+- Use the active repository's contract in [CODESTYLE.md](../CODESTYLE.md#enforcement-model); a passing aggregate covers its unchanged components.
+- Explain any narrow suppression and apply the active project's exception policy.
 - Validation evidence MUST be explicit:
   - `Command: <exact command> -> pass|fail|blocked (<reason>)`

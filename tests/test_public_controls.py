@@ -565,10 +565,14 @@ class PublicGuidanceTests(unittest.TestCase):
                 shutil.copyfile(ROOT / name, target)
             (root / "codex/AGENTS.md").write_text(
                 "unsafe replacement\n[missing](instructions/no-such-doc.md)\n"
+                "`[inline example](instructions/example-inline.md)`\n\n"
+                "<!-- [comment example](instructions/example-comment.md) -->\n\n"
+                "```markdown\n[fenced example](instructions/example-fenced.md)\n```\n"
             )
             errors = GUIDANCE.check_tree(root)
             self.assertTrue(any("provenance drift" in error for error in errors))
             self.assertTrue(
                 any("missing local Context Pointer" in error for error in errors)
             )
+            self.assertNotIn("instructions/example-", "\n".join(errors))
             self.assertTrue(any("lost a safeguard" in error for error in errors))
