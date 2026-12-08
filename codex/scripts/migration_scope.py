@@ -19,10 +19,24 @@ def readiness_resources(phase):
         _CREATE_READINESS.reset(token)
 
 
+_BODY_REPAIR = ContextVar('body_repair', default=False)
+
+
+@contextmanager
+def body_repair_resources(enabled):
+    token = _BODY_REPAIR.set(enabled)
+    try:
+        yield
+    finally:
+        _BODY_REPAIR.reset(token)
+
+
 def _readiness_options():
     # Other scoped deployment modules, including worker profiles, keep their
     # existing repository contract unless they implement a machine grant.
     module = deployment_module()
+    if _BODY_REPAIR.get() and hasattr(module, 'body_repair_binding'):
+        return {'body_repair': True}
     if _CREATE_READINESS.get() and hasattr(module, 'create_readiness_project'):
         return {'create_readiness': True}
     return {}
@@ -256,6 +270,11 @@ def readiness_repository():
 def create_readiness_repository(root):
     binding = getattr(deployment_module(), 'create_readiness_repository', None)
     return binding(root) if _CREATE_READINESS.get() and binding is not None else None
+
+
+def body_repair_repository(root):
+    binding = getattr(deployment_module(), 'body_repair_binding', None)
+    return binding(root) if _BODY_REPAIR.get() and binding is not None else None
 
 
 def policy_source_root(fallback):
