@@ -3007,6 +3007,7 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         previous_config = config.read_bytes()
         project = self.home / 'dev/example/native-only'
         project.mkdir()
+        git('init', '-q', str(project))
         new_config = tomllib.loads(previous_config.decode())
         new_config['projects'][str(project)] = {'trust_level': 'trusted'}
         config.write_text(GEN.toml_document(new_config))
@@ -3091,8 +3092,11 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn('Reviewed project trust bindings changed', refused.stdout)
         self.assertFalse(self.state.exists())
-        trust_proof.write_text(json.dumps(trust | {'reviewed_source_tree': git('rev-parse', 'HEAD^{tree}')}))
+        trust_proof.write_text(json.dumps(trust | {'reviewed_source_tree': git('rev-parse', 'HEAD^{tree}'),
+                                                  'hook_event_directory': str(project)}))
         rebaseline = self.success(self.run_cli(*args))['plan_digest']
+        machine_policy = json.loads((self.payload / 'codex/.machine-policy.json').read_text())
+        self.assertEqual(machine_policy['hook_event_directory'], str(project))
         origin = self.state / 'origin.json'
         original_origin = origin.read_bytes()
         original_runtime = self.snapshot()
@@ -3110,7 +3114,6 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
                 adopted_state, self.payload, project_additions=[str(project)])
         worktree = self.runtime / 'worktrees/native-only/project'
         worktree.parent.mkdir(parents=True)
-        git('init', '-q', str(project))
         git('-C', str(project), '-c', 'user.name=Dots Test', '-c', 'user.email=dots-test@example.invalid',
             'commit', '--no-gpg-sign', '--allow-empty', '-qm', 'synthetic project')
         git('-C', str(project), 'worktree', 'add', '--detach', '-q', str(worktree), 'HEAD')

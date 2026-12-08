@@ -1122,6 +1122,11 @@ def preserve_existing_helper_projects(policy, previous_projects, additions):
         policy['native_only_project_exceptions'] = preserved
 
 
+def add_reviewed_native_projects(policy, previous_projects, additions):
+    preserve_existing_helper_projects(policy, previous_projects, additions)
+    policy['native_only_projects'] = sorted(set(policy.get('native_only_projects', [])) | set(additions))
+
+
 def selected_machine_policy(generated, template, observed, previous, approved,
                             project_review=None, native_only=(), *, desktop_review=None):
     compat = module('local_installation_policy', ROOT / 'codex/scripts/desktop_compatibility.py')
@@ -1172,9 +1177,8 @@ def selected_machine_policy(generated, template, observed, previous, approved,
         policy['native_only_projects'] = sorted(native_only)
     if project_review is not None:
         additions = project_review['additional_projects']
-        preserve_existing_helper_projects(policy, expected['projects'], additions)
+        add_reviewed_native_projects(policy, expected['projects'], additions)
         expected['projects'].update({name: {'trust_level': 'trusted'} for name in additions})
-        policy['native_only_projects'] = sorted(set(policy.get('native_only_projects', [])) | set(additions))
         policy['project_review'] = project_review
         for key in ('create_readiness_project', 'body_repair_project', 'hook_event_directory'):
             if key in project_review:
@@ -1776,10 +1780,12 @@ def reviewed_project_config(home, state, reference, proof):
         if any(path.samefile(existing) for existing in old_workspaces):
             raise ValueError('Reviewed project trust cannot replace or alias an existing entry')
         old_workspaces.append(path)
-    projects.update({name: {'trust_level': 'trusted'} for name in additions})
     if 'hook_event_directory' in proof:
-        validate_hook_event_directory(home, proof['hook_event_directory'], projects,
-                                      read_json(package / MACHINE_POLICY))
+        policy = read_json(package / MACHINE_POLICY)
+        add_reviewed_native_projects(policy, projects, additions)
+        selected_projects = projects | {name: {'trust_level': 'trusted'} for name in additions}
+        validate_hook_event_directory(home, proof['hook_event_directory'], selected_projects, policy)
+    projects.update({name: {'trust_level': 'trusted'} for name in additions})
     compat = module('reviewed_project_comparison', ROOT / 'codex/scripts/desktop_compatibility.py')
     observed_config = tomllib.loads(observed.decode())
     changes = []
