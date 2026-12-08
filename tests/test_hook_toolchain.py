@@ -22,6 +22,38 @@ SPEC.loader.exec_module(PREPARE)
 
 
 class HookToolchainTests(unittest.TestCase):
+    def test_aikido_cli_transition_and_rollback(self):
+        publisher = self.load_toolchain_module('install-hook-toolchain')
+        with tempfile.TemporaryDirectory(dir=Path('/tmp').resolve()) as directory:
+            root = Path(directory)
+            old, new = self.aikido_toolchain_pair(root, publisher)
+            selector = root / 'current'
+            selector.symlink_to(root / new)
+            for operation in ('--aikido-transition', '--aikido-rollback'):
+                with self.subTest(operation=operation):
+                    result = self.run_aikido_cli(root, operation, old, new)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    rejected = self.run_aikido_cli(root, operation, 'invalid', new)
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertIn('Invalid protected toolchain version', rejected.stderr)
+
+    def run_aikido_cli(self, root, *args):
+        script = ROOT / 'codex/scripts/validate-hook-toolchain.py'
+        # The fixture cannot require privileged ownership of a disposable directory.
+        program = (
+            'import importlib.util, sys\nfrom pathlib import Path\n'
+            'spec = importlib.util.spec_from_file_location("validator", sys.argv.pop(1))\n'
+            'module = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(module)\n'
+            'module.PREFIX = Path(sys.argv.pop(1))\n'
+            'module.protected = Path.lstat\n'
+            'module.main()\n'
+        )
+        return subprocess.run(
+            [sys.executable, '-I', '-B', '-c', program, str(script), str(root), *args],
+            cwd=root, env={'HOME': str(root), 'PATH': '/usr/bin:/bin'},
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+
     def test_aikido_rotation_checks_both_inventories_receipt_and_selection(self):
         validator = self.load_toolchain_module('validate-hook-toolchain')
         publisher = self.load_toolchain_module('install-hook-toolchain')
@@ -63,7 +95,10 @@ class HookToolchainTests(unittest.TestCase):
     def aikido_toolchain_pair(self, root, publisher):
         for name in ('old', 'new'):
             (root / name / 'bin').mkdir(parents=True)
-            (root / name / 'bin/gh').write_text('same protected tool')
+            for tool in ('python3', 'jq', 'gh'):
+                executable = root / name / 'bin' / tool
+                executable.write_text('same protected tool')
+                executable.chmod(0o700)
         provider = root / 'new/bin/aikido-mcp'
         provider.write_text('#!/bin/sh\nexit 0\n')
         provider.chmod(0o700)

@@ -157,19 +157,27 @@ def runtime_resolve():
     return binary_dir
 
 
-if __name__ == "__main__":
+def run_cli(args):
+    if args == ['--identity']:
+        print(json.dumps(identity(), sort_keys=True))
+    elif args == ['--aikido-mcp']:
+        print(runtime_aikido())
+    elif len(args) == 3 and args[0] == '--aikido-transition':
+        aikido_transition(*args[1:])
+    elif len(args) == 3 and args[0] == '--aikido-rollback':
+        aikido_rollback(*args[1:])
+    elif not args:
+        print(runtime_resolve())
+    else:
+        raise ValueError('Unknown toolchain validation operation')
+
+
+def main():
     try:
-        if sys.argv[1:] == ['--identity']:
-            print(json.dumps(identity(), sort_keys=True))
-        elif sys.argv[1:] == ['--aikido-mcp']:
-            print(runtime_aikido())
-        elif len(sys.argv) == 4 and sys.argv[1] == '--aikido-transition':
-            aikido_transition(*sys.argv[2:])
-        elif len(sys.argv) == 4 and sys.argv[1] == '--aikido-rollback':
-            aikido_rollback(*sys.argv[2:])
-        elif not sys.argv[1:]:
-            print(runtime_resolve())
-        else:
-            raise ValueError('Unknown toolchain validation operation')
+        run_cli(sys.argv[1:])
     except (OSError, ValueError) as error:
         raise SystemExit("Protected hook toolchain unavailable: " + str(error))
+
+
+if __name__ == "__main__":
+    main()
