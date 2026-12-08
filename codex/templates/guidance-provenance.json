@@ -505,7 +505,7 @@
       "path": "tests/test_public_controls.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "f62ff25a3e4915807bbc0753a6c1aea1c3da797d5c88486216a1d30319533692",
+      "candidate_sha256": "419c0e8c9f9c97f14af3246769049fb206d2c43d2fb512645cdbedbcff278790",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {
@@ -520,6 +520,12 @@
       "source_sha256": "9e256b692f7d2b5fc29e54bedbb46d633f814a27ee4737808c2b580fef7c6395",
       "decision": "Adopt the new-project profiles and route shared style, documentation and evidence to their owners.",
       "candidate_sha256": "5e32fb038d1bdf09f96f41de4990fdd768c8f77bd588127bca47af2163628f2a"
+    },
+    {
+      "path": "codex/instructions/PULL_REQUEST_TEMPLATE.md",
+      "origin": "tracked Dots pull request guidance",
+      "decision": "Keep the shared PR guidance in the public instruction inventory",
+      "candidate_sha256": "af0748131ab7053315312c72179d8d5c46c50c5503689c03cde49b7d09294272"
     }
   ]
 }

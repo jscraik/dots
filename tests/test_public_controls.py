@@ -276,7 +276,13 @@ class PublicGuidanceTests(unittest.TestCase):
             for row in provenance["files"]
             if row["path"].startswith("codex/instructions/")
         }
-        self.assertGreater(len(instructions), 55)
+        tracked = subprocess.check_output(
+            ["git", "ls-files", "-z", "--", "codex/instructions"], cwd=ROOT,
+        )
+        tracked_instructions = {
+            entry.decode() for entry in tracked.split(b"\0") if entry
+        }
+        self.assertEqual(instructions, tracked_instructions)
         self.assertTrue(
             any(row.get("deferred_context_pointers") for row in provenance["files"])
         )
