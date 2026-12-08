@@ -105,6 +105,20 @@ recording validation results.
 
 ---
 
+### Verify deployed revisions and rehearse recovery
+
+- Identify the release by a source revision and, where supported, a deployment
+  or artifact identity. Test the candidate at its deployment-specific address
+  before promotion. Reuse the verified artifact when the platform supports it.
+- After promotion, verify the expected revision and critical behavior through
+  the production entry point. A successful response alone cannot establish
+  that the expected revision is serving. Define which failure blocks promotion
+  or calls for recovery.
+- Identify a known-good deployment and rehearse recovery in an isolated
+  environment. Repeat the production-entry-point check against the restored
+  revision. Record what the rehearsal exercised and any difference from the
+  live release path.
+
 ## 14. Toolchain & Lockfiles
 
 - Node and package-manager contract is defined in [11-package-managers-pnpm-npm.md](./11-package-managers-pnpm-npm.md).

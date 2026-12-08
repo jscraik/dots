@@ -44,6 +44,7 @@ recording verification results.
 | Vale | Documentation prose and terminology checks. Start with a small British English house style and project vocabulary. Treat subjective writing advice as suggestions; make agreed objective violations blocking. |
 | Gitleaks | Secret scanning of the relevant working files and Git changes/history. Redact findings in logs. A clean scan is limited to the rules and scope checked. |
 | One CI pipeline | Run the repository's real verification commands on the platforms it supports. Reuse the selected CI provider; do not introduce a second provider just for this baseline. |
+| Deployed projects | [Verify the deployed revision and rehearse recovery](codestyle/04-docs-config-and-release.md#verify-deployed-revisions-and-rehearse-recovery). |
 | One dependency-update service | Use the existing service. Dependabot is the default recommendation where it supports the relevant manifests; retain a working Renovate setup. Review updates through normal validation. |
 
 prek runs checks; it does not supply the language-specific checks itself. Vale checks prose policy, not factual correctness or whether documented commands work. [S1–S3]
