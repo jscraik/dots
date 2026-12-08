@@ -172,6 +172,12 @@ the target's updater is provisioned and verified.
 
 ## Optional Aikido integration
 
+If the target uses Aikido's 1Password environment file, install the
+[1Password CLI](https://www.1password.dev/cli/get-started) on that Mac with
+`brew install 1password-cli`. Verify `op --version` on the target. The launcher
+expects `op` by default. The mise inventory installs `op-beta` under a separate
+name.
+
 Use a reviewed, self-contained provider for the target architecture. Review
 its dependency audit before selecting the protected package. If an existing
 registration points to the retired Configs launcher, follow the
