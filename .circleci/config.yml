@@ -32,7 +32,7 @@ jobs:
           command: /tmp/dots-validation-venv/bin/ruff check --no-cache --preview --select RUF055 .
       - run:
           name: Check selected Python implementation shape
-          command: /tmp/dots-validation-venv/bin/python -B scripts/check-python-shape.py scripts/check-python-shape.py
+          command: /tmp/dots-validation-venv/bin/python -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py
       - run:
           name: Check project documentation
           command: /tmp/dots-validation-venv/bin/python -B scripts/check-project-docs.py codex codex/scripts docs scripts tests

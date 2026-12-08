@@ -26,7 +26,7 @@ python3 -m unittest discover -s tests -v
 ruff check --no-cache .
 ruff check --no-cache --preview --select RUF055 .
 python3 -B scripts/check-project-docs.py codex codex/scripts docs scripts tests
-python3 -B scripts/check-python-shape.py scripts/check-python-shape.py
+python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py
 python3 scripts/check-source.py
 python3 -B scripts/check-public-guidance.py
 bash -n scripts/resolve-homebrew-bin.sh
@@ -76,7 +76,7 @@ For a new or deliberately migrated handwritten implementation file, use the
 explicit Python shape check. From the checkout root, for example:
 
 ```sh
-python3 -B scripts/check-python-shape.py scripts/check-python-shape.py
+python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py
 python3 -B -m unittest discover -s tests -p test_python_shape.py -v
 ```
 
@@ -87,7 +87,7 @@ covered by the policy.
 The checker rejects an empty selection and uses the [shared counting rules](../codex/instructions/CODESTYLE.md#baselines).
 The existing unit-test job exercises its positive and negative controls.
 Dots runs the same selected-file command in local validation and CircleCI.
-The hosted selection covers the checker itself. Add files to both commands
+The hosted selection covers both new validators. Add files to both commands
 when the repository adopts the gate for more implementation paths.
 
 ## Project documentation
