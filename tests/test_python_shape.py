@@ -86,6 +86,13 @@ class PythonShapeTests(unittest.TestCase):
         self.assert_outcome('from .domain import Item\nregister(Item)\n__all__ = ["Item"]\n', b"min 150")
         self.assert_outcome("run = object()\n", b"min 150", "__init__.py")
 
+    def test_annotated_exports_require_inert_literals_and_resolved_names(self) -> None:
+        imports = "from .domain import Item\n"
+        self.assert_outcome(imports + '__all__: list[str] = ["Item"]\n', b"")
+        self.assert_outcome(imports + '__all__: list[str] = ["Missing"]\n', b"min 150")
+        self.assert_outcome(imports + '__all__: list[str] = [str(Item)]\n', b"min 150")
+        self.assert_outcome(imports + '__all__: register() = ["Item"]\n', b"min 150")
+
     def test_invalid_source_and_empty_selection_fail(self) -> None:
         self.assert_outcome("def \n", b"could not read or parse")
         result = self.run_check("--stdin0", stdin=b"")

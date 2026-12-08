@@ -56,7 +56,7 @@
         "../../package.json",
         "../../pnpm-lock.yaml"
       ],
-      "candidate_sha256": "a0c8a4359a43452a6d901778b6310ca92c23cfd8acb9c39fe483d9b00023d4b0"
+      "candidate_sha256": "798974844125aa9a9f917c787489978ac7b782878e24a5f8abae510604c6a72b"
     },
     {
       "path": "codex/instructions/README.checklist.md",
@@ -512,7 +512,7 @@
       "path": "codex/instructions/codestyle/22-workstation-toolchains.md",
       "origin": "local Dots guidance",
       "decision": "Document mise and Brewfile ownership and deterministic checks",
-      "candidate_sha256": "7177ccbdd9dca657049cba4eda1b69ff3b3aaea4e7ceb8a1574c0d9aa8c290f7"
+      "candidate_sha256": "3606a03bb03970d804179b22870a334026021d511e2699b2b7c60676894f2d87"
     },
     {
       "path": "codex/instructions/project-baselines.md",

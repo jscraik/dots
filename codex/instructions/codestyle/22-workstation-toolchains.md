@@ -32,9 +32,9 @@ that project.
   or binary identity needs its own pin and proof. Put brief reasons next to
   surprising ownership or compatibility choices.
 - Keep local verification and installation separate. A source edit or preview
-  does not change the live machine. For authorized changes, use the
-  [installation procedure](https://github.com/jscraik/dots/blob/main/docs/installation.md) and verify the
-  target platform, source and resolved binary after applying the change.
+  does not change the live machine. The [Codex installation procedure](https://github.com/jscraik/dots/blob/main/docs/installation.md) covers Codex only.
+  Use a separately authorised procedure for applying Brewfile or mise changes.
+  Verify the target platform, source and resolved binary after applying them.
 
 ## Deterministic checks
 

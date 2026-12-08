@@ -49,18 +49,27 @@ def function_findings(tree: ast.Module) -> Iterator[str]:
             yield f"{node.lineno}: function-depth: {node.name} has depth {depth} (max {MAX_BLOCK_DEPTH})"
 
 
+def export_value(node: ast.stmt) -> ast.expr | None:
+    if isinstance(node, ast.Assign) and len(node.targets) == 1:
+        target = node.targets[0]
+    elif isinstance(node, ast.AnnAssign) and node.simple:
+        passive = (ast.Name, ast.Attribute, ast.Subscript, ast.Tuple, ast.Constant, ast.Load)
+        if not all(isinstance(part, passive) for part in ast.walk(node.annotation)):
+            return None
+        target = node.target
+    else:
+        return None
+    return node.value if isinstance(target, ast.Name) and target.id == "__all__" else None
+
+
 def declared_exports(node: ast.stmt) -> set[str]:
-    if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+    value = export_value(node)
+    if not isinstance(value, (ast.List, ast.Tuple)):
         return set()
-    target = node.targets[0]
-    if not isinstance(target, ast.Name) or target.id != "__all__":
-        return set()
-    if not isinstance(node.value, (ast.List, ast.Tuple)):
-        return set()
-    names = {item.value for item in node.value.elts
+    names = {item.value for item in value.elts
              if isinstance(item, ast.Constant) and isinstance(item.value, str)
              and item.value.isidentifier()}
-    return names if len(names) == len(node.value.elts) else set()
+    return names if len(names) == len(value.elts) else set()
 
 
 def imported_names(nodes: list[ast.stmt]) -> set[str]:

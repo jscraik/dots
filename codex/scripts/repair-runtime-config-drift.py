@@ -1615,6 +1615,7 @@ def _main_locked(args) -> int:
     # A blocked legacy cleanup is still a publication. Apply the same consent
     # and exact-snapshot checks before creating a backup or replacing bytes.
     try:
+        _validate_canonical_snapshot(canonical_text)
         if notifier_only_cutover:
             _validate_notifier_cutover_snapshot(repaired_text)
         else:

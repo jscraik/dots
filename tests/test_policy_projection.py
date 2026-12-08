@@ -106,11 +106,28 @@ assert not list(target.parent.glob("."+target.name+".recovery-*")),"Empty recove
         del expected['notify']
         self.assertEqual(tomllib.loads(runtime.read_text()), expected)
 
+    def test_legacy_notifier_cleanup_blocks_invalid_canonical_policy(self):
+        runtime, original = self.legacy_notifier_runtime()
+        canonical = self.fixture.codex / 'config.toml'
+        canonical.write_text(canonical.read_text() +
+                             '\n[mcp_servers.node_repl]\ncommand = "fixture-only"\n')
+        backup = self.fixture.home / 'legacy-config-backup.toml'
+        result = self.fixture.script('repair-runtime-config-drift.py', '--config-path', str(runtime),
+                                     '--repair', '--backup-path', str(backup), '--json')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        verdict = json.loads(result.stdout)
+        self.assertEqual(verdict['status'], 'blocked')
+        self.assertEqual(verdict['reason'], 'canonical_source_invalid')
+        self.assertIn('node_repl', verdict['error'])
+        self.assertEqual(runtime.read_bytes(), original)
+        self.assertFalse(backup.exists())
+
     def test_legacy_notifier_cleanup_requires_snapshot_verdict_before_backup(self):
         runtime, original = self.legacy_notifier_runtime()
         marker = self.fixture.home / 'legacy-snapshot-checked'
         validator = self.fixture.codex / 'scripts/validate-codex-config.py'
         validator.write_text('import sys\nfrom pathlib import Path\n'
+                             'if "--config-stdin" in sys.argv: raise SystemExit(0)\n'
                              f'Path({str(marker)!r}).write_text(sys.stdin.read())\n'
                              'raise SystemExit(75)\n')
         backup = self.fixture.home / 'legacy-config-backup.toml'
@@ -118,7 +135,9 @@ assert not list(target.parent.glob("."+target.name+".recovery-*")),"Empty recove
                                      '--repair', '--backup-path', str(backup), '--json')
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue(marker.exists(), result.stdout + result.stderr)
-        self.assertNotIn('notify', tomllib.loads(marker.read_text()))
+        checked = tomllib.loads(marker.read_text())
+        self.assertNotIn('notify', checked)
+        self.assertNotIn('cua_repl', checked['mcp_servers'])
         self.assertEqual(json.loads(result.stdout)['reason'], 'canonical_validation_unavailable')
         self.assertEqual(runtime.read_bytes(), original)
         self.assertFalse(backup.exists())

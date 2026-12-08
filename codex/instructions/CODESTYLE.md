@@ -46,7 +46,7 @@ tooling and adopt changes through the owning repository.
 
 Use the owning project's manifest, lock and configured wrappers. Dots uses
 [workstation pins](../../mise/config.toml), Python 3.12 or newer and its
-[declared validation environment](../../docs/validation.md#local-checks).
+[declared validation environment](https://github.com/jscraik/dots/blob/main/docs/validation.md#local-checks).
 See [workstation toolchains](codestyle/22-workstation-toolchains.md) for mise and Homebrew ownership, updates and checks.
 
 ## Engineering judgement coverage
@@ -63,7 +63,7 @@ Apply the selected expert guidance without adding another approval or check.
 ## Command scope
 
 Run from the owning checkout and follow its documented paths. Dots checks
-belong in [validation.md](../../docs/validation.md#local-checks). Use
+belong in [validation.md](https://github.com/jscraik/dots/blob/main/docs/validation.md#local-checks). Use
 disposable fixtures for tests that exercise installation, hooks or private
 state. Keep inherited Configs commands scoped to their original consumer.
 
@@ -77,9 +77,9 @@ details. Read the relevant modules for the change.
 | Requirement | Evidence |
 | --- | --- |
 | Formatting, imports and static lint rules | Configured formatter or linter in check mode |
-| Root and subfolder documents | [Project documentation check](../../docs/validation.md#project-documentation) |
+| Root and subfolder documents | [Project documentation check](https://github.com/jscraik/dots/blob/main/docs/validation.md) |
 | Types and data contracts | Compiler or type checker, runtime schema/parser, generated-output check |
-| Code size and control-flow nesting | Repository's parser-based check. Use the [Python](../../docs/validation.md#python-source-shape) or [TypeScript and JavaScript](../../docs/validation.md#typescript-and-javascript-source-shape) command where applicable. |
+| Code size and control-flow nesting | Repository's parser-based check. Use the Python or TypeScript and JavaScript command in the [Dots validation guide](https://github.com/jscraik/dots/blob/main/docs/validation.md) where applicable. |
 | Observable behavior, failure and retry | Real entrypoint tests with valid and rejected inputs |
 | Security, release and runtime claims | Targeted boundary evidence and separately verified required gates |
 | One responsibility, appropriate complexity and useful comments | Review of the code and its actual callers |
