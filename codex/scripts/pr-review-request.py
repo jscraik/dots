@@ -1044,12 +1044,13 @@ def main() -> int:
         help="Authenticated Codex service-failure URL after this head's exact request; one deduplicated retry",
     )
     parser.add_argument("--dry-run", action="store_true")
-    try:
-        with GATE._scope.readiness_resources("review_inspection"):
-            result = execute(_fixture_args(parser.parse_args()))
-    except (OSError, ValueError, GATE.CommandFailure) as exc:
-        print(json.dumps({"schema_version": 1, "status": "blocked", "error": str(exc)}))
-        return 2
+    with GATE._scope.readiness_resources("review_inspection"):
+        args = _fixture_args(parser.parse_args())
+        try:
+            result = execute(args)
+        except (ValueError, GATE.CommandFailure) as exc:
+            print(json.dumps({"schema_version": 1, "status": "blocked", "error": str(exc)}))
+            return 2
     print(json.dumps({"schema_version": 1, **result}, indent=2))
     return 0
 
