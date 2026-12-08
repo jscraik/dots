@@ -220,7 +220,7 @@
       "source_sha256": "0be9fb65d396f6ac275f3b65672e0944996805cfdac032b3483c414ed29dbf97",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "2ff507e8d4cedcb6a2b21d9c9a3a043cb032acb6af082185844bc807e9395451"
+      "candidate_sha256": "9bdbc1fe58395eb4dc6248620de17d11bf5a06d309da1b6bc89eabc5c71e551e"
     },
     {
       "path": "codex/instructions/codestyle/05-quality-security-ops.md",
@@ -519,7 +519,7 @@
       "origin": "User-supplied December 2026 project baseline",
       "source_sha256": "9e256b692f7d2b5fc29e54bedbb46d633f814a27ee4737808c2b580fef7c6395",
       "decision": "Adopt the new-project profiles and route shared style, documentation and evidence to their owners.",
-      "candidate_sha256": "5e32fb038d1bdf09f96f41de4990fdd768c8f77bd588127bca47af2163628f2a"
+      "candidate_sha256": "c9343e13352d6b91f7cc039f58562f8cd65369daaa20265c45bbddcdb980ece7"
     },
     {
       "path": "codex/instructions/PULL_REQUEST_TEMPLATE.md",
