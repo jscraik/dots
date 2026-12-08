@@ -47,7 +47,11 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         observed = {'mcp_servers': {'aikido': {'command': command, 'args': []}}}
         validate = self.installer.validate_aikido_migration
         validate(self.root, proof, plan, observed)
-        for extra in ({'additional_projects': ['/private/project']}, {'hook_event_directory': '/private/project'}):
+        for extra in (
+            {'additional_projects': ['/private/project']},
+            {'hook_event_directory': '/private/project'},
+            {'hosted_readiness_project': {'path': '/private/project', 'repository': 'example/project'}},
+        ):
             with self.assertRaisesRegex(ValueError, 'isolated reviewed launcher migration'):
                 validate(self.root, proof | extra, plan, observed)
         with self.assertRaisesRegex(ValueError, 'exact installed legacy command'):

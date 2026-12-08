@@ -319,6 +319,9 @@ def remote_sha(root: Path, remote: str, ref: str) -> str | None:
     if remote != TRUSTED_REMOTE:
         return None
     repository = origin_repository_slug(root)
+    granted_repository = _scope.hosted_readiness_repository(root)
+    if granted_repository and not _github_repository_matches(repository, granted_repository):
+        return None
     if repository is None:
         return None
     return hosted_remote_sha(root, repository, ref)
@@ -467,7 +470,14 @@ def gh_pr(root: Path, *, for_export: bool = False, number: int | None = None) ->
     fields = "number,url,state,author,headRefName,headRefOid,baseRefName,baseRefOid,isDraft,reviewDecision,reviews,statusCheckRollup"
     bound_repository = _scope.readiness_repository()
     command = ["gh", "pr", "view"]
-    if bound_repository:
+    hosted_repository = _scope.hosted_readiness_repository(root)
+    if hosted_repository:
+        branch = git(root, "symbolic-ref", "--short", "HEAD", check=False)
+        if not branch:
+            return None, "hosted readiness requires a local branch"
+        fields += ",isCrossRepository"
+        command.extend(["--repo", f"github.com/{hosted_repository}", "--json", fields, "--", str(number or branch)])
+    elif bound_repository:
         if number is None:
             return worker_branch_pr(root, bound_repository)
         fields += ",isCrossRepository"
@@ -486,7 +496,12 @@ def gh_pr(root: Path, *, for_export: bool = False, number: int | None = None) ->
         pr = json.loads(result.stdout)
         if not isinstance(pr, dict) or type(pr.get("number")) is not int or pr["number"] <= 0:
             return None, "hosted PR identity is malformed"
-        slug, error = (bound_repository, None) if bound_repository else repository_slug(root)
+        if hosted_repository and (pr.get("isCrossRepository") is not False
+                                  or pr.get("headRefName") != branch
+                                  or (number is not None and pr.get("number") != number)):
+            return None, "hosted readiness requires the exact same-repository pull request"
+        repository = hosted_repository or bound_repository
+        slug, error = (repository, None) if repository else repository_slug(root)
         if error or not slug:
             return None, error or "repository unavailable for complete review query"
         # The summary view is not proof of complete historical review coverage.
@@ -541,7 +556,10 @@ def gh_pr(root: Path, *, for_export: bool = False, number: int | None = None) ->
 
 def repository_slug(root: Path, *, required_host: str | None = None) -> tuple[str | None, str | None]:
     fields = "nameWithOwner,url" if required_host else "nameWithOwner"
-    result = run_command(["gh", "repo", "view", "--json", fields], root, check=False)
+    command = ["gh", "repo", "view", "--json", fields]
+    if repository := _scope.hosted_readiness_repository(root):
+        command.append(f"github.com/{repository}")
+    result = run_command(command, root, check=False)
     if result.returncode != 0:
         return None, (result.stderr or result.stdout or "gh repo view failed").strip().splitlines()[0]
     try:
@@ -4960,11 +4978,12 @@ def build_result(args: argparse.Namespace) -> dict[str, Any]:
         if is_scope_digest(digest_or_error):
             changed = changed_paths(root, base_sha, head_sha)
             undeclared = sorted(set(changed) - set(scope))
-            worker_update = args.phase == "update" and _scope.readiness_repository()
+            exact_update = args.phase == "update" and (
+                _scope.readiness_repository() or _scope.hosted_readiness_repository(root))
             if undeclared:
                 result["lanes"]["scope"] = lane("fail", "changed paths are outside the declared PR scope", changed_paths=changed, declared_paths=scope, undeclared=undeclared, scope_digest=digest_or_error)
                 result["blockers"].append(blocker("scope_mismatch", ", ".join(undeclared)))
-            elif worker_update and set(scope) != set(changed):
+            elif exact_update and set(scope) != set(changed):
                 result["lanes"]["scope"] = lane("fail", "declared scope contains paths outside the PR diff", changed_paths=changed, declared_paths=scope, scope_digest=digest_or_error)
                 result["blockers"].append(blocker("scope_mismatch", "declare exactly the changed PR paths"))
             else:
@@ -5511,11 +5530,25 @@ def _lifecycle_snapshot(root: Path, args: argparse.Namespace) -> dict[str, Any]:
                        'verified_base': current_base}
     elif args.replacement_pr is not None:
         raise ValueError('Replacement evidence applies only to supersession close')
+    local = _lifecycle_local_context(root, args)
+    if granted_repository := _scope.hosted_readiness_repository(root):
+        require_hosted_lifecycle_scope(root, raw, target, local, granted_repository)
     return {'repository': repo, 'host': 'github.com', 'target': target,
-            'replacement': replacement, 'local': _lifecycle_local_context(root, args),
+            'replacement': replacement, 'local': local,
             'observed': {'ci': 'not accepted by lifecycle evidence',
                          'reviews': 'not accepted by lifecycle evidence',
                          'mergeable': raw.get('mergeable')}}
+
+
+def require_hosted_lifecycle_scope(root, raw, target, local, repository):
+    head = raw['head']
+    origin = head.get('repo')
+    if not isinstance(origin, dict) or not _github_repository_matches(origin.get('full_name'), repository):
+        raise ValueError('Scoped lifecycle readiness requires the exact GitHub source repository')
+    if target['head'] != local['head'] or head.get('ref') != local['branch']:
+        raise ValueError('Scoped lifecycle readiness requires the exact local head and branch')
+    if set(changed_paths(root, target['base_sha'], target['head'])) != set(local['declared_paths']):
+        raise ValueError('Scoped lifecycle readiness requires the exact changed paths')
 
 
 def _lifecycle_transition(operation: str, target: dict[str, Any]) -> dict[str, Any]:
@@ -5540,6 +5573,8 @@ def _lifecycle_execute(root: Path, args: argparse.Namespace, identity: Any) -> d
             or sum(bool(value) for value in (args.write_receipt, args.check_receipt, args.apply_lifecycle)) != 1):
         raise ValueError('Lifecycle mode admits one explicit operation without unrelated authority')
     path = args.receipt or root / '.tmp/pr-lifecycle.v1.json'
+    if _scope.hosted_readiness_repository(root) and git(root, 'check-ignore', str(path), check=False) == '':
+        raise ValueError('Scoped lifecycle readiness requires an ignored receipt destination')
     _scope.require_policy_repository_path(root, path, output=args.write_receipt)
     snapshot = _lifecycle_snapshot(root, args)
     if args.write_receipt:
@@ -5765,8 +5800,15 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    with _scope.readiness_resources(args.phase if not getattr(args, 'lifecycle', None) else None):
+    with _scope.readiness_resources(args.lifecycle or args.phase):
         return run_readiness(args)
+
+
+def require_hosted_repository(root, args, repository):
+    if (not _lifecycle_origin_matches(root, repository) or args.remote != TRUSTED_REMOTE
+            or os.environ.get('GH_REPO') or os.environ.get('GH_HOST')
+            or (args.expected_repo is not None and args.expected_repo != repository)):
+        raise ValueError('GitHub repository differs from the sealed hosted readiness grant')
 
 
 def run_readiness(args: argparse.Namespace) -> int:
@@ -5779,6 +5821,9 @@ def run_readiness(args: argparse.Namespace) -> int:
         granted_repository = _scope.create_readiness_repository(repository)
         if granted_repository and not _lifecycle_origin_matches(repository, granted_repository):
             raise ValueError('GitHub origin differs from the sealed create grant')
+        hosted_repository = _scope.hosted_readiness_repository(repository)
+        if hosted_repository:
+            require_hosted_repository(repository, args, hosted_repository)
         apply_draft = getattr(args, 'apply_draft_create', False)
         draft_fields = tuple(getattr(args, name, None)
                              for name in ('draft_head_sha', 'draft_title', 'draft_body_file'))
