@@ -1122,6 +1122,11 @@ def preserve_existing_helper_projects(policy, previous_projects, additions):
         policy['native_only_project_exceptions'] = preserved
 
 
+def add_reviewed_native_projects(policy, previous_projects, additions):
+    preserve_existing_helper_projects(policy, previous_projects, additions)
+    policy['native_only_projects'] = sorted(set(policy.get('native_only_projects', [])) | set(additions))
+
+
 def selected_machine_policy(generated, template, observed, previous, approved,
                             project_review=None, native_only=(), *, desktop_review=None):
     compat = module('local_installation_policy', ROOT / 'codex/scripts/desktop_compatibility.py')
@@ -1172,11 +1177,10 @@ def selected_machine_policy(generated, template, observed, previous, approved,
         policy['native_only_projects'] = sorted(native_only)
     if project_review is not None:
         additions = project_review['additional_projects']
-        preserve_existing_helper_projects(policy, expected['projects'], additions)
+        add_reviewed_native_projects(policy, expected['projects'], additions)
         expected['projects'].update({name: {'trust_level': 'trusted'} for name in additions})
-        policy['native_only_projects'] = sorted(set(policy.get('native_only_projects', [])) | set(additions))
         policy['project_review'] = project_review
-        for key in ('create_readiness_project', 'body_repair_project'):
+        for key in ('create_readiness_project', 'body_repair_project', 'hook_event_directory'):
             if key in project_review:
                 policy[key] = project_review[key]
         retirement = project_review.get('studio', {}).get('braid_retirement')
@@ -1201,7 +1205,9 @@ def machine_desktop_review():
         return None
     policy = read_json(path)
     if (type(policy) is not dict or set(policy) - {'instruction_update', 'project_review', 'native_only_projects',
-                                      'native_only_project_exceptions', 'braid_retirement', 'create_readiness_project', 'body_repair_project'} != {'schema_version', 'upstream', 'desktop', 'predecessor'}
+                                      'native_only_project_exceptions', 'braid_retirement',
+                                      'create_readiness_project', 'body_repair_project',
+                                      'hook_event_directory'} != {'schema_version', 'upstream', 'desktop', 'predecessor'}
             or type(policy['schema_version']) is not int or policy['schema_version'] != 1
             or type(policy['desktop']) is not list):
         raise ValueError('Invalid installation-local policy')
@@ -1708,10 +1714,28 @@ def validate_exact_readiness_project(home, value, projects, policy, *, label):
         raise ValueError(f'{label} requires an existing native-only trusted checkout')
 
 
+def validate_hook_event_directory(data, value, projects, policy):
+    home = Path(data['home'])
+    if type(value) is not str:
+        raise ValueError('Hook event review must name one canonical checkout')
+    path = Path(value)
+    if (not path.is_absolute() or path == home or not path.is_relative_to(home)
+            or str(SCOPE.physical(path)) != value or not SCOPE.physical(path / '.git').is_dir()):
+        raise ValueError('Hook event review must name one canonical checkout')
+    SCOPE.require_workspace_event_path(path, data)
+    SCOPE.trusted_project_event_stat(path)
+    excluded = SCOPE.native_only_exclusions(policy.get('native_only_projects', []),
+        policy.get('native_only_project_exceptions', {}), requested=path, resolved=path)
+    if (path not in SCOPE.trusted_project_roots({'projects': projects})
+            or not SCOPE.path_under_native_only_root(path, path, excluded)):
+        raise ValueError('Hook event review requires an existing exact native-only trust entry')
+
+
 def reviewed_project_config(home, state, reference, proof):
     pins = {'reference_sha256', 'plan_sha256', 'observed_config_sha256', 'bindings_sha256'}
     if (type(proof) is not dict
-            or set(proof) - {'reviewed_source_tree', 'studio', 'create_readiness_project', 'body_repair_project'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
+            or set(proof) - {'reviewed_source_tree', 'studio', 'create_readiness_project',
+                             'body_repair_project', 'hook_event_directory'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
             or any(type(proof[key]) is not str or not re.fullmatch('[0-9a-f]{64}', proof[key]) for key in pins)
             or not git_object_id(proof['source_revision'])
             or 'reviewed_source_tree' in proof and not git_object_id(proof['reviewed_source_tree'])
@@ -1719,7 +1743,9 @@ def reviewed_project_config(home, state, reference, proof):
             or hashlib.sha256(reference).hexdigest() != proof['reference_sha256']):
         raise ValueError('Invalid reviewed project trust proof or changed package reference')
     additions = proof['additional_projects']
-    if (type(additions) is not list or (not additions and not {'studio', 'create_readiness_project', 'body_repair_project'} & proof.keys())
+    if (type(additions) is not list
+            or (not additions and not {'studio', 'create_readiness_project', 'body_repair_project',
+                                       'hook_event_directory'} & proof.keys())
             or any(type(name) is not str for name in additions)
             or len(additions) != len(set(additions))):
         raise ValueError('Reviewed project additions must be explicit and unique')
@@ -1756,6 +1782,11 @@ def reviewed_project_config(home, state, reference, proof):
         if any(path.samefile(existing) for existing in old_workspaces):
             raise ValueError('Reviewed project trust cannot replace or alias an existing entry')
         old_workspaces.append(path)
+    if 'hook_event_directory' in proof:
+        policy = read_json(package / MACHINE_POLICY)
+        add_reviewed_native_projects(policy, projects, additions)
+        selected_projects = projects | {name: {'trust_level': 'trusted'} for name in additions}
+        validate_hook_event_directory(marker, proof['hook_event_directory'], selected_projects, policy)
     projects.update({name: {'trust_level': 'trusted'} for name in additions})
     compat = module('reviewed_project_comparison', ROOT / 'codex/scripts/desktop_compatibility.py')
     observed_config = tomllib.loads(observed.decode())

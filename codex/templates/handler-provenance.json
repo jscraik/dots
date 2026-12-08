@@ -385,7 +385,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New fixed private-package identity and resource adapter; fixture defaults retained.; Add fixed packaged-context admission; retain default disposable admission and original checks. Classify only the two unused native app metadata fields separately in machine mode; retain resource/output and rehearsal checks. Attach fixed stage and field diagnostics to existing admission rejections without changing guards or exception behaviour. Extend only the machine-mode unused metadata set with CODEX_APP_RUNTIME_CLI_PATH and CODEX_MCP_NODE_PATH after names-only native-parent replay; retain direct resource/output checks, strict rehearsals and unknown-name denials. Admit only event working directories of verified managed Git worktrees linked to trusted project roots; retain all other resource and output checks. Reject session stores as event working directories while preserving transcript admission. Resolve machine-mode Aikido only from the versioned protected toolchain while retaining disposable rehearsal providers. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
-      "candidate_sha256": "e49830a16ca6086f2466afd5b9370a30e09a9b36d37787f9f68d8943be741ae9"
+      "candidate_sha256": "9e36f2fb5a8d523aae2aef38f3db87b95942b806fd0b8b7e618bc84ab2ab2cb3"
     },
     {
       "path": "codex/scripts/aikido-mcp.sh",

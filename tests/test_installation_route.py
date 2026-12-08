@@ -307,6 +307,68 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             self.assertTrue(scope.native_only_path(child, child.resolve(), data))
             self.assertTrue(scope.native_only_path(sibling, sibling.resolve(), data))
 
+    def test_native_project_grant_admits_only_the_top_level_hook_cwd(self):
+        scope = self.installer.SCOPE
+        runtime = self.root / '.codex'
+        runtime.mkdir()
+        parent = self.root / 'Dev'
+        checkout = parent / 'site'
+        child, sibling, alias = checkout / 'child', parent / 'sibling', parent / 'alias'
+        for path in (child, sibling, checkout / '.git'):
+            path.mkdir(parents=True)
+        alias.symlink_to(checkout, target_is_directory=True)
+        parent_trust = f'[projects."{parent}"]\ntrust_level = "trusted"\n'
+        exact_trust = f'[projects."{checkout}"]\ntrust_level = "trusted"\n'
+        config = runtime / 'config.toml'
+        config.write_text(parent_trust + exact_trust)
+        data = {'mode': 'machine', 'home': str(self.root), 'package_digest': 'fixture',
+                'state_dir': str(self.root / 'state'), 'session_evidence_root': str(self.root / 'sessions'),
+                'files': [{'path': 'codex/.machine-policy.json', 'sha256': 'fixture'}]}
+        policy = {'native_only_projects': [str(parent)]}
+        projects = tomllib.loads(parent_trust + exact_trust)['projects']
+        self.installer.validate_hook_event_directory(data, str(checkout), projects, policy)
+        for denied in (parent, alias, sibling):
+            with self.subTest(review=denied), self.assertRaises(ValueError):
+                self.installer.validate_hook_event_directory(data, str(denied), projects, policy)
+        private = self.root / '.config/site'
+        (private / '.git').mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, 'Private runtime storage'):
+            self.installer.validate_hook_event_directory(
+                data, str(private), {str(private): {'trust_level': 'trusted'}},
+                {'native_only_projects': [str(private)]})
+        checkout.chmod(0o775)
+        with self.assertRaisesRegex(ValueError, 'Unsafe runtime project directory'):
+            self.installer.validate_hook_event_directory(data, str(checkout), projects, policy)
+        checkout.chmod(0o755)
+        with (mock.patch.object(scope, 'context', return_value=data),
+              mock.patch.object(scope, 'require_environment'),
+              mock.patch.object(scope, 'resource_roots', return_value=[parent]),
+              mock.patch.object(scope, '_read_policy', return_value={}),
+              mock.patch.object(scope, 'native_temp_roots', return_value=[]),
+              mock.patch.object(scope, 'helper_project_roots', return_value=[]),
+              mock.patch.dict(os.environ, clear=True),
+              mock.patch.object(scope, '_sealed_machine_policy', return_value=policy)):
+            scope._native_only_projects.cache_clear()
+            self.addCleanup(scope._native_only_projects.cache_clear)
+            event = {'cwd': str(checkout)}
+            with self.assertRaisesRegex(ValueError, 'Native-only'):
+                scope.admit_event(event)
+            policy['hook_event_directory'] = str(checkout)
+            scope.admit_event(event)
+            for denied in (child, sibling, alias):
+                with self.subTest(cwd=denied), self.assertRaises(ValueError):
+                    scope.admit_event({'cwd': str(denied)})
+            with self.assertRaisesRegex(ValueError, 'Native-only'):
+                scope.admit_event(event | {'tool_input': {'workdir': str(checkout)}})
+            with self.assertRaisesRegex(ValueError, 'Native-only'):
+                scope.require_event_directory(checkout, data=data)
+            for output in (False, True):
+                with self.subTest(output=output), self.assertRaisesRegex(ValueError, 'native-only'):
+                    scope.require_path(checkout, data=data, output=output)
+            config.write_text(parent_trust)
+            with self.assertRaisesRegex(ValueError, 'not a trusted project'):
+                scope.admit_event(event)
+
     def test_parent_trust_respects_existing_project_aliases(self):
         parent = self.root / 'Dev'
         child = parent / 'dots'
@@ -2955,6 +3017,7 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         previous_config = config.read_bytes()
         project = self.home / 'dev/example/native-only'
         project.mkdir()
+        git('init', '-q', str(project))
         new_config = tomllib.loads(previous_config.decode())
         new_config['projects'][str(project)] = {'trust_level': 'trusted'}
         config.write_text(GEN.toml_document(new_config))
@@ -3039,8 +3102,11 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn('Reviewed project trust bindings changed', refused.stdout)
         self.assertFalse(self.state.exists())
-        trust_proof.write_text(json.dumps(trust | {'reviewed_source_tree': git('rev-parse', 'HEAD^{tree}')}))
+        trust_proof.write_text(json.dumps(trust | {'reviewed_source_tree': git('rev-parse', 'HEAD^{tree}'),
+                                                  'hook_event_directory': str(project)}))
         rebaseline = self.success(self.run_cli(*args))['plan_digest']
+        machine_policy = json.loads((self.payload / 'codex/.machine-policy.json').read_text())
+        self.assertEqual(machine_policy['hook_event_directory'], str(project))
         origin = self.state / 'origin.json'
         original_origin = origin.read_bytes()
         original_runtime = self.snapshot()
@@ -3058,7 +3124,6 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
                 adopted_state, self.payload, project_additions=[str(project)])
         worktree = self.runtime / 'worktrees/native-only/project'
         worktree.parent.mkdir(parents=True)
-        git('init', '-q', str(project))
         git('-C', str(project), '-c', 'user.name=Dots Test', '-c', 'user.email=dots-test@example.invalid',
             'commit', '--no-gpg-sign', '--allow-empty', '-qm', 'synthetic project')
         git('-C', str(project), 'worktree', 'add', '--detach', '-q', str(worktree), 'HEAD')
