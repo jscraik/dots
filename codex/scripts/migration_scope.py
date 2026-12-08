@@ -7,20 +7,17 @@ from contextvars import ContextVar
 from pathlib import Path
 
 
-_CREATE_READINESS = ContextVar('create_readiness', default=False)
-_REVIEW_MERGE = ContextVar('review_merge', default=False)
+_READINESS_MODE = ContextVar('readiness_mode', default=None)
+_HOSTED_READINESS_PHASES = {'update', 'ready', 'review_inspection', 'review_reconciliation'}
 
 
 @contextmanager
 def readiness_resources(phase):
-    token = _CREATE_READINESS.set(phase == 'create')
-    review_token = _REVIEW_MERGE.set(
-        phase in {'review_inspection', 'review_reconciliation', 'update'})
+    token = _READINESS_MODE.set(phase)
     try:
         yield
     finally:
-        _REVIEW_MERGE.reset(review_token)
-        _CREATE_READINESS.reset(token)
+        _READINESS_MODE.reset(token)
 
 
 _BODY_REPAIR = ContextVar('body_repair', default=False)
@@ -41,10 +38,10 @@ def _readiness_options():
     module = deployment_module()
     if _BODY_REPAIR.get() and hasattr(module, 'body_repair_binding'):
         return {'body_repair': True}
-    if _CREATE_READINESS.get() and hasattr(module, 'create_readiness_project'):
+    if _READINESS_MODE.get() == 'create' and hasattr(module, 'create_readiness_project'):
         return {'create_readiness': True}
-    if _REVIEW_MERGE.get() and hasattr(module, 'review_merge_binding'):
-        return {'review_merge': True}
+    if _READINESS_MODE.get() in _HOSTED_READINESS_PHASES and hasattr(module, 'hosted_readiness_binding'):
+        return {'hosted_readiness': True}
     return {}
 
 
@@ -275,17 +272,17 @@ def readiness_repository():
 
 def create_readiness_repository(root):
     binding = getattr(deployment_module(), 'create_readiness_repository', None)
-    return binding(root) if _CREATE_READINESS.get() and binding is not None else None
+    return binding(root) if _READINESS_MODE.get() == 'create' and binding is not None else None
+
+
+def hosted_readiness_repository(root):
+    binding = getattr(deployment_module(), 'hosted_readiness_binding', None)
+    return binding(root) if _READINESS_MODE.get() in _HOSTED_READINESS_PHASES and binding is not None else None
 
 
 def body_repair_repository(root):
     binding = getattr(deployment_module(), 'body_repair_binding', None)
     return binding(root) if _BODY_REPAIR.get() and binding is not None else None
-
-
-def review_merge_repository(root):
-    binding = getattr(deployment_module(), 'review_merge_binding', None)
-    return binding(root) if _REVIEW_MERGE.get() and binding is not None else None
 
 
 def policy_source_root(fallback):

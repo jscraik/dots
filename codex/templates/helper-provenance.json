@@ -144,7 +144,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "97e3120d2ffe5c36531e1badc046c3b4f25038fdb12b192907504902767743d3"
+      "candidate_sha256": "06bedb22b6b4a1c08beebe9819d0bb9f1d2739a5e930646b1bad781c82a6600e"
     },
     {
       "path": "codex/scripts/pr-post-merge-reconciliation.py",
@@ -759,7 +759,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "c541c6ec0d9cd955f4ec670e0b42b3cd852706d1ab4c93b234c500d0fa1fd8e7"
+      "candidate_sha256": "ed3ac50f2d2a3c5c3346f9e4ab03409bcdc6a590f7c89fa8fb05b646339e62b4"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
@@ -882,7 +882,7 @@
         "Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance.",
         "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence."
       ],
-      "candidate_sha256": "f3d3eb8f4984e985a0ac2b4e82104dc22ffc4fe329cb5e4176a5fbb710abd6ee"
+      "candidate_sha256": "e424b4bc3a0f99da745cf1c22931baced1e5b7bacd5e5d9ff13843784597420c"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",
