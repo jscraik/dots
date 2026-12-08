@@ -208,7 +208,7 @@
       "source_sha256": "dfd4f91164e826bd903b05a2e90d2d83767a8df26a532525089e3498c2e23d94",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "d44198b5846d09d123b6bc5a7a9245cc3c5dcc32743b71f4a8ea87b5e034a201",
+      "candidate_sha256": "ff2d2208d9d6e953139f413e9191a80a4e33c859affc9f48042c4e4aafb685c3",
       "transformation": "Qualify Daybreak security, document normalized Codex squash attribution, and admit verified rate limits for thread reconciliation."
     },
     {

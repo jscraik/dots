@@ -1516,7 +1516,47 @@ def _current_check_attempts(
     return [item for index, item in enumerate(evidence) if index not in retired]
 
 
-def checks_lane(pr: dict[str, Any], head_sha: str) -> dict[str, Any]:
+def _optional_coderabbit_rollup(
+    pr: dict[str, Any], runs: list[dict[str, Any]], policy: dict[str, Any], head_sha: str,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Separate optional review availability after matching both hosted inventories."""
+    rollup = pr.get("statusCheckRollup")
+    if not isinstance(rollup, list) or not all(isinstance(item, dict) for item in rollup):
+        return runs, pr
+    if any(requirement["context"] == "CodeRabbit" for requirement in policy["required_checks"]):
+        return runs, pr
+
+    def identity(item):
+        state = _check_lifecycle(item)
+        completed = item.get("completedAt")
+        if state in PENDING_CHECKS and completed == "0001-01-01T00:00:00Z":
+            completed = None
+        return (item.get("__typename"), item.get("name"), item.get("startedAt"), completed, state)
+
+    optional = set()
+    for item in runs:
+        state = _check_lifecycle(item)
+        if (item.get("__typename") != "CheckRun" or item.get("name") != "CodeRabbit"
+                or item.get("app") != CODERABBIT_CHECK_APP or item.get("head_sha") != head_sha
+                or item.get("isRequired") is not False or item.get("required_for_pr") is not None
+                or item.get("coderabbitPullRequest") != pr.get("number")
+                or item.get("coderabbitBase") != pr.get("baseRefOid")
+                or type(item.get("coderabbitSuite")) is not int
+                or item["coderabbitSuite"] <= 0 or item.get("workflowRunId") is not None
+                or not CODERABBIT_CHECK_ATTEMPT.fullmatch(str(item.get("coderabbitAttempt", "")))
+                or _codex_event_time(item.get("startedAt")) is None
+                or (state not in PENDING_CHECKS
+                    and item.get("coderabbitTitle") not in CODERABBIT_UNAVAILABLE_ATTEMPTS.get(state, ()))):
+            continue
+        key = identity(item)
+        if (sum(identity(run) == key for run in runs) == 1
+                and sum(identity(check) == key for check in rollup) == 1):
+            optional.add(key)
+    return ([item for item in runs if identity(item) not in optional],
+            {**pr, "statusCheckRollup": [item for item in rollup if identity(item) not in optional]})
+
+
+def checks_lane(pr: dict[str, Any], head_sha: str, *, root: Path | None = None) -> dict[str, Any]:
     """Require the provider's complete policy and retain every observed check gate."""
     collection_error = pr.get('requiredCheckPolicyError')
     policy, error = _validated_required_check_policy(pr)
@@ -1565,6 +1605,8 @@ def checks_lane(pr: dict[str, Any], head_sha: str) -> dict[str, Any]:
         return lane("blocked", "authenticated execution inventory lacks current-head evidence",
                     head_sha=head_sha, policy_digest=policy["digest"])
     current_attempts = _current_check_attempts(evidence, head_sha, pr.get("number"), pr.get("baseRefOid"))
+    if root is not None and _documentation_only(root, pr, head_sha):
+        current_attempts, pr = _optional_coderabbit_rollup(pr, current_attempts, policy, head_sha)
     inventory = observed_checks_lane({'statusCheckRollup': current_attempts}, head_sha, attempt_order=True)
     required_attempts = [item for item in current_attempts if any(
         _check_matches_requirement(item, requirement, head_sha, pr.get('number'))
@@ -1633,9 +1675,11 @@ def _reconciliation_rate_limit_view(pr: dict[str, Any], head_sha: str) -> dict[s
     }
 
 
-def phase_checks_lane(pr: dict[str, Any], head_sha: str, phase: str) -> dict[str, Any]:
+def phase_checks_lane(
+    pr: dict[str, Any], head_sha: str, phase: str, *, root: Path | None = None,
+) -> dict[str, Any]:
     """Inspection observes CI failures; mutation and readiness retain their gates."""
-    checks = checks_lane(pr, head_sha)
+    checks = checks_lane(pr, head_sha, root=root)
     if phase == "review_inspection":
         if pr.get("headRefOid") != head_sha or not re.fullmatch(r"[0-9a-f]{40}", head_sha):
             return lane("blocked", "review inspection requires the current hosted head", head_sha=head_sha)
@@ -1646,7 +1690,7 @@ def phase_checks_lane(pr: dict[str, Any], head_sha: str, phase: str) -> dict[str
     if phase != "review_reconciliation" or checks["status"] != "blocked":
         return checks
     snapshot = _reconciliation_rate_limit_view(pr, head_sha)
-    eligible = checks if snapshot is pr else checks_lane(snapshot, head_sha)
+    eligible = checks if snapshot is pr else checks_lane(snapshot, head_sha, root=root)
     details = eligible.get("details", {})
     rollup = snapshot.get("statusCheckRollup")
     known_states = (isinstance(rollup, list) and bool(rollup)
@@ -4010,16 +4054,17 @@ def native_review_diagnostics(entries: list[dict[str, Any]]) -> list[dict[str, A
 
 def reviewers_for_clearance(
     concerns: list[str], qualifying: set[str], required_count: int,
-    observed_reviewers: set[str] | None = None,
+    observed_reviewers: set[str] | None = None, *,
+    required_reviewers: dict[str, str] = REQUIRED_BOT_REVIEWERS,
 ) -> list[str]:
     """Name concern owners, prefer unobserved reviewers, and meet only the quorum."""
     requested = {
         login for login, name in BOT_REVIEWERS.items() if name in concerns
     }
-    remaining = max(0, required_count - len((qualifying | requested) & set(REQUIRED_BOT_REVIEWERS)))
+    remaining = max(0, required_count - len((qualifying | requested) & required_reviewers.keys()))
     observed = observed_reviewers or set()
     candidates = [
-        login for login in REQUIRED_BOT_REVIEWERS
+        login for login in required_reviewers
         if login not in qualifying and login not in requested
     ]
     # If one provider already returned an unavailable or invalid response,
@@ -4108,7 +4153,8 @@ def _bot_response_is_only_unavailability(body: str, *, login: str = "") -> bool:
 
 def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
                             reviews: list[dict], inline: list[dict], comments: list[dict],
-                            *, require_protected_run: bool = True) -> dict[str, Any]:
+                            *, require_protected_run: bool = True,
+                             requirement: dict[str, Any] | None = None) -> dict[str, Any]:
     """Use authenticated independent evidence without synthesizing a review."""
     if _scope.readiness_repository():
         return lane("blocked", "the worker profile cannot verify protected repair endorsements", head_sha=head)
@@ -4145,8 +4191,10 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
         base = pr.get("baseRefOid")
         if not isinstance(base, str) or not SHA_RE.fullmatch(base):
             raise ValueError("complete committed diff requires the hosted base SHA")
-        requirement = review_requirement(root, pr, head)
+        if requirement is None:
+            requirement = review_requirement(root, pr, head)
         required_count = requirement["required_bot_review_count"]
+        documentation_only = requirement.get("documentation_only") is True
         if type(required_count) is not int or required_count not in {1, 2}:
             raise ValueError("invalid committed-diff review quorum")
         collections = [reviews, inline, comments]
@@ -4161,7 +4209,10 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
                         continue  # Untrusted marker text cannot select or poison repair evidence.
                     parse_endorsement(body)  # Malformed records cannot hide a concern.
                 elif body.strip() and not _bot_response_is_only_unavailability(body, login=_review_login(entry)):
-                    kept.append(entry)
+                    if not documentation_only or not _standalone_coderabbit_quota(
+                        entry, pr, head, requirement["documentary_paths"]
+                    ):
+                        kept.append(entry)
             filtered.append(kept)
         def resolve_review_tree(review_sha: str) -> str:
             commit_sha = git(root, "rev-parse", f"{review_sha}^{{commit}}")
@@ -4194,6 +4245,9 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
             and isinstance(review.get("html_url"), str)
             and review["html_url"] in sources_by_url
         ]
+        if documentation_only:
+            completed_sources = [source for source in completed_sources
+                                 if source["author"] == "chatgpt-codex-connector"]
         completed = {source["author"] for source in completed_sources}
         if len(completed) < required_count:
             return lane("fail", "completed independent review coverage is missing",
@@ -4236,7 +4290,7 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
         if error or not final_pr or any(final_pr.get(key) != pr.get(key) for key in
                                        ("number", "url", "author", "headRefOid", "baseRefOid", "state", "reviewDecision")):
             raise ValueError(error or "PR identity or review decision changed during verification")
-        final_checks = checks_lane(final_pr, head)
+        final_checks = checks_lane(final_pr, head, root=root)
         if final_checks["status"] != "pass":
             raise ValueError(f"required checks changed during verification: {final_checks['evidence']}")
         threads, error = review_threads(root, pr["number"], head)
@@ -4298,6 +4352,53 @@ def review_requirement(root: Path, pr: dict[str, Any], head: str) -> dict[str, A
             return False
 
     return committed_review_requirement(records, read_document_pair=read_pair, guide_exists=guide_exists)
+
+
+def _documentation_requirement(root: Path, pr: dict[str, Any], head: str) -> dict[str, Any]:
+    try:
+        requirement = review_requirement(root, pr, head)
+        return requirement if requirement.get("documentation_only") is True else {}
+    except (ValueError, CommandFailure):
+        return {}
+
+
+def _documentation_only(root: Path, pr: dict[str, Any], head: str) -> bool:
+    return bool(_documentation_requirement(root, pr, head))
+
+
+def _standalone_coderabbit_quota(entry, pr, head, documentary_paths):
+    """Recognize a complete authenticated quota notice with no review prose."""
+    user = entry.get("user") or {}
+    app = entry.get("performed_via_github_app") or {}
+    url = str(entry.get("html_url") or "")
+    if (not isinstance(user, dict) or not isinstance(app, dict)
+            or user.get("id") != 136622811 or user.get("type") != "Bot"
+            or user.get("login") != "coderabbitai[bot]"
+            or app.get("id") != CODERABBIT_CHECK_APP["id"] or app.get("slug") != CODERABBIT_CHECK_APP["slug"]
+            or not re.fullmatch(re.escape(str(pr.get("url"))) + r"#issuecomment-[1-9][0-9]*", url)):
+        return False
+    body = _review_body(entry)
+    scope = re.search(r"(?m)^> Reviewing files that changed from the base of the PR and between ([0-9a-f]{40}) and ([0-9a-f]{40})\.$", body)
+    files = re.search(r"(?m)^(?:> \* `[A-Za-z0-9_./-]+`\n)+", body)
+    if not scope or scope[1] != pr.get("baseRefOid") or scope[2] != head or not files:
+        return False
+    paths = re.findall(r"`([A-Za-z0-9_./-]+)`", files[0])
+    if len(paths) != len(set(paths)) or not set(paths) <= set(documentary_paths):
+        return False
+    normalized = _normalize_standalone_quota(body)
+    return hashlib.sha256(normalized.encode()).hexdigest() == "cd12bc6577051345d8a901a1198e08648b7b19b202ecd1a6de56dfcdb60d5fc2"
+
+
+def _normalize_standalone_quota(body: str) -> str:
+    """Normalize only variable provider fields in the known standalone format."""
+    body = "\n".join(line.rstrip(" ") for line in body.splitlines())
+    body = re.sub(r"(?m)^(?:> \* `[A-Za-z0-9_./-]+`\n)+", "> SELECTED FILES\n", body)
+    body = re.sub(r"(?m)^(> Reviewing files that changed from the base of the PR and between )[0-9a-f]{40} and [0-9a-f]{40}(\.)$", r"\1BASE and HEAD\2", body)
+    body = re.sub(r"(?m)^(> \*\*Next included review available in )[0-9]+ minutes?(\.\*\*)$", r"\1MINUTES\2", body)
+    body = re.sub(r"(Your )[0-9]+( included PR review attempts over the past 7 days set your current allowance at )[0-9]+ reviews? per hour\.", r"\1COUNT\2LIMIT review per hour.", body)
+    body = re.sub(r"(Files selected for processing: )[0-9]+", r"\1COUNT", body)
+    uuid = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+    return re.sub(r"(orgId=|Run ID\*\*: `|\"checkboxId\":\")" + uuid, r"\1UUID", body).strip()
 
 
 def _metadata_verification_matches(
@@ -4445,6 +4546,13 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
     unresolved = int(threads.get("unresolved_threads", 0))
     if unresolved:
         return lane("fail", "unresolved review threads remain", head_sha=head_sha, current_head_approvals=current_approvals, unresolved_threads=unresolved)
+    try:
+        requirement = review_requirement(root, pr, head_sha)
+        classification_error = None
+    except (ValueError, CommandFailure) as exc:
+        requirement = {}
+        classification_error = str(exc)
+    documentation_only = requirement.get("documentation_only") is True
     approval_mode: str | None = None
     approval_details: dict[str, Any] = {}
     if review_waiver is not None:
@@ -4482,6 +4590,9 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
     if completion_error:
         return lane("blocked", completion_error, head_sha=head_sha)
     issue_entries = recorded_review_entries(pr, authentic_issue_entries, head_sha)
+    if documentation_only:
+        issue_entries = [entry for entry in issue_entries if not _standalone_coderabbit_quota(
+            entry, pr, head_sha, requirement["documentary_paths"])]
     # Chat history never grants clearance; only verified automatic completion
     # or independent formal review evidence may fill CodeRabbit's quorum slot.
     issue_entries = [{**entry, "record_only_reply": True} if _review_login(entry) == "coderabbitai"
@@ -4503,11 +4614,12 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
             # A later failed request does not undo an independently completed review.
             bot_issue_comments[login] = completed
 
-    if any(_review_login(entry) in BOT_REVIEWERS
+    if classification_error is None and any(_review_login(entry) in BOT_REVIEWERS
            and _review_login(entry).casefold() != _review_login({"user": pr.get("author")}).casefold()
            and _review_body(entry).startswith("pr-repair-endorsement/v1\n")
            for entry in reviews + comments + issue_entries):
-        return repair_endorsement_lane(root, pr, head_sha, reviews, comments, authentic_issue_entries)
+        return repair_endorsement_lane(root, pr, head_sha, reviews, comments, authentic_issue_entries,
+                                       requirement=requirement)
 
     reviews = [_join_tessl_review_check(review, pr)
                if _review_login(review) == "tessl-reviewer" else review for review in reviews]
@@ -4566,7 +4678,22 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
            for review in bot_evidence.values()):
         return lane("fail", "CodeRabbit inspection provenance does not match this PR/base/head or authenticated source",
                     head_sha=head_sha, unresolved_threads=0)
-    if approval_mode is not None:
+    if classification_error is not None:
+        if not concerns:
+            return lane("blocked", f"review risk could not be established: {classification_error}", head_sha=head_sha)
+        detail = "; ".join(
+            f"{name}={','.join(categories)}" for name, categories in sorted(diagnostics.items())
+        ).replace("changes_requested", "CHANGES_REQUESTED")
+        concern_reviewers = reviewers_for_clearance(concerns, set(), 0, set(bot_evidence))
+        return lane(
+            "blocked",
+            f"review risk could not be established: {classification_error}; known bot concerns: {detail}",
+            head_sha=head_sha,
+            outstanding_bot_concerns=concerns,
+            review_blocker_categories=diagnostics,
+            next_action=review_clearance_guidance(head_sha, concern_reviewers, diagnostics=diagnostics),
+        )
+    if approval_mode is not None and not documentation_only:
         if concerns:
             detail = "; ".join(
                 f"{name}={','.join(categories)}" for name, categories in sorted(diagnostics.items())
@@ -4612,31 +4739,16 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
             unresolved_threads=0,
             review_mode=approval_mode,
         )
-    try:
-        requirement = review_requirement(root, pr, head_sha)
-    except (ValueError, CommandFailure) as exc:
-        if not concerns:
-            return lane("blocked", f"review risk could not be established: {exc}", head_sha=head_sha)
-        detail = "; ".join(
-            f"{name}={','.join(categories)}" for name, categories in sorted(diagnostics.items())
-        ).replace("changes_requested", "CHANGES_REQUESTED")
-        concern_reviewers = reviewers_for_clearance(concerns, set(), 0, set(bot_evidence))
-        return lane(
-            "blocked",
-            f"review risk could not be established: {exc}; known bot concerns: {detail}",
-            head_sha=head_sha,
-            outstanding_bot_concerns=concerns,
-            review_blocker_categories=diagnostics,
-            next_action=review_clearance_guidance(head_sha, concern_reviewers, diagnostics=diagnostics),
-        )
+    required_reviewers = ({"chatgpt-codex-connector": "Codex"} if documentation_only
+                          else REQUIRED_BOT_REVIEWERS)
     qualifying = {login for login, review in bot_evidence.items()
-                  if login in REQUIRED_BOT_REVIEWERS and _bot_review_is_acceptable(review, head_sha)}
+                  if login in required_reviewers and _bot_review_is_acceptable(review, head_sha)}
     required_count = requirement["required_bot_review_count"]
     remaining_count = max(0, required_count - len(qualifying))
     quorum = remaining_count == 0
     quorum_details = {
         **requirement,
-        "qualifying_bot_reviewers": [label for login, label in REQUIRED_BOT_REVIEWERS.items() if login in qualifying],
+        "qualifying_bot_reviewers": [label for login, label in required_reviewers.items() if login in qualifying],
         "remaining_bot_review_count": remaining_count,
     }
     if concerns:
@@ -4651,7 +4763,7 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
             evidence += "; unrecognised text may contain findings and requires inspection"
 
         reviewer_names = reviewers_for_clearance(
-            concerns, qualifying, required_count, set(bot_evidence)
+            concerns, qualifying, required_count, set(bot_evidence), required_reviewers=required_reviewers
         )
 
         return lane("fail", evidence,
@@ -4664,6 +4776,10 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
                         if rabbit_completion is None or entry.get("html_url") != rabbit_completion["html_url"]]),
                     next_action=review_clearance_guidance(head_sha, reviewer_names, diagnostics=diagnostics),
                     **quorum_details)
+    if documentation_only and not quorum:
+        return lane("fail", "documentation-only PR requires qualifying current-head Codex review",
+                    head_sha=head_sha, unresolved_threads=0, required_bot_reviewers=required_reviewers,
+                    next_action=review_clearance_guidance(head_sha, ["Codex"]), **quorum_details)
     missing = sorted(set(REQUIRED_BOT_REVIEWERS) - set(bot_evidence))
     if missing and not quorum:
         labels = ", ".join(BOT_REVIEWERS[login] for login in sorted(set(REQUIRED_BOT_REVIEWERS) - qualifying))
@@ -4671,7 +4787,7 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
         if unknown_commit:
             reason += "; hosted review records omitted commit identity"
         missing_reviewers = reviewers_for_clearance(
-            concerns, qualifying, required_count, set(bot_evidence)
+            concerns, qualifying, required_count, set(bot_evidence), required_reviewers=required_reviewers
         )
         return lane("fail", reason, next_action=review_clearance_guidance(head_sha, missing_reviewers), head_sha=head_sha, current_head_approvals=[], current_head_bot_reviews={}, current_head_bot_comments=sorted(bot_comments), required_bot_reviewers=REQUIRED_BOT_REVIEWERS, unresolved_threads=0, **quorum_details)
     invalid = {
@@ -4683,7 +4799,7 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
     if invalid and not quorum:
         detail = ", ".join(f"{name}={state or 'UNKNOWN'}" for name, state in sorted(invalid.items()))
         missing_reviewers = reviewers_for_clearance(
-            concerns, qualifying, required_count, set(bot_evidence)
+            concerns, qualifying, required_count, set(bot_evidence), required_reviewers=required_reviewers
         )
         return lane("fail", f"current-head bot review lacks explicit no-findings evidence or is blocked: {detail}", next_action=review_clearance_guidance(head_sha, missing_reviewers), head_sha=head_sha, current_head_approvals=[], current_head_bot_reviews=bot_state_details, current_head_bot_comments=sorted(bot_comments), current_head_bot_issue_comments=sorted(bot_issue_comments), required_bot_reviewers=REQUIRED_BOT_REVIEWERS, unresolved_threads=0, **quorum_details)
     if str(pr.get("reviewDecision", "")).upper() == "CHANGES_REQUESTED":
@@ -4698,7 +4814,7 @@ def reviews_lane(root: Path, pr: dict[str, Any], head_sha: str, review_waiver: d
         current_head_bot_issue_comments=sorted(bot_issue_comments),
         codex_completion_evidence=completion["completion_evidence"] if completion else None,
         coderabbit_completion_evidence=rabbit_completion["completion_evidence"] if rabbit_completion else None,
-        required_bot_reviewers=REQUIRED_BOT_REVIEWERS,
+        required_bot_reviewers=required_reviewers,
         unresolved_threads=0,
         review_mode="bot_quorum",
         **quorum_details,
@@ -4896,7 +5012,7 @@ def build_result(args: argparse.Namespace) -> dict[str, Any]:
             result["blockers"].append(blocker("pr_head_stale", "push the current HEAD and refresh hosted review/check state"))
         else:
             result["lanes"]["pull_request"] = lane("pass", "hosted PR head and base match the current checkout", number=pr.get("number"), url=pr.get("url"), head_sha=head_sha)
-    result["lanes"]["required_checks"] = lane("not_applicable", "checks are evaluated after a PR exists") if args.phase == "create" or pr is None else phase_checks_lane(pr, head_sha, args.phase)
+    result["lanes"]["required_checks"] = lane("not_applicable", "checks are evaluated after a PR exists") if args.phase == "create" or pr is None else phase_checks_lane(pr, head_sha, args.phase, root=root)
     review_waiver = None
     review_waiver_error = None
     if args.review_waiver_file and args.phase != "update":
@@ -4978,7 +5094,7 @@ def recheck_hosted_state(
         review_waiver, waiver_error = validate_review_waiver_record(review_waiver_record, int(pr["number"]), head_sha, root)
         if waiver_error:
             return waiver_error
-    checks = phase_checks_lane(pr, head_sha, phase)
+    checks = phase_checks_lane(pr, head_sha, phase, root=root)
     current_policy_digest = checks.get("details", {}).get("policy_digest")
     if (
         expected_check_policy_digest is not None
