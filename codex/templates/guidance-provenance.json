@@ -391,7 +391,8 @@
       "source_sha256": "39ca20607bbb86d18065cc5348eba916c0cad9156b4ea6875ad6a0f41b9a61c8",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "c53a104a8732f9d8b238b5de933b437f537493b79e890064a338e23d8c59de09"
+      "candidate_sha256": "1c14d3d1e4ec62ea8e8b09d166046801acf564cfb35ffa99351269ec9c22c166",
+      "transformation": "Describe rule projection, configuration-layer scope and persistent approval ownership."
     },
     {
       "path": "codex/AGENTS.md",
@@ -408,7 +409,8 @@
       "source_path": "codex/rules/automation.rules",
       "source_sha256": "afa8ddafd1e8c67a8f9598fbfca6ea639377ac7d1e4a5ccec5dc36d8f0a9e93b",
       "decision": "Unchanged policy; whole-string fixture paths for the two authentication canaries",
-      "candidate_sha256": "afa8ddafd1e8c67a8f9598fbfca6ea639377ac7d1e4a5ccec5dc36d8f0a9e93b"
+      "candidate_sha256": "9bf92be74fc009b5b170df9d4020f63faed526f8f1c13999395ba1e1d93ce994",
+      "transformation": "Clarify that the automation template renders into the global rule layer."
     },
     {
       "path": "codex/templates/rules/default.rules",
@@ -422,8 +424,8 @@
       "source_path": "codex/rules/foundation.rules",
       "source_sha256": "2e6f454ad1ddfff4fd16d0bb0668bdb03ba89f5c38906a043ea84a28b8daf89c",
       "decision": "Keep git status approval-governed; preserve whole-string fixture paths for the two authentication canaries",
-      "candidate_sha256": "085f8fcfb9467e87b3c543e766d7b3cf9428981ade4b1d8efd2598c634f8c413",
-      "transformation": "Remove automatic git status execution so repository-selected fsmonitor remains approval-governed."
+      "candidate_sha256": "cd72157a80cef3d472f042d730907b45e5ed55c231e22aae598203f2b2f70bd4",
+      "transformation": "Keep git status, head, tail and jq under the sandbox and approval policy."
     },
     {
       "path": "codex/templates/rules/guard.rules",
@@ -444,7 +446,8 @@
       "source_path": "codex/rules/project.rules",
       "source_sha256": "b0098f64eedf83176fea8961dc3742a6b6b0350337243184fcff879019430d15",
       "decision": "Unchanged policy; whole-string fixture paths for the two authentication canaries",
-      "candidate_sha256": "b0098f64eedf83176fea8961dc3742a6b6b0350337243184fcff879019430d15"
+      "candidate_sha256": "105107218482da443297c921ebdf951303aa8e2cc236ee495967ac3fafd0a4db",
+      "transformation": "Direct project-scoped allowances to the trusted project configuration."
     },
     {
       "path": "codex/rules/workflow-guardrails.md",
@@ -465,8 +468,8 @@
       "path": "codex/scripts/validate-execpolicy-rules.py",
       "source_sha256": "dba70e04d94ab617ca5b59e8bf02a757d87d45a62b04d504077e374c79e60aea",
       "decision": "Preserve all 93 native rule cases, hygiene, alias, timeout and retry checks; fixture-only paths, exact managed constraints and required CLI",
-      "candidate_sha256": "bf033d7990524465bfd7ad0bd9424b90e8844c1f80b23708ddfb6c7ab6ae4b87",
-      "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
+      "candidate_sha256": "2ab8a64a4d2be1168855a0480bbdfce008420da72c9909e7a3072d465f8f5760",
+      "transformation": "Retain fixed packaged and disposable admission. Cover Daybreak policy and ordinary content reader fallback in native regression cases."
     },
     {
       "path": "AGENTS.md",
@@ -505,7 +508,7 @@
       "path": "tests/test_public_controls.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "419c0e8c9f9c97f14af3246769049fb206d2c43d2fb512645cdbedbcff278790",
+      "candidate_sha256": "f948903e68dca25f12c3b20c16540d11e908ccc7f032062af50995a57c5bd663",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {

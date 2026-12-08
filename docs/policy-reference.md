@@ -402,7 +402,7 @@ projected into the runtime home or `/etc`.
 The closed full-policy fixture now includes global AGENTS, all ported
 instructions and the six rule layers. Preflight verifies the exact managed
 constraints before any target changes. `tests/test_public_controls.py` runs all
-93 accepted native `execpolicy check` cases, verifies quoting, rejects widened
+native `execpolicy check` cases, verifies quoting, rejects widened
 constraints/identities and extra rule layers, and checks local-state preservation.
 This classifies command arguments; it never executes those example commands.
 
