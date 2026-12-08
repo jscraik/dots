@@ -456,6 +456,18 @@ general helper access, PR update, and lifecycle operations retain their
 existing restrictions. Check the candidate's receipt and an excluded sibling
 after applying the reviewed plan.
 
+For an existing native-only Git checkout that needs hosted readiness, set
+`hosted_readiness_project` to its canonical absolute checkout `path` and exact
+GitHub `repository` in the same reviewed proof. Use an empty
+`additional_projects` list when no other trust changes are required. The
+grant admits only `update` and lifecycle `ready` in linked managed worktrees,
+using the pinned GitHub origin and exact changed-file scope. Lifecycle
+`ready` also requires the current local branch and head to match the target
+PR. Keep the lifecycle receipt in the ignored worktree-local
+`.tmp/pr-lifecycle.v1.json` location. Existing update review checks and
+lifecycle readback still apply. The grant does not admit lifecycle close or
+reopen, siblings, general helper inputs, or event hooks.
+
 If prompt hooks need to run in one existing native-only checkout, set
 `hook_event_directory` in the reviewed proof to that checkout's canonical
 absolute path. Keep `additional_projects` empty when the predecessor already
