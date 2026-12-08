@@ -5347,10 +5347,11 @@ def validate_receipt(path: Path, args: argparse.Namespace) -> tuple[dict[str, An
     if expected_digest != payload.get("receipt", {}).get("scope_digest"):
         return {}, "receipt scope digest does not match its declared paths"
     worker_update = args.phase == "update" and bound_repository
-    if worker_update and args.scope_file is None:
+    scope_file = getattr(args, "scope_file", None)
+    if worker_update and scope_file is None:
         return {}, "worker update receipt recheck requires the requested scope file"
-    if args.scope_file is not None:
-        requested_paths, digest_or_error = parse_scope(args.scope_file.expanduser().resolve(), root)
+    if scope_file is not None:
+        requested_paths, digest_or_error = parse_scope(scope_file.expanduser().resolve(), root)
         if not is_scope_digest(digest_or_error):
             return {}, digest_or_error
         if digest_or_error != expected_digest or requested_paths != sorted(declared_paths):
