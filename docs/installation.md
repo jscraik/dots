@@ -447,6 +447,17 @@ general helper access, PR update, and lifecycle operations retain their
 existing restrictions. Check the candidate's receipt and an excluded sibling
 after applying the reviewed plan.
 
+If prompt hooks need to run in one existing native-only checkout, set
+`hook_event_directory` in the reviewed proof to that checkout's canonical
+absolute path. Keep `additional_projects` empty when the predecessor already
+seals the checkout's exact trust entry. If the checkout was trusted in Desktop
+after that installation, include its exact path in the reviewed additions.
+Only the hook
+event's top-level working directory can match this exact path. Tool working
+directories, linked worktrees, other paths and PR readiness keep their existing
+rules. After applying the plan, verify the loaded hooks and submit a harmless
+prompt in the affected Codex chat.
+
 Before writing a receipt, create a real, user-owned `.tmp` directory in
 `WORKTREE` (for example, with `mkdir -m 700 -p "$worktree/.tmp"`).
 Ensure Git ignores `.tmp/pr-readiness.v1.json`; if needed, add

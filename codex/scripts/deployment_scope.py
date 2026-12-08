@@ -682,7 +682,13 @@ def _require_managed_event_directory(value, *, data, create_readiness=False):
     return path
 
 
-def require_event_directory(value, *, data):
+def hook_event_directory(data):
+    digest = next((row['sha256'] for row in data.get('files', ())
+                   if row['path'] == 'codex/.machine-policy.json'), None)
+    return _sealed_machine_policy(digest).get('hook_event_directory') if digest else None
+
+
+def require_event_directory(value, *, data, hook_cwd=False):
     """Recognise Desktop trust for event directories without granting output access."""
     try:
         return _require_managed_event_directory(value, data=data)
@@ -692,7 +698,8 @@ def require_event_directory(value, *, data):
     home = Path(data['home'])
     requested = Path(value).absolute()
     path = physical(requested)
-    if native_only_path(requested, path, data):
+    native_only = native_only_path(requested, path, data)
+    if native_only and not (hook_cwd and str(requested) == str(path) == hook_event_directory(data)):
         raise ValueError('Native-only project is not a helper event directory')
     protected = (home / '.codex', home / '.config', home / '.ssh', home / '.aws',
                  home / 'Library', Path(data['state_dir']), Path(data['session_evidence_root']))
@@ -705,6 +712,8 @@ def require_event_directory(value, *, data):
         raise ValueError('Invalid runtime project registry')
     for name, settings in projects.items():
         if not isinstance(settings, dict) or settings.get('trust_level') != 'trusted':
+            continue
+        if native_only and name != str(path):
             continue
         root = Path(name)
         if not root.is_absolute() or home.is_relative_to(root) or '..' in root.parts:
@@ -1002,10 +1011,12 @@ def admit_event(event):
         return resolved_roots[path]
     if not isinstance(event, dict):
         raise TypeError('Hook event must be an object')
-    for name in ('cwd', 'transcript_path'):
-        if event.get(name):
-            operation = require_event_directory if name == 'cwd' else require_path
-            _checked('event', name, operation, Path(event[name]).expanduser(), data=data)
+    if event.get('cwd'):
+        _checked('event', 'cwd', require_event_directory,
+                 Path(event['cwd']).expanduser(), data=data, hook_cwd=True)
+    if event.get('transcript_path'):
+        _checked('event', 'transcript_path', require_path,
+                 Path(event['transcript_path']).expanduser(), data=data)
     tool_input = event.get('tool_input')
     if isinstance(tool_input, dict):
         for name in ('cwd', 'workdir'):
