@@ -65,15 +65,19 @@ class PrReadinessTests(unittest.TestCase):
     def test_hosted_ready_scope_requires_exact_local_branch_head_and_paths(self):
         root = Path('/fixture')
         target = {'base_sha': 'a' * 40, 'head': 'b' * 40}
-        hosted = {'head': {'ref': 'topic'}}
+        slug = 'owner/website'
+        hosted = {'head': {'ref': 'topic', 'repo': {'full_name': slug}}}
+        fork = {'head': {'ref': 'topic', 'repo': {'full_name': 'fork/website'}}}
+        with self.assertRaisesRegex(ValueError, 'source repository'):
+            MODULE.require_hosted_lifecycle_scope(root, fork, target, {}, slug)
         local = {'branch': 'topic', 'head': target['head'], 'declared_paths': ['docs/example.md']}
         with patch.object(MODULE, 'changed_paths', return_value=['docs/example.md']) as changed:
-            MODULE.require_hosted_lifecycle_scope(root, hosted, target, local)
+            MODULE.require_hosted_lifecycle_scope(root, hosted, target, local, slug)
             changed.assert_called_once_with(root, target['base_sha'], target['head'])
             for updates in ({'head': 'c' * 40}, {'branch': 'elsewhere'},
                             {'declared_paths': ['docs/example.md', 'docs/outside.md']}):
                 with self.subTest(updates=updates), self.assertRaises(ValueError):
-                    MODULE.require_hosted_lifecycle_scope(root, hosted, target, local | updates)
+                    MODULE.require_hosted_lifecycle_scope(root, hosted, target, local | updates, slug)
 
     def test_hosted_update_pins_github_repo_and_rejects_other_pull_requests(self):
         root = Path('/fixture')

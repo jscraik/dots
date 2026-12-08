@@ -5531,8 +5531,8 @@ def _lifecycle_snapshot(root: Path, args: argparse.Namespace) -> dict[str, Any]:
     elif args.replacement_pr is not None:
         raise ValueError('Replacement evidence applies only to supersession close')
     local = _lifecycle_local_context(root, args)
-    if _scope.hosted_readiness_repository(root):
-        require_hosted_lifecycle_scope(root, raw, target, local)
+    if granted_repository := _scope.hosted_readiness_repository(root):
+        require_hosted_lifecycle_scope(root, raw, target, local, granted_repository)
     return {'repository': repo, 'host': 'github.com', 'target': target,
             'replacement': replacement, 'local': local,
             'observed': {'ci': 'not accepted by lifecycle evidence',
@@ -5540,8 +5540,12 @@ def _lifecycle_snapshot(root: Path, args: argparse.Namespace) -> dict[str, Any]:
                          'mergeable': raw.get('mergeable')}}
 
 
-def require_hosted_lifecycle_scope(root, raw, target, local):
-    if target['head'] != local['head'] or raw['head'].get('ref') != local['branch']:
+def require_hosted_lifecycle_scope(root, raw, target, local, repository):
+    head = raw['head']
+    origin = head.get('repo')
+    if not isinstance(origin, dict) or not _github_repository_matches(origin.get('full_name'), repository):
+        raise ValueError('Scoped lifecycle readiness requires the exact GitHub source repository')
+    if target['head'] != local['head'] or head.get('ref') != local['branch']:
         raise ValueError('Scoped lifecycle readiness requires the exact local head and branch')
     if set(changed_paths(root, target['base_sha'], target['head'])) != set(local['declared_paths']):
         raise ValueError('Scoped lifecycle readiness requires the exact changed paths')

@@ -299,7 +299,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "88047a43b340448cfaa187ae5a60de97508bbc3dcddd80b69f0380cd8371a33c"
+      "candidate_sha256": "ed3ac50f2d2a3c5c3346f9e4ab03409bcdc6a590f7c89fa8fb05b646339e62b4"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",
