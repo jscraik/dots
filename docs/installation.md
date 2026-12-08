@@ -456,6 +456,15 @@ general helper access, PR update, and lifecycle operations retain their
 existing restrictions. Check the candidate's receipt and an excluded sibling
 after applying the reviewed plan.
 
+To admit review inspection, review-thread reconciliation and update readiness
+for one existing native-only Git checkout, set `review_merge_project` in the
+reviewed proof. Use the same `path` and `repository` fields as the create grant.
+Use an empty `additional_projects` list for this grant alone. This admits
+readiness inputs and receipts in managed worktrees linked to the named checkout.
+GitHub origin, current-head checks, review evidence and receipt requirements
+still apply. Create and lifecycle operations, general helper access and
+unrelated checkouts retain their existing admission rules.
+
 If prompt hooks need to run in one existing native-only checkout, set
 `hook_event_directory` in the reviewed proof to that checkout's canonical
 absolute path. Keep `additional_projects` empty when the predecessor already

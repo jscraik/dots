@@ -1180,7 +1180,8 @@ def selected_machine_policy(generated, template, observed, previous, approved,
         add_reviewed_native_projects(policy, expected['projects'], additions)
         expected['projects'].update({name: {'trust_level': 'trusted'} for name in additions})
         policy['project_review'] = project_review
-        for key in ('create_readiness_project', 'body_repair_project', 'hook_event_directory'):
+        for key in ('create_readiness_project', 'body_repair_project', 'review_merge_project',
+                    'hook_event_directory'):
             if key in project_review:
                 policy[key] = project_review[key]
         retirement = project_review.get('studio', {}).get('braid_retirement')
@@ -1206,7 +1207,7 @@ def machine_desktop_review():
     policy = read_json(path)
     if (type(policy) is not dict or set(policy) - {'instruction_update', 'project_review', 'native_only_projects',
                                       'native_only_project_exceptions', 'braid_retirement',
-                                      'create_readiness_project', 'body_repair_project',
+                                      'create_readiness_project', 'body_repair_project', 'review_merge_project',
                                       'hook_event_directory'} != {'schema_version', 'upstream', 'desktop', 'predecessor'}
             or type(policy['schema_version']) is not int or policy['schema_version'] != 1
             or type(policy['desktop']) is not list):
@@ -1733,9 +1734,10 @@ def validate_hook_event_directory(data, value, projects, policy):
 
 def reviewed_project_config(home, state, reference, proof):
     pins = {'reference_sha256', 'plan_sha256', 'observed_config_sha256', 'bindings_sha256'}
+    optional = {'reviewed_source_tree', 'studio', 'create_readiness_project',
+                'body_repair_project', 'review_merge_project', 'hook_event_directory'}
     if (type(proof) is not dict
-            or set(proof) - {'reviewed_source_tree', 'studio', 'create_readiness_project',
-                             'body_repair_project', 'hook_event_directory'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
+            or set(proof) - optional != pins | {'baseline_config', 'additional_projects', 'source_revision'}
             or any(type(proof[key]) is not str or not re.fullmatch('[0-9a-f]{64}', proof[key]) for key in pins)
             or not git_object_id(proof['source_revision'])
             or 'reviewed_source_tree' in proof and not git_object_id(proof['reviewed_source_tree'])
@@ -1744,8 +1746,7 @@ def reviewed_project_config(home, state, reference, proof):
         raise ValueError('Invalid reviewed project trust proof or changed package reference')
     additions = proof['additional_projects']
     if (type(additions) is not list
-            or (not additions and not {'studio', 'create_readiness_project', 'body_repair_project',
-                                       'hook_event_directory'} & proof.keys())
+            or (not additions and not (optional - {'reviewed_source_tree'}) & proof.keys())
             or any(type(name) is not str for name in additions)
             or len(additions) != len(set(additions))):
         raise ValueError('Reviewed project additions must be explicit and unique')
@@ -1773,7 +1774,8 @@ def reviewed_project_config(home, state, reference, proof):
     projects = expected.setdefault('projects', {})
     if not isinstance(projects, dict) or any(name in projects for name in additions):
         raise ValueError('Reviewed project trust cannot replace an existing entry')
-    for key, label in (('create_readiness_project', 'Create readiness'), ('body_repair_project', 'Body repair')):
+    for key, label in (('create_readiness_project', 'Create readiness'),
+                       ('body_repair_project', 'Body repair'), ('review_merge_project', 'Review and merge')):
         if key in proof:
             validate_exact_readiness_project(home, proof[key], projects,
                                              read_json(package / MACHINE_POLICY), label=label)

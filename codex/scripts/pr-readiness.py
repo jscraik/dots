@@ -5779,6 +5779,11 @@ def run_readiness(args: argparse.Namespace) -> int:
         granted_repository = _scope.create_readiness_repository(repository)
         if granted_repository and not _lifecycle_origin_matches(repository, granted_repository):
             raise ValueError('GitHub origin differs from the sealed create grant')
+        review_repository = _scope.review_merge_repository(repository)
+        if review_repository and (not _lifecycle_origin_matches(repository, review_repository)
+                                  or (args.expected_repo is not None
+                                      and not _github_repository_matches(args.expected_repo, review_repository))):
+            raise ValueError('GitHub origin or requested repository differs from the sealed review and merge grant')
         apply_draft = getattr(args, 'apply_draft_create', False)
         draft_fields = tuple(getattr(args, name, None)
                              for name in ('draft_head_sha', 'draft_title', 'draft_body_file'))

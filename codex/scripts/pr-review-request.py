@@ -782,6 +782,10 @@ def quota_retry_source(
 
 def execute(args: argparse.Namespace) -> dict:
     root = GATE.resolve_root(args.repo_root)
+    grant = GATE._scope.review_merge_repository(root)
+    if grant and (not GATE._github_repository_matches(args.repo, grant)
+                  or not GATE._lifecycle_origin_matches(root, grant)):
+        raise ValueError("GitHub origin or requested repository differs from the sealed review and merge grant")
     _branch, head, _base, git_dir, _common = GATE.current_worktree(root)
     receipt = args.receipt or GATE.default_receipt(root, git_dir)
     consumer = argparse.Namespace(
@@ -1036,7 +1040,8 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true")
     args = _fixture_args(parser.parse_args())
     try:
-        result = execute(args)
+        with GATE._scope.readiness_resources("review_inspection"):
+            result = execute(args)
     except (ValueError, GATE.CommandFailure) as exc:
         print(json.dumps({"schema_version": 1, "status": "blocked", "error": str(exc)}))
         return 2

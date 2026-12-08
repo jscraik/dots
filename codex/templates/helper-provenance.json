@@ -144,7 +144,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "4aea32c620651d36ba44fa18e3d04850b3a107fc822cc3f591ed4cbde263b840"
+      "candidate_sha256": "97e3120d2ffe5c36531e1badc046c3b4f25038fdb12b192907504902767743d3"
     },
     {
       "path": "codex/scripts/pr-post-merge-reconciliation.py",
@@ -759,7 +759,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "d65123cfabdfab2166b4df28f7b5fd2c56ae24c732e07b95b2c7b6697dbdbcb5"
+      "candidate_sha256": "c541c6ec0d9cd955f4ec670e0b42b3cd852706d1ab4c93b234c500d0fa1fd8e7"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",

@@ -633,7 +633,34 @@ def body_repair_binding(worktree):
     return grant['repository'] if str(gitdir.parent.parent.parent) == grant['path'] else None
 
 
-def _require_managed_event_directory(value, *, data, create_readiness=False, body_repair=False):
+def review_merge_project(data):
+    digest = next((row['sha256'] for row in data.get('files', ())
+                   if row['path'] == 'codex/.machine-policy.json'), None)
+    return _sealed_machine_policy(digest).get('review_merge_project', {}) if digest else {}
+
+
+def review_merge_binding(worktree):
+    data = context()
+    grant = review_merge_project(data)
+    root = Path(worktree)
+    if not grant or not root.is_relative_to(Path(data['home']) / '.codex/worktrees'):
+        return None
+    require_repository_path(root, root, data=data, review_merge=True)
+    gitdir = Path(read_regular(root / '.git').decode().splitlines()[0][8:])
+    return grant['repository'] if str(gitdir.parent.parent.parent) == grant['path'] else None
+
+
+def _managed_readiness_grant(data, *, create_readiness, body_repair, review_merge):
+    if body_repair:
+        return body_repair_project(data)
+    if review_merge:
+        return review_merge_project(data)
+    if create_readiness:
+        return create_readiness_project(data)
+    return {}
+
+
+def _require_managed_event_directory(value, *, data, create_readiness=False, body_repair=False, review_merge=False):
     """Admit a managed Git worktree only as an event working directory."""
     home = Path(data['home'])
     path = Path(value).absolute()
@@ -669,7 +696,8 @@ def _require_managed_event_directory(value, *, data, create_readiness=False, bod
     trusted = [root for root in helper_project_roots(policy, data)
                if root != home and not _within(root, home / '.codex')]
     resolved_repository = repository.resolve()
-    grant = body_repair_project(data) if body_repair else create_readiness_project(data) if create_readiness else {}
+    grant = _managed_readiness_grant(data, create_readiness=create_readiness,
+                                    body_repair=body_repair, review_merge=review_merge)
     exact_grant = (path == worktree and repository == resolved_repository
                    and str(repository) == grant.get('path')
                    and any(_within(repository, root) and _within(resolved_repository, root.resolve())
@@ -767,14 +795,15 @@ def require_event_directory(value, *, data, hook_cwd=False):
 
 
 
-def _require_repository_event(root, data, create_readiness, body_repair):
-    if create_readiness or body_repair:
+def _require_repository_event(root, data, create_readiness, body_repair, review_merge):
+    if create_readiness or body_repair or review_merge:
         return _require_managed_event_directory(root, data=data, create_readiness=create_readiness,
-                                                body_repair=body_repair)
+                                                body_repair=body_repair, review_merge=review_merge)
     return require_event_directory(root, data=data)
 
 
-def require_repository_path(repository, value, *, output=False, data=None, create_readiness=False, body_repair=False):
+def require_repository_path(repository, value, *, output=False, data=None, create_readiness=False,
+                            body_repair=False, review_merge=False):
     """Admit readiness resources in one verified managed checkout, never a root."""
     data = context() if data is None else data
     root, path = Path(repository).absolute(), Path(value).absolute()
@@ -787,7 +816,7 @@ def require_repository_path(repository, value, *, output=False, data=None, creat
     if _within(root, base):
         if not _within(root, base) or len(root.relative_to(base).parts) != 2:
             raise ValueError('Readiness requires an exact managed repository root') from None
-        _require_repository_event(root, data, create_readiness, body_repair)
+        _require_repository_event(root, data, create_readiness, body_repair, review_merge)
         if path.is_symlink():
             raise ValueError('Readiness resource cannot be a symlink')
         if output and os.path.lexists(path):
@@ -811,68 +840,74 @@ def require_repository_path(repository, value, *, output=False, data=None, creat
             raise ValueError('Readiness resource parent is unavailable')
         if path.exists() and path.is_file() and path.stat().st_nlink != 1:
             raise ValueError('Readiness resource shares an inode')
-        _require_repository_event(root, data, create_readiness, body_repair)
+        _require_repository_event(root, data, create_readiness, body_repair, review_merge)
         if native_only_path(path, path.resolve(), data):
             raise ValueError('Readiness resource leaves the deployment policy scope: native-only project')
         return path
     return require_path(path, output=output, data=data)
 
 
-def repository_read(repository, value, *, create_readiness=False, body_repair=False):
-    path = require_repository_path(repository, value, create_readiness=create_readiness, body_repair=body_repair)
+def repository_read(repository, value, *, create_readiness=False, body_repair=False, review_merge=False):
+    options = dict(create_readiness=create_readiness, body_repair=body_repair, review_merge=review_merge)
+    path = require_repository_path(repository, value, **options)
     raw = read_regular(path)
-    require_repository_path(repository, value, create_readiness=create_readiness, body_repair=body_repair)
+    require_repository_path(repository, value, **options)
     return raw
 
 
-def repository_identity(repository, *, create_readiness=False, body_repair=False):
+def repository_identity(repository, *, create_readiness=False, body_repair=False, review_merge=False):
     data = context()
     root = Path(repository).absolute()
     if not _within(root, Path(data['home']) / '.codex/worktrees'):
         return None
-    require_repository_path(root, root, data=data, create_readiness=create_readiness, body_repair=body_repair)
+    options = dict(create_readiness=create_readiness, body_repair=body_repair, review_merge=review_merge)
+    require_repository_path(root, root, data=data, **options)
     marker = read_regular(root / '.git')
     gitdir = Path(marker.decode().splitlines()[0][8:])
     paths = dict.fromkeys((root, *root.parents, gitdir, *gitdir.parents))
     result = (tuple((str(path), _event_directory_identity(path)) for path in paths),
               marker, read_regular(gitdir / 'commondir'), read_regular(gitdir / 'gitdir'))
-    require_repository_path(root, root, data=data, create_readiness=create_readiness, body_repair=body_repair)
+    require_repository_path(root, root, data=data, **options)
     return result
 
 
-def require_repository_identity(repository, expected, *, create_readiness=False, body_repair=False):
-    if repository_identity(repository, create_readiness=create_readiness, body_repair=body_repair) != expected:
+def require_repository_identity(repository, expected, *, create_readiness=False, body_repair=False, review_merge=False):
+    if repository_identity(repository, create_readiness=create_readiness, body_repair=body_repair,
+                           review_merge=review_merge) != expected:
         raise ValueError('Readiness repository identity changed')
 
 
-def repository_receipt(repository, fallback, *, create_readiness=False):
+def repository_receipt(repository, fallback, *, create_readiness=False, review_merge=False):
     data = context()
     root = Path(repository).absolute()
     if _within(root, Path(data['home']) / '.codex/worktrees'):
-        require_repository_path(root, root, data=data, create_readiness=create_readiness)
+        options = dict(create_readiness=create_readiness, review_merge=review_merge)
+        require_repository_path(root, root, data=data, **options)
         receipt = root / '.tmp/pr-readiness.v1.json'
         ignored = subprocess.run(['git', '-C', str(root), 'check-ignore', '--quiet',
                                   str(receipt)], check=False, capture_output=True)
         if ignored.returncode != 0:
             raise ValueError('Managed receipt destination requires a Git ignore rule or local info/exclude entry')
         receipt.parent.mkdir(mode=0o700, exist_ok=True)
-        require_repository_path(root, receipt, output=True, data=data, create_readiness=create_readiness)
+        require_repository_path(root, receipt, output=True, data=data, **options)
         return receipt
     return fallback
 
 
-def write_repository_receipt(repository, value, raw, expected_identity=None, *, create_readiness=False):
+def write_repository_receipt(repository, value, raw, expected_identity=None, *, create_readiness=False,
+                             review_merge=False):
     data = context()
-    path = require_repository_path(repository, value, output=True, data=data, create_readiness=create_readiness)
+    options = dict(create_readiness=create_readiness, review_merge=review_merge)
+    path = require_repository_path(repository, value, output=True, data=data, **options)
     root = Path(repository).absolute()
     if not _within(root, Path(data['home']) / '.codex/worktrees'):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(raw)
         return
     def recheck():
-        require_repository_path(root, path, output=True, data=data, create_readiness=create_readiness)
+        require_repository_path(root, path, output=True, data=data, **options)
         if expected_identity is not None:
-            require_repository_identity(root, expected_identity, create_readiness=create_readiness)
+            require_repository_identity(root, expected_identity, **options)
 
     _write_contained_receipt(path, raw, recheck)
 

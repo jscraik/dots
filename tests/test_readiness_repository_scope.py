@@ -121,6 +121,29 @@ class ReadinessRepositoryTests(unittest.TestCase):
                 SCOPE.repository_read(self.root, self.scope, body_repair=True)
             self.assertFalse(self.receipt.exists())
 
+    def test_review_merge_grant_does_not_admit_general_or_other_phase_access(self):
+        grant = {'path': str(self.source), 'repository': 'owner/website'}
+        payload = json.dumps({'review_merge_project': grant}).encode()
+        self.data['files'] = [
+            {'path': 'codex/.machine-policy.json', 'sha256': hashlib.sha256(payload).hexdigest()}
+        ]
+        with mock.patch.object(SCOPE, 'native_only_path', side_effect=lambda path, resolved, _: (
+                path.is_relative_to(self.source.parent) or resolved.is_relative_to(self.source.parent)
+        )), mock.patch.object(SCOPE, '_read_sealed_machine_policy', return_value=json.loads(payload)):
+            self.assertEqual(SCOPE.review_merge_binding(self.root), 'owner/website')
+            identity = SCOPE.repository_identity(self.root, review_merge=True)
+            SCOPE.write_repository_receipt(self.root, self.receipt, b'{}', identity, review_merge=True)
+            self.assertEqual(SCOPE.repository_read(self.root, self.receipt, review_merge=True), b'{}')
+            for options in ({}, {'create_readiness': True}, {'body_repair': True}):
+                with self.subTest(options=options), self.assertRaises(ValueError):
+                    SCOPE.repository_read(self.root, self.scope, **options)
+            with self.assertRaises(ValueError):
+                SCOPE.require_event_directory(self.root, data=self.data)
+            with mock.patch.object(SCOPE, 'review_merge_project', return_value=grant | {
+                    'path': str(self.source.parent / 'sibling')
+            }), self.assertRaises(ValueError):
+                SCOPE.repository_read(self.root, self.scope, review_merge=True)
+
     def test_outside_alias_hardlink_and_git_paths_are_refused(self):
         outside = self.home / 'private'
         outside.mkdir()
