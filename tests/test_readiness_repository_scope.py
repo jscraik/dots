@@ -121,6 +121,58 @@ class ReadinessRepositoryTests(unittest.TestCase):
                 SCOPE.repository_read(self.root, self.scope, body_repair=True)
             self.assertFalse(self.receipt.exists())
 
+    def test_hosted_grant_admits_receipts_only_for_the_selected_checkout(self):
+        grant = {'path': str(self.source), 'repository': 'owner/website'}
+        with mock.patch.object(SCOPE, 'native_only_path', side_effect=lambda path, resolved, _: (
+                path.is_relative_to(self.source.parent) or resolved.is_relative_to(self.source.parent)
+        )), mock.patch.object(SCOPE, 'hosted_readiness_project', return_value=grant):
+            identity = SCOPE.repository_identity(self.root, hosted_readiness=True)
+            self.assertEqual(SCOPE.hosted_readiness_binding(self.root), 'owner/website')
+            SCOPE.write_repository_receipt(self.root, self.receipt, b'{}', identity, hosted_readiness=True)
+            self.assertEqual(SCOPE.repository_read(self.root, self.receipt, hosted_readiness=True), b'{}')
+            for options in ({}, {'create_readiness': True}, {'body_repair': True}):
+                with self.subTest(options=options), self.assertRaises(ValueError):
+                    SCOPE.repository_read(self.root, self.scope, **options)
+            with self.assertRaises(ValueError):
+                SCOPE.repository_read(self.root, self.root / '.git', hosted_readiness=True)
+        for candidate in (self.source.parent, self.source.parent / 'sibling'):
+            with mock.patch.object(
+                SCOPE, 'native_only_path', side_effect=lambda path, resolved, _: (
+                    path.is_relative_to(self.source.parent) or resolved.is_relative_to(self.source.parent)
+                )
+            ), mock.patch.object(
+                SCOPE, 'hosted_readiness_project', return_value=grant | {'path': str(candidate)}
+            ), self.assertRaises(ValueError):
+                SCOPE.hosted_readiness_binding(self.root)
+
+    def test_hosted_grant_rechecks_the_sealed_policy_digest(self):
+        grant = {'path': str(self.source), 'repository': 'owner/website'}
+        payload = json.dumps({'hosted_readiness_project': grant}).encode()
+        files = [{'path': 'codex/.machine-policy.json', 'sha256': hashlib.sha256(payload).hexdigest()}]
+        with mock.patch.object(SCOPE, 'read_regular', return_value=payload) as read:
+            self.assertEqual(SCOPE.hosted_readiness_project({}), {})
+            read.assert_not_called()
+            self.assertEqual(SCOPE.hosted_readiness_project({'files': files}), grant)
+            read.return_value = b'{}'
+            with self.assertRaisesRegex(ValueError, 'Deployment machine policy changed'):
+                SCOPE.hosted_readiness_project({'files': files})
+
+    def test_hosted_resources_only_select_ready_and_update(self):
+        spec = importlib.util.spec_from_file_location('migration_scope', ROOT / 'codex/scripts/migration_scope.py')
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        with mock.patch.object(migration, 'deployment_module', return_value=SCOPE), mock.patch.object(
+            SCOPE, 'hosted_readiness_binding', return_value='owner/website'
+        ) as binding:
+            for mode in ('update', 'ready', 'create', 'close', 'reopen', 'review_inspection'):
+                with self.subTest(mode=mode), migration.readiness_resources(mode):
+                    active = mode in {'update', 'ready'}
+                    self.assertEqual('hosted_readiness' in migration._readiness_options(), active)
+                    self.assertEqual(migration.hosted_readiness_repository(self.root),
+                                     'owner/website' if active else None)
+            self.assertEqual(migration._readiness_options(), {})
+            self.assertEqual(binding.call_count, 2)
+
     def test_outside_alias_hardlink_and_git_paths_are_refused(self):
         outside = self.home / 'private'
         outside.mkdir()
