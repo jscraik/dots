@@ -40,6 +40,10 @@ current upstream guidance on 8 December 2026.
 
 ## Toolchain configuration
 
+For a new project, select the [project baseline](project-baselines.md) for
+its language and platform. Established projects keep their verified
+tooling and adopt changes through the owning repository.
+
 Use the owning project's manifest, lock and configured wrappers. Dots uses
 [workstation pins](../../mise/config.toml), Python 3.12 or newer and its
 [declared validation environment](../../docs/validation.md#local-checks).

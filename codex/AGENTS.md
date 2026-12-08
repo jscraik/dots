@@ -78,8 +78,9 @@ verified target state. This file grants no installation or activation authority.
   15-line function limit, three-level nesting limit and 150–500-line range for
   handwritten implementation files. Define counting for the language. Reuse
   one deterministic check in local validation and CI.
-- Use Vale for documentation, prek for pre-commit checks, and uv for Python
-  projects. Use the CI provider Jamie specifies for each project. If the
+- For new projects, select the shared tooling and relevant profile in the
+  [project baselines](instructions/project-baselines.md). Use the CI provider
+  Jamie specifies for each project. If the
   provider is missing, continue the local setup and ask before wiring CI.
   Verify the files, relative links and applicable local commands. Report
   planned behaviour as planned and hosted checks only when observed.

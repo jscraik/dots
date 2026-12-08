@@ -56,7 +56,7 @@
         "../../package.json",
         "../../pnpm-lock.yaml"
       ],
-      "candidate_sha256": "c5f6098688c5fbadd24788cfec1794ae565f200912cfce07ba177940f561a2d6"
+      "candidate_sha256": "a0c8a4359a43452a6d901778b6310ca92c23cfd8acb9c39fe483d9b00023d4b0"
     },
     {
       "path": "codex/instructions/README.checklist.md",
@@ -400,7 +400,7 @@
       "deferred_context_pointers": [
         "../scripts/build-log-summary.md"
       ],
-      "candidate_sha256": "50c78e4f3c6ae23a68fa66ca06fd02ce22f3180fc6b57fdc6e3a2e69392f09ff",
+      "candidate_sha256": "c295caf73c8db80083f89c802ef4363e7618bcb7448f29b3ed78391b2c8bb21f",
       "transformation": "State installation authority separately from each machine's verified active or rollback state."
     },
     {
@@ -513,6 +513,13 @@
       "origin": "local Dots guidance",
       "decision": "Document mise and Brewfile ownership and deterministic checks",
       "candidate_sha256": "7177ccbdd9dca657049cba4eda1b69ff3b3aaea4e7ceb8a1574c0d9aa8c290f7"
+    },
+    {
+      "path": "codex/instructions/project-baselines.md",
+      "origin": "User-supplied December 2026 project baseline",
+      "source_sha256": "9e256b692f7d2b5fc29e54bedbb46d633f814a27ee4737808c2b580fef7c6395",
+      "decision": "Adopt the new-project profiles and route shared style, documentation and evidence to their owners.",
+      "candidate_sha256": "5e32fb038d1bdf09f96f41de4990fdd768c8f77bd588127bca47af2163628f2a"
     }
   ]
 }
