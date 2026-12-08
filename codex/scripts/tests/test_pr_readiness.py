@@ -62,6 +62,122 @@ def required_check_pr(
 
 
 class PrReadinessTests(unittest.TestCase):
+    def test_draft_create_requires_exact_binding_and_verifies_readback(self):
+        root = Path('/fixture')
+        slug, base, branch = 'owner/website', 'main', 'candidate'
+        head_sha, base_sha = 'a' * 40, 'b' * 40
+        args = MODULE.argparse.Namespace(expected_repo='Owner/website', expected_base=base,
+            expected_head=branch, draft_head_sha=head_sha, draft_title='Visual baseline',
+            draft_body_file=root / '.tmp/body.md')
+        receipt = {'repo': {'base_branch': base, 'branch': branch, 'head_sha': head_sha,
+                            'remote_base_sha': base_sha}}
+        draft = {'number': 7, 'html_url': 'https://github.com/Owner/Website/pull/7',
+                 'state': 'open', 'draft': True, 'node_id': 'test-pr',
+                 'title': args.draft_title, 'body': 'Evidence',
+                 'head': {'sha': head_sha, 'ref': branch, 'repo': {'full_name': 'owner/Website'}},
+                 'base': {'sha': base_sha, 'ref': base, 'repo': {'full_name': 'OWNER/website'}}}
+        first, readback = (subprocess.CompletedProcess([], 0, json.dumps(draft), ''),
+                           subprocess.CompletedProcess([], 0, json.dumps(draft | {'html_url': f'https://github.com/{slug}/pull/7'}), ''))
+        with patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'), \
+                patch.object(MODULE._scope, 'require_policy_repository_identity'), \
+                patch.object(MODULE._scope, 'create_readiness_repository', return_value=slug.upper()), \
+                patch.object(MODULE, 'origin_repository_slug', return_value='Owner/Website'), \
+                patch.object(MODULE, 'current_worktree', return_value=(branch, head_sha, base, '', '')), \
+                patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}), \
+                patch.object(MODULE, 'hosted_remote_sha', side_effect=[base_sha, head_sha]), \
+                patch.object(MODULE, 'run_command', side_effect=[first, readback]) as run:
+            with self.assertRaises(ValueError):
+                MODULE.apply_draft_create(root, args, receipt, None, 'owner/sibling')
+            run.assert_not_called()
+            result = MODULE.apply_draft_create(root, args, receipt, None, slug)
+        self.assertEqual(result['mutation_outcome'], 'verified')
+        self.assertEqual(result['target']['head'], head_sha)
+        command = run.call_args_list[0].args[0]
+        self.assertIn('draft=true', command)
+        self.assertIn(f'head={branch}', command)
+        self.assertIn(f'repos/{slug}/pulls', command)
+        self.assertEqual(run.call_count, 2)
+
+        with patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'), \
+                patch.object(MODULE._scope, 'require_policy_repository_identity'), \
+                patch.object(MODULE._scope, 'create_readiness_repository', return_value=slug), \
+                patch.object(MODULE, 'origin_repository_slug', return_value=slug), \
+                patch.object(MODULE, 'current_worktree', return_value=(branch, head_sha, base, '', '')), \
+                patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}), \
+                patch.object(MODULE, 'hosted_remote_sha', side_effect=[base_sha, 'c' * 40]), \
+                patch.object(MODULE, 'run_command') as run:
+            with self.assertRaises(ValueError):
+                MODULE.apply_draft_create(root, args, receipt, None, slug)
+            run.assert_not_called()
+
+        with patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'), \
+                patch.object(MODULE._scope, 'require_policy_repository_identity'), \
+                patch.object(MODULE._scope, 'create_readiness_repository', return_value='owner/sibling'), \
+                patch.object(MODULE, 'origin_repository_slug', return_value=slug), \
+                patch.object(MODULE, 'current_worktree', return_value=(branch, head_sha, base, '', '')), \
+                patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}), \
+                patch.object(MODULE, 'hosted_remote_sha', side_effect=[base_sha, head_sha]), \
+                patch.object(MODULE, 'run_command') as run:
+            with self.assertRaisesRegex(ValueError, 'grant changed'):
+                MODULE.apply_draft_create(root, args, receipt, None, slug)
+            run.assert_not_called()
+
+    def test_draft_create_closes_only_the_identified_open_draft_on_a_wrong_head(self):
+        root = Path('/fixture')
+        slug, head, base = 'owner/website', 'a' * 40, 'b' * 40
+        args = MODULE.argparse.Namespace(expected_repo=slug, expected_base='main', expected_head='candidate',
+            draft_head_sha=head, draft_title='Draft', draft_body_file=root / '.tmp/body.md')
+        receipt = {'repo': {'base_branch': 'main', 'branch': 'candidate', 'head_sha': head, 'remote_base_sha': base}}
+        draft = {'number': 7, 'html_url': 'https://github.com/Owner/Website/pull/7',
+                 'node_id': 'test-pr', 'state': 'open', 'draft': True, 'title': 'Draft', 'body': 'Evidence',
+                 'base': {'sha': base, 'ref': 'main', 'repo': {'full_name': slug}},
+                 'head': {'sha': 'c' * 40, 'ref': 'candidate', 'repo': {'full_name': slug}}}
+        closed = draft | {'state': 'closed'}
+        approved = draft | {'head': draft['head'] | {'sha': head}}
+        wrong_head_repo = draft | {'head': draft['head'] | {'repo': {'full_name': 'owner/sibling'}}}
+        wrong_base_repo = draft | {'base': draft['base'] | {'repo': {'full_name': 'owner/sibling'}}}
+        for label, created, observed, final, outcome in (
+            ('race at creation', draft, draft, closed, 'rolled_back'),
+            ('race at readback', approved, draft, closed, 'rolled_back'),
+            ('close not verified', draft, draft, draft, 'unverified'),
+            ('merged before close verification', draft, draft,
+             closed | {'merged_at': '2026-11-25T18:00:00Z'}, 'unverified'),
+            ('changed node', draft, draft | {'node_id': 'other-pr'}, None, 'unverified'),
+            ('ready for review', draft, draft | {'draft': False}, None, 'unverified'),
+            ('different response head repo', wrong_head_repo, None, None, 'unverified'),
+            ('different response base repo', wrong_base_repo, None, None, 'unverified'),
+            ('different readback head repo', draft, wrong_head_repo, None, 'unverified'),
+            ('different readback base repo', draft, wrong_base_repo, None, 'unverified'),
+            ('different URL', draft | {'html_url': 'https://github.com/owner/sibling/pull/7'},
+             None, None, 'unverified'),
+            ('different ref case', draft, draft | {'head': draft['head'] | {'ref': 'Candidate'}},
+             None, 'unverified'),
+        ):
+            payloads = [created]
+            if observed is not None:
+                payloads.append(observed)
+            if final is not None:
+                payloads.extend([closed, final])
+            responses = [subprocess.CompletedProcess([], 0, json.dumps(item), '') for item in payloads]
+            with (self.subTest(label),
+                  patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'),
+                  patch.object(MODULE._scope, 'require_policy_repository_identity'),
+                  patch.object(MODULE._scope, 'create_readiness_repository', return_value=slug),
+                  patch.object(MODULE, 'origin_repository_slug', return_value=slug),
+                  patch.object(MODULE, 'current_worktree', return_value=('candidate', head, 'main', '', '')),
+                  patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}),
+                  patch.object(MODULE, 'hosted_remote_sha', side_effect=[base, head]),
+                  patch.object(MODULE, 'run_command', side_effect=responses) as run):
+                result = MODULE.apply_draft_create(root, args, receipt, None, slug)
+                self.assertEqual(result['status'], 'blocked')
+                self.assertEqual(result['mutation_outcome'], outcome)
+                self.assertEqual(run.call_count, len(responses))
+                if final is not None:
+                    self.assertEqual(run.call_args_list[2].args[0],
+                                     ['gh', 'api', '--hostname', 'github.com', '--method', 'PATCH',
+                                      'repos/owner/website/pulls/7', '-f', 'state=closed'])
+                    self.assertEqual(result['observed_pr'], 7)
+
     def test_required_check_run_needs_exact_pr_eligibility(self):
         head = 'a' * 40
         check = {'__typename': 'CheckRun', 'name': 'build', 'app': {'id': 42},
