@@ -162,7 +162,10 @@ def delta(installed: str, observed: str, *, hook_source: str | None = None) -> l
     changes = []
     # Reset proposals need the same installation binding as hook consent review.
     studio_resets = tuple(
-        path for path in (('desktop', 'code-review-local-instructions'), *STUDIO_BOOLEAN_PREFERENCES)
+        path for path in (
+            ('desktop', 'code-review-local-instructions'), *STUDIO_BOOLEAN_PREFERENCES,
+            ('desktop', 'git-pull-request-merge-method'),
+        )
         if hook_source is not None and get(before, path)['present'] and not get(after, path)['present']
     )
     for path in (*PATHS, *studio_resets):
