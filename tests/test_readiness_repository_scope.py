@@ -56,6 +56,38 @@ class ReadinessRepositoryTests(unittest.TestCase):
         SCOPE.write_repository_receipt(self.root, self.receipt, b'{"status":"blocked"}')
         self.assertEqual(SCOPE.repository_read(self.root, self.receipt), b'{"status":"blocked"}')
 
+    def test_create_grant_admits_only_exact_checkout_and_receipt_resources(self):
+        native_parent = self.source.parent
+
+        def native_only(path, resolved, _):
+            return path.is_relative_to(native_parent) or resolved.is_relative_to(native_parent)
+
+        with mock.patch.object(SCOPE, 'native_only_path', side_effect=native_only), \
+                mock.patch.object(SCOPE, 'create_readiness_project', return_value={'path': str(self.source), 'repository': 'owner/website'}):
+            with self.assertRaises(ValueError):
+                SCOPE.require_event_directory(self.root, data=self.data)
+            with self.assertRaises(ValueError):
+                SCOPE.repository_read(self.root, self.scope)
+            with self.assertRaises(ValueError):
+                SCOPE.require_path(self.source)
+            identity = SCOPE.repository_identity(self.root, create_readiness=True)
+            self.assertEqual(SCOPE.repository_read(self.root, self.scope, create_readiness=True),
+                             b'src/example.py\n')
+            SCOPE.write_repository_receipt(self.root, self.receipt, b'{}', identity, create_readiness=True)
+            self.assertEqual(SCOPE.repository_read(self.root, self.receipt, create_readiness=True), b'{}')
+            with self.assertRaises(ValueError):
+                SCOPE.repository_read(self.root, self.receipt)
+            with self.assertRaises(ValueError):
+                SCOPE.require_repository_path(self.root, self.source, create_readiness=True)
+            with self.assertRaises(ValueError):
+                SCOPE.require_repository_path(self.root, self.root / '.git', create_readiness=True)
+
+        for unrelated in (native_parent, native_parent / 'sibling'):
+            with mock.patch.object(SCOPE, 'native_only_path', side_effect=native_only), \
+                    mock.patch.object(SCOPE, 'create_readiness_project', return_value={'path': str(unrelated), 'repository': 'owner/website'}):
+                with self.subTest(grant=unrelated), self.assertRaises(ValueError):
+                    SCOPE.repository_identity(self.root, create_readiness=True)
+
     def test_body_repair_uses_the_sealed_machine_policy_digest(self):
         grant = {'path': str(self.source), 'repository': 'owner/website'}
         payload = json.dumps({'body_repair_project': grant}).encode()
