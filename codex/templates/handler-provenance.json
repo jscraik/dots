@@ -299,7 +299,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "ff97b9245a22cb231280d0e12a1e1ed7a45661907376e9fae38d3e9b6dccdf59"
+      "candidate_sha256": "e2256b931dbdc989d1c90b3f2d3c9897b69e50441f4d41de45916c59d5c740b0"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",
@@ -385,7 +385,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New fixed private-package identity and resource adapter; fixture defaults retained.; Add fixed packaged-context admission; retain default disposable admission and original checks. Classify only the two unused native app metadata fields separately in machine mode; retain resource/output and rehearsal checks. Attach fixed stage and field diagnostics to existing admission rejections without changing guards or exception behaviour. Extend only the machine-mode unused metadata set with CODEX_APP_RUNTIME_CLI_PATH and CODEX_MCP_NODE_PATH after names-only native-parent replay; retain direct resource/output checks, strict rehearsals and unknown-name denials. Admit only event working directories of verified managed Git worktrees linked to trusted project roots; retain all other resource and output checks. Reject session stores as event working directories while preserving transcript admission. Resolve machine-mode Aikido only from the versioned protected toolchain while retaining disposable rehearsal providers. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
-      "candidate_sha256": "f7cf09d0a3ea19881064c03ca64a2e848a00865a40d03b51318b5a9043c128b2"
+      "candidate_sha256": "156e9eb5bd7fa8c120b142724c854c4c874b435233b5f3a3f57a6c1de8bfdc1c"
     },
     {
       "path": "codex/scripts/aikido-mcp.sh",

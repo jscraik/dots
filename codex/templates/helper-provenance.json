@@ -135,7 +135,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Bind body update receipt consumption to its explicit repository and PR."
       ],
-      "candidate_sha256": "5ac4e891d97e65ddd646e65165518eaf7ef85d1562fd5f35140db5990105d36e"
+      "candidate_sha256": "37bd0d9af443d276a0613565661c558f0ac149c3ce5a564e3475b64ae724b0db"
     },
     {
       "path": "codex/scripts/pr-review-request.py",
@@ -759,7 +759,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "ff97b9245a22cb231280d0e12a1e1ed7a45661907376e9fae38d3e9b6dccdf59"
+      "candidate_sha256": "e2256b931dbdc989d1c90b3f2d3c9897b69e50441f4d41de45916c59d5c740b0"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
@@ -882,7 +882,7 @@
         "Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance.",
         "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence."
       ],
-      "candidate_sha256": "75210e185b35962c1ed284d9eeac42123f5faa0e4bcdaf62aae7a16be64ece44"
+      "candidate_sha256": "d9098f65bed51167ff149f9a525681322f0ccbca474efc927ad572f613721a4d"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",

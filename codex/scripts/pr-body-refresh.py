@@ -33,7 +33,7 @@ def _fixture_args(arguments):
     scope = _fixture_scope()
     scope.admit_file(__file__)
     root = arguments.repo_root.expanduser().absolute()
-    with scope.SCOPE.readiness_resources('body_repair' if arguments.repair else None):
+    with scope.SCOPE.body_repair_resources(arguments.repair):
         scope.SCOPE.require_policy_repository_path(root, root)
     # Keep the body's spelling until execute checks traversal and symlinks.
     return arguments
@@ -724,7 +724,7 @@ def require_scoped_repair_destination(root, args, receipt, template_path):
 
 def execute(args: argparse.Namespace) -> dict[str, object]:
     scope = _fixture_scope().SCOPE
-    with scope.readiness_resources('body_repair' if args.repair else None):
+    with scope.body_repair_resources(args.repair):
         return _execute_in_scope(args, scope)
 
 
@@ -775,7 +775,7 @@ def _execute_in_scope(args: argparse.Namespace, scope) -> dict[str, object]:
         copied.body_file = snapshot
         copied._repository_scope = scope
         copied._repository_identity = identity
-        copied._scoped_repository = scope.scoped_readiness_repository(root)
+        copied._scoped_repository = scope.body_repair_repository(root)
         if copied._scoped_repository is not None and copied.repo != copied._scoped_repository:
             raise RefreshBlocked("The repair repository differs from the sealed grant")
         template = root / ".github" / "PULL_REQUEST_TEMPLATE.md"

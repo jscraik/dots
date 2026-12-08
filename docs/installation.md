@@ -122,12 +122,14 @@ worktree inputs. It snapshots the admitted body and template, then rechecks the
 worktree identity before a hosted operation. Its current-head receipt or explicit
 metadata-repair preflight, PR number and repository checks remain required.
 
-A reviewed installation-local project proof may include a separate
-`body_repair_project` with the same canonical `path` and GitHub `repository`
-fields as `create_readiness_project`. This grant admits contained inputs in
-managed worktrees only during explicit `pr-body-refresh.py --repair`. It
-requires the current hosted head and its tracked PR template, and grants no
-receipt writes, sibling access, or general project access.
+A reviewed installation-local project proof may include a
+`body_repair_project` object with `path` (one existing canonical source
+checkout under native-only project trust) and `repository` (the exact GitHub
+`owner/name`). Select it through the reviewed project proof and the normal
+digest-bound install check and rollback. The grant admits contained reads in
+managed worktrees only for explicit `pr-body-refresh.py --repair`, with the
+open PR's exact head and tracked template. General helper access, readiness
+receipt writes and sibling projects retain their existing restrictions.
 
 `scripts/install-codex.py` provides one local procedure: `prepare`, `apply`,
 `check` and `rollback`. It reuses the existing projector, full policy validator,
@@ -442,41 +444,6 @@ new native-only parent contains a previously helper-admitted project, only
 that exact existing child keeps its helper access. Native-only exclusions
 still apply through aliases. Preparation refuses a parent update that would
 change helper access through an existing project alias.
-
-To allow create readiness for one existing native-only Git checkout, set
-`create_readiness_project` to an object with `path` (the canonical absolute
-checkout path) and `repository` (the exact GitHub `OWNER/REPO`) in the same
-reviewed proof. Use an empty `additional_projects` list for a create-only
-grant and preserve the existing reviewed project and MCP tables. The sealed
-policy applies the grant only to create-phase receipt generation and
-verification in managed worktrees linked to that checkout. Sibling checkouts,
-general helper access, PR update, and lifecycle operations retain their
-existing restrictions. Check the candidate's receipt and an excluded sibling
-after applying the reviewed plan.
-
-Before writing a receipt, create a real, user-owned `.tmp` directory in
-`WORKTREE` (for example, with `mkdir -m 700 -p "$worktree/.tmp"`).
-Ensure Git ignores `.tmp/pr-readiness.v1.json`; if needed, add
-`/.tmp/pr-readiness.v1.json` to the repository's local exclude file. From the
-worktree, confirm with `git check-ignore .tmp/pr-readiness.v1.json`.
-
-Run the installed checker from an already admitted working directory with
-`--phase create --repo-root WORKTREE --scope-file SCOPE --write-receipt`.
-Use absolute, worktree-contained scope and body paths. To open a draft, use
-`--phase create --repo-root WORKTREE --check-receipt --apply-draft-create`
-with `--expected-repo`, `--expected-base`, `--expected-head` (the branch),
-`--draft-head-sha` (the full commit), `--draft-title`, and
-`--draft-body-file`. GitHub's create request takes a branch name, so the
-receipt's SHA is checked before creation and against the response and readback.
-If the readback identifies the newly created draft on an unexpected head, the
-checker attempts to close that draft and verifies closure. A verified rollback
-still blocks creation. If the outcome is unverified, locate the PR by the
-reported number or by the repository, head branch and base branch. Verify its
-identity and current state in GitHub. If the unexpected draft is still open,
-have an authorized operator close it and confirm closure. Check that the
-intended branch points to the approved commit and write a fresh receipt before
-retrying. Ordinary hook event access stays excluded.
-
 Use the ordinary digest-bound apply, check and rollback sequence. Rollback
 restores the observed config, including the approved native additions.
 

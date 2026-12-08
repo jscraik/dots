@@ -62,122 +62,6 @@ def required_check_pr(
 
 
 class PrReadinessTests(unittest.TestCase):
-    def test_draft_create_requires_exact_binding_and_verifies_readback(self):
-        root = Path('/fixture')
-        slug, base, branch = 'owner/website', 'main', 'candidate'
-        head_sha, base_sha = 'a' * 40, 'b' * 40
-        args = MODULE.argparse.Namespace(expected_repo='Owner/website', expected_base=base,
-            expected_head=branch, draft_head_sha=head_sha, draft_title='Visual baseline',
-            draft_body_file=root / '.tmp/body.md')
-        receipt = {'repo': {'base_branch': base, 'branch': branch, 'head_sha': head_sha,
-                            'remote_base_sha': base_sha}}
-        draft = {'number': 7, 'html_url': 'https://github.com/Owner/Website/pull/7',
-                 'state': 'open', 'draft': True, 'node_id': 'test-pr',
-                 'title': args.draft_title, 'body': 'Evidence',
-                 'head': {'sha': head_sha, 'ref': branch, 'repo': {'full_name': 'owner/Website'}},
-                 'base': {'sha': base_sha, 'ref': base, 'repo': {'full_name': 'OWNER/website'}}}
-        first, readback = (subprocess.CompletedProcess([], 0, json.dumps(draft), ''),
-                           subprocess.CompletedProcess([], 0, json.dumps(draft | {'html_url': f'https://github.com/{slug}/pull/7'}), ''))
-        with patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'), \
-                patch.object(MODULE._scope, 'require_policy_repository_identity'), \
-                patch.object(MODULE._scope, 'scoped_readiness_repository', return_value=slug.upper()), \
-                patch.object(MODULE, 'origin_repository_slug', return_value='Owner/Website'), \
-                patch.object(MODULE, 'current_worktree', return_value=(branch, head_sha, base, '', '')), \
-                patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}), \
-                patch.object(MODULE, 'hosted_remote_sha', side_effect=[base_sha, head_sha]), \
-                patch.object(MODULE, 'run_command', side_effect=[first, readback]) as run:
-            with self.assertRaises(ValueError):
-                MODULE.apply_draft_create(root, args, receipt, None, 'owner/sibling')
-            run.assert_not_called()
-            result = MODULE.apply_draft_create(root, args, receipt, None, slug)
-        self.assertEqual(result['mutation_outcome'], 'verified')
-        self.assertEqual(result['target']['head'], head_sha)
-        command = run.call_args_list[0].args[0]
-        self.assertIn('draft=true', command)
-        self.assertIn(f'head={branch}', command)
-        self.assertIn(f'repos/{slug}/pulls', command)
-        self.assertEqual(run.call_count, 2)
-
-        with patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'), \
-                patch.object(MODULE._scope, 'require_policy_repository_identity'), \
-                patch.object(MODULE._scope, 'scoped_readiness_repository', return_value=slug), \
-                patch.object(MODULE, 'origin_repository_slug', return_value=slug), \
-                patch.object(MODULE, 'current_worktree', return_value=(branch, head_sha, base, '', '')), \
-                patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}), \
-                patch.object(MODULE, 'hosted_remote_sha', side_effect=[base_sha, 'c' * 40]), \
-                patch.object(MODULE, 'run_command') as run:
-            with self.assertRaises(ValueError):
-                MODULE.apply_draft_create(root, args, receipt, None, slug)
-            run.assert_not_called()
-
-        with patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'), \
-                patch.object(MODULE._scope, 'require_policy_repository_identity'), \
-                patch.object(MODULE._scope, 'scoped_readiness_repository', return_value='owner/sibling'), \
-                patch.object(MODULE, 'origin_repository_slug', return_value=slug), \
-                patch.object(MODULE, 'current_worktree', return_value=(branch, head_sha, base, '', '')), \
-                patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}), \
-                patch.object(MODULE, 'hosted_remote_sha', side_effect=[base_sha, head_sha]), \
-                patch.object(MODULE, 'run_command') as run:
-            with self.assertRaisesRegex(ValueError, 'grant changed'):
-                MODULE.apply_draft_create(root, args, receipt, None, slug)
-            run.assert_not_called()
-
-    def test_draft_create_closes_only_the_identified_open_draft_on_a_wrong_head(self):
-        root = Path('/fixture')
-        slug, head, base = 'owner/website', 'a' * 40, 'b' * 40
-        args = MODULE.argparse.Namespace(expected_repo=slug, expected_base='main', expected_head='candidate',
-            draft_head_sha=head, draft_title='Draft', draft_body_file=root / '.tmp/body.md')
-        receipt = {'repo': {'base_branch': 'main', 'branch': 'candidate', 'head_sha': head, 'remote_base_sha': base}}
-        draft = {'number': 7, 'html_url': 'https://github.com/Owner/Website/pull/7',
-                 'node_id': 'test-pr', 'state': 'open', 'draft': True, 'title': 'Draft', 'body': 'Evidence',
-                 'base': {'sha': base, 'ref': 'main', 'repo': {'full_name': slug}},
-                 'head': {'sha': 'c' * 40, 'ref': 'candidate', 'repo': {'full_name': slug}}}
-        closed = draft | {'state': 'closed'}
-        approved = draft | {'head': draft['head'] | {'sha': head}}
-        wrong_head_repo = draft | {'head': draft['head'] | {'repo': {'full_name': 'owner/sibling'}}}
-        wrong_base_repo = draft | {'base': draft['base'] | {'repo': {'full_name': 'owner/sibling'}}}
-        for label, created, observed, final, outcome in (
-            ('race at creation', draft, draft, closed, 'rolled_back'),
-            ('race at readback', approved, draft, closed, 'rolled_back'),
-            ('close not verified', draft, draft, draft, 'unverified'),
-            ('merged before close verification', draft, draft,
-             closed | {'merged_at': '2026-11-25T18:00:00Z'}, 'unverified'),
-            ('changed node', draft, draft | {'node_id': 'other-pr'}, None, 'unverified'),
-            ('ready for review', draft, draft | {'draft': False}, None, 'unverified'),
-            ('different response head repo', wrong_head_repo, None, None, 'unverified'),
-            ('different response base repo', wrong_base_repo, None, None, 'unverified'),
-            ('different readback head repo', draft, wrong_head_repo, None, 'unverified'),
-            ('different readback base repo', draft, wrong_base_repo, None, 'unverified'),
-            ('different URL', draft | {'html_url': 'https://github.com/owner/sibling/pull/7'},
-             None, None, 'unverified'),
-            ('different ref case', draft, draft | {'head': draft['head'] | {'ref': 'Candidate'}},
-             None, 'unverified'),
-        ):
-            payloads = [created]
-            if observed is not None:
-                payloads.append(observed)
-            if final is not None:
-                payloads.extend([closed, final])
-            responses = [subprocess.CompletedProcess([], 0, json.dumps(item), '') for item in payloads]
-            with (self.subTest(label),
-                  patch.object(MODULE._scope, 'policy_repository_read', return_value=b'Evidence'),
-                  patch.object(MODULE._scope, 'require_policy_repository_identity'),
-                  patch.object(MODULE._scope, 'scoped_readiness_repository', return_value=slug),
-                  patch.object(MODULE, 'origin_repository_slug', return_value=slug),
-                  patch.object(MODULE, 'current_worktree', return_value=('candidate', head, 'main', '', '')),
-                  patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}),
-                  patch.object(MODULE, 'hosted_remote_sha', side_effect=[base, head]),
-                  patch.object(MODULE, 'run_command', side_effect=responses) as run):
-                result = MODULE.apply_draft_create(root, args, receipt, None, slug)
-                self.assertEqual(result['status'], 'blocked')
-                self.assertEqual(result['mutation_outcome'], outcome)
-                self.assertEqual(run.call_count, len(responses))
-                if final is not None:
-                    self.assertEqual(run.call_args_list[2].args[0],
-                                     ['gh', 'api', '--hostname', 'github.com', '--method', 'PATCH',
-                                      'repos/owner/website/pulls/7', '-f', 'state=closed'])
-                    self.assertEqual(result['observed_pr'], 7)
-
     def test_required_check_run_needs_exact_pr_eligibility(self):
         head = 'a' * 40
         check = {'__typename': 'CheckRun', 'name': 'build', 'app': {'id': 42},
@@ -3395,6 +3279,100 @@ class PrReadinessTests(unittest.TestCase):
 
         return payload
 
+    def test_worker_update_recheck_requires_exact_requested_scope_and_preserves_receipt(self):
+        payload = self.passing_receipt()
+        head = payload['repo']['head_sha']
+        payload['lanes']['scope']['details'] = {'declared_paths': ['README.md']}
+        payload['receipt']['scope_digest'] = hashlib.sha256(b'README.md\n').hexdigest()
+        payload['lanes']['pull_request']['details'] = {
+            'number': 7, 'url': 'https://github.com/example/sdk/pull/7',
+        }
+        payload['lanes']['required_checks']['details'] = {'policy_digest': 'e' * 64}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            receipt = root / 'receipt.json'
+            receipt.write_text(json.dumps(payload))
+            before = (receipt.read_bytes(), receipt.stat().st_mtime_ns)
+            scope = root / 'scope.txt'
+            args = MODULE.argparse.Namespace(
+                repo_root=root, remote='origin', phase='update', scope_file=scope,
+                base='main', expected_base='main', expected_head='candidate',
+                expected_repo='example/sdk', expected_pr=7, expected_thread_id=None,
+                max_receipt_age=900,
+            )
+            with (
+                patch.object(MODULE._scope, 'policy_repository_read', side_effect=lambda _root, file: file.read_bytes()),
+                patch.object(MODULE._scope, 'readiness_repository', return_value='example/sdk'),
+                patch.object(MODULE, 'resolve_root', return_value=root),
+                patch.object(MODULE, 'current_worktree', return_value=('candidate', head, 'main', '.git', '.git')),
+                patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}),
+                patch.object(MODULE, 'worktree_lane', return_value={'status': 'pass'}),
+                patch.object(MODULE, 'remote_sha', return_value=head),
+                patch.object(MODULE, 'changed_paths', return_value=['README.md']) as paths,
+                patch.object(MODULE, 'recheck_hosted_state', return_value=None) as hosted,
+            ):
+                args.scope_file = None
+                self.assertIn('requires the requested scope file', MODULE.validate_receipt(receipt, args)[1])
+                hosted.assert_not_called()
+                args.scope_file = scope
+                scope.write_text('README.md\nextra.md\n')
+                self.assertIn('requested scope does not match', MODULE.validate_receipt(receipt, args)[1])
+                hosted.assert_not_called()
+                scope.write_text('README.md\n')
+                paths.return_value = []
+                self.assertIn('current changes do not match', MODULE.validate_receipt(receipt, args)[1])
+                hosted.assert_not_called()
+                paths.return_value = ['README.md']
+                self.assertEqual(MODULE.validate_receipt(receipt, args), (payload, None))
+                hosted.assert_called_once()
+            self.assertEqual((receipt.read_bytes(), receipt.stat().st_mtime_ns), before)
+
+    def test_check_receipt_binds_requested_scope_without_refreshing_receipt(self):
+        payload = self.passing_receipt()
+        head = payload["repo"]["head_sha"]
+        lanes = payload["lanes"]
+        lanes["scope"]["details"]["declared_paths"] = ["source.py"]
+        lanes["pull_request"]["details"] = {"number": 7, "url": "https://github.com/o/r/pull/7"}
+        lanes["required_checks"]["details"] = {"policy_digest": "b" * 64}
+        payload["receipt"]["scope_digest"] = hashlib.sha256(b"source.py\n").hexdigest()
+        original = json.dumps(payload).encode()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir).resolve()
+            receipt = root / "receipt.json"
+            scope_file = root / "scope.json"
+            receipt.write_bytes(original)
+            mtime = receipt.stat().st_mtime_ns
+            argv = ["pr-readiness", "--phase", "update", "--check-receipt",
+                    "--repo-root", str(root), "--receipt", str(receipt), "--expected-pr", "7"]
+            for scope_text, status in ((None, 0), ('[" source.py ", "source.py"]', 0),
+                                       ('["extra.py"]', 2), ("[]", 2), ("{", 2)):
+                with (
+                    self.subTest(scope_text=scope_text),
+                    patch("sys.stdout", new_callable=io.StringIO) as output,
+                    patch.object(MODULE, "resolve_root", return_value=root),
+                    patch.object(MODULE, "current_worktree", return_value=("candidate", head, "main", ".git", ".git")),
+                    patch.object(MODULE, "remote_sha", return_value=head),
+                    patch.object(MODULE, "dirty_lane", return_value=MODULE.lane("pass", "clean")),
+                    patch.object(MODULE, "worktree_lane", return_value=MODULE.lane("pass", "valid worktree")),
+                    patch.object(MODULE, "changed_paths", return_value=["source.py"]),
+                    patch.object(MODULE, "recheck_hosted_state", return_value=None) as recheck,
+                    patch.object(MODULE._scope, "readiness_repository", return_value=None),
+                    patch.object(MODULE, "repository_slug", return_value=("o/r", None)),
+                    patch.object(MODULE._scope, "require_policy_repository_path"),
+                    patch.object(MODULE._scope, "policy_repository_identity"),
+                    patch.object(MODULE._scope, "require_policy_repository_identity"),
+                    patch.object(MODULE._scope, "policy_repository_read", side_effect=lambda _, path: path.read_bytes()),
+                ):
+                    scope_args = []
+                    if scope_text is not None:
+                        scope_file.write_text(scope_text, encoding="utf-8")
+                        scope_args = ["--scope-file", str(scope_file)]
+                    with patch("sys.argv", argv + scope_args):
+                        self.assertEqual(MODULE.main(), status, output.getvalue())
+                    self.assertEqual(recheck.call_count, int(status == 0))
+                    self.assertEqual(receipt.read_bytes(), original)
+                    self.assertEqual(receipt.stat().st_mtime_ns, mtime)
+
     def test_published_receipt_schema_matches_python_validation(self):
         from jsonschema import Draft202012Validator
 
@@ -3496,6 +3474,25 @@ class PrReadinessTests(unittest.TestCase):
         hosted.assert_called_once_with(
             Path.cwd(), "example/repository", "main"
         )
+
+    def test_worker_update_fetches_pr_195_by_number_and_blocks_after_merge(self):
+        root = Path.cwd()
+        head_branch = 'codex/atomic-judge-pid-markers'
+        args = MODULE.argparse.Namespace(phase='update', expected_pr=195, expected_head=head_branch)
+        pr = {'number': 195, 'state': 'OPEN', 'headRefName': head_branch, 'isCrossRepository': False}
+        with (
+            patch.object(MODULE._scope, 'readiness_repository', return_value='jscraik/skills-sdk'),
+            patch.object(MODULE, 'gh_pr', return_value=(pr, None)) as hosted,
+        ):
+            self.assertEqual(MODULE.readiness_pull_request(root, args), (pr, None))
+            hosted.assert_called_once_with(root, number=195)
+            for change in ({'state': 'MERGED'}, {'number': 196}, {'headRefName': 'other'},
+                           {'isCrossRepository': True}, {'isCrossRepository': None}):
+                with self.subTest(change=change):
+                    hosted.return_value = (pr | change, None)
+                    selected, error = MODULE.readiness_pull_request(root, args)
+                    self.assertIsNone(selected)
+                    self.assertIn('exact open pull request', error)
 
     def test_scope_mismatch_retains_publishable_declared_scope(self):
         root, head, base = Path.cwd(), 'a' * 40, 'b' * 40
@@ -6165,6 +6162,32 @@ class TesslReviewTests(unittest.TestCase):
         old = {'user': reviewer, 'body': 'An earlier finding still needs evidence.',
                'commit_id': 'b' * 40, 'state': 'CHANGES_REQUESTED', 'submittedAt': '2026-11-22T16:00:00Z'}
         self.assertEqual(MODULE.outstanding_bot_concerns([old, joined], [], [], head), ['Tessl Reviewer'])
+
+    def test_sdk_pr_195_tessl_approval_requires_exact_native_check(self):
+        head = '344afd7d513c8584cd8a8df959891d086ca65b68'
+        run = '01a24ce5-5005-71a7-9148-dff77b87031a'
+        narrative = (
+            'The change publishes PID markers by writing to sibling temporary files and replacing the markers '
+            'after the writes close. The diff leaves process deadlines, cancellation ordering, and cleanup '
+            'assertions unchanged. No actionable concerns were identified in the supplied review material.'
+        )
+        body = MODULE.TESSL_ZERO_FINDING_REVIEW_TEMPLATE.format(run=run, narrative=narrative)
+        review = {'id': 6212793478, 'state': 'APPROVED', 'commit_id': head, 'body': body,
+                  'user': {'id': 325629464, 'login': 'tessl-reviewer[bot]', 'type': 'Bot'}}
+        output = {'title': 'Tessl Reviewer approved',
+                  'summary': 'Review 6212793478 is available on this pull request.',
+                  'text': None, 'annotations_count': 0}
+        check = {'name': 'Tessl Reviewer', 'id': 42, 'head_sha': head,
+                 'app': {'id': 4850038, 'slug': 'tessl-reviewer'}, 'status': 'completed',
+                 'conclusion': 'success', 'details_url': 'https://tessl.io/go/code-review-runs/' + run,
+                 'output': output}
+        for candidate, expected in ((check, True), (check | {'head_sha': 'a' * 40}, False),
+                                    (check | {'output': output | {'annotations_count': 1}}, False)):
+            pr = {'headRefOid': head, 'tessl_check_runs': [candidate]}
+            joined = MODULE._join_tessl_review_check(review, pr)
+            self.assertEqual(MODULE._tessl_review_is_acceptable(joined, head), expected)
+            altered = joined | {'body': body.replace('No actionable', 'P1 remains. No actionable')}
+            self.assertFalse(MODULE._tessl_review_is_acceptable(altered, head))
 
     def test_tessl_historical_advisory_requires_exact_native_approval_and_resolved_reply(self):
         head = 'a' * 40

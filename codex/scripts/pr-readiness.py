@@ -470,6 +470,7 @@ def gh_pr(root: Path, *, for_export: bool = False, number: int | None = None) ->
     if bound_repository:
         if number is None:
             return worker_branch_pr(root, bound_repository)
+        fields += ",isCrossRepository"
         command.extend(["--repo", f"github.com/{bound_repository}", "--json", fields, "--", str(number)])
     else:
         if number is not None:
@@ -516,9 +517,7 @@ def gh_pr(root: Path, *, for_export: bool = False, number: int | None = None) ->
                     not sha or not SHA_RE.fullmatch(sha) or sha == pr.get("headRefOid") or sha in history
                     or review.get("state") not in {"APPROVED", "DISMISSED"}
                     or (
-                        _tessl_review_narrative({**review, "state": "APPROVED"}) not in {
-                            TESSL_PROJECT_PREFLIGHT_NARRATIVE, TESSL_INCREMENTAL_CLEAN_NARRATIVE,
-                        }
+                        _tessl_review_narrative({**review, "state": "APPROVED"}) not in TESSL_CHECKED_NARRATIVES
                         and _tessl_single_advisory(review) is None
                     )
                 ):
@@ -1928,7 +1927,7 @@ def _coderabbit_reply_statement(body: str, *, allow_runtime: bool = True, disclo
     body = _coderabbit_reply_body(body)
     if not body:
         return ""
-    if allow_runtime:
+    if allow_runtime and not _scope.readiness_repository():
         return _reply_statement_in_pinned_runtime(body, True) if disclosure_only else _reply_statement_in_pinned_runtime(body)
     if not sys.flags.isolated:
         return ""
@@ -3104,6 +3103,11 @@ TESSL_MISSING_DESCRIPTION_NARRATIVE = (
     "commands and runtime results were not independently executed."
 )
 
+TESSL_PID_MARKER_NARRATIVE = (
+    "The change publishes PID markers by writing to sibling temporary files and replacing the markers "
+    "after the writes close. The diff leaves process deadlines, cancellation ordering, and cleanup "
+    "assertions unchanged. No actionable concerns were identified in the supplied review material."
+)
 
 TESSL_ZERO_FINDING_REVIEW_TEMPLATE = """## Tessl Reviewer
 
@@ -3138,6 +3142,11 @@ Mention `@tessl-reviewer` to run another review.
 
 TESSL_INCREMENTAL_CLEAN_NARRATIVE = "No findings to surface."
 
+TESSL_CHECKED_NARRATIVES = frozenset({
+    TESSL_PROJECT_PREFLIGHT_NARRATIVE,
+    TESSL_PID_MARKER_NARRATIVE,
+    TESSL_INCREMENTAL_CLEAN_NARRATIVE,
+})
 
 TESSL_INCREMENTAL_ZERO_FINDING_TEMPLATE = """## Tessl Reviewer
 
@@ -3178,7 +3187,8 @@ def _tessl_review_narrative(review: dict[str, Any]) -> str | None:
     body = _review_body(review)
     run = re.findall(r"<!-- tessl-code-review:workflow-run:v1 id=([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}) -->", body)
     if len(run) == 1:
-        for narrative in (TESSL_MISSING_DESCRIPTION_NARRATIVE, TESSL_PROJECT_PREFLIGHT_NARRATIVE):
+        for narrative in (TESSL_MISSING_DESCRIPTION_NARRATIVE, TESSL_PROJECT_PREFLIGHT_NARRATIVE,
+                          TESSL_PID_MARKER_NARRATIVE):
             if body == TESSL_ZERO_FINDING_REVIEW_TEMPLATE.format(run=run[0], narrative=narrative):
                 return narrative
         addressed = re.findall(r"^\*\*Earlier findings:\*\* ([1-9][0-9]{0,5}) addressed$", body, re.MULTILINE)
@@ -3191,7 +3201,7 @@ def _tessl_review_narrative(review: dict[str, Any]) -> str | None:
 def _tessl_review_is_clean(review: dict[str, Any]) -> bool:
     narrative = _tessl_review_narrative(review)
     return (narrative == TESSL_MISSING_DESCRIPTION_NARRATIVE
-            or (narrative in {TESSL_PROJECT_PREFLIGHT_NARRATIVE, TESSL_INCREMENTAL_CLEAN_NARRATIVE}
+            or (narrative in TESSL_CHECKED_NARRATIVES
                 and review.get("tessl_check_output_verified") is True))
 
 
@@ -4146,6 +4156,8 @@ def repair_endorsement_lane(root: Path, pr: dict[str, Any], head: str,
                             *, require_protected_run: bool = True,
                              requirement: dict[str, Any] | None = None) -> dict[str, Any]:
     """Use authenticated independent evidence without synthesizing a review."""
+    if _scope.readiness_repository():
+        return lane("blocked", "the worker profile cannot verify protected repair endorsements", head_sha=head)
     try:
         try:
             from pr_repair_endorsement import (
@@ -4867,6 +4879,22 @@ def default_receipt(root: Path, git_dir: str) -> Path:
     return _scope.policy_repository_receipt(root, path / "pr-readiness.v1.json")
 
 
+def worker_update_matches(pr: dict[str, Any], number: int, branch: str) -> bool:
+    return (pr.get("state") == "OPEN" and pr.get("number") == number
+            and pr.get("headRefName") == branch and pr.get("isCrossRepository") is False)
+
+
+def readiness_pull_request(root: Path, args: argparse.Namespace) -> tuple[dict[str, Any] | None, str | None]:
+    if args.phase != "update" or not _scope.readiness_repository():
+        return gh_pr(root)
+    pr, error = gh_pr(root, number=args.expected_pr)
+    if error or pr is None:
+        return pr, error
+    if not worker_update_matches(pr, args.expected_pr, args.expected_head):
+        return None, "worker update readiness requires the exact open pull request"
+    return pr, None
+
+
 def build_result(args: argparse.Namespace) -> dict[str, Any]:
     root = resolve_root(args.repo_root)
     branch, head_sha, inferred_base, git_dir, _common_dir = current_worktree(root)
@@ -4932,15 +4960,19 @@ def build_result(args: argparse.Namespace) -> dict[str, Any]:
         if is_scope_digest(digest_or_error):
             changed = changed_paths(root, base_sha, head_sha)
             undeclared = sorted(set(changed) - set(scope))
+            worker_update = args.phase == "update" and _scope.readiness_repository()
             if undeclared:
                 result["lanes"]["scope"] = lane("fail", "changed paths are outside the declared PR scope", changed_paths=changed, declared_paths=scope, undeclared=undeclared, scope_digest=digest_or_error)
                 result["blockers"].append(blocker("scope_mismatch", ", ".join(undeclared)))
+            elif worker_update and set(scope) != set(changed):
+                result["lanes"]["scope"] = lane("fail", "declared scope contains paths outside the PR diff", changed_paths=changed, declared_paths=scope, scope_digest=digest_or_error)
+                result["blockers"].append(blocker("scope_mismatch", "declare exactly the changed PR paths"))
             else:
                 result["lanes"]["scope"] = lane("pass", "all committed PR paths are declared in the scope file", changed_paths=changed, declared_paths=scope, scope_digest=digest_or_error)
         else:
             result["lanes"]["scope"] = lane("blocked", digest_or_error)
             result["blockers"].append(blocker("scope_invalid", digest_or_error))
-    pr, pr_error = gh_pr(root)
+    pr, pr_error = readiness_pull_request(root, args)
     if pr_error:
         result["lanes"]["pull_request"] = lane("blocked", pr_error)
         result["blockers"].append(blocker("hosted_pr_unavailable", pr_error))
@@ -5016,6 +5048,7 @@ def recheck_hosted_state(
     *,
     expected_pr: int | None = None,
     expected_repo: str | None = None,
+    expected_head_branch: str | None = None,
     base_branch: str | None = None,
     base_sha: str | None = None,
     review_waiver_record: dict[str, Any] | None = None,
@@ -5042,6 +5075,9 @@ def recheck_hosted_state(
         return "update-phase receipt requires an existing pull request"
     if pr.get("number") != expected_pr:
         return "hosted PR number changed after the receipt was written"
+    if (phase == "update" and _scope.readiness_repository()
+            and not worker_update_matches(pr, expected_pr, expected_head_branch or "")):
+        return "worker update readiness requires the exact open pull request"
     if pr.get("url") != expected_pr_url:
         return "hosted PR URL changed after the receipt was written"
     _hostname, identity_error = review_repository_host(pr, expected_repo)
@@ -5310,6 +5346,18 @@ def validate_receipt(path: Path, args: argparse.Namespace) -> tuple[dict[str, An
     expected_digest = hashlib.sha256(("\n".join(sorted(set(declared_paths))) + "\n").encode("utf-8")).hexdigest()
     if expected_digest != payload.get("receipt", {}).get("scope_digest"):
         return {}, "receipt scope digest does not match its declared paths"
+    worker_update = args.phase == "update" and bound_repository
+    scope_file = getattr(args, "scope_file", None)
+    if worker_update and scope_file is None:
+        return {}, "worker update receipt recheck requires the requested scope file"
+    if scope_file is not None:
+        requested_paths, digest_or_error = parse_scope(scope_file.expanduser().resolve(), root)
+        if not is_scope_digest(digest_or_error):
+            return {}, digest_or_error
+        if digest_or_error != expected_digest or requested_paths != sorted(declared_paths):
+            return {}, "requested scope does not match the receipt's declared paths"
+    if worker_update and set(current_changed) != set(declared_paths):
+        return {}, "current changes do not match the worker update receipt scope"
     review_waiver_record = None
     if args.phase == "update":
         review_details = payload.get("lanes", {}).get("reviews", {}).get("details", {})
@@ -5343,6 +5391,7 @@ def validate_receipt(path: Path, args: argparse.Namespace) -> tuple[dict[str, An
         head_sha,
         expected_pr=recheck_pr_number,
         expected_repo=slug,
+        expected_head_branch=branch,
         base_branch=str(receipt_repo.get("base_branch")),
         base_sha=str(receipt_repo.get("remote_base_sha")),
         review_waiver_record=review_waiver_record,
@@ -5365,20 +5414,10 @@ def _lifecycle_request(root: Path, repo: str, number: int) -> tuple[dict[str, An
     return _lifecycle_target(value, repo, number), value
 
 
-def _github_repository_matches(value: Any, expected: str) -> bool:
-    return isinstance(value, str) and value.isascii() and value.casefold() == expected.casefold()
-
-
-def _github_pr_url_matches(value: Any, repo: str, number: int) -> bool:
-    prefix, suffix = 'https://github.com/', f'/pull/{number}'
-    return (isinstance(value, str) and value.startswith(prefix) and value.endswith(suffix)
-            and _github_repository_matches(value[len(prefix):-len(suffix)], repo))
-
-
 def _lifecycle_target(value: Any, repo: str, number: int) -> dict[str, Any]:
     expected_url = f'https://github.com/{repo}/pull/{number}'
     if (not isinstance(value, dict) or type(value.get('number')) is not int
-            or value['number'] != number or not _github_pr_url_matches(value.get('html_url'), repo, number)
+            or value['number'] != number or value.get('html_url') != expected_url
             or value.get('state') not in {'open', 'closed'} or type(value.get('draft')) is not bool
             or not isinstance(value.get('node_id'), str) or not value['node_id']
             or len(value['node_id']) > 256):
@@ -5388,8 +5427,7 @@ def _lifecycle_target(value: Any, repo: str, number: int) -> dict[str, Any]:
             or not isinstance(head.get('sha'), str) or not SHA_RE.fullmatch(head['sha'])
             or not isinstance(base.get('sha'), str) or not SHA_RE.fullmatch(base['sha'])
             or not isinstance(base.get('ref'), str) or not base['ref']
-            or not isinstance(base.get('repo'), dict)
-            or not _github_repository_matches(base['repo'].get('full_name'), repo)):
+            or base.get('repo', {}).get('full_name') != repo):
         raise ValueError('Lifecycle head, base or repository is malformed')
     return {'number': number, 'url': expected_url, 'node_id': value['node_id'],
             'head': head['sha'], 'base': base['ref'], 'base_sha': base['sha'],
@@ -5410,7 +5448,8 @@ def _lifecycle_local_context(root: Path, args: argparse.Namespace) -> dict[str, 
 
 
 def _lifecycle_origin_matches(root: Path, repo: str) -> bool:
-    return _github_repository_matches(origin_repository_slug(root), repo)
+    origin = origin_repository_slug(root)
+    return origin is not None and origin.casefold() == repo.casefold()
 
 
 def _lifecycle_snapshot(root: Path, args: argparse.Namespace) -> dict[str, Any]:
@@ -5604,84 +5643,6 @@ def _lifecycle_execute(root: Path, args: argparse.Namespace, identity: Any) -> d
             'target': after, 'acceptance_claims_proven': False, 'transition_verified': True}
 
 
-def _draft_refs_match(raw, target, repository, args):
-    head = raw['head']
-    return (target['base'] == args.expected_base and head.get('ref') == args.expected_head
-            and isinstance(head.get('repo'), dict)
-            and _github_repository_matches(head['repo'].get('full_name'), repository))
-
-
-def _close_unexpected_draft(root, repository, target, identity):
-    """Close only the draft identified by the create response and readback."""
-    _scope.require_policy_repository_identity(root, identity)
-    number = target['number']
-    run_command(['gh', 'api', '--hostname', 'github.com', '--method', 'PATCH',
-                 f'repos/{repository}/pulls/{number}', '-f', 'state=closed'], root, check=False)
-    after, _ = _lifecycle_request(root, repository, number)
-    return (after['node_id'] == target['node_id'] and after['state'] == 'closed'
-            and after['merged_at'] is None)
-
-
-def apply_draft_create(root, args, receipt, identity, granted_repository):
-    repo = receipt['repo']
-    if (not granted_repository or not _github_repository_matches(args.expected_repo, granted_repository)
-            or args.expected_base != repo['base_branch'] or args.expected_head != repo['branch']
-            or args.draft_head_sha != repo['head_sha']):
-        raise ValueError('Draft create requires the exact approved repository, refs and head SHA')
-    body = _scope.policy_repository_read(root, args.draft_body_file).decode("utf-8")
-    title = args.draft_title
-    if not body.strip() or not title.strip() or '\n' in title or '\r' in title:
-        raise ValueError('Draft create requires a nonempty title and body')
-    _scope.require_policy_repository_identity(root, identity)
-    if (not _lifecycle_origin_matches(root, granted_repository)
-            or hosted_remote_sha(root, granted_repository, args.expected_base) != repo['remote_base_sha']
-            or hosted_remote_sha(root, granted_repository, args.expected_head) != args.draft_head_sha):
-        raise ValueError('Draft target changed before creation')
-    branch, head_sha, _, _, _ = current_worktree(root)
-    if branch != args.expected_head or head_sha != args.draft_head_sha or dirty_lane(root)['status'] != 'pass':
-        raise ValueError('Draft checkout changed before creation')
-    _scope.require_policy_repository_identity(root, identity)
-    if not _github_repository_matches(_scope.scoped_readiness_repository(root), granted_repository):
-        raise ValueError('Sealed draft repository grant changed before creation')
-    command = ['gh', 'api', '--hostname', 'github.com', '--method', 'POST',
-               f'repos/{granted_repository}/pulls', '-f', 'title=' + title, '-f', 'body=' + body,
-               '-f', 'base=' + args.expected_base, '-f', 'head=' + args.expected_head, '-F', 'draft=true']
-    uncertain = {'status': 'blocked', 'phase': 'create', 'mutation_outcome': 'unverified',
-                 'error': 'Draft creation outcome is unverified. Inspect GitHub before retrying.'}
-    try:
-        response = run_command(command, root, check=False)
-        if response.returncode:
-            return uncertain
-        created = json.loads(response.stdout)
-        number = created['number']
-        if type(number) is not int or number < 1:
-            return uncertain
-        applied = _lifecycle_target(created, granted_repository, number)
-        if not _draft_refs_match(created, applied, granted_repository, args):
-            return uncertain
-        uncertain |= {'observed_pr': number}
-        actual, raw = _lifecycle_request(root, granted_repository, number)
-        if not _draft_refs_match(raw, actual, granted_repository, args):
-            return uncertain
-        if (actual['head'] != args.draft_head_sha and actual['node_id'] == applied['node_id']
-                and all(pr['state'] == 'open' and pr['draft'] and pr['merged_at'] is None
-                        for pr in (applied, actual))):
-            # The create API takes a branch name. Compensate only for the
-            # identified draft while readback still shows an unapproved head.
-            if _close_unexpected_draft(root, granted_repository, actual, identity):
-                return uncertain | {'mutation_outcome': 'rolled_back',
-                                    'error': 'Draft was created on an unexpected head and closed. '
-                                             'Verify the branch and prepare a fresh receipt before retrying.'}
-            return uncertain
-        if (actual != applied or actual['state'] != 'open' or actual['draft'] is not True
-                or actual['head'] != args.draft_head_sha or actual['base_sha'] != repo['remote_base_sha']
-                or raw['title'] != title or raw['body'] != body):
-            return uncertain
-    except (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError):
-        return uncertain
-    return {'status': 'pass', 'phase': 'create', 'mutation_outcome': 'verified', 'target': actual}
-
-
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group(required=True)
@@ -5706,39 +5667,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--expected-thread-id")
     parser.add_argument("--expected-base")
     parser.add_argument("--expected-head")
-    parser.add_argument("--apply-draft-create", action="store_true")
-    parser.add_argument("--draft-head-sha")
-    parser.add_argument("--draft-title")
-    parser.add_argument("--draft-body-file", type=Path)
     parser.add_argument("--json", action="store_true")
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
-    with _scope.readiness_resources(args.phase if not getattr(args, 'lifecycle', None) else None):
-        return run_readiness(args)
-
-
-def run_readiness(args: argparse.Namespace) -> int:
     repository = args.repo_root or Path.cwd()
     try:
         _scope.require_readiness_mode(args)
         repository = resolve_root(repository)
         _scope.require_policy_repository_path(repository, repository)
         repository_identity = _scope.policy_repository_identity(repository)
-        granted_repository = _scope.scoped_readiness_repository(repository)
-        if granted_repository and not _lifecycle_origin_matches(repository, granted_repository):
-            raise ValueError('GitHub origin differs from the sealed create grant')
-        apply_draft = getattr(args, 'apply_draft_create', False)
-        draft_fields = tuple(getattr(args, name, None)
-                             for name in ('draft_head_sha', 'draft_title', 'draft_body_file'))
-        if apply_draft and (args.phase != 'create' or not args.check_receipt or args.write_receipt
-                            or not granted_repository or not all(draft_fields)):
-            raise ValueError('Draft creation requires a sealed create grant and receipt check')
-        if not apply_draft and any(value is not None for value in draft_fields):
-            raise ValueError('Draft arguments require explicit draft creation mode')
-        for candidate in (args.scope_file, args.review_waiver_file, args.receipt, draft_fields[2]):
+        for candidate in (args.scope_file, args.review_waiver_file, args.receipt):
             if candidate is not None:
                 _scope.require_policy_repository_path(repository, candidate)
     except (OSError, ValueError, CommandFailure):
@@ -5818,10 +5759,6 @@ def run_readiness(args: argparse.Namespace) -> int:
                 result = add_service_identity({"schema_version": SCHEMA_VERSION, "status": "blocked", "phase": args.phase, "error": error, "receipt": str(path)})
                 print(json.dumps(result, indent=2, sort_keys=True))
                 return 2
-            if apply_draft:
-                result = apply_draft_create(root, args, payload, repository_identity, granted_repository)
-                print(json.dumps(result, indent=2, sort_keys=True))
-                return 0 if result['status'] == 'pass' else 2
             print(json.dumps(payload, indent=2, sort_keys=True))
             return 0
         result = build_result(args)

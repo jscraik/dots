@@ -9,6 +9,18 @@ and activation require separate authority and verification on the target
 machine. Use its local installation receipt for current state; this file does
 not authorise a cutover.
 
+## Start from a GitHub clone
+
+1. From the checkout root, confirm the origin, revision and working tree with
+   `git remote -v`, `git rev-parse HEAD` and `git status --short --branch`.
+   Read any deeper `AGENTS.md` that applies to the files you will touch.
+2. For Codex work, follow the [instruction front door](codex/instructions/README.md).
+   Before running checks, verify Python 3.12 or newer and use the
+   [checkout's validation prerequisites](docs/validation.md#local-checks).
+3. To inspect projected defaults, use the [disposable preview](README.md#quick-start-preview-the-defaults).
+   For a new machine or an existing installation update, follow the
+   [Codex sync specification](codex/SYNC.md) and its target-machine procedure.
+
 - Preserve other work. Keep changes inside the named candidate; use disposable
   homes under the system temporary directory for projection and hook tests.
 - Keep credentials in 1Password. Sessions, auth state, local profiles, machine
