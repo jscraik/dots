@@ -1,4 +1,4 @@
-"""Repository admission for the administrator-installed Linux PR-create helper."""
+"""Repository admission for the administrator-installed Linux readiness helper."""
 
 import json
 import os
@@ -51,13 +51,21 @@ def require_environment():
 def require_readiness_mode(args):
     from validate_hook_toolchain import runtime_resolve
 
-    if (args.phase != 'create' or args.base != 'main'
+    binding = context()
+    if (args.phase != binding.get('phase', 'create') or args.base != 'main'
             or args.write_receipt == args.check_receipt or args.review_waiver_file
             or args.export_review_clearance or args.apply_lifecycle
-            or args.lifecycle_head or args.replacement_pr or args.expected_thread_id
-            or args.expected_pr or (args.write_receipt and (not args.scope_file
-                or args.expected_repo or args.expected_base or args.expected_head))):
-        raise ValueError('Worker readiness requires the SDK PR-create operation')
+            or args.lifecycle_head or args.replacement_pr or args.expected_thread_id):
+        raise ValueError('Worker readiness requires the installed receipt phase')
+    if args.phase == 'create' and args.write_receipt and (
+            not args.scope_file or args.expected_repo or args.expected_base or args.expected_head):
+        raise ValueError('Worker receipt creation requires only the declared scope')
+    if args.phase == 'create' and args.expected_pr:
+        raise ValueError('Worker create readiness does not accept a PR number')
+    if args.phase == 'update' and (
+            args.expected_repo != binding['repository'] or not args.expected_pr or args.expected_pr < 1
+            or args.expected_base != 'main' or not args.expected_head or not args.scope_file):
+        raise ValueError('Worker update readiness requires the complete bound target')
     tools = runtime_resolve()
     if (Path(sys.executable).resolve() != (tools / 'python3').resolve()
             or not sys.flags.isolated or not sys.flags.no_site

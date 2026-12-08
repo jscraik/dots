@@ -3279,6 +3279,100 @@ class PrReadinessTests(unittest.TestCase):
 
         return payload
 
+    def test_worker_update_recheck_requires_exact_requested_scope_and_preserves_receipt(self):
+        payload = self.passing_receipt()
+        head = payload['repo']['head_sha']
+        payload['lanes']['scope']['details'] = {'declared_paths': ['README.md']}
+        payload['receipt']['scope_digest'] = hashlib.sha256(b'README.md\n').hexdigest()
+        payload['lanes']['pull_request']['details'] = {
+            'number': 7, 'url': 'https://github.com/example/sdk/pull/7',
+        }
+        payload['lanes']['required_checks']['details'] = {'policy_digest': 'e' * 64}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            receipt = root / 'receipt.json'
+            receipt.write_text(json.dumps(payload))
+            before = (receipt.read_bytes(), receipt.stat().st_mtime_ns)
+            scope = root / 'scope.txt'
+            args = MODULE.argparse.Namespace(
+                repo_root=root, remote='origin', phase='update', scope_file=scope,
+                base='main', expected_base='main', expected_head='candidate',
+                expected_repo='example/sdk', expected_pr=7, expected_thread_id=None,
+                max_receipt_age=900,
+            )
+            with (
+                patch.object(MODULE._scope, 'policy_repository_read', side_effect=lambda _root, file: file.read_bytes()),
+                patch.object(MODULE._scope, 'readiness_repository', return_value='example/sdk'),
+                patch.object(MODULE, 'resolve_root', return_value=root),
+                patch.object(MODULE, 'current_worktree', return_value=('candidate', head, 'main', '.git', '.git')),
+                patch.object(MODULE, 'dirty_lane', return_value={'status': 'pass'}),
+                patch.object(MODULE, 'worktree_lane', return_value={'status': 'pass'}),
+                patch.object(MODULE, 'remote_sha', return_value=head),
+                patch.object(MODULE, 'changed_paths', return_value=['README.md']) as paths,
+                patch.object(MODULE, 'recheck_hosted_state', return_value=None) as hosted,
+            ):
+                args.scope_file = None
+                self.assertIn('requires the requested scope file', MODULE.validate_receipt(receipt, args)[1])
+                hosted.assert_not_called()
+                args.scope_file = scope
+                scope.write_text('README.md\nextra.md\n')
+                self.assertIn('requested scope does not match', MODULE.validate_receipt(receipt, args)[1])
+                hosted.assert_not_called()
+                scope.write_text('README.md\n')
+                paths.return_value = []
+                self.assertIn('current changes do not match', MODULE.validate_receipt(receipt, args)[1])
+                hosted.assert_not_called()
+                paths.return_value = ['README.md']
+                self.assertEqual(MODULE.validate_receipt(receipt, args), (payload, None))
+                hosted.assert_called_once()
+            self.assertEqual((receipt.read_bytes(), receipt.stat().st_mtime_ns), before)
+
+    def test_check_receipt_binds_requested_scope_without_refreshing_receipt(self):
+        payload = self.passing_receipt()
+        head = payload["repo"]["head_sha"]
+        lanes = payload["lanes"]
+        lanes["scope"]["details"]["declared_paths"] = ["source.py"]
+        lanes["pull_request"]["details"] = {"number": 7, "url": "https://github.com/o/r/pull/7"}
+        lanes["required_checks"]["details"] = {"policy_digest": "b" * 64}
+        payload["receipt"]["scope_digest"] = hashlib.sha256(b"source.py\n").hexdigest()
+        original = json.dumps(payload).encode()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir).resolve()
+            receipt = root / "receipt.json"
+            scope_file = root / "scope.json"
+            receipt.write_bytes(original)
+            mtime = receipt.stat().st_mtime_ns
+            argv = ["pr-readiness", "--phase", "update", "--check-receipt",
+                    "--repo-root", str(root), "--receipt", str(receipt), "--expected-pr", "7"]
+            for scope_text, status in ((None, 0), ('[" source.py ", "source.py"]', 0),
+                                       ('["extra.py"]', 2), ("[]", 2), ("{", 2)):
+                with (
+                    self.subTest(scope_text=scope_text),
+                    patch("sys.stdout", new_callable=io.StringIO) as output,
+                    patch.object(MODULE, "resolve_root", return_value=root),
+                    patch.object(MODULE, "current_worktree", return_value=("candidate", head, "main", ".git", ".git")),
+                    patch.object(MODULE, "remote_sha", return_value=head),
+                    patch.object(MODULE, "dirty_lane", return_value=MODULE.lane("pass", "clean")),
+                    patch.object(MODULE, "worktree_lane", return_value=MODULE.lane("pass", "valid worktree")),
+                    patch.object(MODULE, "changed_paths", return_value=["source.py"]),
+                    patch.object(MODULE, "recheck_hosted_state", return_value=None) as recheck,
+                    patch.object(MODULE._scope, "readiness_repository", return_value=None),
+                    patch.object(MODULE, "repository_slug", return_value=("o/r", None)),
+                    patch.object(MODULE._scope, "require_policy_repository_path"),
+                    patch.object(MODULE._scope, "policy_repository_identity"),
+                    patch.object(MODULE._scope, "require_policy_repository_identity"),
+                    patch.object(MODULE._scope, "policy_repository_read", side_effect=lambda _, path: path.read_bytes()),
+                ):
+                    scope_args = []
+                    if scope_text is not None:
+                        scope_file.write_text(scope_text, encoding="utf-8")
+                        scope_args = ["--scope-file", str(scope_file)]
+                    with patch("sys.argv", argv + scope_args):
+                        self.assertEqual(MODULE.main(), status, output.getvalue())
+                    self.assertEqual(recheck.call_count, int(status == 0))
+                    self.assertEqual(receipt.read_bytes(), original)
+                    self.assertEqual(receipt.stat().st_mtime_ns, mtime)
+
     def test_published_receipt_schema_matches_python_validation(self):
         from jsonschema import Draft202012Validator
 
@@ -3380,6 +3474,25 @@ class PrReadinessTests(unittest.TestCase):
         hosted.assert_called_once_with(
             Path.cwd(), "example/repository", "main"
         )
+
+    def test_worker_update_fetches_pr_195_by_number_and_blocks_after_merge(self):
+        root = Path.cwd()
+        head_branch = 'codex/atomic-judge-pid-markers'
+        args = MODULE.argparse.Namespace(phase='update', expected_pr=195, expected_head=head_branch)
+        pr = {'number': 195, 'state': 'OPEN', 'headRefName': head_branch, 'isCrossRepository': False}
+        with (
+            patch.object(MODULE._scope, 'readiness_repository', return_value='jscraik/skills-sdk'),
+            patch.object(MODULE, 'gh_pr', return_value=(pr, None)) as hosted,
+        ):
+            self.assertEqual(MODULE.readiness_pull_request(root, args), (pr, None))
+            hosted.assert_called_once_with(root, number=195)
+            for change in ({'state': 'MERGED'}, {'number': 196}, {'headRefName': 'other'},
+                           {'isCrossRepository': True}, {'isCrossRepository': None}):
+                with self.subTest(change=change):
+                    hosted.return_value = (pr | change, None)
+                    selected, error = MODULE.readiness_pull_request(root, args)
+                    self.assertIsNone(selected)
+                    self.assertIn('exact open pull request', error)
 
     def test_scope_mismatch_retains_publishable_declared_scope(self):
         root, head, base = Path.cwd(), 'a' * 40, 'b' * 40
@@ -6049,6 +6162,32 @@ class TesslReviewTests(unittest.TestCase):
         old = {'user': reviewer, 'body': 'An earlier finding still needs evidence.',
                'commit_id': 'b' * 40, 'state': 'CHANGES_REQUESTED', 'submittedAt': '2026-11-22T16:00:00Z'}
         self.assertEqual(MODULE.outstanding_bot_concerns([old, joined], [], [], head), ['Tessl Reviewer'])
+
+    def test_sdk_pr_195_tessl_approval_requires_exact_native_check(self):
+        head = '344afd7d513c8584cd8a8df959891d086ca65b68'
+        run = '01a24ce5-5005-71a7-9148-dff77b87031a'
+        narrative = (
+            'The change publishes PID markers by writing to sibling temporary files and replacing the markers '
+            'after the writes close. The diff leaves process deadlines, cancellation ordering, and cleanup '
+            'assertions unchanged. No actionable concerns were identified in the supplied review material.'
+        )
+        body = MODULE.TESSL_ZERO_FINDING_REVIEW_TEMPLATE.format(run=run, narrative=narrative)
+        review = {'id': 6212793478, 'state': 'APPROVED', 'commit_id': head, 'body': body,
+                  'user': {'id': 325629464, 'login': 'tessl-reviewer[bot]', 'type': 'Bot'}}
+        output = {'title': 'Tessl Reviewer approved',
+                  'summary': 'Review 6212793478 is available on this pull request.',
+                  'text': None, 'annotations_count': 0}
+        check = {'name': 'Tessl Reviewer', 'id': 42, 'head_sha': head,
+                 'app': {'id': 4850038, 'slug': 'tessl-reviewer'}, 'status': 'completed',
+                 'conclusion': 'success', 'details_url': 'https://tessl.io/go/code-review-runs/' + run,
+                 'output': output}
+        for candidate, expected in ((check, True), (check | {'head_sha': 'a' * 40}, False),
+                                    (check | {'output': output | {'annotations_count': 1}}, False)):
+            pr = {'headRefOid': head, 'tessl_check_runs': [candidate]}
+            joined = MODULE._join_tessl_review_check(review, pr)
+            self.assertEqual(MODULE._tessl_review_is_acceptable(joined, head), expected)
+            altered = joined | {'body': body.replace('No actionable', 'P1 remains. No actionable')}
+            self.assertFalse(MODULE._tessl_review_is_acceptable(altered, head))
 
     def test_tessl_historical_advisory_requires_exact_native_approval_and_resolved_reply(self):
         head = 'a' * 40
