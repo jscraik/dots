@@ -106,10 +106,10 @@ when the repository adopts the gate for more implementation paths.
 
 From the root of the project being checked, run
 `python3 -B scripts/check-project-docs.py codex codex/scripts docs scripts tests` in Dots.
-The command checks
-the six root documents and `README.md` and `AGENTS.md` in each supplied
-directory. From another project use the path to this validator and that
-project's owned directory list.
+The command checks the [required root documents](../codex/instructions/codestyle/04-docs-config-and-release.md#minimum-repository-documentation),
+including `CODESTYLE.md` and `LICENSE`, and checks `README.md` and `AGENTS.md` in each supplied
+directory. From another project, use the path to this validator and that
+project's maintained directory list.
 
 Use `--tracked` to inventory directories containing tracked paths. Provide
 `--exclude <directory>` for documented out-of-scope trees, such as

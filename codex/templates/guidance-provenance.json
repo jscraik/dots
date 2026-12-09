@@ -220,7 +220,7 @@
       "source_sha256": "0be9fb65d396f6ac275f3b65672e0944996805cfdac032b3483c414ed29dbf97",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "9bdbc1fe58395eb4dc6248620de17d11bf5a06d309da1b6bc89eabc5c71e551e"
+      "candidate_sha256": "0342441cf0ab4b941e404b88bb275af12770631811a56bb3ea96514537988b2b"
     },
     {
       "path": "codex/instructions/codestyle/05-quality-security-ops.md",
