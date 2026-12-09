@@ -22,6 +22,77 @@ from test_governance_port import ROOT, GEN, IDENTITY
 class DesktopProposalPublicationTests(unittest.TestCase):
     """Publication component checks do not need an installed toolchain."""
 
+    def test_reviewed_aikido_migration_replaces_only_the_command(self):
+        home = self.root
+        command = str(home / 'dev/configs/codex/scripts/aikido-mcp.sh')
+        registration = {'command': command, 'args': [], 'enabled': True, 'required': False}
+        template = {'mcp_servers': {'aikido': registration, 'other': {'command': '/other'}}, 'projects': {}}
+        upstream = {key: hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+                    for key, value in template.items()}
+        policy = {'upstream': upstream, 'desktop': [], 'body_repair_project': {'path': '/fixture'}}
+        launcher = home / 'next/payload/codex/scripts/aikido-mcp.sh'
+        rendered, next_policy = self.installer.selected_machine_policy(
+            '', template, None, (policy, template), template, aikido_launcher=launcher)
+        actual = tomllib.loads(rendered)
+        self.assertEqual(actual['mcp_servers']['aikido'], registration | {'command': str(launcher)})
+        self.assertEqual(actual['mcp_servers']['other'], template['mcp_servers']['other'])
+        self.assertEqual(next_policy['body_repair_project'], policy['body_repair_project'])
+
+    def test_aikido_review_rejects_combined_grants_or_other_launcher(self):
+        previous, candidate = 'a' * 64, 'b' * 64
+        command = str(self.root / 'Dev/configs/codex/scripts/aikido-mcp.sh')
+        plan = {'hook_toolchain': {'payload_sha256': previous}}
+        proof = {'additional_projects': [], 'reviewed_source_tree': 'c' * 40, 'aikido_launcher': {
+            'legacy_command': command, 'previous_toolchain_sha256': previous, 'toolchain_sha256': candidate}}
+        observed = {'mcp_servers': {'aikido': {'command': command, 'args': []}}}
+        validate = self.installer.validate_aikido_migration
+        validate(self.root, proof, plan, observed)
+        for extra in (
+            {'additional_projects': ['/private/project']},
+            {'hook_event_directory': '/private/project'},
+            {'hosted_readiness_project': {'path': '/private/project', 'repository': 'example/project'}},
+        ):
+            with self.assertRaisesRegex(ValueError, 'isolated reviewed launcher migration'):
+                validate(self.root, proof | extra, plan, observed)
+        with self.assertRaisesRegex(ValueError, 'exact installed legacy command'):
+            validate(self.root, proof, plan, {'mcp_servers': {'aikido': {'command': '/bin/sh'}}})
+        with self.assertRaisesRegex(ValueError, 'predecessor toolchain changed'):
+            validate(self.root, proof, {'hook_toolchain': {'payload_sha256': candidate}}, observed)
+
+    def test_aikido_migration_render_rejects_other_policy_changes(self):
+        previous = self.root / 'previous/payload/codex'
+        previous.mkdir(parents=True)
+        payload = self.root / 'next/payload'
+        launcher = payload / 'codex/scripts/aikido-mcp.sh'
+        prefix = '[mcp_servers.aikido]\nargs = []\nrequired = false\ncommand = '
+        (previous / 'config.toml').write_text(prefix + '"/legacy/aikido-mcp.sh"\n')
+        approved = prefix + json.dumps(str(launcher)) + '\n'
+        verify = self.installer.verify_instruction_policy
+        verify({'config': approved}, previous.parent.parent, payload, aikido_launcher=launcher)
+        for rejected in (approved.replace('required = false', 'required = true'),
+                         approved.replace(str(launcher), '/bin/sh')):
+            with self.assertRaisesRegex(ValueError, 'Rendered policy changed beyond reviewed settings'):
+                verify({'config': rejected}, previous.parent.parent, payload, aikido_launcher=launcher)
+
+    def test_aikido_apply_rechecks_old_toolchain_before_runtime_recovery(self):
+        installer = self.installer
+        machine = self.root / installer.MACHINE_POLICY
+        machine.parent.mkdir()
+        migration = {'toolchain_sha256': 'a' * 64, 'previous_toolchain_sha256': 'b' * 64}
+        machine.write_text(json.dumps({'project_review': {'aikido_launcher': migration}}))
+        toolchain = {'payload_sha256': 'a' * 64}
+        plan = {'home': str(self.root), 'hook_toolchain': toolchain}
+        with (mock.patch.object(installer, 'ROOT', self.root),
+              mock.patch.object(installer, 'load_plan', return_value=plan),
+              mock.patch.object(installer, 'verify_hook_toolchain'),
+              mock.patch.object(installer, 'installation_lock'),
+              mock.patch.object(installer, 'recover_rename_permissions') as recover,
+              mock.patch.object(installer, 'verify_aikido_toolchain', side_effect=ValueError('old payload changed')) as verify):
+            with self.assertRaisesRegex(ValueError, 'old payload changed'):
+                installer.apply(self.root / 'next', 'c' * 64)
+        verify.assert_called_once_with(migration, toolchain)
+        recover.assert_not_called()
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(dir=Path('/tmp').resolve())
         self.addCleanup(self.directory.cleanup)

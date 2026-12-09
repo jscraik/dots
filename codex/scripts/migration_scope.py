@@ -8,6 +8,7 @@ from pathlib import Path
 
 
 _READINESS_MODE = ContextVar('readiness_mode', default=None)
+_HOSTED_READINESS_PHASES = {'update', 'ready', 'review_inspection', 'review_reconciliation'}
 
 
 @contextmanager
@@ -39,7 +40,7 @@ def _readiness_options():
         return {'body_repair': True}
     if _READINESS_MODE.get() == 'create' and hasattr(module, 'create_readiness_project'):
         return {'create_readiness': True}
-    if _READINESS_MODE.get() in {'update', 'ready'} and hasattr(module, 'hosted_readiness_binding'):
+    if _READINESS_MODE.get() in _HOSTED_READINESS_PHASES and hasattr(module, 'hosted_readiness_binding'):
         return {'hosted_readiness': True}
     return {}
 
@@ -276,7 +277,7 @@ def create_readiness_repository(root):
 
 def hosted_readiness_repository(root):
     binding = getattr(deployment_module(), 'hosted_readiness_binding', None)
-    return binding(root) if _READINESS_MODE.get() in {'update', 'ready'} and binding is not None else None
+    return binding(root) if _READINESS_MODE.get() in _HOSTED_READINESS_PHASES and binding is not None else None
 
 
 def body_repair_repository(root):

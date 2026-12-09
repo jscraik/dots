@@ -27,7 +27,15 @@ def _fixture_scope():
 
 
 def _fixture_args(arguments):
-    return _fixture_scope().admit_file(__file__, arguments)
+    scope = _fixture_scope()
+    scope.admit_file(__file__)
+    root = (arguments.repo_root or Path.cwd()).expanduser().absolute()
+    if GATE._scope.hosted_readiness_repository(root) is None:
+        return scope.admit_file(__file__, arguments)
+    GATE._scope.require_policy_repository_path(root, root)
+    if arguments.receipt is not None:
+        GATE._scope.require_policy_repository_path(root, arguments.receipt)
+    return arguments
 
 
 def _fixture_resource(value):
@@ -796,6 +804,8 @@ def execute(args: argparse.Namespace) -> dict:
         expected_base=None,
         expected_head=None,
     )
+    if repository := GATE._scope.hosted_readiness_repository(root):
+        GATE.require_hosted_repository(root, consumer, repository)
     payload, error = GATE.validate_receipt(receipt, consumer)
     if error:
         raise ValueError(error)
@@ -1034,12 +1044,13 @@ def main() -> int:
         help="Authenticated Codex service-failure URL after this head's exact request; one deduplicated retry",
     )
     parser.add_argument("--dry-run", action="store_true")
-    args = _fixture_args(parser.parse_args())
-    try:
-        result = execute(args)
-    except (ValueError, GATE.CommandFailure) as exc:
-        print(json.dumps({"schema_version": 1, "status": "blocked", "error": str(exc)}))
-        return 2
+    with GATE._scope.readiness_resources("review_inspection"):
+        args = _fixture_args(parser.parse_args())
+        try:
+            result = execute(args)
+        except (ValueError, GATE.CommandFailure) as exc:
+            print(json.dumps({"schema_version": 1, "status": "blocked", "error": str(exc)}))
+            return 2
     print(json.dumps({"schema_version": 1, **result}, indent=2))
     return 0
 
