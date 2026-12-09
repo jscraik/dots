@@ -22,6 +22,29 @@ SPEC.loader.exec_module(PREPARE)
 
 
 class HookToolchainTests(unittest.TestCase):
+    def test_inventory_reports_every_file_and_propagates_late_read_failure(self):
+        publisher = self.load_toolchain_module("install-hook-toolchain")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            expected = {}
+            for number in range(65):
+                path = root / f"{number:03d}"
+                content = str(number).encode()
+                path.write_bytes(content)
+                path.chmod(0o600)
+                expected[path.name] = {"sha256": hashlib.sha256(content).hexdigest(), "executable": False}
+            self.assertEqual(publisher.inventory(root), expected)
+            original = publisher.regular_digest
+
+            def fail_last(path):
+                if path.name == "064":
+                    raise OSError("fixture read failure")
+                return original(path)
+
+            with mock.patch.object(publisher, "regular_digest", fail_last):
+                with self.assertRaisesRegex(OSError, "fixture read failure"):
+                    publisher.inventory(root)
+
     def test_aikido_cli_transition_and_rollback(self):
         publisher = self.load_toolchain_module('install-hook-toolchain')
         with tempfile.TemporaryDirectory(dir=Path('/tmp').resolve()) as directory:

@@ -1,5 +1,7 @@
 """Install an explicitly reviewed toolchain snapshot into a protected prefix."""
 
+from concurrent.futures import ThreadPoolExecutor
+
 import argparse
 import hashlib
 import json
@@ -87,28 +89,39 @@ def check_runtime(root):
                 raise ValueError("Protected toolchain runtime check failed: " + command[0])
 
 
+def regular_digest(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(256 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def inventory_record(root, path):
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode):
+        link = path.readlink()
+        if link.is_absolute() or not path.resolve(strict=True).is_relative_to(root.resolve()):
+            raise ValueError("Toolchain link leaves the payload")
+        return {"link": str(link)}
+    if stat.S_ISREG(info.st_mode):
+        if info.st_nlink != 1:
+            raise ValueError("Toolchain contains a shared inode")
+        return {"sha256": regular_digest(path), "executable": bool(info.st_mode & stat.S_IXUSR)}
+    if stat.S_ISDIR(info.st_mode):
+        return {"directory": True}
+    raise ValueError("Toolchain contains a special file")
+
+
 def inventory(root):
-    records = {}
-    for path in sorted(root.rglob("*")):
-        relative = path.relative_to(root).as_posix()
-        info = path.lstat()
-        if stat.S_ISLNK(info.st_mode):
-            link = path.readlink()
-            if link.is_absolute() or not path.resolve(strict=True).is_relative_to(root.resolve()):
-                raise ValueError("Toolchain link leaves the payload")
-            records[relative] = {"link": str(link)}
-        elif stat.S_ISREG(info.st_mode):
-            if info.st_nlink != 1:
-                raise ValueError("Toolchain contains a shared inode")
-            records[relative] = {
-                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                "executable": bool(info.st_mode & stat.S_IXUSR),
-            }
-        elif stat.S_ISDIR(info.st_mode):
-            records[relative] = {"directory": True}
-        else:
-            raise ValueError("Toolchain contains a special file")
-    return records
+    paths = sorted(root.rglob("*"))
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+    workers = min(4, cores or 1)
+    def batch(group):
+        return [(path.relative_to(root).as_posix(), inventory_record(root, path)) for path in group]
+    groups = (paths[i:i + 32] for i in range(0, len(paths), 32))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return dict(row for group in pool.map(batch, groups) for row in group)
 
 
 def digest(records):
