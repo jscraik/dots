@@ -479,8 +479,8 @@
       "path": "codex/SYNC.md",
       "origin": "local Dots specification",
       "decision": "Route provision and update work through the existing installer while preserving machine-local configuration and consent.",
-      "candidate_sha256": "3d622873556f3adbd6034ba971529102dfc84806e281a08bb0c8c9cbeac2db28",
-      "transformation": "Document native ChatGPT Desktop installation and verification, reviewed release selection, target preparation, managed copies, readback and recovery."
+      "candidate_sha256": "c4e6d5825f0fbc328fc6c9edb838ca366962d62a792d5c6aaec3ab0b63b3a36c",
+      "transformation": "Document native ChatGPT Desktop installation and verification, reviewed release selection, target preparation, managed copies, readback and recovery. Identify the 1Password CLI executable required for Aikido's credential file."
     },
     {
       "path": "codex/instructions/migration-scope.md",

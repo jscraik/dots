@@ -157,21 +157,22 @@ class ReadinessRepositoryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Deployment machine policy changed'):
                 SCOPE.hosted_readiness_project({'files': files})
 
-    def test_hosted_resources_only_select_ready_and_update(self):
+    def test_hosted_resources_select_only_ready_review_and_update(self):
         spec = importlib.util.spec_from_file_location('migration_scope', ROOT / 'codex/scripts/migration_scope.py')
         migration = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(migration)
         with mock.patch.object(migration, 'deployment_module', return_value=SCOPE), mock.patch.object(
             SCOPE, 'hosted_readiness_binding', return_value='owner/website'
         ) as binding:
-            for mode in ('update', 'ready', 'create', 'close', 'reopen', 'review_inspection'):
+            admitted = {'update', 'ready', 'review_inspection', 'review_reconciliation'}
+            for mode in (*sorted(admitted), 'create', 'close', 'reopen'):
                 with self.subTest(mode=mode), migration.readiness_resources(mode):
-                    active = mode in {'update', 'ready'}
+                    active = mode in admitted
                     self.assertEqual('hosted_readiness' in migration._readiness_options(), active)
                     self.assertEqual(migration.hosted_readiness_repository(self.root),
                                      'owner/website' if active else None)
             self.assertEqual(migration._readiness_options(), {})
-            self.assertEqual(binding.call_count, 2)
+            self.assertEqual(binding.call_count, len(admitted))
 
     def test_outside_alias_hardlink_and_git_paths_are_refused(self):
         outside = self.home / 'private'

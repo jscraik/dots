@@ -52,6 +52,8 @@ See [Desktop restart compatibility](docs/installation.md#desktop-restart-compati
 
 ## First-machine installation candidate
 
+Start with the [Codex sync specification](codex/SYNC.md) when aligning another Mac with Studio.
+
 Use [installation and recovery](docs/installation.md#first-machine-installation-candidate) for protected tooling, apply, check and rollback.
 
 ### Instruction-only updates

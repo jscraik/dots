@@ -20,7 +20,7 @@ prepend_path_if_dir "${HOME}/.local/bin"
 prepend_path_if_dir "${HOME}/.local/share/mise/shims"
 export PATH
 
-aikido_mcp_version="1.0.10"
+aikido_mcp_version="1.0.36"
 binary="${AIKIDO_MCP_BIN:-${HOME}/.codex/utilities/aikido-mcp/bin/aikido-mcp}"
 env_file="${AIKIDO_MCP_ENV_FILE:-${HOME}/.codex/aikido-mcp.env}"
 use_op_run="${AIKIDO_MCP_USE_OP_RUN:-1}"

@@ -14,7 +14,7 @@ from pathlib import Path
 
 PREFIX = Path("/opt/dots-hook-tools")
 AIKIDO_MCP_PACKAGE = "@aikidosec/mcp"
-AIKIDO_MCP_VERSION = "1.0.10"
+AIKIDO_MCP_VERSION = "1.0.36"
 
 
 def unique(pairs):
