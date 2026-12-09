@@ -505,8 +505,10 @@ For an existing native-only Git checkout that needs hosted readiness, set
 `hosted_readiness_project` to its canonical absolute checkout `path` and exact
 GitHub `repository` in the same reviewed proof. Use an empty
 `additional_projects` list when no other trust changes are required. The
-grant admits only `update` and lifecycle `ready` in linked managed worktrees,
-using the pinned GitHub origin and exact changed-file scope. Lifecycle
+grant admits `review_inspection`, `review_reconciliation`, `update`, and
+lifecycle `ready` in linked managed worktrees, using the pinned GitHub origin
+and exact changed-file scope. Review requests consume an inspection receipt in
+the same checkout. Lifecycle
 `ready` also requires the current local branch and head to match the target
 PR. Keep the lifecycle receipt in the ignored worktree-local
 `.tmp/pr-lifecycle.v1.json` location. Existing update review checks and
