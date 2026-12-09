@@ -394,9 +394,10 @@
       "transformations": [
         "Retain pinned local binary and 1Password execution; admit fixture or fixed packaged context and each provider path before execution.",
         "Bind machine-mode Aikido execution to the exact installation-selected protected inventory before 1Password resolves credentials; retain synthetic disposable providers for rehearsals.",
-        "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
+        "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
+        "Pin the rehearsed Aikido MCP release and dependency lock."
       ],
-      "candidate_sha256": "40ed7fafbf503112bdaa20877be5fff1b91becdc99db817c7a1fc3212e493f45"
+      "candidate_sha256": "c8cd7c85d3a09bb3262a9cc140082094d54745c0af455cfe3450cfb2aefcbc05"
     },
     {
       "path": "codex/hooks/destructive-git-operation.py",

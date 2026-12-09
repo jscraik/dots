@@ -19,6 +19,14 @@ def protected(path):
 
 
 def resolve():
+    root = selected_root()
+    binary_dir = protected_version(root.name)
+    if selected_root() != root:
+        raise ValueError('Protected toolchain selection changed during validation')
+    return binary_dir
+
+
+def selected_root():
     for parent in (PREFIX, *PREFIX.parents):
         if not stat.S_ISDIR(protected(parent).st_mode):
             raise ValueError("Hook toolchain prefix must be a physical directory")
@@ -26,9 +34,18 @@ def resolve():
     if not stat.S_ISLNK(protected(current).st_mode):
         raise ValueError("Hook toolchain selection must be an admin-owned link")
     root = current.resolve(strict=True)
-    if root.parent != PREFIX or len(root.name) != 64 or any(c not in "0123456789abcdef" for c in root.name):
+    if root.parent != PREFIX:
         raise ValueError("Hook toolchain selection is not a versioned payload")
-    protected(root)
+    return root
+
+
+def protected_version(digest):
+    if len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
+        raise ValueError('Invalid protected toolchain version')
+    root = PREFIX / digest
+    for parent in (root, *root.parents):
+        if not stat.S_ISDIR(protected(parent).st_mode):
+            raise ValueError('Toolchain version must be a physical protected directory')
     for path in root.rglob("*"):
         info = protected(path)
         if stat.S_ISLNK(info.st_mode):
@@ -45,18 +62,56 @@ def resolve():
     return root / "bin"
 
 
-def identity():
-    """Reuse the administrator installer's inventory format to bind contents."""
-    binary_dir = resolve()
-    root = binary_dir.parent
+def inventory_tools():
     spec = importlib.util.spec_from_file_location(
         'hook_toolchain_inventory', Path(__file__).with_name('install-hook-toolchain.py'))
     inventory_module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(inventory_module)
+    return inventory_module
+
+
+def identity():
+    """Reuse the administrator installer's inventory format to bind contents."""
+    binary_dir = resolve()
+    root = binary_dir.parent
+    inventory_module = inventory_tools()
     digest = inventory_module.digest(inventory_module.inventory(root))
     if digest != root.name or resolve() != binary_dir:
         raise ValueError('Protected toolchain contents or selection changed')
     return {'schema_version': 1, 'bin_dir': str(binary_dir), 'payload_sha256': digest}
+
+
+def aikido_only_inventory(before, after):
+    """A provider transition can add its own files and preserve every existing entry."""
+    added = after.keys() - before.keys()
+    provider_files = {'bin/aikido-mcp', 'providers/aikido-mcp.json'}
+    if (not provider_files <= added or any(after.get(path) != item for path, item in before.items())
+            or any(path not in provider_files | {'lib', 'providers', 'lib/aikido-mcp'}
+                   and not path.startswith('lib/aikido-mcp/') for path in added)):
+        raise ValueError('Aikido transition changes unrelated protected toolchain files')
+
+
+def aikido_transition(previous, candidate):
+    old, new = (protected_version(pin).parent for pin in (previous, candidate))
+    if selected_root() != new:
+        raise ValueError('Reviewed Aikido toolchain is not selected')
+    inventory_module = inventory_tools()
+    before, after = (inventory_module.inventory(root) for root in (old, new))
+    if inventory_module.digest(before) != previous or inventory_module.digest(after) != candidate:
+        raise ValueError('Reviewed Aikido toolchain contents changed')
+    aikido_only_inventory(before, after)
+    if inventory_module.aikido_provider(new) is None or selected_root() != new:
+        raise ValueError('Reviewed Aikido provider or selection changed')
+
+
+def aikido_rollback(previous, candidate):
+    selected = selected_root()
+    old = protected_version(previous).parent
+    if selected not in {old, PREFIX / candidate}:
+        raise ValueError('Aikido restoration requires a reviewed toolchain selection')
+    tools = inventory_tools()
+    if tools.digest(tools.inventory(old)) != previous or selected_root() != selected:
+        raise ValueError('Aikido restoration toolchain changed')
 
 
 def runtime_aikido():
@@ -66,11 +121,7 @@ def runtime_aikido():
     if (selected['bin_dir'] != str(binary_dir)
             or selected['payload_sha256'] != binary_dir.parent.name):
         raise ValueError('Protected Aikido selection changed during validation')
-    spec = importlib.util.spec_from_file_location(
-        'aikido_toolchain_inventory', Path(__file__).with_name('install-hook-toolchain.py'))
-    inventory_module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(inventory_module)
-    executable = inventory_module.aikido_provider(binary_dir.parent)
+    executable = inventory_tools().aikido_provider(binary_dir.parent)
     if executable is None:
         raise ValueError('Protected Aikido provider is not installed')
     if runtime_resolve() != binary_dir:
@@ -106,15 +157,27 @@ def runtime_resolve():
     return binary_dir
 
 
-if __name__ == "__main__":
+def run_cli(args):
+    if args == ['--identity']:
+        print(json.dumps(identity(), sort_keys=True))
+    elif args == ['--aikido-mcp']:
+        print(runtime_aikido())
+    elif len(args) == 3 and args[0] == '--aikido-transition':
+        aikido_transition(*args[1:])
+    elif len(args) == 3 and args[0] == '--aikido-rollback':
+        aikido_rollback(*args[1:])
+    elif not args:
+        print(runtime_resolve())
+    else:
+        raise ValueError('Unknown toolchain validation operation')
+
+
+def main():
     try:
-        if sys.argv[1:] == ['--identity']:
-            print(json.dumps(identity(), sort_keys=True))
-        elif sys.argv[1:] == ['--aikido-mcp']:
-            print(runtime_aikido())
-        elif not sys.argv[1:]:
-            print(runtime_resolve())
-        else:
-            raise ValueError('Unknown toolchain validation operation')
+        run_cli(sys.argv[1:])
     except (OSError, ValueError) as error:
         raise SystemExit("Protected hook toolchain unavailable: " + str(error))
+
+
+if __name__ == "__main__":
+    main()
