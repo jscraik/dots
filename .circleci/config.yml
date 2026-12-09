@@ -129,7 +129,7 @@ jobs:
             if node == 0:
                 selected = preflight + selected
             print(f'CI partition {node + 1}/{total}: {len(selected)}/{len(discovered)} discovered tests', flush=True)
-            result = unittest.TextTestRunner(verbosity=2, failfast=True).run(unittest.TestSuite(selected))
+            result = unittest.TextTestRunner(verbosity=2, failfast=True, durations=0).run(unittest.TestSuite(selected))
             raise SystemExit(0 if result.wasSuccessful() else 1)
             PY
       - run:
