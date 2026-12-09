@@ -1,4 +1,4 @@
-# Project-specific execpolicy rules (Starlark, not YAML).
+# Project-related workflow rules in the global user layer.
 # Codex auto-loads all ~/.codex/rules/*.rules at startup.
 # Manual spot checks must include all relevant canonical layers, for example:
 #   codex execpolicy check --pretty \
@@ -52,12 +52,4 @@ prefix_rule(
     not_match = ["chown user:staff file.txt"],
 )
 
-# Add narrow project-scoped allows below; unmatched commands use sandbox and approval policy.
-# Example:
-# prefix_rule(
-#     pattern = ["pnpm", "dev"],
-#     decision = "allow",
-#     justification = "Allow project dev server",
-#     match = ["pnpm dev"],
-#     not_match = ["pnpm run build"],
-# )
+# Put narrow project-scoped allowances in that project's trusted .codex/rules/.
