@@ -66,7 +66,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "00fc5a2d1642d62f56eda80d84c0e6c31423046a28cb4d5eca78d2474e330576"
+      "candidate_sha256": "e8f213b57cb7704179fefce1ecf1fb28905359f351890a03cb8c886f9e718974"
     },
     {
       "path": "codex/scripts/validate-agent-artifacts.py",

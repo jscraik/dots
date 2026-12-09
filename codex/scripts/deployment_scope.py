@@ -775,66 +775,25 @@ def protected_aikido_binary():
 def require_provider_input(value, role, data=None, _aikido_resolver=None):
     """Admit named provider inputs without adding read/write resource roots."""
     data = context() if data is None else data
-    home = Path(data['home'])
-    path = Path(value)
-    if not path.is_absolute() or '..' in path.parts:
-        raise ValueError('Provider inputs need absolute paths without traversal')
-    if role == 'aikido-binary':
-        root = home / '.codex/utilities/aikido-mcp'
-        local_binary = root / 'bin/aikido-mcp'
-        if data['mode'] == 'machine':
-            if path != local_binary:
-                raise ValueError('Aikido binary overrides are not admitted in machine mode')
-            resolver = protected_aikido_binary if _aikido_resolver is None else _aikido_resolver
-            return resolver()
-        if path == local_binary:
-            physical(root)
-            if not path.resolve().is_relative_to(root):
-                raise ValueError('Aikido binary leaves its local installation')
-            return path
-    elif role == 'aikido-reference':
-        if path == home / '.codex/aikido-mcp.env':
-            return physical(path)
-    elif role == 'onepassword':
-        if data['mode'] == 'machine':
-            # Match the launcher's existing trusted install locations, including
-            # their resolved Homebrew binary. Never admit host providers in a
-            # rehearsal; this check is input scope, not execution authority.
-            for root in (Path('/opt/homebrew/bin'), Path('/usr/local/bin')):
-                for name in ('op', 'op-beta'):
-                    trusted = root / name
-                    if path in (trusted, trusted.resolve()):
-                        return path
-    else:
-        raise ValueError('Unknown provider-input role')
-    return require_path(path, data=data)
+    resolver = protected_aikido_binary if _aikido_resolver is None else _aikido_resolver
+    return _load_sibling('deployment_resources').provider_input(
+        value, role, data, physical, resolver, require_path)
+
+
+def _require_rehearsal_environment(home):
+    if any(os.environ.get(name) for name in PROVIDER_KEYS):
+        raise ValueError('Provider credentials are not admitted in rehearsals')
+    names = ('CODEX_HOOK_OTEL', 'CODEX_HOOK_TELEMETRY', 'CODEX_HOOK_OTEL_ENABLED',
+             'CODEX_HOOK_OTEL_ENDPOINT', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_LOGS_ENDPOINT')
+    if any(os.environ.get(name) for name in names):
+        raise ValueError('Telemetry is not admitted in rehearsals')
+    _load_sibling('deployment_resources').require_rehearsal_auth_store(home)
 
 
 def require_environment(data=None):
     data = context() if data is None else data
     if data['mode'] == 'rehearsal':
-        if any(os.environ.get(name) for name in PROVIDER_KEYS):
-            raise ValueError('Provider credentials are not admitted in rehearsals')
-        for name in ('CODEX_HOOK_OTEL', 'CODEX_HOOK_TELEMETRY', 'CODEX_HOOK_OTEL_ENABLED',
-                     'CODEX_HOOK_OTEL_ENDPOINT', 'OTEL_EXPORTER_OTLP_ENDPOINT',
-                     'OTEL_EXPORTER_OTLP_LOGS_ENDPOINT'):
-            if os.environ.get(name):
-                raise ValueError('Telemetry is not admitted in rehearsals')
-        # Inspect authentication-store paths without reading credential contents.
-        # Follow an in-home alias only after checking every nested leaf.
-        home = Path(data['home'])
-        store = Path(os.environ.get('GH_CONFIG_DIR') or str(
-            Path(os.environ.get('XDG_CONFIG_HOME') or home / '.config') / 'gh')).expanduser()
-        pending, seen = [store], set()
-        while pending:
-            path = pending.pop()
-            if (not path.is_absolute() or '..' in path.parts
-                    or not path.resolve().is_relative_to(home)):
-                raise ValueError('Rehearsal authentication store leaves its owned home')
-            resolved = path.resolve()
-            if resolved.is_dir() and resolved not in seen:
-                seen.add(resolved)
-                pending.extend(resolved.iterdir())
+        _require_rehearsal_environment(Path(data['home']))
     for name in _ENVIRONMENT_PATHS:
         for value in os.environ.get(name, '').split(os.pathsep):
             if value:

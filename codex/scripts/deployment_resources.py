@@ -186,3 +186,60 @@ def require_contained_resource(path, resolved, roots, resolve_root):
     if ('..' in path.parts
             or not any(within(path, root) and within(resolved, resolve_root(root)) for root in roots)):
         raise ValueError('Resource leaves the deployment policy scope: ' + path.name)
+
+
+def aikido_provider(path, home, mode, physical, protected_binary):
+    root = home / '.codex/utilities/aikido-mcp'
+    local = root / 'bin/aikido-mcp'
+    if mode == 'machine':
+        if path != local:
+            raise ValueError('Aikido binary overrides are not admitted in machine mode')
+        return protected_binary()
+    if path == local:
+        physical(root)
+        if not path.resolve().is_relative_to(root):
+            raise ValueError('Aikido binary leaves its local installation')
+        return path
+    return None
+
+
+def onepassword_provider(path):
+    # Accept only the same Homebrew paths or physical targets as the launcher.
+    for root in (Path('/opt/homebrew/bin'), Path('/usr/local/bin')):
+        for name in ('op', 'op-beta'):
+            trusted = root / name
+            if path in (trusted, trusted.resolve()):
+                return path
+    return None
+
+
+def provider_input(value, role, data, physical, protected_binary, require_path):
+    home, path = Path(data['home']), Path(value)
+    if not path.is_absolute() or '..' in path.parts:
+        raise ValueError('Provider inputs need absolute paths without traversal')
+    if role == 'aikido-binary':
+        selected = aikido_provider(path, home, data['mode'], physical, protected_binary)
+        if data['mode'] == 'machine' or selected is not None:
+            return selected
+        return require_path(path, data=data)
+    if role == 'aikido-reference':
+        return physical(path) if path == home / '.codex/aikido-mcp.env' else require_path(path, data=data)
+    if role == 'onepassword':
+        selected = onepassword_provider(path) if data['mode'] == 'machine' else None
+        return selected if selected is not None else require_path(path, data=data)
+    raise ValueError('Unknown provider-input role')
+
+
+def require_rehearsal_auth_store(home):
+    # Walk only paths inside the disposable home without reading credentials.
+    config = Path(os.environ.get('XDG_CONFIG_HOME') or home / '.config') / 'gh'
+    store = Path(os.environ.get('GH_CONFIG_DIR') or str(config)).expanduser()
+    pending, seen = [store], set()
+    while pending:
+        path = pending.pop()
+        if not path.is_absolute() or '..' in path.parts or not path.resolve().is_relative_to(home):
+            raise ValueError('Rehearsal authentication store leaves its owned home')
+        resolved = path.resolve()
+        if resolved.is_dir() and resolved not in seen:
+            seen.add(resolved)
+            pending.extend(resolved.iterdir())

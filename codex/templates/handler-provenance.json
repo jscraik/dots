@@ -385,12 +385,12 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New fixed private-package identity and resource adapter; fixture defaults retained.; Add fixed packaged-context admission; retain default disposable admission and original checks. Classify only the two unused native app metadata fields separately in machine mode; retain resource/output and rehearsal checks. Attach fixed stage and field diagnostics to existing admission rejections without changing guards or exception behaviour. Extend only the machine-mode unused metadata set with CODEX_APP_RUNTIME_CLI_PATH and CODEX_MCP_NODE_PATH after names-only native-parent replay; retain direct resource/output checks, strict rehearsals and unknown-name denials. Admit only event working directories of verified managed Git worktrees linked to trusted project roots; retain all other resource and output checks. Reject session stores as event working directories while preserving transcript admission. Resolve machine-mode Aikido only from the versioned protected toolchain while retaining disposable rehearsal providers. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
-      "candidate_sha256": "ffa58916ce89875ba1af38fb6f9f62cca7789528ccb3a5775bbccffc1ea4b2b3"
+      "candidate_sha256": "bf1cb3b368f280856504a4240a6db7531c6c5ea1ea827125ec4c191121861c2f"
     },
     {
       "path": "codex/scripts/deployment_resources.py",
       "origin": "Extracted resource root selection, output exclusions and native path alias checks from deployment_scope.py.",
-      "candidate_sha256": "9ceb66fe8375f44933f5bd560fb4a2093622826113edfa84df0c1309d030dfcd"
+      "candidate_sha256": "e0c6428045bed2dced2f1cf0307ea4b6aa57134f7bc65fbff72014f42b469785"
     },
     {
       "path": "codex/scripts/deployment_events.py",
