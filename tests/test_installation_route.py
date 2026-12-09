@@ -1515,6 +1515,9 @@ class InstallationRouteTests(unittest.TestCase):
             target = self.source_root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, target)
+            # The disposable operator checkout is private even if the CI
+            # workspace uses group-writable modes. Preserve executable bits.
+            target.chmod(target.stat().st_mode & 0o7755)
         subprocess.run(['git', 'init', '-q', str(self.source_root)], env=self.env,
             capture_output=True, timeout=15, check=True)
         subprocess.run(['git', '-C', str(self.source_root), 'add', '.'], env=self.env,
