@@ -493,13 +493,13 @@
       "path": "scripts/generate-codex-controls.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "a61d3d14c8f7be7fda7f24be393c9d3ec0623937fd105ea67400c9b8c898263d"
+      "candidate_sha256": "b9cbcfd56df82e49dc31e1abd4c4987e0e0dd378e7c03a6570d506d210357fad"
     },
     {
       "path": "scripts/check-public-guidance.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "5d2230ce77fb18eeeddd545e9973996cb2ed3bb850e7a6f7e565d33be9cdb2de"
+      "candidate_sha256": "8dcd005122b1ea28be79783daa124ef9476daa66070c39dc6e6469ca5f6fd368"
     },
     {
       "path": "tests/test_public_controls.py",

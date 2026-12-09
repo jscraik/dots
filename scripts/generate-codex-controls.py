@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "control_policy", ROOT / "scripts/generate-codex-policy.py"
 )
+if SPEC is None or SPEC.loader is None:
+    raise ImportError("Cannot load module from the selected source file")
 POLICY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(POLICY)
 RULE_NAMES = (

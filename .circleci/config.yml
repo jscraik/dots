@@ -133,6 +133,23 @@ jobs:
             raise SystemExit(0 if result.wasSuccessful() else 1)
             PY
       - run:
+          name: Verify shared Python development profile
+          command: |
+            if [ "$CIRCLE_NODE_INDEX" != 0 ]; then exit 0; fi
+            tool_dir="$(mktemp -d)"
+            uv_metadata() {
+              python3 -c 'import sys,tomllib; lock=tomllib.load(open("mise/mise.lock","rb")); print(lock["tools"]["uv"][0]["platforms.linux-x64"][sys.argv[1]])' "$1"
+            }
+            uv_release="$(uv_metadata url)"
+            uv_checksum="$(uv_metadata checksum)"
+            test "${uv_checksum%%:*}" = sha256
+            curl -fsSL "$uv_release" -o "$tool_dir/uv.tar.gz"
+            printf '%s  %s\n' "${uv_checksum#sha256:}" "$tool_dir/uv.tar.gz" | sha256sum --check --status
+            tar -xzf "$tool_dir/uv.tar.gz" -C "$tool_dir" uv-x86_64-unknown-linux-musl/uv
+            export PATH="$tool_dir/uv-x86_64-unknown-linux-musl:$PATH"
+            export UV_PYTHON=3.12.16 UV_PROJECT_ENVIRONMENT="$tool_dir/venv"
+            bash scripts/check-python-baseline.sh tests/test_python_shape.py tests/test_ci_supply_chain.py
+      - run:
           name: Check shell syntax
           command: bash -n scripts/resolve-homebrew-bin.sh
 
