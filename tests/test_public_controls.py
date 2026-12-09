@@ -59,6 +59,7 @@ class PublicControlsTests(unittest.TestCase):
     def test_missing_cli_never_reports_native_success(self):
         result = self.controls(binary=str(self.fixture.home / "no-such-codex"))
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn("execpolicy CLI-backed cases: capability probe unavailable", result.stderr)
         self.assertNotIn("execpolicy cases plus", result.stdout)
 
     def test_managed_constraint_or_identity_drift_blocks_before_projection(self):
