@@ -34,7 +34,22 @@ class HookToolchainTests(unittest.TestCase):
             self.assertNotIn(os.fsencode(directory), launcher)
             self.assertIn(b'from markdown_it.cli.parse import main\n', launcher)
 
-    def relocated_launcher_fixture(self, root, *, simple):
+    def test_relocated_launcher_forwards_arguments_and_exit_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'staging'
+            source = 'import sys\nprint(sys.argv[1])\nraise SystemExit(int(sys.argv[2]))\n'
+            self.relocated_launcher_fixture(root, simple=True, source=source)
+            (root / 'bin/python3.12').symlink_to(sys.executable)
+            (root / 'bin/markdown-it').chmod(0o755)
+            launcher = root.rename(Path(directory) / 'final location') / 'bin/markdown-it'
+            for status in (0, 7):
+                with self.subTest(status=status):
+                    result = subprocess.run([str(launcher), 'one argument', str(status)], capture_output=True,
+                                            text=True, timeout=10, check=False)
+                    self.assertEqual(result.returncode, status, result.stderr)
+                    self.assertEqual(result.stdout, 'one argument\n')
+
+    def relocated_launcher_fixture(self, root, *, simple, source='from markdown_it.cli.parse import main\n'):
         python = root / 'bin/python3.12'
         launcher = python.with_name('markdown-it')
         record = root / 'lib/python3.12/site-packages/fixture.dist-info/RECORD'
@@ -42,7 +57,7 @@ class HookToolchainTests(unittest.TestCase):
         record.parent.mkdir(parents=True)
         prefix = (f'#!{python}\n' if simple else
                   f"#!/bin/sh\n'''exec' \"{python}\" \"$0\" \"$@\"\n' '''\n")
-        launcher.write_text(prefix + 'from markdown_it.cli.parse import main\n')
+        launcher.write_text(prefix + source)
         record.write_text('../../../bin/markdown-it,sha256=original,100\n')
         PREPARE.relocate_entrypoints(python)
         return launcher.read_bytes(), record.read_bytes()
