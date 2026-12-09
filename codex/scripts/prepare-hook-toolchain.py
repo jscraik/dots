@@ -1,6 +1,8 @@
 """Materialize the pinned, complete hook runtime without installing it."""
 
 import argparse
+import base64
+import csv
 import hashlib
 import json
 import os
@@ -24,6 +26,52 @@ NATIVE_PLATFORMS = {
     ("darwin", "x86_64"): "darwin-amd64",
     ("linux", "x86_64"): "linux-amd64",
 }
+
+RELOCATABLE_LAUNCHER = (
+    b'#!/bin/sh\n'
+    b"'''exec' \"$(dirname -- \"$(realpath -- \"$0\")\")/python3.12\" -B \"$0\" \"$@\"\n"
+    b"' '''\n"
+)
+
+
+def relocate_script(path, interpreter):
+    """Rewrite the two pip launcher formats that name the staging interpreter."""
+    if path.is_symlink() or not path.is_file():
+        return None
+    original = path.read_bytes()
+    shebang = b'#!' + interpreter + b'\n'
+    quoted = b'"' + interpreter + b'"' if b' ' in interpreter else interpreter
+    wrapper = b"#!/bin/sh\n'''exec' " + quoted + b' "$0" "$@"\n\' \'\'\'\n'
+    for prefix in (shebang, wrapper):
+        if original.startswith(prefix):
+            updated = RELOCATABLE_LAUNCHER + original[len(prefix):]
+            path.write_bytes(updated)
+            return updated
+    return None
+
+
+def relocate_record_entry(row, python):
+    name = Path(row[0])
+    if name.parts[:-1] != ('..', '..', '..', 'bin') or name.name in ('.', '..'):
+        return False
+    updated = relocate_script(python.parent / name.name, os.fsencode(python))
+    if updated is None:
+        return False
+    checksum = base64.urlsafe_b64encode(hashlib.sha256(updated).digest()).rstrip(b'=')
+    row[1:] = ['sha256=' + checksum.decode('ascii'), str(len(updated))]
+    return True
+
+
+def relocate_entrypoints(python):
+    """Update wheel records to match the relocatable console scripts."""
+    site = python.parent.parent / 'lib/python3.12/site-packages'
+    for record in sorted(site.glob('*.dist-info/RECORD')):
+        with record.open(newline='', encoding='utf-8') as source:
+            rows = list(csv.reader(source))
+        changed = [relocate_record_entry(row, python) for row in rows if row]
+        if any(changed):
+            with record.open('w', newline='', encoding='utf-8') as target:
+                csv.writer(target).writerows(rows)
 
 
 def member_path(root, name):
@@ -108,9 +156,10 @@ def build(platform, output):
             raise ValueError("Standalone Python payload is incomplete")
         dependency_lock = LOCK.parents[2] / "requirements/hook-toolchain.lock"
         subprocess.run([
-            str(python), "-I", "-m", "pip", "--isolated", "install", "--require-hashes",
+            str(python), "-I", "-B", "-m", "pip", "--isolated", "install", "--require-hashes", "--no-compile",
             "--only-binary=:all:", "--no-cache-dir", "-r", str(dependency_lock),
         ], check=True, timeout=300)
+        relocate_entrypoints(python)
         (payload / "bin/python3").symlink_to("../python/bin/python3.12")
         (payload / "toolchain.json").write_text(json.dumps({
             "version": lock["version"], "platform": platform, "artifacts": artifacts,

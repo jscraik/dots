@@ -1,4 +1,5 @@
 """Exercise toolchain archive containment without privileged installation."""
+import base64
 import importlib.util
 import hashlib
 import io
@@ -22,6 +23,30 @@ SPEC.loader.exec_module(PREPARE)
 
 
 class HookToolchainTests(unittest.TestCase):
+    def test_generated_launcher_and_record_are_independent_of_staging_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first = self.relocated_launcher_fixture(Path(directory) / 'short', simple=True)
+            second = self.relocated_launcher_fixture(Path(directory) / 'path with spaces', simple=False)
+            self.assertEqual(first, second)
+            launcher, record = first
+            checksum = base64.urlsafe_b64encode(hashlib.sha256(launcher).digest()).rstrip(b'=')
+            self.assertIn(b'../../../bin/markdown-it,sha256=' + checksum + b',' + str(len(launcher)).encode(), record)
+            self.assertNotIn(os.fsencode(directory), launcher)
+            self.assertIn(b'from markdown_it.cli.parse import main\n', launcher)
+
+    def relocated_launcher_fixture(self, root, *, simple):
+        python = root / 'bin/python3.12'
+        launcher = python.with_name('markdown-it')
+        record = root / 'lib/python3.12/site-packages/fixture.dist-info/RECORD'
+        launcher.parent.mkdir(parents=True)
+        record.parent.mkdir(parents=True)
+        prefix = (f'#!{python}\n' if simple else
+                  f"#!/bin/sh\n'''exec' \"{python}\" \"$0\" \"$@\"\n' '''\n")
+        launcher.write_text(prefix + 'from markdown_it.cli.parse import main\n')
+        record.write_text('../../../bin/markdown-it,sha256=original,100\n')
+        PREPARE.relocate_entrypoints(python)
+        return launcher.read_bytes(), record.read_bytes()
+
     def test_aikido_cli_transition_and_rollback(self):
         publisher = self.load_toolchain_module('install-hook-toolchain')
         with tempfile.TemporaryDirectory(dir=Path('/tmp').resolve()) as directory:
