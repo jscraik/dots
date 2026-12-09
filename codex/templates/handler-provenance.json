@@ -385,7 +385,22 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New fixed private-package identity and resource adapter; fixture defaults retained.; Add fixed packaged-context admission; retain default disposable admission and original checks. Classify only the two unused native app metadata fields separately in machine mode; retain resource/output and rehearsal checks. Attach fixed stage and field diagnostics to existing admission rejections without changing guards or exception behaviour. Extend only the machine-mode unused metadata set with CODEX_APP_RUNTIME_CLI_PATH and CODEX_MCP_NODE_PATH after names-only native-parent replay; retain direct resource/output checks, strict rehearsals and unknown-name denials. Admit only event working directories of verified managed Git worktrees linked to trusted project roots; retain all other resource and output checks. Reject session stores as event working directories while preserving transcript admission. Resolve machine-mode Aikido only from the versioned protected toolchain while retaining disposable rehearsal providers. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
-      "candidate_sha256": "bba32ea8bab1680ea53c4b2dd5430d010912ea9e210c3925279ca5c82b4ca626"
+      "candidate_sha256": "ffa58916ce89875ba1af38fb6f9f62cca7789528ccb3a5775bbccffc1ea4b2b3"
+    },
+    {
+      "path": "codex/scripts/deployment_resources.py",
+      "origin": "Extracted resource root selection, output exclusions and native path alias checks from deployment_scope.py.",
+      "candidate_sha256": "9ceb66fe8375f44933f5bd560fb4a2093622826113edfa84df0c1309d030dfcd"
+    },
+    {
+      "path": "codex/scripts/deployment_events.py",
+      "origin": "Extracted managed worktree and Desktop project event directory verification from deployment_scope.py.",
+      "candidate_sha256": "8dedcf8ecf19475c04acac9ec87149eb18263436fa3f2dc4a4f76a53939bdb76"
+    },
+    {
+      "path": "codex/scripts/deployment_usage.py",
+      "origin": "Extracted retained usage proof validation and atomic directory exchange from deployment_scope.py.",
+      "candidate_sha256": "9bfa04ac6c95771d5cf638a0906c42f95f330c3b8b9f7a6152e668c7db57a8f4"
     },
     {
       "path": "codex/scripts/aikido-mcp.sh",

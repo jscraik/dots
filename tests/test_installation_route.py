@@ -4732,7 +4732,7 @@ with installer.renameable_directories(state, staged, target):
             env=self.installed_env(), cwd=self.payload,
             text=True, capture_output=True, timeout=30, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(json.loads(result.stdout), {})
+        self.assertEqual(json.loads(result.stdout), {}, result.stderr)
         denied_command = self.fixture.payload | {
             'cwd': str(worktree),
             'tool_input': {'command': 'git commit --no-verify -m probe'},

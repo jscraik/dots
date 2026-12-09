@@ -51,7 +51,8 @@ python3 -m unittest discover -s tests -v
 ruff check --no-cache .
 ruff check --no-cache --preview --select RUF055 .
 python3 -B scripts/check-project-docs.py codex codex/scripts docs scripts tests
-python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py
+python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py codex/scripts/deployment_events.py codex/scripts/deployment_resources.py codex/scripts/deployment_usage.py
+ruff check --no-cache --select C901 --config 'lint.mccabe.max-complexity=10' scripts/check-python-shape.py scripts/check-project-docs.py codex/scripts/deployment_events.py codex/scripts/deployment_resources.py codex/scripts/deployment_usage.py
 python3 scripts/check-source.py
 python3 -B scripts/check-public-guidance.py
 bash -n scripts/resolve-homebrew-bin.sh
@@ -101,7 +102,8 @@ For a new or deliberately migrated handwritten implementation file, use the
 explicit Python shape check. From the checkout root, for example:
 
 ```sh
-python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py
+python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py codex/scripts/deployment_events.py codex/scripts/deployment_resources.py codex/scripts/deployment_usage.py
+ruff check --no-cache --select C901 --config 'lint.mccabe.max-complexity=10' scripts/check-python-shape.py scripts/check-project-docs.py codex/scripts/deployment_events.py codex/scripts/deployment_resources.py codex/scripts/deployment_usage.py
 python3 -B -m unittest discover -s tests -p test_python_shape.py -v
 ```
 
@@ -111,7 +113,8 @@ count and per-file diagnostics. Select only maintained implementation files
 covered by the policy.
 The checker rejects an empty selection and uses the [shared counting rules](../codex/instructions/CODESTYLE.md#baselines).
 The existing unit-test job exercises its positive and negative controls.
-Dots runs the same selected-file command in local validation and CircleCI.
+Ruff's C901 check caps cyclomatic complexity at 10 on the same paths.
+Dots runs both checks on the same selected files in local validation and CircleCI.
 The hosted selection covers both new validators. Add files to both commands
 when the repository adopts the gate for more implementation paths.
 

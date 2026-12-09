@@ -236,6 +236,9 @@
 # Reviewed helper closure and inert source-consumer regressions.
 !/scripts/test-app-codex.sh
 !/codex/scripts/deployment_scope.py
+!/codex/scripts/deployment_events.py
+!/codex/scripts/deployment_resources.py
+!/codex/scripts/deployment_usage.py
 !/scripts/install-codex.py
 !/codex/scripts/install-codex.py
 !/codex/scripts/desktop_compatibility.py
