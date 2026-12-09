@@ -55,6 +55,33 @@ class WorkerReadinessTests(unittest.TestCase):
     def git(self, *args):
         subprocess.run(['git', *args], cwd=self.checkout, check=True)
 
+    def test_non_main_base_is_limited_to_rockithub_create_receipts(self):
+        branch = 'codex/cloud-' + 'a' * 32
+        tests = [('create', 'example/sdk', branch), ('update', self.scope.STACK_REPOSITORY, branch),
+                 ('create', self.scope.STACK_REPOSITORY, 'release')]
+        for phase, repository, base in tests:
+            args = SimpleNamespace(phase=phase, base=base)
+            with self.subTest(phase=phase, repository=repository, base=base):
+                with self.assertRaisesRegex(ValueError, 'verified RockitHub stack'):
+                    self.scope._require_stack_base(args, {'repository': repository}, self.parent)
+
+    def test_stack_checks_exact_parent_head_author_and_signature(self):
+        branch, sha = 'codex/cloud-' + 'a' * 32, 'a' * 40
+        repo = {'id': self.scope.STACK_REPOSITORY_ID}
+        parent = {'state': 'open', 'head': {'ref': branch, 'sha': sha, 'repo': repo}, 'base': {'repo': repo},
+                  'user': {'id': self.scope.STACK_PUBLISHER_ID, 'login': self.scope.STACK_PUBLISHER_LOGIN, 'type': 'Bot'}}
+        commit = {'sha': sha, 'commit': {'verification': {'verified': True, 'reason': 'valid'}}}
+        with mock.patch.object(self.scope, '_stack_base_sha', return_value=sha):
+            with mock.patch.object(self.scope, '_stack_github', side_effect=[[parent], commit]):
+                self.scope._verify_stack_base(self.checkout, branch, self.parent, 'fixture')
+            with mock.patch.object(self.scope, '_stack_github', return_value=[dict(parent, state='closed')]):
+                with self.assertRaisesRegex(ValueError, 'parent head differs'):
+                    self.scope._verify_stack_base(self.checkout, branch, self.parent, 'fixture')
+            commit['commit']['verification']['verified'] = False
+            with mock.patch.object(self.scope, '_stack_github', side_effect=[[parent], commit]):
+                with self.assertRaisesRegex(ValueError, 'parent signature'):
+                    self.scope._verify_stack_base(self.checkout, branch, self.parent, 'fixture')
+
     def test_contained_receipt_uses_git_ignore_and_atomic_writer(self):
         identity = self.scope.repository_identity(self.checkout)
         path = self.scope.repository_receipt(self.checkout, self.parent / 'fallback')

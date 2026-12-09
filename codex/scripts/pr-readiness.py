@@ -4978,12 +4978,13 @@ def build_result(args: argparse.Namespace) -> dict[str, Any]:
         if is_scope_digest(digest_or_error):
             changed = changed_paths(root, base_sha, head_sha)
             undeclared = sorted(set(changed) - set(scope))
-            exact_update = args.phase == "update" and (
-                _scope.readiness_repository() or _scope.hosted_readiness_repository(root))
+            worker = _scope.readiness_repository()
+            exact_update = args.phase == "update" and (worker or _scope.hosted_readiness_repository(root))
+            exact_stack = args.phase == "create" and worker and base_branch != "main"
             if undeclared:
                 result["lanes"]["scope"] = lane("fail", "changed paths are outside the declared PR scope", changed_paths=changed, declared_paths=scope, undeclared=undeclared, scope_digest=digest_or_error)
                 result["blockers"].append(blocker("scope_mismatch", ", ".join(undeclared)))
-            elif exact_update and set(scope) != set(changed):
+            elif (exact_update or exact_stack) and set(scope) != set(changed):
                 result["lanes"]["scope"] = lane("fail", "declared scope contains paths outside the PR diff", changed_paths=changed, declared_paths=scope, scope_digest=digest_or_error)
                 result["blockers"].append(blocker("scope_mismatch", "declare exactly the changed PR paths"))
             else:
@@ -5366,9 +5367,12 @@ def validate_receipt(path: Path, args: argparse.Namespace) -> tuple[dict[str, An
     if expected_digest != payload.get("receipt", {}).get("scope_digest"):
         return {}, "receipt scope digest does not match its declared paths"
     worker_update = args.phase == "update" and bound_repository
+    worker_stack = args.phase == "create" and bound_repository and base_branch != "main"
     scope_file = getattr(args, "scope_file", None)
     if worker_update and scope_file is None:
         return {}, "worker update receipt recheck requires the requested scope file"
+    if worker_stack and scope_file is None:
+        return {}, "worker stacked receipt recheck requires the requested scope file"
     if scope_file is not None:
         requested_paths, digest_or_error = parse_scope(scope_file.expanduser().resolve(), root)
         if not is_scope_digest(digest_or_error):
@@ -5377,6 +5381,8 @@ def validate_receipt(path: Path, args: argparse.Namespace) -> tuple[dict[str, An
             return {}, "requested scope does not match the receipt's declared paths"
     if worker_update and set(current_changed) != set(declared_paths):
         return {}, "current changes do not match the worker update receipt scope"
+    if worker_stack and set(current_changed) != set(declared_paths):
+        return {}, "current changes do not match the worker stacked receipt scope"
     review_waiver_record = None
     if args.phase == "update":
         review_details = payload.get("lanes", {}).get("reviews", {}).get("details", {})
