@@ -162,10 +162,7 @@ def delta(installed: str, observed: str, *, hook_source: str | None = None) -> l
     changes = []
     # Reset proposals need the same installation binding as hook consent review.
     studio_resets = tuple(
-        path for path in (
-            ('desktop', 'code-review-local-instructions'), *STUDIO_BOOLEAN_PREFERENCES,
-            ('desktop', 'git-pull-request-merge-method'),
-        )
+        path for path in (('desktop', 'code-review-local-instructions'), *STUDIO_BOOLEAN_PREFERENCES)
         if hook_source is not None and get(before, path)['present'] and not get(after, path)['present']
     )
     for path in (*PATHS, *studio_resets):
@@ -266,8 +263,6 @@ def validate_desktop_change(path: tuple, new: dict) -> None:
         raise ValueError('Desktop instructions must be text')
     if path in STUDIO_BOOLEAN_PREFERENCES and type(value) is not bool:
         raise ValueError('Studio Desktop preference must be a boolean')
-    if path == ('desktop', 'git-pull-request-merge-method') and value != 'squash':
-        raise ValueError('Only the verified Desktop squash merge preference is supported')
     if path == ('desktop', 'daybreak-enabled') and (
             type(value) is not dict or set(value) != {'accountId', 'userId', 'enabled'}
             or type(value['enabled']) is not bool
