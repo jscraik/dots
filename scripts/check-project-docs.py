@@ -17,6 +17,8 @@ ROOT_DOCS = (
     "CONTRIBUTING.md",
     "SECURITY.md",
     "GLOSSARY.md",
+    "CODESTYLE.md",
+    "LICENSE",
 )
 SUBDIRECTORY_DOCS = ("README.md", "AGENTS.md")
 
