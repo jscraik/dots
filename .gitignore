@@ -25,6 +25,7 @@
 !/migration-sources.json
 !/.circleci/
 !/.circleci/config.yml
+!/.circleci/test-durations.json
 !/.coderabbit.yaml
 !/.coderabbit/
 !/.coderabbit/instructions/
@@ -117,6 +118,7 @@
 !/scripts/
 !/scripts/check-source.py
 !/scripts/check-python-shape.py
+!/scripts/run_ci_tests.py
 !/scripts/check-typescript-shape.mjs
 !/scripts/check-project-docs.py
 !/scripts/README.md
@@ -240,6 +242,7 @@
 !/tests/test_desktop_compatibility.py
 !/tests/test_installation_route.py
 !/tests/test_ci_supply_chain.py
+!/tests/test_ci_shard_runner.py
 !/tests/test_deployment_temp.py
 !/tests/test_handover_validation.py
 !/codex/README.md
