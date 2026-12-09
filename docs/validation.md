@@ -4,6 +4,18 @@ Run local checks from the repository root. For installation readback and rollbac
 
 ## Local checks
 
+For the shared Python development profile, use the mise-pinned uv and
+run `bash scripts/check-python-baseline.sh` from the checkout root.
+The wrapper syncs the development environment from `uv.lock`, runs
+both Ruff lint checks, checks formatting and types for all Python under `scripts/`, runs pytest, and audits
+the installed environment with pip-audit. It returns a failure if any check
+fails. Arguments select pytest cases for local diagnosis. The default runs
+all cases discovered under `tests/`. The default environment is temporary and
+outside the checkout. Set `UV_PROJECT_ENVIRONMENT` to an external directory
+to reuse it. Required CircleCI validation runs the profile on shard zero with
+pytest smoke cases. The full Linux suite retains its existing unittest shards. The protected Linux operator tests
+also require the disposable toolchain described below.
+
 Use Python 3.12 or newer in an existing validation environment containing the
 pins in `requirements/codex-validation.txt`. The instruction-pointer checker
 uses the already-declared `markdown-it-py==4.2.0`. For the full test suite, use

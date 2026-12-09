@@ -4,6 +4,9 @@
 # Preserve the shared project-config audit's explicit ignore contract.
 .codex/config.toml
 !/.gitignore
+!/pyproject.toml
+!/uv.lock
+!/scripts/check-python-baseline.sh
 !/README.md
 !/MIGRATION.md
 !/ARCHITECTURE.md
