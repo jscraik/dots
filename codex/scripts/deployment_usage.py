@@ -6,6 +6,7 @@ import stat
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 
 PhysicalPath = Callable[[Path], Path]
@@ -171,3 +172,51 @@ def exchange_directory(home, proof, physical: PhysicalPath):
         raise OSError(number, os.strerror(number))
     if directory_pair(home, proof, physical) == before:
         raise ValueError('Retained usage exchange readback failed')
+
+
+class RetainedChecks(NamedTuple):
+    transition_path: Path
+    read_json: Callable[[Path], dict]
+    pair: Callable
+    rollback_admission: Callable | None
+
+
+def retained_directory_state(path):
+    if path.is_symlink():
+        return {'type': 'symlink', 'target': os.readlink(path)}
+    if path.is_dir():
+        return {'type': 'directory'}
+    return {'type': 'conflict' if path.exists() else 'absent'}
+
+
+def matches_usage_repair(home, state, data, expected, proof, pair):
+    return (proof['previous_state'] == str(state)
+            and proof['previous_package_digest'] == data['package_digest']
+            and expected == {'type': 'symlink', 'target': proof['old_link']['link']}
+            and data['before']['usage-data'] == proof['old_link']
+            and pair(home, proof) == 'migrated')
+
+
+def matches_usage_rollback(home, state, data, expected, checks: RetainedChecks):
+    if expected != {'type': 'directory'} or not checks.transition_path.exists():
+        return False
+    transition = checks.read_json(checks.transition_path)
+    proof = transition.get('usage_directory_repair')
+    result = checks.read_json(state / 'result.json')
+    if checks.rollback_admission is not None:
+        result = checks.rollback_admission(data, proof, result)
+    return (proof is not None and result.get('status') in {'restoring', 'rolled_back'}
+            and checks.pair(home, proof) == 'original')
+
+
+def require_retained_state(home, state, data, proof, checks: RetainedChecks):
+    for name, expected in data['retained'].items():
+        actual = retained_directory_state(home / '.codex' / name)
+        if actual == expected:
+            continue
+        if name == 'usage-data':
+            if proof is not None and matches_usage_repair(home, state, data, expected, proof, checks.pair):
+                continue
+            if matches_usage_rollback(home, state, data, expected, checks):
+                continue
+        raise ValueError('Retained-state ownership changed')

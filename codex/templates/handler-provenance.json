@@ -385,7 +385,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New fixed private-package identity and resource adapter; fixture defaults retained.; Add fixed packaged-context admission; retain default disposable admission and original checks. Classify only the two unused native app metadata fields separately in machine mode; retain resource/output and rehearsal checks. Attach fixed stage and field diagnostics to existing admission rejections without changing guards or exception behaviour. Extend only the machine-mode unused metadata set with CODEX_APP_RUNTIME_CLI_PATH and CODEX_MCP_NODE_PATH after names-only native-parent replay; retain direct resource/output checks, strict rehearsals and unknown-name denials. Admit only event working directories of verified managed Git worktrees linked to trusted project roots; retain all other resource and output checks. Reject session stores as event working directories while preserving transcript admission. Resolve machine-mode Aikido only from the versioned protected toolchain while retaining disposable rehearsal providers. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
-      "candidate_sha256": "bf1cb3b368f280856504a4240a6db7531c6c5ea1ea827125ec4c191121861c2f"
+      "candidate_sha256": "422186ebeb0af4b2108c4878aeb9e8d42a30214975b7ff01555d849d125b1854"
     },
     {
       "path": "codex/scripts/deployment_resources.py",
@@ -395,12 +395,12 @@
     {
       "path": "codex/scripts/deployment_events.py",
       "origin": "Extracted managed worktree and Desktop project event directory verification from deployment_scope.py.",
-      "candidate_sha256": "8dedcf8ecf19475c04acac9ec87149eb18263436fa3f2dc4a4f76a53939bdb76"
+      "candidate_sha256": "488159d9390eb4a8da12b63776922d8ccd8a61519ecb5101097f453efbaaab77"
     },
     {
       "path": "codex/scripts/deployment_usage.py",
       "origin": "Extracted retained usage proof validation and atomic directory exchange from deployment_scope.py.",
-      "candidate_sha256": "9bfa04ac6c95771d5cf638a0906c42f95f330c3b8b9f7a6152e668c7db57a8f4"
+      "candidate_sha256": "586a971ec340bfaa1a3a751851014b4d77bbb0f451b360cfb1ea85f8d4736ca8"
     },
     {
       "path": "codex/scripts/aikido-mcp.sh",

@@ -55,20 +55,24 @@ def package_source_path(name):
     )
 
 
+def _annotate_rejection(error, stage, field):
+    # Diagnostic metadata must never replace the original rejection.
+    try:
+        if getattr(error, '_dots_admission_diagnostic', None) in _SAFE_DIAGNOSTICS:
+            return
+        kind = next(kind for kind in _ADMISSION_ERRORS if isinstance(error, kind))
+        diagnostic = f'stage={stage}; field={field}; error={kind.__name__}'
+        if diagnostic in _SAFE_DIAGNOSTICS:
+            error._dots_admission_diagnostic = diagnostic
+    except (AttributeError, TypeError):
+        pass
+
+
 def _checked(stage, field, operation, *args, **kwargs):
-    """Annotate a rejection with fixed labels, without changing its semantics."""
     try:
         return operation(*args, **kwargs)
     except _ADMISSION_ERRORS as error:
-        try:
-            if getattr(error, '_dots_admission_diagnostic', None) not in _SAFE_DIAGNOSTICS:
-                kind = next(kind for kind in _ADMISSION_ERRORS if isinstance(error, kind))
-                diagnostic = f'stage={stage}; field={field}; error={kind.__name__}'
-                if diagnostic in _SAFE_DIAGNOSTICS:
-                    error._dots_admission_diagnostic = diagnostic
-        except (AttributeError, TypeError):
-            # Diagnostic metadata must never replace the original rejection.
-            pass
+        _annotate_rejection(error, stage, field)
         raise
 
 
@@ -99,29 +103,39 @@ def physical(path):
     return path
 
 
+def _default_read_limit(path):
+    # Only content-addressed adapter payloads receive the larger default.
+    packaged_braid = (path.name == 'braid' and path.parent.name.startswith('braid-')
+                      and len(path.parent.name) == 70
+                      and all(char in '0123456789abcdef' for char in path.parent.name[6:])
+                      and path.parent.parent.name == 'hooks')
+    return (64 if packaged_braid else 16) * 1024 * 1024
+
+
+def _input_readback(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _read_open_regular(fd, limit):
+    before = os.fstat(fd)
+    if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
+            or before.st_uid != os.getuid() or before.st_mode & 0o022
+            or before.st_size > limit):
+        raise ValueError('Deployment input must be an owned unshared regular file')
+    with os.fdopen(fd, 'rb', closefd=False) as stream:
+        data = stream.read(limit + 1)
+    after = os.fstat(fd)
+    if len(data) > limit or _input_readback(before) != _input_readback(after):
+        raise ValueError('Deployment input changed while reading')
+    return data
+
+
 def read_regular(path, limit=None):
     path = physical(path)
-    if limit is None:
-        # Only content-addressed adapter payloads receive the larger default.
-        packaged_braid = (path.name == 'braid' and path.parent.name.startswith('braid-')
-                          and len(path.parent.name) == 70
-                          and all(char in '0123456789abcdef' for char in path.parent.name[6:])
-                          and path.parent.parent.name == 'hooks')
-        limit = (64 if packaged_braid else 16) * 1024 * 1024
+    limit = _default_read_limit(path) if limit is None else limit
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
-        before = os.fstat(fd)
-        if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
-                or before.st_uid != os.getuid() or before.st_mode & 0o022
-                or before.st_size > limit):
-            raise ValueError('Deployment input must be an owned unshared regular file')
-        with os.fdopen(fd, 'rb', closefd=False) as stream:
-            data = stream.read(limit + 1)
-        after = os.fstat(fd)
-        if (len(data) > limit or (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns)
-                != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)):
-            raise ValueError('Deployment input changed while reading')
-        return data
+        return _read_open_regular(fd, limit)
     finally:
         os.close(fd)
 
@@ -267,24 +281,27 @@ def validate_inventory(data, projection):
     validate_retained_inventory(data['retained'])
 
 
-def context(*, retained_usage_repair=None):
-    global _CHECKED_MARKER, ROOT, MARKER
-    code_root = Path(__file__).resolve().parents[1]
+def _bind_runtime_package(code_root):
+    global ROOT, MARKER
     reference = code_root / '.dots-package.json'
-    copied = code_root == Path(os.environ.get('HOME', '')) / '.codex'
-    if copied:
-        data = json.loads(read_regular(reference), object_pairs_hook=unique)
-        if (not isinstance(data, dict) or set(data) != {'schema_version', 'state_dir'}
-                or type(data['schema_version']) is not int or data['schema_version'] != 1):
-            raise ValueError('Invalid runtime package reference')
-        state = physical(Path(data['state_dir']))
-        home = physical(Path(os.environ['HOME']))
-        if state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex'):
-            raise ValueError('Runtime package reference leaves its private state boundary')
-        ROOT = state / 'payload'
-        MARKER = ROOT / 'codex/.deployment.json'
-        if read_regular(reference) != read_regular(ROOT / 'codex/.runtime-source.json'):
-            raise ValueError('Runtime reference differs from its package')
+    data = json.loads(read_regular(reference), object_pairs_hook=unique)
+    if (not isinstance(data, dict) or set(data) != {'schema_version', 'state_dir'}
+            or type(data['schema_version']) is not int or data['schema_version'] != 1):
+        raise ValueError('Invalid runtime package reference')
+    state = physical(Path(data['state_dir']))
+    home = physical(Path(os.environ['HOME']))
+    if not _private_installation_state(state, home):
+        raise ValueError('Runtime package reference leaves its private state boundary')
+    ROOT, MARKER = state / 'payload', state / 'payload/codex/.deployment.json'
+    if read_regular(reference) != read_regular(ROOT / 'codex/.runtime-source.json'):
+        raise ValueError('Runtime reference differs from its package')
+
+
+def _private_installation_state(state, home):
+    return state != home and state.is_relative_to(home) and not state.is_relative_to(home / '.codex')
+
+
+def _read_admitted_marker():
     marker_bytes = read_regular(MARKER, 2 * 1024 * 1024)
     data = json.loads(marker_bytes, object_pairs_hook=unique)
     validate_marker_shape(data)
@@ -292,56 +309,64 @@ def context(*, retained_usage_repair=None):
         raise ValueError('Deployment context cannot reuse fixture admission flags')
     home = target_home(data['home'], data['mode'])
     state = physical(Path(data['state_dir']))
-    if (os.environ.get('HOME') != str(home) or not state.is_relative_to(home)
-            or state == home or state.is_relative_to(home / '.codex')
-            or ROOT != state / 'payload'):
+    if os.environ.get('HOME') != str(home) or not _private_installation_state(state, home) or ROOT != state / 'payload':
         raise ValueError('Deployment source, state and HOME disagree')
     physical(home / '.codex')
     validate_inventory(data, json.loads(read_regular(ROOT / 'codex/projection-map.json')))
-    marker_digest = hashlib.sha256(marker_bytes).hexdigest()
-    if marker_digest != _CHECKED_MARKER:
-        files = fingerprint(ROOT)
-        if (files != data['files'] or identity(files) != data['package_digest']
-                or any(row['mode'] & 0o222 for row in files)):
-            raise ValueError('Deployment package changed or is not sealed read-only')
-        # Private packages are sealed before use. Check code once per process;
-        # HOME, retention and resource/environment checks remain per call.
-        if copied:
-            for name in ('hooks', 'scripts', 'instructions', 'schemas', 'model-catalogs', 'rules'):
-                if (fingerprint(code_root / name) != fingerprint(ROOT / 'codex' / name)
-                        or directory_modes(code_root / name) != directory_modes(ROOT / 'codex' / name)
-                        or stat.S_IMODE((code_root / name).stat().st_mode) != stat.S_IMODE((ROOT / 'codex' / name).stat().st_mode)):
-                    raise ValueError('Installed runtime resources differ from their package')
-        _CHECKED_MARKER = marker_digest
-    for name, expected in data['retained'].items():
-        path = home / '.codex' / name
-        actual = {'type': 'symlink', 'target': os.readlink(path)} if path.is_symlink() else {
-            'type': 'directory' if path.is_dir() else 'absent' if not path.exists() else 'conflict'}
-        if actual != expected:
-            if name == 'usage-data' and retained_usage_repair is not None:
-                proof = retained_usage_repair
-                if (proof['previous_state'] == str(state)
-                        and proof['previous_package_digest'] == data['package_digest']
-                        and expected == {'type': 'symlink', 'target': proof['old_link']['link']}
-                        and data['before']['usage-data'] == proof['old_link']
-                        and usage_directory_pair(home, proof) == 'migrated'):
-                    continue
-            transition_path = ROOT / 'codex/.policy-transition.json'
-            if name == 'usage-data' and expected == {'type': 'directory'} and transition_path.exists():
-                transition = json.loads(read_regular(transition_path), object_pairs_hook=unique)
-                proof = transition.get('usage_directory_repair')
-                result = json.loads(read_regular(state / 'result.json'), object_pairs_hook=unique)
-                if _ROLLBACK_ADMISSION is not None:
-                    result = _ROLLBACK_ADMISSION(data, proof, result)
-                if (proof is not None and result.get('status') in {'restoring', 'rolled_back'}
-                        and usage_directory_pair(home, proof) == 'original'):
-                    continue
-            raise ValueError('Retained-state ownership changed')
+    return data, home, state, hashlib.sha256(marker_bytes).hexdigest()
+
+
+def _require_runtime_copy(code_root):
+    for name in ('hooks', 'scripts', 'instructions', 'schemas', 'model-catalogs', 'rules'):
+        installed, sealed = code_root / name, ROOT / 'codex' / name
+        if (fingerprint(installed) != fingerprint(sealed)
+                or directory_modes(installed) != directory_modes(sealed)
+                or stat.S_IMODE(installed.stat().st_mode) != stat.S_IMODE(sealed.stat().st_mode)):
+            raise ValueError('Installed runtime resources differ from their package')
+
+
+def _require_sealed_package(data, marker_digest, code_root, copied):
+    global _CHECKED_MARKER
+    # The package seal is cached per process. Retained state remains live.
+    if marker_digest == _CHECKED_MARKER:
+        return
+    files = fingerprint(ROOT)
+    if (files != data['files'] or identity(files) != data['package_digest']
+            or any(row['mode'] & 0o222 for row in files)):
+        raise ValueError('Deployment package changed or is not sealed read-only')
+    if copied:
+        _require_runtime_copy(code_root)
+    _CHECKED_MARKER = marker_digest
+
+
+def _read_retained_json(path):
+    return json.loads(read_regular(path), object_pairs_hook=unique)
+
+
+def _require_retained_state(home, state, data, proof):
+    usage = _load_sibling('deployment_usage')
+    checks = usage.RetainedChecks(ROOT / 'codex/.policy-transition.json', _read_retained_json,
+                                  usage_directory_pair, _ROLLBACK_ADMISSION)
+    usage.require_retained_state(home, state, data, proof, checks)
+
+
+def _require_session_root(data):
     session_root = data['session_evidence_root']
     if (not isinstance(session_root, str) or not Path(session_root).is_absolute()
             or '..' in Path(session_root).parts or Path(session_root).name != 'sessions'):
         raise ValueError('Invalid bound session-evidence root')
     require_path(Path(session_root), data=data)
+
+
+def context(*, retained_usage_repair=None):
+    code_root = Path(__file__).resolve().parents[1]
+    copied = code_root == Path(os.environ.get('HOME', '')) / '.codex'
+    if copied:
+        _bind_runtime_package(code_root)
+    data, home, state, marker_digest = _read_admitted_marker()
+    _require_sealed_package(data, marker_digest, code_root, copied)
+    _require_retained_state(home, state, data, retained_usage_repair)
+    _require_session_root(data)
     return data
 
 
@@ -559,13 +584,7 @@ def trusted_project_event_stat(path):
     return info
 
 
-def require_event_directory(value, *, data, hook_cwd=False):
-    """Recognise Desktop trust for event directories without granting output access."""
-    try:
-        return _require_managed_event_directory(value, data=data)
-    except ValueError:
-        if data['mode'] != 'machine':
-            raise
+def _runtime_event_directory(value, data, hook_cwd):
     home = Path(data['home'])
     requested = Path(value).absolute()
     path = physical(requested)
@@ -577,6 +596,16 @@ def require_event_directory(value, *, data, hook_cwd=False):
         path, home, native_only, read_regular, physical, trusted_project_event_stat)
 
 
+def require_event_directory(value, *, data, hook_cwd=False):
+    """Recognise Desktop trust for event directories without granting output access."""
+    try:
+        return _require_managed_event_directory(value, data=data)
+    except ValueError:
+        if data['mode'] != 'machine':
+            raise
+    return _runtime_event_directory(value, data, hook_cwd)
+
+
 def _require_repository_event(root, data, create_readiness, body_repair, hosted_readiness):
     if create_readiness or body_repair or hosted_readiness:
         return _require_managed_event_directory(root, data=data, create_readiness=create_readiness,
@@ -586,47 +615,28 @@ def _require_repository_event(root, data, create_readiness, body_repair, hosted_
 
 def require_repository_path(repository, value, *, output=False, data=None, create_readiness=False, body_repair=False,
                             hosted_readiness=False):
-    """Admit readiness resources in one verified managed checkout, never a root."""
     data = context() if data is None else data
     root, path = Path(repository).absolute(), Path(value).absolute()
     if output and body_repair:
         raise ValueError('Body repair does not admit repository outputs')
-    if output and _within(root, Path(data['home']) / '.codex/worktrees'):
-        if path.parent != root / '.tmp' or path.suffix != '.json':
-            raise ValueError('Managed readiness receipts require an existing .tmp JSON destination')
     base = Path(data['home']) / '.codex/worktrees'
-    if _within(root, base):
-        if not _within(root, base) or len(root.relative_to(base).parts) != 2:
-            raise ValueError('Readiness requires an exact managed repository root') from None
-        _require_repository_event(root, data, create_readiness, body_repair, hosted_readiness)
-        if path.is_symlink():
-            raise ValueError('Readiness resource cannot be a symlink')
-        if output and os.path.lexists(path):
-            leaf = path.lstat()
-            if (not stat.S_ISREG(leaf.st_mode) or leaf.st_nlink != 1
-                    or leaf.st_uid != os.getuid() or stat.S_IMODE(leaf.st_mode) & 0o022):
-                raise ValueError('Readiness receipt destination is unsafe')
-        if '..' in path.parts or not _within(path, root):
-            raise ValueError('Readiness resource leaves its repository')
-        retained = [Path(data['session_evidence_root']), ROOT, Path(data['state_dir'])]
-        retained.extend(Path(data['home']) / '.codex' / name for name in (
-            'sessions', 'archived_sessions', 'auth.json', '.env', 'plugins', 'browser',
-            'pets', 'automations', 'state.db', 'sqlite', 'session_index.json'))
-        if any(_within(path.resolve(), item.resolve()) for item in retained):
-            raise ValueError('Readiness cannot use retained or installed resources')
-        if path != root and path.relative_to(root).parts[0] == '.git':
-            raise ValueError('Readiness resources cannot use Git administration')
-        parent = path if path.exists() else path.parent
-        physical(parent)
-        if not parent.exists() or not _within(parent.resolve(), root):
-            raise ValueError('Readiness resource parent is unavailable')
-        if path.exists() and path.is_file() and path.stat().st_nlink != 1:
-            raise ValueError('Readiness resource shares an inode')
-        _require_repository_event(root, data, create_readiness, body_repair, hosted_readiness)
-        if native_only_path(path, path.resolve(), data):
-            raise ValueError('Readiness resource leaves the deployment policy scope: native-only project')
-        return path
-    return require_path(path, output=output, data=data)
+    if not _within(root, base):
+        return require_path(path, output=output, data=data)
+    admit = functools.partial(_require_repository_event, root, data, create_readiness, body_repair, hosted_readiness)
+    return _managed_readiness_resource(root, path, base, output, data, admit)
+
+
+def _managed_readiness_resource(root, path, base, output, data, admit):
+    if output and (path.parent != root / '.tmp' or path.suffix != '.json'):
+        raise ValueError('Managed readiness receipts require an existing .tmp JSON destination')
+    if len(root.relative_to(base).parts) != 2:
+        raise ValueError('Readiness requires an exact managed repository root') from None
+    admit()
+    _load_sibling('deployment_events').require_readiness_path(path, root, output, data, ROOT, physical)
+    admit()
+    if native_only_path(path, path.resolve(), data):
+        raise ValueError('Readiness resource leaves the deployment policy scope: native-only project')
+    return path
 
 
 def repository_read(repository, value, *, create_readiness=False, body_repair=False,
@@ -645,15 +655,11 @@ def repository_identity(repository, *, create_readiness=False, body_repair=False
     root = Path(repository).absolute()
     if not _within(root, Path(data['home']) / '.codex/worktrees'):
         return None
-    require_repository_path(root, root, data=data, create_readiness=create_readiness,
-                                   body_repair=body_repair, hosted_readiness=hosted_readiness)
-    marker = read_regular(root / '.git')
-    gitdir = Path(marker.decode().splitlines()[0][8:])
-    paths = dict.fromkeys((root, *root.parents, gitdir, *gitdir.parents))
-    result = (tuple((str(path), _event_directory_identity(path)) for path in paths),
-              marker, read_regular(gitdir / 'commondir'), read_regular(gitdir / 'gitdir'))
-    require_repository_path(root, root, data=data, create_readiness=create_readiness,
-                                   body_repair=body_repair, hosted_readiness=hosted_readiness)
+    verify = functools.partial(require_repository_path, root, root, data=data, create_readiness=create_readiness,
+                               body_repair=body_repair, hosted_readiness=hosted_readiness)
+    verify()
+    result = _load_sibling('deployment_events').snapshot_repository_identity(root, read_regular, _event_directory_identity)
+    verify()
     return result
 
 
@@ -664,22 +670,35 @@ def require_repository_identity(repository, expected, *, create_readiness=False,
         raise ValueError('Readiness repository identity changed')
 
 
+def _ignored_receipt_destination(root):
+    receipt = root / '.tmp/pr-readiness.v1.json'
+    ignored = subprocess.run(['git', '-C', str(root), 'check-ignore', '--quiet',
+                              str(receipt)], check=False, capture_output=True)
+    if ignored.returncode != 0:
+        raise ValueError('Managed receipt destination requires a Git ignore rule or local info/exclude entry')
+    receipt.parent.mkdir(mode=0o700, exist_ok=True)
+    return receipt
+
+
 def repository_receipt(repository, fallback, *, create_readiness=False, hosted_readiness=False):
     data = context()
     root = Path(repository).absolute()
-    if _within(root, Path(data['home']) / '.codex/worktrees'):
-        require_repository_path(root, root, data=data, create_readiness=create_readiness,
-                                hosted_readiness=hosted_readiness)
-        receipt = root / '.tmp/pr-readiness.v1.json'
-        ignored = subprocess.run(['git', '-C', str(root), 'check-ignore', '--quiet',
-                                  str(receipt)], check=False, capture_output=True)
-        if ignored.returncode != 0:
-            raise ValueError('Managed receipt destination requires a Git ignore rule or local info/exclude entry')
-        receipt.parent.mkdir(mode=0o700, exist_ok=True)
-        require_repository_path(root, receipt, output=True, data=data, create_readiness=create_readiness,
-                                hosted_readiness=hosted_readiness)
-        return receipt
-    return fallback
+    if not _within(root, Path(data['home']) / '.codex/worktrees'):
+        return fallback
+    require_repository_path(root, root, data=data, create_readiness=create_readiness,
+                            hosted_readiness=hosted_readiness)
+    receipt = _ignored_receipt_destination(root)
+    require_repository_path(root, receipt, output=True, data=data, create_readiness=create_readiness,
+                            hosted_readiness=hosted_readiness)
+    return receipt
+
+
+def _recheck_receipt(root, path, data, expected_identity, create_readiness, hosted_readiness):
+    require_repository_path(root, path, output=True, data=data, create_readiness=create_readiness,
+                            hosted_readiness=hosted_readiness)
+    if expected_identity is not None:
+        require_repository_identity(root, expected_identity, create_readiness=create_readiness,
+                                    hosted_readiness=hosted_readiness)
 
 
 def write_repository_receipt(repository, value, raw, expected_identity=None, *, create_readiness=False, hosted_readiness=False):
@@ -691,14 +710,28 @@ def write_repository_receipt(repository, value, raw, expected_identity=None, *, 
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(raw)
         return
-    def recheck():
-        require_repository_path(root, path, output=True, data=data, create_readiness=create_readiness,
-                                hosted_readiness=hosted_readiness)
-        if expected_identity is not None:
-            require_repository_identity(root, expected_identity, create_readiness=create_readiness,
-                                        hosted_readiness=hosted_readiness)
-
+    recheck = functools.partial(_recheck_receipt, root, path, data, expected_identity, create_readiness, hosted_readiness)
     _write_contained_receipt(path, raw, recheck)
+
+
+def _write_temporary_receipt(descriptor, temporary, raw, parent_identity):
+    info = os.fstat(descriptor)
+    if (info.st_dev, info.st_ino) != parent_identity[:2]:
+        raise ValueError('Readiness receipt parent changed')
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                 0o600, dir_fd=descriptor)
+    with os.fdopen(fd, 'wb') as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _close_temporary_receipt(descriptor, temporary):
+    try:
+        os.unlink(temporary, dir_fd=descriptor)
+    except FileNotFoundError:
+        pass
+    os.close(descriptor)
 
 
 def _write_contained_receipt(path, raw, recheck):
@@ -708,25 +741,13 @@ def _write_contained_receipt(path, raw, recheck):
     descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     temporary = '.readiness-' + secrets.token_hex(16)
     try:
-        info = os.fstat(descriptor)
-        if (info.st_dev, info.st_ino) != parent_identity[:2]:
-            raise ValueError('Readiness receipt parent changed')
-        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                     0o600, dir_fd=descriptor)
-        with os.fdopen(fd, 'wb') as stream:
-            stream.write(raw)
-            stream.flush()
-            os.fsync(stream.fileno())
+        _write_temporary_receipt(descriptor, temporary, raw, parent_identity)
         recheck()
         if _event_directory_identity(path.parent) != parent_identity:
             raise ValueError('Readiness receipt parent changed before publication')
         os.replace(temporary, path.name, src_dir_fd=descriptor, dst_dir_fd=descriptor)
     finally:
-        try:
-            os.unlink(temporary, dir_fd=descriptor)
-        except FileNotFoundError:
-            pass
-        os.close(descriptor)
+        _close_temporary_receipt(descriptor, temporary)
 
 
 def _resource_path(value, data, root_resolver):
@@ -800,59 +821,7 @@ def require_environment(data=None):
                 _checked('environment', name, require_path, Path(value).expanduser(), data=data)
 
 
-def admit_event(event):
-    """Check deployed event resources without walking session or auth stores."""
-    data = _checked('deployment', 'context', context)
-    _checked('environment', 'configuration', require_environment, data)
-    _checked('deployment', 'policy_roots', resource_roots, data)
-    resolved_roots = {}
-    native_roots = native_only_roots(data)
-    resolved_native_roots = tuple(path.resolve() for path in native_roots)
-    admitted_outputs = {} if native_roots else None
-
-    def resolve_root(path):
-        if path not in resolved_roots:
-            resolved_roots[path] = path.resolve()
-        return resolved_roots[path]
-    if not isinstance(event, dict):
-        raise TypeError('Hook event must be an object')
-    if event.get('cwd'):
-        _checked('event', 'cwd', require_event_directory,
-                 Path(event['cwd']).expanduser(), data=data, hook_cwd=True)
-    if event.get('transcript_path'):
-        _checked('event', 'transcript_path', require_path,
-                 Path(event['transcript_path']).expanduser(), data=data)
-    tool_input = event.get('tool_input')
-    if isinstance(tool_input, dict):
-        for name in ('cwd', 'workdir'):
-            if tool_input.get(name):
-                _checked('event', 'tool_input.' + name, require_event_directory,
-                         Path(tool_input[name]).expanduser(), data=data)
-    card = event.get('runtime_card')
-    if isinstance(card, dict) and card.get('path'):
-        _checked('event', 'runtime_card.path', require_path,
-                 Path(card['path']).expanduser(), data=data)
-    for name, value in os.environ.items():
-        if name.startswith(('CODEX_', 'DOTS_')) and value.startswith('/') and name not in {
-                'CODEX_VALIDATION_PYTHON', 'CODEX_VALIDATION_UV_PYTHON'}:
-            if data['mode'] == 'machine' and name in _NATIVE_APP_METADATA:
-                continue
-            field = name if name in _DIAGNOSTIC_FIELDS['environment'] else (
-                'other_CODEX_path' if name.startswith('CODEX_') else 'other_DOTS_path')
-            for item in value.split(os.pathsep):
-                output = name in {'CODEX_HOOK_USAGE_ROOT', 'CODEX_COMPACT_HOOK_LOG', 'CODEX_SUBAGENT_HOOK_LOG',
-                                  'CODEX_HOOK_BYPASS_LOG', 'CODEX_RUNTIME_CARD_PATH'}
-                _checked('environment', field, require_path, Path(item), data=data, output=output,
-                         _resolved_outputs=admitted_outputs)
-    # Only own output trees are traversed. Auth/session/plugin state remains local.
-    home = Path(data['home'])
-    for relative in ('.codex/state', '.codex/usage-data', '.codex/.tmp'):
-        root = _checked('outputs', relative, require_path, home / relative, data=data, output=True,
-                        _resolved_outputs=admitted_outputs)
-        if root.exists():
-            for child in root.rglob('*'):
-                _checked('outputs', relative, require_path, child, data=data, output=True,
-                         _root_resolver=resolve_root, _resolved_outputs=admitted_outputs)
+def _check_event_output_snapshot(resolved_roots, native_roots, resolved_native_roots, admitted_outputs):
     if any(path.resolve() != resolved for path, resolved in resolved_roots.items()):
         raise ValueError('Output resource alias changed during admission')
     final = _checked('deployment', 'final_context', context)
@@ -861,6 +830,22 @@ def admit_event(event):
                    for path, resolved in (admitted_outputs or {}).items())
             or tuple(path.resolve() for path in native_roots) != resolved_native_roots):
         raise ValueError('Native-only output boundary changed during admission')
+
+
+def admit_event(event):
+    data = _checked('deployment', 'context', context)
+    _checked('environment', 'configuration', require_environment, data)
+    _checked('deployment', 'policy_roots', resource_roots, data)
+    events = _load_sibling('deployment_events')
+    operations = events.EventResources(_checked, require_path, require_event_directory)
+    native_roots = native_only_roots(data)
+    resolved_native_roots = tuple(path.resolve() for path in native_roots)
+    admitted_outputs = {} if native_roots else None
+    events.require_event_inputs(event, data, operations)
+    events.require_environment_paths(os.environ, data, operations, _DIAGNOSTIC_FIELDS['environment'],
+                                     _NATIVE_APP_METADATA, admitted_outputs)
+    home, resolved_roots = events.require_output_paths(data, operations, admitted_outputs)
+    _check_event_output_snapshot(resolved_roots, native_roots, resolved_native_roots, admitted_outputs)
     return home
 
 

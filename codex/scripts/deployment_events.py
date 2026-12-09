@@ -1,8 +1,10 @@
 """Verify managed Git and Desktop project event directories."""
 
 import os
+import stat
 import tomllib
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 
@@ -159,3 +161,134 @@ def admit_managed_event(value, data, fs, require_path, native_only, require_sour
     verify_worktree(path, base, home, fs, require_source)
     require_no_session_storage(path, retained)
     return path
+
+
+class EventResources(NamedTuple):
+    checked: Callable
+    path: Callable
+    directory: Callable
+
+
+EVENT_OUTPUT_VARIABLES = {
+    'CODEX_HOOK_USAGE_ROOT', 'CODEX_COMPACT_HOOK_LOG', 'CODEX_SUBAGENT_HOOK_LOG',
+    'CODEX_HOOK_BYPASS_LOG', 'CODEX_RUNTIME_CARD_PATH',
+}
+
+
+def require_tool_directories(tool_input, data, resources):
+    if not isinstance(tool_input, dict):
+        return
+    for name in ('cwd', 'workdir'):
+        if tool_input.get(name):
+            resources.checked('event', 'tool_input.' + name, resources.directory,
+                              Path(tool_input[name]).expanduser(), data=data)
+
+
+def require_event_inputs(event, data, resources):
+    if not isinstance(event, dict):
+        raise TypeError('Hook event must be an object')
+    if event.get('cwd'):
+        resources.checked('event', 'cwd', resources.directory,
+                          Path(event['cwd']).expanduser(), data=data, hook_cwd=True)
+    if event.get('transcript_path'):
+        resources.checked('event', 'transcript_path', resources.path,
+                          Path(event['transcript_path']).expanduser(), data=data)
+    require_tool_directories(event.get('tool_input'), data, resources)
+    card = event.get('runtime_card')
+    if isinstance(card, dict) and card.get('path'):
+        resources.checked('event', 'runtime_card.path', resources.path,
+                          Path(card['path']).expanduser(), data=data)
+
+
+def event_environment_path(name, value, mode, native_metadata):
+    if mode == 'machine' and name in native_metadata:
+        return False
+    return (name.startswith(('CODEX_', 'DOTS_')) and value.startswith('/')
+            and name not in {'CODEX_VALIDATION_PYTHON', 'CODEX_VALIDATION_UV_PYTHON'})
+
+
+def event_environment_field(name, fields):
+    if name in fields:
+        return name
+    return 'other_CODEX_path' if name.startswith('CODEX_') else 'other_DOTS_path'
+
+
+def require_environment_paths(environment, data, resources, fields, native_metadata, admitted_outputs):
+    for name, value in environment.items():
+        if not event_environment_path(name, value, data['mode'], native_metadata):
+            continue
+        field = event_environment_field(name, fields)
+        for item in value.split(os.pathsep):
+            resources.checked('environment', field, resources.path, Path(item), data=data,
+                              output=name in EVENT_OUTPUT_VARIABLES, _resolved_outputs=admitted_outputs)
+
+
+def cached_resolution(path, cache):
+    if path not in cache:
+        cache[path] = path.resolve()
+    return cache[path]
+
+
+def require_output_tree(relative, home, data, resources, resolve_root, admitted_outputs):
+    root = resources.checked('outputs', relative, resources.path, home / relative, data=data, output=True,
+                             _resolved_outputs=admitted_outputs)
+    if root.exists():
+        for child in root.rglob('*'):
+            resources.checked('outputs', relative, resources.path, child, data=data, output=True,
+                              _root_resolver=resolve_root, _resolved_outputs=admitted_outputs)
+
+
+def require_output_paths(data, resources, admitted_outputs):
+    # Traverse only the managed output trees. Auth and session stores stay local.
+    home = Path(data['home'])
+    resolved_roots = {}
+    resolve_root = partial(cached_resolution, cache=resolved_roots)
+    for relative in ('.codex/state', '.codex/usage-data', '.codex/.tmp'):
+        require_output_tree(relative, home, data, resources, resolve_root, admitted_outputs)
+    return home, resolved_roots
+
+
+def require_readiness_leaf(path, output):
+    if path.is_symlink():
+        raise ValueError('Readiness resource cannot be a symlink')
+    if output and os.path.lexists(path):
+        leaf = path.lstat()
+        if (not stat.S_ISREG(leaf.st_mode) or leaf.st_nlink != 1
+                or leaf.st_uid != os.getuid() or stat.S_IMODE(leaf.st_mode) & 0o022):
+            raise ValueError('Readiness receipt destination is unsafe')
+
+
+def readiness_retained_paths(data, package):
+    home = Path(data['home'])
+    names = ('sessions', 'archived_sessions', 'auth.json', '.env', 'plugins', 'browser',
+             'pets', 'automations', 'state.db', 'sqlite', 'session_index.json')
+    return (Path(data['session_evidence_root']), package, Path(data['state_dir']),
+            *(home / '.codex' / name for name in names))
+
+
+def require_readiness_parent(path, root, physical):
+    parent = path if path.exists() else path.parent
+    physical(parent)
+    if not parent.exists() or not within(parent.resolve(), root):
+        raise ValueError('Readiness resource parent is unavailable')
+    if path.exists() and path.is_file() and path.stat().st_nlink != 1:
+        raise ValueError('Readiness resource shares an inode')
+
+
+def require_readiness_path(path, root, output, data, package, physical):
+    require_readiness_leaf(path, output)
+    if '..' in path.parts or not within(path, root):
+        raise ValueError('Readiness resource leaves its repository')
+    if any(within(path.resolve(), item.resolve()) for item in readiness_retained_paths(data, package)):
+        raise ValueError('Readiness cannot use retained or installed resources')
+    if path != root and path.relative_to(root).parts[0] == '.git':
+        raise ValueError('Readiness resources cannot use Git administration')
+    require_readiness_parent(path, root, physical)
+
+
+def snapshot_repository_identity(root, read_regular, directory_identity):
+    marker = read_regular(root / '.git')
+    gitdir = Path(marker.decode().splitlines()[0][8:])
+    paths = dict.fromkeys((root, *root.parents, gitdir, *gitdir.parents))
+    return (tuple((str(path), directory_identity(path)) for path in paths),
+            marker, read_regular(gitdir / 'commondir'), read_regular(gitdir / 'gitdir'))
