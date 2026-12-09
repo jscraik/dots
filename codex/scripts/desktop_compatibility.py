@@ -16,6 +16,7 @@ DESKTOP_PRESENTATION_VALUES = {'model_verbosity': frozenset({'low', 'medium', 'h
 STUDIO_BOOLEAN_PREFERENCES = (
     ('desktop', 'autoInstallUpdatesWhenIdle'), ('desktop', 'toys-audio-visualizer-enabled'),
 )
+STUDIO_MERGE_METHOD = ('desktop', 'git-pull-request-merge-method')
 
 
 def invalid_presentation(config: dict[str, object]) -> list[str]:
@@ -162,7 +163,7 @@ def delta(installed: str, observed: str, *, hook_source: str | None = None) -> l
     changes = []
     # Reset proposals need the same installation binding as hook consent review.
     studio_resets = tuple(
-        path for path in (('desktop', 'code-review-local-instructions'), *STUDIO_BOOLEAN_PREFERENCES)
+        path for path in (('desktop', 'code-review-local-instructions'), *STUDIO_BOOLEAN_PREFERENCES, STUDIO_MERGE_METHOD)
         if hook_source is not None and get(before, path)['present'] and not get(after, path)['present']
     )
     for path in (*PATHS, *studio_resets):
@@ -263,6 +264,8 @@ def validate_desktop_change(path: tuple, new: dict) -> None:
         raise ValueError('Desktop instructions must be text')
     if path in STUDIO_BOOLEAN_PREFERENCES and type(value) is not bool:
         raise ValueError('Studio Desktop preference must be a boolean')
+    if path == STUDIO_MERGE_METHOD and (type(value) is not str or value not in ('merge', 'squash')):
+        raise ValueError('Studio Desktop merge method must be merge or squash')
     if path == ('desktop', 'daybreak-enabled') and (
             type(value) is not dict or set(value) != {'accountId', 'userId', 'enabled'}
             or type(value['enabled']) is not bool

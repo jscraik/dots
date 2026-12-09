@@ -255,6 +255,17 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'requires a regular or absent runtime hooks.json'):
             self.installer.checked_helper_overlay(self.root, 'rehearsal', pins)
 
+    def test_studio_merge_method_accepts_only_desktop_choices(self):
+        compat = self.installer.module(
+            'studio_merge_method', Path(self.installer.__file__).with_name('desktop_compatibility.py')
+        )
+        preference_path = ('desktop', 'git-pull-request-merge-method')
+        for method in ('merge', 'squash'):
+            compat.validate_desktop_change(preference_path, {'present': True, 'value': method})
+        for invalid in ('', 'rebase', True, ['squash']):
+            with self.assertRaisesRegex(ValueError, 'Studio Desktop merge method'):
+                compat.validate_desktop_change(preference_path, {'present': True, 'value': invalid})
+
     def test_studio_native_catalog_requires_the_signed_tree_and_signature(self):
         signed = self.root / 'ChatGPT.app/Contents/Resources/plugins/openai-bundled'
         signed.mkdir(parents=True)
@@ -2670,7 +2681,11 @@ raise SystemExit(module.main())
             'code-review-local-instructions': 'Fixture local review instructions.',
         }
         observed['desktop'].update(desktop_instructions)
-        desktop_preferences = {'autoInstallUpdatesWhenIdle': False, 'toys-audio-visualizer-enabled': True}
+        desktop_preferences = {
+            'autoInstallUpdatesWhenIdle': False,
+            'toys-audio-visualizer-enabled': True,
+            'git-pull-request-merge-method': 'squash',
+        }
         observed['desktop'].update(desktop_preferences)
         old_catalog = Path(observed['marketplaces']['openai-bundled']['source'])
         signed_catalog = self.home / '.codex/.tmp/bundled-marketplaces/openai-bundled'
