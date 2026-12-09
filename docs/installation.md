@@ -94,17 +94,62 @@ existing resource admission. Without optional Bun, retrieval returns no context;
 it does not clear a security decision. The retained LifeOS harness covers synthetic provider routing and
 the minimal child environment.
 
-Aikido MCP needs an independently reviewed `@aikidosec/mcp@1.0.10` launcher at
+Aikido MCP needs an independently reviewed `@aikidosec/mcp@1.0.36` launcher at
 `bin/aikido-mcp` in the same payload. Stage its self-contained runtime and
 dependencies inside that payload; the launcher must not resolve executable code
 from the caller's home or inherited `PATH`. Add `providers/aikido-mcp.json` with
-exactly `schema_version` 1, package `@aikidosec/mcp`, version `1.0.10`, and the
+exactly `schema_version` 1, package `@aikidosec/mcp`, version `1.0.36`, and the
 lowercase SHA-256 of `bin/aikido-mcp` as `executable_sha256` before inspecting
 the payload. Installation validates this receipt, and machine launch recomputes
 the complete content-addressed inventory and receipt hash after checking the
 root-owned directory chain, modes and link counts. A missing or changed provider
 fails before `op run`; changing Aikido requires a newly reviewed payload,
 selection and installation preparation.
+
+Build the package from the npm release archive as the root package in a
+disposable directory. Verify the archive integrity
+`sha512-LUwq2lBYuQKQf1eSEU3c5GjjNHf/iD1YXsh7DwpjQtEgO+76mBE5OSV11d7irr09Zm1Juv2u/3AZW51WnZmHhw==`.
+Keep the vendor's overrides, set `private` to `true`, and add
+`"express-rate-limit": {"ip-address": "10.7.4"}` under `overrides`. Copy the
+[reviewed dependency lock](../codex/templates/aikido-mcp-shrinkwrap.json) to
+`npm-shrinkwrap.json`. Use `npm ci --ignore-scripts --omit=dev` and
+`npm audit --package-lock-only --ignore-scripts --omit=dev --audit-level=high`.
+The rehearsed lock resolves `body-parser@2.4.0`, `cross-spawn@7.1.2` and
+`ip-address@10.7.4`. Use the verified Node 24.23.0 build for the target
+architecture and keep the launcher relative to the staged payload.
+
+### Migrate the legacy Aikido launcher
+
+For an installation-local predecessor that still uses the legacy Configs
+launcher, use `prepare --reviewed-project-trust PROOF` from the reviewed Dots
+revision. Use the same private proof pins as for the project trust procedure below.
+Set `additional_projects` to `[]` and include `reviewed_source_tree`. Keep
+the predecessor's current MCP and project tables in the reviewed bindings.
+Add an `aikido_launcher` object to the proof with `legacy_command`,
+`previous_toolchain_sha256` and `toolchain_sha256`. Use the exact installed
+command and the two reviewed protected inventory digests. This route moves
+only the Aikido command to the successor package's launcher. It preserves
+the other registration fields, rendered policy and hook definitions.
+
+1. Record the current selected toolchain and verify the active installation.
+   Stage the reviewed provider under `lib/aikido-mcp`, with its launcher and
+   receipt in the paths above. Install the new protected version without
+   `--select` and retain the old version. Existing protected files must match
+   the old inventory.
+2. Record the old and new digest and prior package reference in the private
+   rollout record before selecting the new toolchain. Pause managed updater
+   runs during the cutover. Select the reviewed version with the admin
+   installer, then prepare, apply and check the exact new Dots plan. Hooks
+   pinned to the old selection stop running until the cutover completes.
+3. Verify the active package, selected provider and MCP initialization on the
+   target. Verify Aikido authentication separately when access is needed.
+   Recheck the scheduler's trusted package and binding before resuming updates.
+
+If preparation fails before application, select the old protected version and
+check the old plan. If application fails after publication, roll back with the
+new plan digest before selecting the old protected version. Verify the restored
+reference and old plan. Inspect the journal and selector before resuming an
+interrupted cutover. An unrecognized selector needs investigation.
 
 Readiness helpers use a separate repository-scoped contract for verified managed
 worktrees. It admits contained scope and waiver inputs without adding general
@@ -460,8 +505,10 @@ For an existing native-only Git checkout that needs hosted readiness, set
 `hosted_readiness_project` to its canonical absolute checkout `path` and exact
 GitHub `repository` in the same reviewed proof. Use an empty
 `additional_projects` list when no other trust changes are required. The
-grant admits only `update` and lifecycle `ready` in linked managed worktrees,
-using the pinned GitHub origin and exact changed-file scope. Lifecycle
+grant admits `review_inspection`, `review_reconciliation`, `update`, and
+lifecycle `ready` in linked managed worktrees, using the pinned GitHub origin
+and exact changed-file scope. Review requests consume an inspection receipt in
+the same checkout. Lifecycle
 `ready` also requires the current local branch and head to match the target
 PR. Keep the lifecycle receipt in the ignored worktree-local
 `.tmp/pr-lifecycle.v1.json` location. Existing update review checks and

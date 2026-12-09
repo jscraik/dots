@@ -360,6 +360,7 @@
 !/codex/scripts/tests/test_pr_maintainer_acceptance.py
 !/codex/schemas/pr-readiness.v1.schema.json
 !/codex/templates/hook-toolchain-lock.json
+!/codex/templates/aikido-mcp-shrinkwrap.json
 !/codex/scripts/prepare-hook-toolchain.py
 !/tests/test_hook_toolchain.py
 !/codex/scripts/install-hook-toolchain.py
