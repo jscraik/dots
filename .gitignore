@@ -243,6 +243,7 @@
 !/scripts/install-codex.py
 !/codex/scripts/install-codex.py
 !/codex/scripts/desktop_compatibility.py
+!/codex/scripts/desktop_repair.py
 !/tests/test_desktop_compatibility.py
 !/tests/test_installation_route.py
 !/tests/test_ci_supply_chain.py
