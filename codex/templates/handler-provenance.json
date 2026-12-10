@@ -229,7 +229,7 @@
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks.",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "0879d6d1210cbcca7296679c7d949f2a90866a197ab2d809fda7d6941f9eb6c7"
+      "candidate_sha256": "cc9e0daed49a626c285d929c3fcb35d1126eadbcebcd401b035c27f0c91f7f4e"
     },
     {
       "path": "codex/scripts/scrub-computer-use-config.py",
@@ -245,7 +245,7 @@
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
         "Qualify atomic absent-file repair publication, exact published Desktop proposal names, and installation locking across proposal inspection and config publication; verify inherited descriptors against the fixed lock inode without releasing parent ownership. Remove an empty pre-staging recovery directory on creation failure and preserve the scrubber output-format contract when lock acquisition fails."
       ],
-      "candidate_sha256": "2aeff9aa9eb05ba0641fbab3f23b502bf64a756bac0f73c261ff1d3f7f490cca"
+      "candidate_sha256": "c3480fb0e17352e3bdbf0df1e7a294acb6c6aa91beb10a13f4be287a7eee7cd1"
     },
     {
       "path": "codex/scripts/audit-project-codex-config-overrides.sh",
