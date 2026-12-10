@@ -168,6 +168,21 @@ class HelperDependencyTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         fixture.assert_preserved(self)
 
+    def test_plan_graph_checks_dependencies_deeper_than_python_recursion(self):
+        path = self.fixture.home / "deep-plan.md"
+        tasks = [f"  - {{id: T{index:04d}, depends_on: [T{index + 1:04d}]}}"
+                 for index in range(1500)]
+        start = "```yaml\ntasks:\n" + "\n".join(tasks) + "\n"
+        path.write_text(start + "  - {id: T1500, depends_on: []}\n```\n")
+        acyclic = self.fixture.helper("plan-graph-lint.py", str(path))
+        self.assertEqual(acyclic.returncode, 0, acyclic.stderr)
+        path.write_text(start + "  - {id: T1500, depends_on: [T0000]}\n```\n")
+        cyclic = self.fixture.helper("plan-graph-lint.py", str(path))
+        self.assertEqual(cyclic.returncode, 2, cyclic.stderr)
+        self.assertIn("dependency cycle detected: T0000 -> T0001", cyclic.stderr)
+        self.assertIn("T1499 -> T1500 -> T0000.", cyclic.stderr)
+        self.fixture.assert_preserved(self)
+
     def test_github_auth_store_symlinks_cannot_reconnect_outside_credentials(self):
         fixture = self.fixture
         marker = fixture.home / "gh-auth-store-called.txt"

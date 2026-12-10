@@ -208,7 +208,7 @@
     {
       "path": "tests/test_helper_dependencies.py",
       "prior_candidate_sha256": "f8c74a3d7d96e5791162b6abdf902c1705a78226deb56347f56a2a09096384b9",
-      "candidate_sha256": "ce89a22c399b2506758d3c313d5d062e5ea65930f004ae8454562b2ec33c1927"
+      "candidate_sha256": "8d7fc657b84640709fee0dbea5c0c5faca448677e066108bb88b0ab602b80c14"
     },
     {
       "path": "tests/test_hook_handlers.py",

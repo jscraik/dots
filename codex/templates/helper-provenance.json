@@ -94,7 +94,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "9b22d9c0a38ea4ed71b417b0338adaf297ed09eb6f39ef94e09f1bc109741ac9"
+      "candidate_sha256": "e1b2e896dddc821544f215e698f4f547ca400e8a6e78a8393ef8f9b328c82bb2"
     },
     {
       "path": "codex/scripts/pr_finding_history.py",
