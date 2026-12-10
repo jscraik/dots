@@ -2,6 +2,11 @@
   "schema_version": 1,
   "files": [
     {
+      "path": "codex/scripts/config_marketplace_policy.py",
+      "origin": "Extracted marketplace identity and plugin manifest checks from validate-codex-config.py.",
+      "candidate_sha256": "e6898b78b7c66e3895b43642e2ee91d7dedef13341205b7046174ca0b0c50a6e"
+    },
+    {
       "path": "codex/scripts/config_permission_policy.py",
       "origin": "Extracted permission and shell environment validation from validate-codex-config.py.",
       "candidate_sha256": "0b826a632416bf46ffc8bf3bcbbcf62892ef5319f4f411353d0fcff9b02fa595"

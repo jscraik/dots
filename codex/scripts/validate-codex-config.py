@@ -22,25 +22,25 @@ from desktop_compatibility import (  # noqa: E402
     DESKTOP_OWNED_COMPUTER_USE_PLUGIN_IDS,
     computer_use_plugin_preservation_errors,
 )
-from marketplace_identity import (  # noqa: E402
-    MarketplaceIdentityError,
-    verify_marketplace_revision,
-)
 
-def _load_permission_policy():
-    path = Path(__file__).resolve().with_name('config_permission_policy.py')
+def _load_config_policy(filename: str, label: str):
+    path = Path(__file__).resolve().with_name(filename)
     if path.is_symlink():
-        raise ValueError('Config permission policy source must not be a symlink')
+        raise ValueError(f'{label} source must not be a symlink')
     admitted = require_policy_path(path)
-    spec = spec_from_file_location('dots_config_permission_policy', admitted)
+    spec = spec_from_file_location(f'dots_{path.stem}', admitted)
     if spec is None or spec.loader is None:
-        raise ValueError('Config permission policy source is unavailable')
+        raise ValueError(f'{label} source is unavailable')
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-_PERMISSION_POLICY = _load_permission_policy()
+_PERMISSION_POLICY = _load_config_policy('config_permission_policy.py', 'Config permission policy')
+_MARKETPLACE_POLICY = _load_config_policy('config_marketplace_policy.py', 'Config marketplace policy')
+ValidationResourceError = _MARKETPLACE_POLICY.ValidationResourceError
+_discover_allowed_plugin_ids = _MARKETPLACE_POLICY._discover_allowed_plugin_ids
+plugin_id_is_allowed = _MARKETPLACE_POLICY.plugin_id_is_allowed
 AUTH_ENV_FIFO_PATH = _PERMISSION_POLICY.AUTH_ENV_FIFO_PATH
 COREPACK_CACHE_PATH = _PERMISSION_POLICY.COREPACK_CACHE_PATH
 DESKTOP_RUNTIME_ENV_NAMES = _PERMISSION_POLICY.DESKTOP_RUNTIME_ENV_NAMES
@@ -159,9 +159,6 @@ FORBIDDEN_GLOBAL_PROFILE_NAMES = {'custom'}
 REQUIRED_MCP_TOOL_APPROVALS = {('github', 'add_issue_comment'): 'prompt', ('github', 'create_pull_request'): 'prompt', ('github', 'create_pull_request_review'): 'prompt', ('github', 'get_file_contents'): 'approve', ('github', 'get_pull_request'): 'approve', ('github', 'get_pull_request_comments'): 'approve', ('github', 'get_pull_request_reviews'): 'approve', ('github', 'get_pull_request_status'): 'approve', ('github', 'list_pull_requests'): 'approve', ('github', 'push_files'): 'prompt', ('linear', 'save_comment'): 'approve', ('openaiDeveloperDocs', 'fetch_openai_doc'): 'approve', ('openaiDeveloperDocs', 'search_openai_docs'): 'approve'}
 VALID_REASONING_EFFORTS = {'low', 'medium', 'high', 'xhigh'}
 MODELS_WITHOUT_REASONING_EFFORT = {'CyberCrew/notmythos-8b', 'deepseek-v4-flash:0731-cloud', 'minimax-m2.7:cloud', 'gpt-oss:20b', 'qwen3-coder:30b', 'qwen3.5:9b-mlx', 'qwen3.5:latest'}
-STATIC_ALLOWED_PLUGIN_IDS = {'github@openai-curated', 'cloudflare@openai-curated', 'build-web-apps@openai-curated', 'build-web-data-visualization@openai-curated', 'linear@openai-curated', 'build-ios-apps@openai-curated', 'build-macos-apps@openai-curated', 'circleci@openai-curated', 'coderabbit@agent-skills-local', 'coderabbit@openai-curated', 'codex-security@openai-curated', 'unified-computer-use@openai-bundled', 'record-and-replay@openai-bundled', 'sites@openai-bundled', 'skill-factory@agent-skills-local', 'video-reference-analysis@created-by-me-remote', 'plugin-factory@agent-skills-local', 'harness-engineering@agent-skills-local', 'synaipse-harness@agent-skills-local', 'aidevcon@agent-skills-local', 'atlassian-rovo@openai-curated-remote', 'box@openai-curated-remote', 'figma@openai-curated', 'figma@openai-curated-remote', 'gmail@openai-curated-remote', 'google-calendar@openai-curated-remote', 'google-drive@openai-curated-remote', 'notion@openai-curated-remote', 'sentry@openai-curated', 'sharepoint@openai-curated-remote', 'slack@openai-curated', 'teams@openai-curated-remote', 'gmail@openai-curated', 'openai-developers@openai-curated', 'plugin-eval@openai-curated', 'remotion@openai-curated', 'browser@openai-bundled', 'browser-use@openai-bundled', 'chrome@openai-bundled', 'visualize@openai-bundled', 'documents@openai-primary-runtime', 'pdf@openai-primary-runtime', 'spreadsheets@openai-primary-runtime', 'presentations@openai-primary-runtime', 'template-creator@openai-primary-runtime', 'drawio@drawio'}
-CONTENT_BOUND_MARKETPLACE_NAMES = {'agent-skills-local', 'drawio', 'openai-bundled', 'openai-primary-runtime'}
-OPTIONAL_CONFIG_MARKETPLACES = {'openai-curated'}
 ALLOWED_NEVER_PROFILES: set[str] = set()
 ALLOWED_LIVE_WEB_PROFILES = {'docs'}
 DISALLOWED_EPHEMERAL_MCP_COMMANDS = {'npx', 'uvx', 'bunx', 'pnpm', 'npm', 'yarn', 'bun'}
@@ -562,236 +559,6 @@ def is_https_or_local(url: str) -> bool:
     if parsed.scheme == 'https':
         return True
     return bool(parsed.scheme == 'http' and parsed.hostname in {'127.0.0.1', 'localhost'})
-
-class ValidationResourceError(str):
-    """A diagnostic for resources unavailable to the policy validator."""
-
-def parse_marketplace_file(path: Path) -> tuple[set[str], str, list[str]]:
-    """
-    Parse a marketplace JSON file and extract plugin IDs.
-
-    Parameters:
-        path (Path): Path to the marketplace JSON file.
-
-    Returns:
-        allowed (set[str]): Plugin IDs found in the form "<plugin_name>@<marketplace>".
-        source (str): Path that was parsed.
-        errors (list[str]): Parsing errors encountered.
-    """
-    allowed: set[str] = set()
-    errors: list[str] = []
-    try:
-        payload = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, json.JSONDecodeError) as exc:
-        error_msg = f'Failed to parse marketplace JSON {path}: {exc}'
-        print(f'[validate-codex-config] {error_msg}', file=sys.stderr)
-        errors.append(ValidationResourceError(error_msg) if isinstance(exc, OSError) else error_msg)
-        return (allowed, str(path), errors)
-    if not isinstance(payload, dict):
-        error_msg = f'Marketplace JSON {path} must be an object/dict, got {type(payload).__name__}'
-        errors.append(error_msg)
-        return (allowed, str(path), errors)
-    marketplace_name = payload.get('name')
-    if not isinstance(marketplace_name, str) or not marketplace_name.strip():
-        error_msg = f"Marketplace JSON {path} missing valid 'name' field"
-        errors.append(error_msg)
-        return (allowed, str(path), errors)
-    entries = payload.get('plugins')
-    if not isinstance(entries, list):
-        error_msg = f"Marketplace JSON {path} 'plugins' must be a list"
-        errors.append(error_msg)
-        return (allowed, str(path), errors)
-    for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        plugin_name = entry.get('name')
-        if not isinstance(plugin_name, str) or not plugin_name.strip():
-            continue
-        plugin_marketplace = entry.get('marketplace')
-        if not isinstance(plugin_marketplace, str) or not plugin_marketplace.strip():
-            source = entry.get('source')
-            if isinstance(source, dict):
-                plugin_marketplace = source.get('marketplace')
-        if not isinstance(plugin_marketplace, str) or not plugin_marketplace.strip():
-            plugin_marketplace = marketplace_name
-        allowed.add(f'{plugin_name}@{plugin_marketplace}')
-    return (allowed, str(path), errors)
-
-def has_codex_plugin_marker(plugin_dir: Path) -> bool:
-    if (plugin_dir / '.codex-plugin').exists():
-        return True
-    try:
-        return any(version_dir.is_dir() and (version_dir / '.codex-plugin').exists() for version_dir in plugin_dir.iterdir())
-    except OSError:
-        return False
-
-def validate_marketplace_manifest_paths(marketplace_name: str, source_path: Path) -> tuple[set[str], list[str]]:
-    manifests = [source_path / '.agents' / 'plugins' / 'marketplace.json', source_path / 'marketplace.json']
-    existing_manifests = [manifest for manifest in manifests if manifest.exists()]
-    errors: list[str] = []
-    allowed: set[str] = set()
-    if not existing_manifests:
-        return (allowed, [f'marketplace {marketplace_name!r} source does not contain a supported manifest: {source_path}'])
-    for manifest in existing_manifests:
-        manifest_allowed, _source, parse_errors = parse_marketplace_file(manifest)
-        errors.extend(parse_errors)
-        accepted_manifest_ids: set[str] = set()
-        for plugin_id in manifest_allowed:
-            _plugin_name, separator, plugin_marketplace = plugin_id.rpartition('@')
-            if not separator or plugin_marketplace != marketplace_name:
-                errors.append(f'marketplace {marketplace_name!r} manifest {manifest} declares plugin for a different marketplace: {plugin_id}')
-                continue
-            accepted_manifest_ids.add(plugin_id)
-        try:
-            payload = json.loads(manifest.read_text(encoding='utf-8'))
-        except (OSError, json.JSONDecodeError):
-            continue
-        if not isinstance(payload, dict) or payload.get('name') != marketplace_name:
-            errors.append(f'marketplace {marketplace_name!r} manifest name does not match its configured marketplace: {manifest}')
-            continue
-        allowed.update(accepted_manifest_ids)
-        entries = payload.get('plugins') if isinstance(payload, dict) else None
-        if not isinstance(entries, list):
-            continue
-        for entry in entries:
-            if not isinstance(entry, dict):
-                continue
-            source = entry.get('source')
-            if not isinstance(source, dict):
-                continue
-            if source.get('source') != 'local':
-                continue
-            path = source.get('path')
-            if not isinstance(path, str) or not path.strip():
-                continue
-            relative_path = Path(path)
-            if relative_path.is_absolute() or '..' in relative_path.parts or '.' in relative_path.parts:
-                errors.append(f'marketplace {marketplace_name!r} manifest {manifest} contains an unsafe local plugin path: {path!r}')
-                continue
-            plugin_path = source_path.joinpath(*relative_path.parts)
-            if not plugin_path.is_dir():
-                errors.append(f'marketplace {marketplace_name!r} manifest {manifest} references missing local plugin path: {plugin_path}')
-    return (allowed, errors)
-
-def scan_config_marketplace_sources(marketplaces: object) -> tuple[set[str], set[str], list[str], list[str]]:
-    """
-    Discover plugin IDs from configured `[marketplaces.*].source` directories in config.toml.
-
-    Parameters:
-        marketplaces (object): Parsed `marketplaces` table from config.toml.
-
-    Returns:
-        allowed (set[str]): Plugin IDs found in the form "<plugin_name>@<marketplace>".
-        configured_names (set[str]): Marketplace names whose local roots passed identity binding.
-        sources (list[str]): Identity-bound marketplace source paths that were scanned.
-        errors (list[str]): Validation errors encountered while reading marketplace sources.
-    """
-    allowed: set[str] = set()
-    configured_names: set[str] = set()
-    sources: list[str] = []
-    errors: list[str] = []
-    verified_roots: dict[tuple[int, int], str] = {}
-    if not isinstance(marketplaces, dict):
-        return (allowed, configured_names, sources, errors)
-    for marketplace_name, marketplace in sorted(marketplaces.items()):
-        if not isinstance(marketplace_name, str) or not marketplace_name.strip():
-            continue
-        if not isinstance(marketplace, dict):
-            continue
-        if marketplace.get('source_type') != 'local':
-            errors.append(f'marketplace {marketplace_name!r} must use an identity-bound local source')
-            continue
-        source = marketplace.get('source')
-        if not isinstance(source, str) or not source.strip():
-            errors.append(f'marketplace {marketplace_name!r} must declare a local source path')
-            continue
-        source_path = Path(source).expanduser()
-        try:
-            identity = verify_marketplace_revision(source_path, marketplace.get('last_revision'))
-        except MarketplaceIdentityError as exc:
-            errors.append(f'marketplace {marketplace_name!r} source identity rejected: {exc}')
-            continue
-        except OSError as exc:
-            message = f'marketplace {marketplace_name!r} source path is not currently accessible: {source_path} ({exc})'
-            if marketplace_name in OPTIONAL_CONFIG_MARKETPLACES:
-                sources.append(f'{source_path} [{marketplace_name}; optional missing]')
-            else:
-                errors.append(ValidationResourceError(message))
-            continue
-        root_key = (identity.device, identity.inode)
-        if previous_name := verified_roots.get(root_key):
-            errors.append(f'marketplaces {previous_name!r} and {marketplace_name!r} must not share one physical source root')
-            continue
-        verified_roots[root_key] = marketplace_name
-        sources.append(f'{source_path} [{marketplace_name}; {identity.revision}]')
-        try:
-            manifest_allowed, manifest_errors = validate_marketplace_manifest_paths(marketplace_name, source_path)
-            allowed.update(manifest_allowed)
-            errors.extend(manifest_errors)
-            for plugin_dir in sorted(p for p in source_path.iterdir() if p.is_dir()):
-                if has_codex_plugin_marker(plugin_dir):
-                    allowed.add(f'{plugin_dir.name}@{marketplace_name}')
-            for plugins_dir in (source_path / 'plugins', source_path / '.agents' / 'plugins'):
-                if not plugins_dir.exists() or not plugins_dir.is_dir():
-                    continue
-                for plugin_dir in sorted(p for p in plugins_dir.iterdir() if p.is_dir()):
-                    if has_codex_plugin_marker(plugin_dir):
-                        allowed.add(f'{plugin_dir.name}@{marketplace_name}')
-        except OSError as exc:
-            errors.append(ValidationResourceError(
-                f'marketplace {marketplace_name!r} source changed or became unreadable during manifest validation: {exc}'
-            ))
-            allowed.difference_update(plugin_id for plugin_id in allowed if plugin_id.endswith(f'@{marketplace_name}'))
-            continue
-        try:
-            if verify_marketplace_revision(source_path, identity.revision) != identity:
-                raise MarketplaceIdentityError('marketplace source path changed physical identity')
-        except (MarketplaceIdentityError, OSError) as exc:
-            errors.append(f'marketplace {marketplace_name!r} source changed during manifest validation: {exc}')
-            allowed.difference_update(plugin_id for plugin_id in allowed if plugin_id.endswith(f'@{marketplace_name}'))
-            continue
-        configured_names.add(marketplace_name)
-    return (allowed, configured_names, sources, errors)
-
-def _discover_allowed_plugin_ids(marketplaces: object) -> tuple[set[str], list[str], list[str]]:
-    """
-    Build an allowlist from reviewed IDs and identity-bound configured marketplaces.
-
-    Returns:
-        allowed (set[str]): Plugin IDs in the form "<plugin_name>@<marketplace>".
-        sources (list[str]): Descriptions of reviewed and identity-bound inputs consulted.
-        errors (list[str]): Identity or manifest errors encountered during marketplace discovery.
-    """
-    configured_ids, configured_names, configured_sources, configured_errors = scan_config_marketplace_sources(marketplaces)
-    declared_names = {
-        marketplace_name for marketplace_name, marketplace in marketplaces.items()
-        if isinstance(marketplace_name, str)
-        and marketplace_name.strip()
-        and isinstance(marketplace, dict)
-    } if isinstance(marketplaces, dict) else set()
-    content_bound_names = CONTENT_BOUND_MARKETPLACE_NAMES | declared_names
-    allowed = {
-        plugin_id for plugin_id in STATIC_ALLOWED_PLUGIN_IDS
-        if plugin_id.rpartition('@')[2] not in content_bound_names
-        or (
-            plugin_id.rpartition('@')[2] in configured_names
-            and plugin_id in configured_ids
-        )
-    }
-    return (allowed, ['static reviewed allowlist', *configured_sources], configured_errors)
-
-def plugin_id_is_allowed(plugin_id: str, allowed_plugin_ids: set[str]) -> bool:
-    """
-    Determine whether a plugin ID is allowed.
-
-    Parameters:
-        plugin_id (str): Plugin ID in "<name>@<marketplace>" format from config.toml.
-        allowed_plugin_ids (set[str]): Discovered canonical allowlist entries.
-
-    Returns:
-        bool: True when plugin_id is directly present.
-    """
-    return plugin_id in allowed_plugin_ids
 
 def root_approval_policy_is_allowed(value: object) -> bool:
     """

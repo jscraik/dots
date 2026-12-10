@@ -48,6 +48,7 @@
 !/codex/scripts/marketplace_identity.py
 !/codex/scripts/validate-codex-config.py
 !/codex/scripts/config_permission_policy.py
+!/codex/scripts/config_marketplace_policy.py
 !/codex/scripts/repair-runtime-config-drift.py
 !/codex/scripts/project-codex-hooks.py
 !/codex/scripts/admit-hook-fixture.py

@@ -30,6 +30,7 @@ MARKETPLACE_REVISION_BINDINGS = {
     'drawio': 'value_0181',
 }
 DEPENDENCIES = ('scripts/validate-codex-config.py', 'scripts/config_permission_policy.py',
+                'scripts/config_marketplace_policy.py',
                 'scripts/repair-runtime-config-drift.py',
                 'scripts/install-codex.py', 'scripts/deployment_scope.py',
                 'scripts/desktop_compatibility.py',
