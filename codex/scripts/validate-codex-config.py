@@ -16,6 +16,7 @@ from fnmatch import fnmatchcase  # noqa: E402
 from importlib import import_module  # noqa: E402
 from importlib.util import module_from_spec, spec_from_file_location  # noqa: E402
 from pathlib import Path  # noqa: E402
+from typing import Any  # noqa: E402
 from urllib.parse import urlparse  # noqa: E402
 
 from desktop_compatibility import (  # noqa: E402
@@ -38,6 +39,12 @@ def _load_config_policy(filename: str, label: str):
 
 _PERMISSION_POLICY = _load_config_policy('config_permission_policy.py', 'Config permission policy')
 _MARKETPLACE_POLICY = _load_config_policy('config_marketplace_policy.py', 'Config marketplace policy')
+_PROFILE_POLICY = _load_config_policy('config_profile_policy.py', 'Config profile policy')
+EXPECTED_PROFILE_NAMES = _PROFILE_POLICY.EXPECTED_PROFILE_NAMES
+BUILTIN_APPROVALS_REVIEWERS = _PROFILE_POLICY.BUILTIN_APPROVALS_REVIEWERS
+validate_default_auto_review_policy = _PROFILE_POLICY.validate_default_auto_review_policy
+validate_oss_profile_contracts = _PROFILE_POLICY.validate_oss_profile_contracts
+validate_oss_profile_isolation = _PROFILE_POLICY.validate_oss_profile_isolation
 ValidationResourceError = _MARKETPLACE_POLICY.ValidationResourceError
 _discover_allowed_plugin_ids = _MARKETPLACE_POLICY._discover_allowed_plugin_ids
 plugin_id_is_allowed = _MARKETPLACE_POLICY.plugin_id_is_allowed
@@ -140,27 +147,11 @@ COMPUTER_USE_PLUGIN_ID = 'unified-computer-use@openai-bundled'
 COMPUTER_USE_PLUGIN_SERVER_NAME = 'cua_repl'
 REQUIRED_COMPACT_PROMPT_PHRASES = ('Summarise the conversation as an execution handoff', 'Objective, scope, and completion contract', 'subject to active higher-priority instructions and controls', 'Parent objective status separately from the status of the current child task', 'retain and compress every lane whose state changes the completion claim', 'Do not invent cwd, branch, files, diffs, validation, command output', 'Do not include hidden reasoning, secrets, tokens, credentials', 'Previous compaction summary', 'Do not search session history, rollout logs, hook receipts, or handoff files', 'pre_existing_user_changes:', 'codex_changes:', 'Command: (cwd=<absolute cwd>) <exact command> -> pass|fail|blocked', 'After compaction, continue from completed work and the live state', 'Resume from: <one concrete next command, file edit, validation step, decision point, or unknown>')
 REQUIRED_DEVELOPER_INSTRUCTION_PHRASES = ('For reviews and diagnoses, investigate and report findings; implement when authorized', 'Do not infer authority for external mutations', 'Ask before destructive actions, dependency changes, or secret handling unless explicitly authorized', 'try materially different, safe alternatives within the authorized scope', "After compaction, resume from the handoff's objective, authorization, completed work, and blockers", 'Keep local validation, live runtime, hosted checks, reviews, and delivery status distinct', 'Carry forward authorization already granted for the same scope')
-REQUIRED_PROFILE_KEYS = {'default_permissions', 'approval_policy', 'model_reasoning_summary', 'web_search'}
-EXPECTED_PROFILE_NAMES = {'docs', 'oss-cloud', 'oss-inspect', 'oss-local', 'oss-local-code', 'oss-local-fallback', 'oss-security'}
-OSS_PROFILE_NAMES = frozenset({'oss-cloud', 'oss-inspect', 'oss-local', 'oss-local-code', 'oss-local-fallback', 'oss-security'})
-OSS_PROFILE_PROVIDER_NAMES = {'oss-cloud': 'ollama-cloud', 'oss-inspect': 'ollama', 'oss-local': 'ollama', 'oss-local-code': 'ollama', 'oss-local-fallback': 'ollama', 'oss-security': 'ollama'}
-OSS_CLOUD_PROVIDER_ID = 'ollama-cloud'
-OSS_CLOUD_PROVIDER_CONTRACT = {'name': 'Ollama Cloud', 'base_url': 'https://ollama.com/v1', 'wire_api': 'responses', 'env_key': 'OLLAMA_API_KEY'}
-CODEX_NON_OVERRIDABLE_MODEL_PROVIDER_IDS = frozenset({'openai', 'ollama', 'lmstudio'})
-ISOLATED_OSS_PROFILE_NAMES = frozenset({'oss-cloud', 'oss-inspect', 'oss-local', 'oss-local-code', 'oss-local-fallback', 'oss-security'})
-OSS_ISOLATION_FEATURES = frozenset({'plugins', 'skill_mcp_dependency_install', 'apps', 'code_mode', 'code_mode_only'})
-OSS_INHERITED_MCP_NAMES = frozenset({'1password', 'aikido', 'chrome-devtools', 'codex-repo', 'context7', 'cua_repl', 'ditto-local', 'github', 'linear', 'mobbin', 'openaiDeveloperDocs', 'repo-prompt', 'spiral', 'tessl-docs'})
-READONLY_OSS_1PASSWORD_OVERLAY_PROFILES = frozenset({'oss-cloud', 'oss-inspect', 'oss-local', 'oss-local-code', 'oss-local-fallback', 'oss-security'})
-OSS_CLOUD_DISABLED_MCP_OVERLAYS = frozenset({'ditto-local', 'spiral'})
-BUILTIN_APPROVALS_REVIEWERS = {'user', 'auto_review'}
 LEGACY_APPROVALS_REVIEWERS = {'guardian_subagent'}
 APP_TOOL_APPROVAL_MODES = {'auto', 'prompt', 'writes', 'approve'}
 FORBIDDEN_GLOBAL_PROFILE_NAMES = {'custom'}
 REQUIRED_MCP_TOOL_APPROVALS = {('github', 'add_issue_comment'): 'prompt', ('github', 'create_pull_request'): 'prompt', ('github', 'create_pull_request_review'): 'prompt', ('github', 'get_file_contents'): 'approve', ('github', 'get_pull_request'): 'approve', ('github', 'get_pull_request_comments'): 'approve', ('github', 'get_pull_request_reviews'): 'approve', ('github', 'get_pull_request_status'): 'approve', ('github', 'list_pull_requests'): 'approve', ('github', 'push_files'): 'prompt', ('linear', 'save_comment'): 'approve', ('openaiDeveloperDocs', 'fetch_openai_doc'): 'approve', ('openaiDeveloperDocs', 'search_openai_docs'): 'approve'}
 VALID_REASONING_EFFORTS = {'low', 'medium', 'high', 'xhigh'}
-MODELS_WITHOUT_REASONING_EFFORT = {'CyberCrew/notmythos-8b', 'deepseek-v4-flash:0731-cloud', 'minimax-m2.7:cloud', 'gpt-oss:20b', 'qwen3-coder:30b', 'qwen3.5:9b-mlx', 'qwen3.5:latest'}
-ALLOWED_NEVER_PROFILES: set[str] = set()
-ALLOWED_LIVE_WEB_PROFILES = {'docs'}
 DISALLOWED_EPHEMERAL_MCP_COMMANDS = {'npx', 'uvx', 'bunx', 'pnpm', 'npm', 'yarn', 'bun'}
 REQUIRED_FEATURES_TRUE = {'unified_exec', 'memories', 'runtime_metrics', 'code_mode', 'code_mode_only'}
 REQUIRED_REJECT_APPROVAL_KEYS = {'sandbox_approval', 'rules', 'mcp_elicitations'}
@@ -771,50 +762,12 @@ def validate_app_tool_approval_schema_parity(notes: list[str] | None=None) -> li
             errors.append(f'APP_TOOL_APPROVAL_MODES must match {schema_path}: expected {sorted(modes)}, actual {sorted(APP_TOOL_APPROVAL_MODES)}')
     return errors
 
-def profile_model_supports_reasoning_effort(profile: dict[str, object], root_model: object) -> bool:
-    """
-    Determine whether a profile model supports model_reasoning_effort.
-
-    Parameters:
-        profile (dict[str, object]): Parsed standalone `<profile>.config.toml`.
-        root_model (object): Root `model` value for inheritance fallback.
-
-    Returns:
-        bool: True when the resolved model supports model_reasoning_effort.
-    """
-    model = profile.get('model', root_model)
-    return not isinstance(model, str) or model not in MODELS_WITHOUT_REASONING_EFFORT
-
-def resolved_profile_model(profile: dict[str, object], root_model: object) -> object:
-    """Return profile model value with root-level inheritance fallback."""
-    return profile.get('model', root_model)
-
 def profile_config_path(profile_name: str) -> Path:
     """Return the repository path for a standalone profile config."""
     return REPO_ROOT / f'{profile_name}.config.toml'
 
 def load_profile_configs(errors: list[str]) -> dict[str, dict[str, object]]:
-    """Load and parse standalone profile config files."""
-    profiles: dict[str, dict[str, object]] = {}
-    discovered_names = {path.name.removesuffix('.config.toml') for path in REPO_ROOT.glob('*.config.toml') if path.name != 'config.toml'}
-    unexpected_names = sorted(discovered_names - EXPECTED_PROFILE_NAMES)
-    if unexpected_names:
-        errors.append(f'unexpected standalone profile configs: {unexpected_names}')
-    for name in sorted(EXPECTED_PROFILE_NAMES):
-        path = profile_config_path(name)
-        if not path.is_file():
-            errors.append(f'profile {name!r} must exist at {path.name}')
-            continue
-        try:
-            profile = tomllib.loads(path.read_text(encoding='utf-8'))
-        except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
-            errors.append(f'profile {name!r} invalid TOML in {path.name}: {exc}')
-            continue
-        if not isinstance(profile, dict):
-            errors.append(f'profile {name!r} must parse as a TOML table')
-            continue
-        profiles[name] = profile
-    return profiles
+    return _PROFILE_POLICY.load_profile_configs(REPO_ROOT, errors)
 
 def validate_forbidden_global_profiles(*, include_home: bool=True) -> list[str]:
     """Reject workstation-global profile files that Jamie intentionally does not use."""
@@ -958,160 +911,19 @@ def validate_home_config_projection() -> list[str]:
             errors.extend(validate_default_signing_socket_absence(parsed, label='~/.codex/config.toml'))
     return errors
 
-def validate_profile_configs(profiles: dict[str, dict[str, object]], root_model: object, valid_agent_roles: set[str], errors: list[str]) -> None:
-    """Validate standalone profile config policy."""
-    for name, profile in sorted(profiles.items()):
-        required_keys = set(REQUIRED_PROFILE_KEYS)
-        if profile_model_supports_reasoning_effort(profile, root_model):
-            required_keys.add('model_reasoning_effort')
-        missing = sorted(required_keys - set(profile.keys()))
-        if missing:
-            errors.append(f'profile {name!r} missing keys in {name}.config.toml: {missing}')
-        resolved_model = resolved_profile_model(profile, root_model)
-        if not profile_model_supports_reasoning_effort(profile, root_model) and 'model_reasoning_effort' in profile:
-            errors.append(f'profile {name!r} uses model {resolved_model!r}, which does not support model_reasoning_effort')
-        approval = profile.get('approval_policy')
-        default_permissions = profile.get('default_permissions')
-        web_search = profile.get('web_search')
-        approvals_reviewer = profile.get('approvals_reviewer')
-        if 'sandbox_mode' in profile:
-            errors.append(f'profile {name!r} must use default_permissions instead of sandbox_mode')
-        if default_permissions not in KNOWN_PERMISSION_PROFILE_NAMES:
-            errors.append(f'profile {name!r} default_permissions must be one of {sorted(KNOWN_PERMISSION_PROFILE_NAMES)}')
-        if 'features' in profile:
-            validate_feature_table(profile.get('features'), label=f'{name}.config.toml features', errors=errors)
-        if approvals_reviewer is not None:
-            if not isinstance(approvals_reviewer, str):
-                errors.append(f'profile {name!r} approvals_reviewer must be a string when provided')
-            elif not approvals_reviewer_is_valid(approvals_reviewer, valid_agent_roles):
-                errors.append(f'profile {name!r} approvals_reviewer:{approvals_reviewer!r} must resolve to {sorted(BUILTIN_APPROVALS_REVIEWERS)} or a defined agent role')
-        if approval == 'never' and name not in ALLOWED_NEVER_PROFILES:
-            errors.append(f'profile {name!r} uses approval_policy=never but is not in allowed exceptions {sorted(ALLOWED_NEVER_PROFILES)}')
-        if approval == 'on-failure':
-            errors.append(f'profile {name!r} uses deprecated approval_policy=on-failure; use on-request or never')
-        if web_search == 'live' and name not in ALLOWED_LIVE_WEB_PROFILES:
-            errors.append(f'profile {name!r} uses live web search but is not in allowed exceptions {sorted(ALLOWED_LIVE_WEB_PROFILES)}')
-    validate_oss_profile_contracts(profiles, errors)
-    for name, profile in sorted(profiles.items()):
-        validate_default_auto_review_policy(profile, f'profile {name!r}', errors)
+def validate_profile_configs(profiles: dict[str, dict[str, object]], root_model: object,
+                             valid_agent_roles: set[str], errors: list[str]) -> None:
+    _PROFILE_POLICY.validate_profile_configs(
+        profiles, root_model, errors, permission_names=KNOWN_PERMISSION_PROFILE_NAMES,
+        valid_reviewer=lambda reviewer: approvals_reviewer_is_valid(reviewer, valid_agent_roles),
+        validate_features=validate_feature_table,
+    )
+
 
 def validate_profile_mcp_transports(profiles: dict[str, dict[str, object]], errors: list[str]) -> None:
-    """Keep standalone profile MCP overrides parseable and Desktop-owned."""
-    for profile_name, profile in sorted(profiles.items()):
-        mcp_servers = profile.get('mcp_servers')
-        ownership_profile = dict(profile)
-        if profile_name in ISOLATED_OSS_PROFILE_NAMES and isinstance(mcp_servers, dict):
-            ownership_profile['mcp_servers'] = {name: server for name, server in mcp_servers.items() if not (name == 'cua_repl' and isinstance(server, dict) and (set(server) == {'enabled', 'required'} or (set(server) == {'command', 'enabled', 'required'} and (server.get('command') == '/usr/bin/false'))) and (server['enabled'] is False) and (server['required'] is False))}
-        errors.extend(f'profile {profile_name!r}: {error}' for error in validate_unified_computer_use_runtime_policy(ownership_profile))
-        if mcp_servers is None:
-            continue
-        if not isinstance(mcp_servers, dict):
-            errors.append(f'profile {profile_name!r} mcp_servers must be a table')
-            continue
-        for server_name, server in sorted(mcp_servers.items()):
-            if not isinstance(server, dict):
-                errors.append(f'profile {profile_name!r} mcp_servers.{server_name} must be a table')
-                continue
-            if profile_name in ISOLATED_OSS_PROFILE_NAMES and server_name in OSS_INHERITED_MCP_NAMES and (not (profile_name == 'oss-local' and server_name == 'cua_repl')) and (server.get('enabled') is False) and (server.get('required') is False) and ('command' not in server) and ('url' not in server):
-                continue
-            has_command = isinstance(server.get('command'), str) and bool(server['command'].strip())
-            has_url = isinstance(server.get('url'), str) and bool(server['url'].strip())
-            if has_command == has_url:
-                errors.append(f'profile {profile_name!r} mcp_servers.{server_name} must declare exactly one non-empty command or url transport')
-
-def validate_default_auto_review_policy(config: dict[str, object], label: str, errors: list[str]) -> None:
-    """Keep the active reviewer policy instead of replacing it with local prose."""
-    if 'auto_review' not in config:
-        return
-    auto_review = config['auto_review']
-    if not isinstance(auto_review, dict):
-        errors.append(f'{label} auto_review must be a table')
-    elif 'policy' in auto_review:
-        errors.append(f'{label} must omit auto_review.policy to inherit the active reviewer policy')
-
-def validate_oss_profile_contracts(profiles: dict[str, dict[str, object]], errors: list[str]) -> None:
-    """Keep OSS profiles consistent and bound readonly MCP exceptions."""
-    for name, profile in sorted(profiles.items()):
-        if name in READONLY_OSS_1PASSWORD_OVERLAY_PROFILES:
-            continue
-        mcp_servers = profile.get('mcp_servers')
-        if isinstance(mcp_servers, dict) and '1password' in mcp_servers:
-            errors.append(f'profile {name!r} must not declare mcp_servers.1password; only readonly OSS profiles may retain that disabled overlay')
-    for name in sorted(OSS_PROFILE_NAMES & profiles.keys()):
-        profile = profiles[name]
-        model = profile.get('model')
-        if not isinstance(model, str) or not model.strip():
-            errors.append(f'profile {name!r} must declare a non-empty model')
-        if profile.get('default_permissions') != 'readonly-net':
-            errors.append(f'profile {name!r} must use default_permissions=readonly-net')
-        if profile.get('approval_policy') != 'on-request':
-            errors.append(f'profile {name!r} must use approval_policy=on-request')
-        if profile.get('approvals_reviewer') != 'auto_review':
-            errors.append(f'profile {name!r} must use approvals_reviewer=auto_review')
-        expected_provider = OSS_PROFILE_PROVIDER_NAMES[name]
-        if profile.get('model_provider') != expected_provider:
-            errors.append(f'profile {name!r} must use model_provider={expected_provider!r}')
-        model_providers = profile.get('model_providers')
-        if isinstance(model_providers, dict):
-            for provider_id in sorted(CODEX_NON_OVERRIDABLE_MODEL_PROVIDER_IDS & model_providers.keys()):
-                errors.append(f'profile {name!r} must not override the reserved built-in model provider {provider_id!r}')
-        if name == 'oss-cloud':
-            cloud_provider = model_providers.get(OSS_CLOUD_PROVIDER_ID) if isinstance(model_providers, dict) else None
-            if not isinstance(cloud_provider, dict):
-                errors.append("profile 'oss-cloud' must declare the model_providers.ollama-cloud custom provider")
-            else:
-                for field_name, expected_value in OSS_CLOUD_PROVIDER_CONTRACT.items():
-                    if cloud_provider.get(field_name) != expected_value:
-                        errors.append(f"profile 'oss-cloud' model_providers.ollama-cloud.{field_name} must be {expected_value!r}")
-        if profile.get('web_search') == 'live':
-            errors.append(f'profile {name!r} must not enable live web search')
-        mcp_servers = profile.get('mcp_servers')
-        legacy_computer_use_overlay = None
-        if isinstance(mcp_servers, dict):
-            legacy_computer_use_overlay = next((server_name for server_name in ('computer-use', 'node_repl') if server_name in mcp_servers), None)
-        if legacy_computer_use_overlay is not None:
-            errors.append(f'profile {name!r} must not declare mcp_servers.{legacy_computer_use_overlay}; the app-managed unified Computer Use plugin is outside OSS profiles')
-        onepassword_overlay = mcp_servers.get('1password') if isinstance(mcp_servers, dict) else None
-        if name in READONLY_OSS_1PASSWORD_OVERLAY_PROFILES:
-            if onepassword_overlay is None:
-                errors.append(f'profile {name!r} mcp_servers.1password overlay must retain enabled=false and required=false')
-            elif not isinstance(onepassword_overlay, dict):
-                errors.append(f'profile {name!r} mcp_servers.1password overlay must be a table')
-            else:
-                if onepassword_overlay.get('enabled') is not False:
-                    errors.append(f'profile {name!r} 1password overlay must stay enabled=false')
-                if onepassword_overlay.get('required') is not False:
-                    errors.append(f'profile {name!r} 1password overlay must stay required=false')
-        if name == 'oss-cloud':
-            for server_name in sorted(OSS_CLOUD_DISABLED_MCP_OVERLAYS):
-                overlay = mcp_servers.get(server_name) if isinstance(mcp_servers, dict) else None
-                if not isinstance(overlay, dict):
-                    errors.append(f"profile 'oss-cloud' mcp_servers.{server_name} overlay must retain enabled=false and required=false")
-                    continue
-                if overlay.get('enabled') is not False:
-                    errors.append(f"profile 'oss-cloud' {server_name} overlay must stay enabled=false")
-                if overlay.get('required') is not False:
-                    errors.append(f"profile 'oss-cloud' {server_name} overlay must stay required=false")
-
-def validate_oss_profile_isolation(profiles: dict[str, dict[str, object]], errors: list[str]) -> None:
-    """Require every projected OSS lane to disable inherited private surfaces."""
-    for name in sorted(ISOLATED_OSS_PROFILE_NAMES):
-        profile = profiles.get(name)
-        if not isinstance(profile, dict):
-            continue
-        features = profile.get('features')
-        for feature_name in sorted(OSS_ISOLATION_FEATURES):
-            if not isinstance(features, dict) or features.get(feature_name) is not False:
-                errors.append(f'profile {name!r} features.{feature_name} must stay false for OSS isolation')
-        mcp_servers = profile.get('mcp_servers')
-        required_servers = OSS_INHERITED_MCP_NAMES | {'borumi'}
-        for server_name in sorted(required_servers):
-            overlay = mcp_servers.get(server_name) if isinstance(mcp_servers, dict) else None
-            if not isinstance(overlay, dict):
-                errors.append(f'profile {name!r} mcp_servers.{server_name} must retain enabled=false and required=false for OSS isolation')
-                continue
-            if overlay.get('enabled') is not False or overlay.get('required') is not False:
-                errors.append(f'profile {name!r} mcp_servers.{server_name} must stay enabled=false and required=false for OSS isolation')
+    _PROFILE_POLICY.validate_profile_mcp_transports(
+        profiles, errors, validate_ownership=validate_unified_computer_use_runtime_policy,
+    )
 
 def validate_agent_registry(data: dict[str, object]) -> list[str]:
     """Validate [agents] limits and enforce this repository's role retirement."""
@@ -1208,60 +1020,58 @@ def validate_mcp_servers(data: dict[str, object]) -> tuple[list[str], list[str]]
     notes.append(f'required_mcp_servers={required_count}')
     return (errors, notes)
 
-def main(raw_config: str | None=None, *, runtime_snapshot: bool=False) -> int:
-    """
-    Validate the repository and runtime Codex configuration against repository and runtime governance rules.
+def _validate_runtime_hooks() -> list[str]:
+    if not HOME_HOOKS_PATH.exists():
+        return ['~/.codex/hooks.json must exist']
+    if HOME_HOOKS_PATH.is_symlink() or not HOME_HOOKS_PATH.is_file():
+        return ['~/.codex/hooks.json must be a regular managed copy, not a symlink']
+    if not HOOKS_CONFIG_PATH.is_file():
+        return ['Canonical hooks/hooks.json is missing']
+    if HOME_HOOKS_PATH.samefile(HOOKS_CONFIG_PATH):
+        return ['Runtime hooks must not share the canonical source inode']
+    if HOME_HOOKS_PATH.read_bytes() != HOOKS_CONFIG_PATH.read_bytes():
+        return ['~/.codex/hooks.json must match canonical hooks/hooks.json']
+    return []
 
-    Parses the repository config TOML, checks filesystem symlink/layout expectations and policy constraints for root fields, standalone profiles, agents, projects, MCP servers, and plugins; prints human-readable errors or notes to stdout and returns an exit status suitable for use as a CLI validator.
 
-    Returns:
-        int: Exit status code — `0` if validation passed, `1` if validation failed or the TOML could not be parsed.
-    """
-    snapshot_only = raw_config is not None
-    try:
-        if raw_config is None:
-            raw_config = CONFIG_PATH.read_text(encoding='utf-8')
-        data = tomllib.loads(raw_config)
-    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
-        print(f'[validate-codex-config] invalid TOML: {exc}')
-        return 1
-    errors: list[str] = []
-    notes: list[str] = []
-    notes.extend(detect_duplicate_singleton_keys(raw_config))
-    tracked_paths, tracked_paths_error = tracked_repo_paths()
-    if tracked_paths_error is not None:
-        errors.append(tracked_paths_error)
+def _validate_runtime_agent_contents() -> list[str]:
+    errors = []
+    manifest = HOME_AGENTS_PATH / 'manifest.json'
+    if manifest.exists() or manifest.is_symlink():
+        errors.append('~/.codex/agents/manifest.json is retired; remove the stale manifest projection')
+    roles = sorted(HOME_AGENTS_PATH.rglob('*.toml'))
+    if roles:
+        preview = ', '.join(str(path) for path in roles[:3])
+        if len(roles) > 3:
+            preview += ', ...'
+        errors.append(f'~/.codex/agents must remain free of named-role TOMLs; found {len(roles)} TOML file(s): {preview}')
+    return errors
+
+
+def _validate_runtime_agents() -> list[str]:
+    if HOME_AGENTS_PATH.exists() and HOME_AGENTS_PATH.is_symlink():
+        return ['~/.codex/agents must be a real directory (not a symlink) to avoid duplicate role scans']
+    if HOME_AGENTS_PATH.exists() and not HOME_AGENTS_PATH.is_dir():
+        return ['~/.codex/agents must be a directory']
+    return _validate_runtime_agent_contents() if HOME_AGENTS_PATH.is_dir() else []
+
+
+def _validate_projection(snapshot_only: bool, errors: list[str]) -> None:
+    paths, paths_error = tracked_repo_paths()
+    if paths_error is not None:
+        errors.append(paths_error)
     else:
-        errors.extend(validate_tracked_projection_paths(tracked_paths))
+        errors.extend(validate_tracked_projection_paths(paths))
     if REPO_LOCAL_CONFIG_PATH.exists():
         errors.append('repo-local .codex/config.toml is deprecated and must not exist; use the tracked codex/config.toml source and its isolated ~/.codex/config.toml runtime copy')
     if not snapshot_only:
         errors.extend(validate_home_config_projection())
         validate_profile_symlinks(errors)
-        if not HOME_HOOKS_PATH.exists():
-            errors.append('~/.codex/hooks.json must exist')
-        elif HOME_HOOKS_PATH.is_symlink() or not HOME_HOOKS_PATH.is_file():
-            errors.append('~/.codex/hooks.json must be a regular managed copy, not a symlink')
-        elif not HOOKS_CONFIG_PATH.is_file():
-            errors.append('Canonical hooks/hooks.json is missing')
-        elif HOME_HOOKS_PATH.samefile(HOOKS_CONFIG_PATH):
-            errors.append('Runtime hooks must not share the canonical source inode')
-        elif HOME_HOOKS_PATH.read_bytes() != HOOKS_CONFIG_PATH.read_bytes():
-            errors.append('~/.codex/hooks.json must match canonical hooks/hooks.json')
-        if HOME_AGENTS_PATH.exists() and HOME_AGENTS_PATH.is_symlink():
-            errors.append('~/.codex/agents must be a real directory (not a symlink) to avoid duplicate role scans')
-        elif HOME_AGENTS_PATH.exists() and (not HOME_AGENTS_PATH.is_dir()):
-            errors.append('~/.codex/agents must be a directory')
-        elif HOME_AGENTS_PATH.is_dir():
-            home_manifest = HOME_AGENTS_PATH / 'manifest.json'
-            if home_manifest.exists() or home_manifest.is_symlink():
-                errors.append('~/.codex/agents/manifest.json is retired; remove the stale manifest projection')
-            role_toml_files = sorted(HOME_AGENTS_PATH.rglob('*.toml'))
-            if role_toml_files:
-                preview = ', '.join(str(path) for path in role_toml_files[:3])
-                if len(role_toml_files) > 3:
-                    preview += ', ...'
-                errors.append(f'~/.codex/agents must remain free of named-role TOMLs; found {len(role_toml_files)} TOML file(s): {preview}')
+        errors.extend(_validate_runtime_hooks())
+        errors.extend(_validate_runtime_agents())
+
+
+def _validate_root_approvals(data: dict[str, object], errors: list[str]) -> None:
     if not root_approval_policy_is_allowed(data.get('approval_policy')):
         errors.append('root approval_policy must stay never, on-request, or reject with all required review gates true')
     errors.extend(validate_root_approvals_reviewer(data))
@@ -1270,21 +1080,25 @@ def main(raw_config: str | None=None, *, runtime_snapshot: bool=False) -> int:
     errors.extend(validate_root_permission_profile_policy(data))
     if data.get('web_search') != 'cached':
         errors.append('root web_search must stay cached')
-    root_model = data.get('model')
-    errors.extend(validate_root_model(data))
-    errors.extend(validate_top_level_reasoning_effort(data))
-    errors.extend(validate_goal_feature(data))
-    errors.extend(validate_codex_session_evidence_access(data))
-    errors.extend(validate_tool_cache_write_access(data))
-    errors.extend(validate_hook_dependency_isolation(data))
-    errors.extend(validate_config_maintenance_write_access(data))
-    errors.extend(validate_auth_environment_fifo_isolation(data))
-    errors.extend(validate_browser_runtime_policy(data))
+
+
+def _validate_root_runtime(data: dict[str, object], runtime_snapshot: bool, errors: list[str]) -> None:
+    checks = (
+        validate_root_model, validate_top_level_reasoning_effort, validate_goal_feature,
+        validate_codex_session_evidence_access, validate_tool_cache_write_access,
+        validate_hook_dependency_isolation, validate_config_maintenance_write_access,
+        validate_auth_environment_fifo_isolation, validate_browser_runtime_policy,
+    )
+    for check in checks:
+        errors.extend(check(data))
     errors.extend(validate_unified_computer_use_runtime_policy(
         data, allow_repairable_desktop_plugins=runtime_snapshot))
     errors.extend(validate_mcp_network_access(data))
     errors.extend(validate_no_retired_macos_1password_socket(data))
     errors.extend(validate_local_memory_cli_policy(data))
+
+
+def _validate_project_policy(data: dict[str, object], errors: list[str], notes: list[str]) -> None:
     notes.extend(classify_trusted_project_blast_radius(data))
     errors.extend(validate_prompt_customization(data))
     validate_default_auto_review_policy(data, 'root config', errors)
@@ -1294,6 +1108,9 @@ def main(raw_config: str | None=None, *, runtime_snapshot: bool=False) -> int:
     if 'profiles' in data:
         errors.append('legacy [profiles.*] tables are no longer supported; move each profile to <profile>.config.toml')
     errors.extend(validate_shell_environment_policy(data))
+
+
+def _validate_history_and_telemetry(data: dict[str, Any], errors: list[str]) -> None:
     history = data.get('history', {})
     if history.get('persistence') != 'save-all':
         errors.append('history.persistence should stay save-all unless intentionally changed')
@@ -1306,43 +1123,79 @@ def main(raw_config: str | None=None, *, runtime_snapshot: bool=False) -> int:
     endpoint = otel.get('exporter', {}).get('otlp-http', {}).get('endpoint')
     if not isinstance(endpoint, str) or not endpoint.startswith('http://127.0.0.1:'):
         errors.append('otel exporter endpoint should point at a local collector on 127.0.0.1')
+
+
+def _required_feature_errors(features: dict[str, object]) -> list[str]:
+    groups = (
+        (REQUIRED_FEATURES_TRUE, True, 'must stay true'),
+        (REQUIRED_MULTI_AGENT_FEATURES_TRUE, True, 'must stay true for multi-agent runtime stability'),
+        (REQUIRED_MULTI_AGENT_FEATURES_FALSE, False, 'must stay false until its runtime guard is resolved'),
+        (REQUIRED_HOOK_FEATURE_KEYS_TRUE, True, 'must stay true for current hooks behavior'),
+    )
+    errors = []
+    for keys, required, message in groups:
+        for key in sorted(keys):
+            meets_requirement = feature_enabled(features, key) if required else features.get(key) is False
+            if not meets_requirement:
+                errors.append(f'features.{key} {message}')
+    return errors
+
+
+def _validate_root_features(data: dict[str, object], errors: list[str]) -> dict:
     features = validate_feature_table(data.get('features', {}), label='features', errors=errors)
-    for key in sorted(REQUIRED_FEATURES_TRUE):
-        if not feature_enabled(features, key):
-            errors.append(f'features.{key} must stay true')
-    for key in sorted(REQUIRED_MULTI_AGENT_FEATURES_TRUE):
-        if not feature_enabled(features, key):
-            errors.append(f'features.{key} must stay true for multi-agent runtime stability')
-    for key in sorted(REQUIRED_MULTI_AGENT_FEATURES_FALSE):
-        if features.get(key) is not False:
-            errors.append(f'features.{key} must stay false until its runtime guard is resolved')
-    for key in sorted(REQUIRED_HOOK_FEATURE_KEYS_TRUE):
-        if not feature_enabled(features, key):
-            errors.append(f'features.{key} must stay true for current hooks behavior')
+    errors.extend(_required_feature_errors(features))
     errors.extend(validate_multi_agent_v2_schema_policy(features))
     if features.get('exec_permission_approvals') is not True and features.get('request_permissions') is not True:
         errors.append('features.exec_permission_approvals (or legacy features.request_permissions) must stay true')
-    valid_agent_roles = configured_agent_role_names(data.get('agents', {}))
-    parity_notes: list[str] = []
-    errors.extend(validate_app_tool_approval_schema_parity(parity_notes))
-    notes.extend(parity_notes)
+    return features
+
+
+def _validate_profiles_and_agents(data: dict[str, object], snapshot_only: bool,
+                                  errors: list[str], notes: list[str]) -> int:
+    valid_roles = configured_agent_role_names(data.get('agents', {}))
+    errors.extend(validate_app_tool_approval_schema_parity(notes))
     errors.extend(validate_forbidden_global_profiles(include_home=not snapshot_only))
     if not snapshot_only:
         errors.extend(validate_no_project_local_configs())
     profiles = load_profile_configs(errors)
-    validate_profile_configs(profiles, root_model, valid_agent_roles, errors)
+    validate_profile_configs(profiles, data.get('model'), valid_roles, errors)
     validate_profile_mcp_transports(profiles, errors)
     validate_oss_profile_isolation(profiles, errors)
     errors.extend(validate_agent_registry(data))
     notes.append('desktop_named_role_registry=retired')
-    mcp_errors, mcp_notes = validate_mcp_servers(data)
-    errors.extend(mcp_errors)
-    notes.extend(mcp_notes)
-    allowed_plugin_ids, plugin_sources, plugin_discovery_errors = _discover_allowed_plugin_ids(data.get('marketplaces'))
-    notes.append('plugin_allowlist_sources=' + ', '.join(plugin_sources))
-    errors.extend(plugin_discovery_errors)
+    return len(profiles)
+
+
+def _validate_plugin(name: str, plugin: object, allowed: set[str], runtime_snapshot: bool) -> str | None:
+    if not isinstance(name, str) or not name.strip():
+        return 'plugins keys must be non-empty strings'
+    runtime_desktop_plugin = runtime_snapshot and name in DESKTOP_OWNED_COMPUTER_USE_PLUGIN_IDS
+    if not runtime_desktop_plugin and not plugin_id_is_allowed(name, allowed):
+        return f'plugin {name!r} is not in allowed plugin IDs: {sorted(allowed)}'
+    if not isinstance(plugin, dict):
+        return f'plugin {name!r} must be a table'
+    if not isinstance(plugin.get('enabled'), bool):
+        return f'plugin {name!r} missing boolean enabled field'
+    return None
+
+
+def _validate_plugin_tables(plugins: dict, allowed: set[str], runtime_snapshot: bool,
+                            errors: list[str]) -> int:
+    count = 0
+    for name, plugin in sorted(plugins.items()):
+        if error := _validate_plugin(name, plugin, allowed, runtime_snapshot):
+            errors.append(error)
+        else:
+            count += 1
+    return count
+
+
+def _validate_plugins(data: dict[str, object], features: dict[str, object], runtime_snapshot: bool,
+                      errors: list[str], notes: list[str]) -> None:
+    allowed, sources, discovery_errors = _discover_allowed_plugin_ids(data.get('marketplaces'))
+    notes.append('plugin_allowlist_sources=' + ', '.join(sources))
+    errors.extend(discovery_errors)
     plugins = data.get('plugins')
-    plugin_count = 0
     if plugins is None:
         notes.append('plugins=0')
     elif not isinstance(plugins, dict):
@@ -1350,41 +1203,55 @@ def main(raw_config: str | None=None, *, runtime_snapshot: bool=False) -> int:
     else:
         if features.get('plugins') is not True:
             errors.append('features.plugins must stay true when [plugins] entries are configured')
-        if features.get('plugin_hooks') is True:
-            notes.append('plugin_hooks=enabled')
-        else:
-            notes.append('plugin_hooks=disabled')
-        for plugin_name, plugin in sorted(plugins.items()):
-            if not isinstance(plugin_name, str) or not plugin_name.strip():
-                errors.append('plugins keys must be non-empty strings')
-                continue
-            runtime_desktop_plugin = (
-                runtime_snapshot and plugin_name in DESKTOP_OWNED_COMPUTER_USE_PLUGIN_IDS)
-            if not runtime_desktop_plugin and not plugin_id_is_allowed(plugin_name, allowed_plugin_ids):
-                errors.append(f'plugin {plugin_name!r} is not in allowed plugin IDs: {sorted(allowed_plugin_ids)}')
-                continue
-            if not isinstance(plugin, dict):
-                errors.append(f'plugin {plugin_name!r} must be a table')
-                continue
-            enabled = plugin.get('enabled')
-            if not isinstance(enabled, bool):
-                errors.append(f'plugin {plugin_name!r} missing boolean enabled field')
-                continue
-            plugin_count += 1
-        notes.append(f'plugins={plugin_count}')
+        notes.append('plugin_hooks=' + ('enabled' if features.get('plugin_hooks') is True else 'disabled'))
+        notes.append(f'plugins={_validate_plugin_tables(plugins, allowed, runtime_snapshot, errors)}')
+
+
+def _render_validation(data: dict[str, object], profile_count: int, snapshot_only: bool,
+                       errors: list[str], notes: list[str]) -> int:
     if errors:
         print('[validate-codex-config] validation failed')
-        for item in errors:
-            print(f'  - {item}')
+        for error in errors:
+            print(f'  - {error}')
         return 69 if snapshot_only and any(isinstance(item, ValidationResourceError) for item in errors) else 1
     print('[validate-codex-config] OK')
-    print(f'  - profiles={len(profiles)}')
-    mcp_servers_for_summary = data.get('mcp_servers', {})
-    mcp_server_count = len(mcp_servers_for_summary) if isinstance(mcp_servers_for_summary, dict) else 0
-    print(f'  - mcp_servers={mcp_server_count}')
+    print(f'  - profiles={profile_count}')
+    servers = data.get('mcp_servers', {})
+    print(f"  - mcp_servers={len(servers) if isinstance(servers, dict) else 0}")
     for note in notes:
         print(f'  - {note}')
     return 0
+
+
+def _validate_config(data: dict[str, object], raw: str, snapshot: bool, runtime_snapshot: bool) -> int:
+    errors: list[str] = []
+    notes = detect_duplicate_singleton_keys(raw)
+    _validate_projection(snapshot, errors)
+    _validate_root_approvals(data, errors)
+    _validate_root_runtime(data, runtime_snapshot, errors)
+    _validate_project_policy(data, errors, notes)
+    _validate_history_and_telemetry(data, errors)
+    features = _validate_root_features(data, errors)
+    profile_count = _validate_profiles_and_agents(data, snapshot, errors, notes)
+    mcp_errors, mcp_notes = validate_mcp_servers(data)
+    errors.extend(mcp_errors)
+    notes.extend(mcp_notes)
+    _validate_plugins(data, features, runtime_snapshot, errors, notes)
+    return _render_validation(data, profile_count, snapshot, errors, notes)
+
+
+def main(raw_config: str | None=None, *, runtime_snapshot: bool=False) -> int:
+    """Validate tracked policy or the provided canonical or runtime snapshot."""
+    snapshot = raw_config is not None
+    try:
+        raw = CONFIG_PATH.read_text(encoding='utf-8') if raw_config is None else raw_config
+        data = tomllib.loads(raw)
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
+        print(f'[validate-codex-config] invalid TOML: {exc}')
+        return 1
+    return _validate_config(data, raw, snapshot, runtime_snapshot)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     snapshot = parser.add_mutually_exclusive_group()
