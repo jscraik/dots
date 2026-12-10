@@ -88,50 +88,24 @@ jobs:
             "$DOTS_CODEX_BIN" --version
             export DOTS_REQUIRE_PROTECTED_TOOLCHAIN=1
             /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all /tmp/dots-validation-venv/bin/python -B -c 'from pathlib import Path; rows = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines() if ":" in line); assert all(int(rows[key], 16) == 0 for key in ("CapInh", "CapPrm", "CapEff", "CapAmb")), "Inherited capabilities remain"'
-            # Share installation cases: even that module alone exceeds one hour.
-            /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all /tmp/dots-validation-venv/bin/python -B - "$CIRCLE_NODE_INDEX" "$CIRCLE_NODE_TOTAL" \<<'PY'
-            import sys
-            import unittest
-
-            node, total = map(int, sys.argv[1:])
-            def cases(suite):
-                for item in suite:
-                    if isinstance(item, unittest.TestSuite):
-                        yield from cases(item)
-                    else:
-                        yield item
-
-            discovered = list(cases(unittest.defaultTestLoader.discover('tests')))
-            if len({case.id() for case in discovered}) != len(discovered):
-                raise SystemExit('CI discovery returned duplicate test IDs')
-
-            # Keep the native canary and previously failing regressions first on
-            # shard 0. Remove them before distributing the remaining cases.
-            preflight_selectors = (
-                ('test_hook_active_turn.', ''),
-                ('test_hook_handlers.', '.test_raw_api_merge_accepts_only_the_receipt_target'),
-                ('test_installation_route.', '.test_partial_cutover_rolls_back_without_resuming_activation'),
-                ('test_installation_route.', '.test_policy_transition_preserves_selected_preferences_and_exact_rollback'),
-            )
-            preflight = []
-            for module, method in preflight_selectors:
-                matches = [case for case in discovered if case.id().startswith(module) and case.id().endswith(method)]
-                if not matches or (method and len(matches) != 1):
-                    raise SystemExit(f'Missing or ambiguous CI preflight selector: {module}{method}')
-                preflight.extend(matches)
-            preflight_ids = {case.id() for case in preflight}
-            if len(preflight_ids) != len(preflight):
-                raise SystemExit('CI preflight selectors overlap')
-            remaining = [case for case in discovered if case.id() not in preflight_ids]
-            if not 0 <= node < total <= len(remaining):
-                raise SystemExit('Invalid or empty CI test partition')
-            selected = remaining[node::total]
-            if node == 0:
-                selected = preflight + selected
-            print(f'CI partition {node + 1}/{total}: {len(selected)}/{len(discovered)} discovered tests', flush=True)
-            result = unittest.TextTestRunner(verbosity=2, failfast=True).run(unittest.TestSuite(selected))
-            raise SystemExit(0 if result.wasSuccessful() else 1)
-            PY
+            /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all /tmp/dots-validation-venv/bin/python -B -m scripts.run_ci_tests "$CIRCLE_NODE_INDEX" "$CIRCLE_NODE_TOTAL"
+      - run:
+          name: Verify shared Python development profile
+          command: |
+            if [ "$CIRCLE_NODE_INDEX" != 0 ]; then exit 0; fi
+            tool_dir="$(mktemp -d)"
+            uv_metadata() {
+              python3 -c 'import sys,tomllib; lock=tomllib.load(open("mise/mise.lock","rb")); print(lock["tools"]["uv"][0]["platforms.linux-x64"][sys.argv[1]])' "$1"
+            }
+            uv_release="$(uv_metadata url)"
+            uv_checksum="$(uv_metadata checksum)"
+            test "${uv_checksum%%:*}" = sha256
+            curl -fsSL "$uv_release" -o "$tool_dir/uv.tar.gz"
+            printf '%s  %s\n' "${uv_checksum#sha256:}" "$tool_dir/uv.tar.gz" | sha256sum --check --status
+            tar -xzf "$tool_dir/uv.tar.gz" -C "$tool_dir" uv-x86_64-unknown-linux-musl/uv
+            export PATH="$tool_dir/uv-x86_64-unknown-linux-musl:$PATH"
+            export UV_PYTHON=3.12.16 UV_PROJECT_ENVIRONMENT="$tool_dir/venv"
+            bash scripts/check-python-baseline.sh tests/test_python_shape.py tests/test_ci_supply_chain.py
       - run:
           name: Check shell syntax
           command: bash -n scripts/resolve-homebrew-bin.sh

@@ -1,0 +1,25 @@
+[project]
+name = "dots-validation"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "jsonschema==4.26.0",
+    "markdown-it-py==4.2.0",
+    "pip-audit",
+    "pydantic==2.13.4",
+    "pytest",
+    "pyyaml==6.0.3",
+    "ruff==0.15.11",
+    "ty",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--strict-config --strict-markers"
