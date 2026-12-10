@@ -48,10 +48,7 @@ def require_environment():
         raise ValueError('Worker readiness does not admit Git environment overrides')
 
 
-def require_readiness_mode(args):
-    from validate_hook_toolchain import runtime_resolve
-
-    binding = context()
+def require_bound_phase(args, binding):
     if (args.phase != binding.get('phase', 'create') or args.base != 'main'
             or args.write_receipt == args.check_receipt or args.review_waiver_file
             or args.export_review_clearance or args.apply_lifecycle
@@ -66,11 +63,20 @@ def require_readiness_mode(args):
             args.expected_repo != binding['repository'] or not args.expected_pr or args.expected_pr < 1
             or args.expected_base != 'main' or not args.expected_head or not args.scope_file):
         raise ValueError('Worker update readiness requires the complete bound target')
-    tools = runtime_resolve()
+
+
+def require_protected_interpreter(tools):
     if (Path(sys.executable).resolve() != (tools / 'python3').resolve()
             or not sys.flags.isolated or not sys.flags.no_site
             or os.environ.get('PATH') != f'{tools}:/usr/bin:/bin'):
         raise ValueError('Worker readiness requires its protected interpreter and tools')
+
+
+def require_readiness_mode(args):
+    from validate_hook_toolchain import runtime_resolve
+
+    require_bound_phase(args, context())
+    require_protected_interpreter(runtime_resolve())
     if args.receipt is not None:
         require_repository_path(args.repo_root or Path.cwd(), args.receipt, output=True)
 
@@ -84,6 +90,11 @@ def require_repository_path(repository, value, *, output=False):
     relative = path.relative_to(root)
     if '.git' in relative.parts or (output and relative != RECEIPT):
         raise ValueError('Worker readiness path is outside its receipt scope')
+    require_owned_repository_path(path)
+    return path
+
+
+def require_owned_repository_path(path):
     parent = path if path.is_dir() else path.parent
     info = parent.stat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
@@ -93,16 +104,13 @@ def require_repository_path(repository, value, *, output=False):
         if (not stat.S_ISREG(leaf.st_mode) or leaf.st_nlink != 1
                 or leaf.st_uid != os.getuid() or leaf.st_mode & 0o022):
             raise ValueError('Worker readiness path must be an owned unshared file')
-    return path
 
 
 def require_path(value, *, output=False):
     return require_repository_path(context()['checkout'], value, output=output)
 
 
-def repository_identity(repository):
-    root = require_repository_path(repository, repository)
-    git_dir = physical(root / '.git')
+def repository_origin(root):
     try:
         origin = subprocess.run(
             ['git', 'remote', 'get-url', 'origin'], cwd=root, capture_output=True,
@@ -112,7 +120,13 @@ def repository_identity(repository):
         raise ValueError('Worker readiness could not read its GitHub origin') from error
     if origin.returncode:
         raise ValueError('Worker readiness requires a GitHub origin')
-    origin = origin.stdout.strip().removesuffix('.git')
+    return origin.stdout.strip().removesuffix('.git')
+
+
+def repository_identity(repository):
+    root = require_repository_path(repository, repository)
+    git_dir = physical(root / '.git')
+    origin = repository_origin(root)
     slug = context()['repository']
     if origin not in {f'https://github.com/{slug}', f'git@github.com:{slug}',
                       f'ssh://git@github.com/{slug}'}:
