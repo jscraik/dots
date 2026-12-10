@@ -115,6 +115,8 @@
 !/requirements/python-document-reading.txt
 !/requirements/codex-validation.txt
 !/requirements/codex-validation-ci.lock
+!/requirements/codex-coverage-ci.lock
+!/.coveragerc
 !/scripts/
 !/scripts/check-source.py
 !/scripts/check-python-shape.py
