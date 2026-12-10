@@ -760,193 +760,222 @@ def _required_check_sort_key(item: dict[str, Any]) -> tuple[str, int]:
     return item["context"], -1 if app_id is None else app_id
 
 
-def _required_check_policy(
-    root: Path,
-    slug: str,
-    base_branch: Any,
-    base_sha: Any,
-    hostname: str,
-) -> tuple[dict[str, Any], str | None]:
-    """Read the complete provider policy that applies to one exact base ref."""
+def _provider_inventory(root: Path, path: str, hostname: str, *, paginate: bool=False):
+    command = ["gh", "api", path, "--hostname", hostname]
+    if paginate:
+        command.extend(["--paginate", "--slurp"])
+    return run_command(command, root, check=False)
+
+
+def _required_policy_payloads(root: Path, slug: str, branch: str, hostname: str):
+    encoded = quote(branch, safe="")
+    branch_path = f"repos/{slug}/branches/{encoded}"
+    result = _provider_inventory(root, branch_path, hostname)
+    if result.returncode:
+        return None, "required-check branch policy inventory unavailable"
+    rules_path = f"repos/{slug}/rules/branches/{encoded}?per_page=100"
+    rules = _provider_inventory(root, rules_path, hostname, paginate=True)
+    if rules.returncode:
+        return None, "required-check ruleset inventory unavailable"
+    return (branch_path, result.stdout, rules.stdout), None
+
+
+def _exact_base_snapshot(branch: object, ref: str, head: str) -> dict:
     if (
-        not isinstance(base_branch, str)
-        or not base_branch
-        or not isinstance(base_sha, str)
-        or not SHA_RE.fullmatch(base_sha)
+        not isinstance(branch, dict)
+        or branch.get("name") != ref
+        or not isinstance(branch.get("commit"), dict)
+        or branch["commit"].get("sha") != head
+        or not isinstance(branch.get("protected"), bool)
     ):
-        return {}, "required-check policy requires an exact PR base branch and commit"
-    host_args = ["--hostname", hostname]
-    encoded_branch = quote(base_branch, safe="")
-    branch_path = f"repos/{slug}/branches/{encoded_branch}"
-    branch_result = run_command(["gh", "api", branch_path, *host_args], root, check=False)
-    if branch_result.returncode:
-        return {}, "required-check branch policy inventory unavailable"
-    rules_path = f"repos/{slug}/rules/branches/{encoded_branch}?per_page=100"
-    rules_result = run_command(
-        ["gh", "api", rules_path, *host_args, "--paginate", "--slurp"],
-        root,
-        check=False,
+        raise ValueError("branch identity or protection state is malformed")
+    return branch
+
+
+def _record_pages(value: object, diagnostic: str) -> list[list[dict]]:
+    if not isinstance(value, list) or not value or any(
+        not isinstance(page, list) or any(not isinstance(record, dict) for record in page)
+        for page in value
+    ):
+        raise ValueError(diagnostic)
+    return value
+
+
+def _classic_inventory_needed(protection: object, summary: object, contexts: object) -> bool:
+    if protection is None:
+        return True
+    if not isinstance(protection, dict):
+        return False
+    if not isinstance(summary, dict) or not isinstance(summary.get("checks"), list) or not isinstance(contexts, list):
+        return True
+    return any(
+        not any(isinstance(check, dict) and check.get("context") == context and "app_id" in check
+                for check in summary["checks"])
+        for context in contexts
     )
-    if rules_result.returncode:
-        return {}, "required-check ruleset inventory unavailable"
+
+
+def _fetch_classic_protection(root: Path, branch_path: str, hostname: str) -> object:
+    classic = _provider_inventory(root, branch_path + "/protection", hostname)
+    payload = json.loads(classic.stdout)
+    if not classic.returncode:
+        return payload
+    if (not isinstance(payload, dict)
+            or payload.get("message") != "Branch not protected"
+            or payload.get("status") != "404"
+            or "HTTP 404" not in classic.stderr):
+        raise ValueError("classic branch protection inventory unavailable")
+    return {"required_status_checks": None}
+
+
+def _classic_protection(root: Path, branch: dict, branch_path: str, hostname: str):
+    observed = branch.get("protection")
+    summary = observed.get("required_status_checks") if isinstance(observed, dict) else None
+    contexts = summary.get("contexts") if isinstance(summary, dict) else None
+    # No classic checks can contribute when the authenticated branch has no protection.
+    if branch["protected"] is False and observed is None:
+        return {"required_status_checks": None}, False, contexts
+    if _classic_inventory_needed(observed, summary, contexts):
+        return _fetch_classic_protection(root, branch_path, hostname), True, contexts
+    return observed, False, contexts
+
+
+def _sorted_required_checks(checks: list[dict]) -> list[dict]:
+    return sorted(
+        {_required_check_sort_key(item): item for item in checks}.values(),
+        key=_required_check_sort_key,
+    )
+
+
+def _classic_check_records(checks: list, contexts: list, fetched: bool) -> list[dict]:
+    records = []
+    for check in checks:
+        if not isinstance(check, dict) or "app_id" not in check:
+            raise ValueError("branch required-status check is malformed")
+        records.append(_required_check_record(check.get("context"), check["app_id"]))
+    represented = {row["context"] for row in records}
+    for context in contexts:
+        if context in represented:
+            continue
+        if fetched:
+            raise ValueError("classic protection is missing a required App identity")
+        records.append(_required_check_record(context, None))
+    return _sorted_required_checks(records)
+
+
+def _classic_policy_fields(required: object, fetched: bool) -> tuple[str | None, list[dict]]:
+    if required is None:
+        return None, []
+    if not isinstance(required, dict):
+        raise ValueError("branch required-status policy is malformed")
+    contexts, checks = required.get("contexts"), required.get("checks")
+    if not isinstance(contexts, list) or not isinstance(checks, list):
+        raise ValueError("branch required-status identities are malformed")
+    enforcement = required.get("enforcement_level")
+    if enforcement is not None and not isinstance(enforcement, str):
+        raise ValueError("branch required-status enforcement is malformed")
+    return enforcement, _classic_check_records(checks, contexts, fetched)
+
+
+def _branch_policy_source(root: Path, branch: dict, branch_path: str, hostname: str) -> dict:
+    protection, fetched, summary = _classic_protection(root, branch, branch_path, hostname)
+    if not isinstance(protection, dict):
+        raise ValueError("branch protection details are malformed")
+    if "required_status_checks" not in protection:
+        raise ValueError("branch required-status policy inventory is unavailable")
+    enforcement, checks = _classic_policy_fields(protection["required_status_checks"], fetched)
+    if isinstance(summary, list) and any(
+        not any(item["context"] == context for item in checks) for context in summary
+    ):
+        raise ValueError("branch protection details do not cover the summary contexts")
+    return dict(kind="branch_protection", protected=branch["protected"],
+                enforcement_level=enforcement, required_status_checks=checks)
+
+
+def _ruleset_checks(parameters: object) -> tuple[bool | None, bool | None, list[dict]]:
+    if not isinstance(parameters, dict):
+        raise ValueError("required-status ruleset entries are malformed")
+    entries = parameters.get("required_status_checks")
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("required-status ruleset entries are malformed")
+    strict = parameters.get("strict_required_status_checks_policy")
+    creation = parameters.get("do_not_enforce_on_create")
+    if strict is not None and not isinstance(strict, bool):
+        raise ValueError("required-status ruleset strictness is malformed")
+    if creation is not None and not isinstance(creation, bool):
+        raise ValueError("required-status ruleset creation policy is malformed")
+    return strict, creation, _normalized_ruleset_checks(entries)
+
+
+def _normalized_ruleset_checks(entries: list) -> list[dict]:
+    identities = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError("required-status ruleset check is malformed")
+        identities.append(_required_check_record(entry.get("context"), entry.get("integration_id")))
+    return _sorted_required_checks(identities)
+
+
+def _required_ruleset_source(rule: dict) -> dict:
+    ruleset_id = rule.get("ruleset_id")
+    if type(ruleset_id) is not int or ruleset_id <= 0:
+        raise ValueError("required-status ruleset identity is malformed")
+    strict, creation, checks = _ruleset_checks(rule.get("parameters"))
+    for field in ("ruleset_source_type", "ruleset_source", "ruleset_name"):
+        if rule.get(field) is not None and not isinstance(rule[field], str):
+            raise ValueError("required-status ruleset metadata is malformed")
+    return dict(kind="ruleset", id=ruleset_id, name=rule.get("ruleset_name"),
+                source=rule.get("ruleset_source"), source_type=rule.get("ruleset_source_type"),
+                strict=strict, do_not_enforce_on_create=creation, required_status_checks=checks)
+
+
+def _required_ruleset_sources(pages: list[list[dict]]) -> list[dict] | None:
+    sources = []
+    for rule in (rule for page in pages for rule in page):
+        kind = rule.get("type")
+        if not isinstance(kind, str) or not kind:
+            raise ValueError("ruleset rule type is malformed")
+        if kind == "workflows":
+            return None
+        if kind == "required_status_checks":
+            sources.append(_required_ruleset_source(rule))
+    return sorted(sources, key=lambda item: item["id"])
+
+
+def _required_policy_record(slug: str, branch: str, head: str, sources: list[dict]) -> dict:
+    required = [check for source in sources for check in source["required_status_checks"]]
+    policy = dict(schema_version=REQUIRED_CHECK_POLICY_SCHEMA, repository=slug,
+                  base_branch=branch, base_sha=head, sources=sources,
+                  required_checks=_sorted_required_checks(required))
+    policy["digest"] = hashlib.sha256(
+        json.dumps(policy, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return policy
+
+
+def _parse_required_policy(root: Path, slug: str, branch: str, head: str, hostname: str,
+                           payloads: tuple[str, str, str]) -> tuple[dict, str | None]:
+    branch_path, branch_json, rules_json = payloads
+    observed_branch, observed_rules = json.loads(branch_json), json.loads(rules_json)
+    record = _exact_base_snapshot(observed_branch, branch, head)
+    pages = _record_pages(observed_rules, "ruleset pages are malformed")
+    classic = _branch_policy_source(root, record, branch_path, hostname)
+    rulesets = _required_ruleset_sources(pages)
+    if rulesets is None:
+        return {}, "required workflow policy cannot be authenticated by the required-check lane"
+    return _required_policy_record(slug, branch, head, [classic, *rulesets]), None
+
+
+def _required_check_policy(root: Path, slug: str, base_branch: Any, base_sha: Any,
+                           hostname: str) -> tuple[dict[str, Any], str | None]:
+    """Read the complete provider policy for one exact base ref."""
+    if not isinstance(base_branch, str) or not base_branch or not isinstance(base_sha, str) or not SHA_RE.fullmatch(base_sha):
+        return {}, "required-check policy requires an exact PR base branch and commit"
+    payloads, error = _required_policy_payloads(root, slug, base_branch, hostname)
+    if payloads is None:
+        return {}, error
     try:
-        branch = json.loads(branch_result.stdout)
-        pages = json.loads(rules_result.stdout)
-        if (
-            not isinstance(branch, dict)
-            or branch.get("name") != base_branch
-            or not isinstance(branch.get("commit"), dict)
-            or branch["commit"].get("sha") != base_sha
-            or not isinstance(branch.get("protected"), bool)
-        ):
-            raise ValueError("branch identity or protection state is malformed")
-        if not isinstance(pages, list) or not pages or any(
-            not isinstance(page, list) or any(not isinstance(rule, dict) for rule in page)
-            for page in pages
-        ):
-            raise ValueError("ruleset pages are malformed")
-
-        required: list[dict[str, Any]] = []
-        protection = branch.get("protection")
-        summary_required = protection.get("required_status_checks") if isinstance(protection, dict) else None
-        summary_contexts = summary_required.get("contexts") if isinstance(summary_required, dict) else None
-        fetched_classic = False
-        # An authenticated unprotected branch plus the complete active-rule
-        # inventory proves that no classic protection contributes checks.
-        if branch['protected'] is False and protection is None:
-            protection = {'required_status_checks': None}
-        elif protection is None or (
-            isinstance(protection, dict)
-            and (not isinstance(summary_required, dict)
-                 or not isinstance(summary_required.get("checks"), list)
-                 or not isinstance(summary_contexts, list)
-                 or any(not any(isinstance(check, dict) and check.get('context') == context
-                                and 'app_id' in check for check in summary_required['checks'])
-                        for context in summary_contexts))
-        ):
-            fetched_classic = True
-            classic = run_command(['gh', 'api', branch_path + '/protection', *host_args],
-                                  root, check=False)
-            if classic.returncode:
-                unavailable = json.loads(classic.stdout)
-                if (not isinstance(unavailable, dict)
-                        or unavailable.get('message') != 'Branch not protected'
-                        or unavailable.get('status') != '404'
-                        or 'HTTP 404' not in classic.stderr):
-                    raise ValueError('classic branch protection inventory unavailable')
-                protection = {'required_status_checks': None}
-            else:
-                protection = json.loads(classic.stdout)
-        if not isinstance(protection, dict):
-            raise ValueError("branch protection details are malformed")
-        if "required_status_checks" not in protection:
-            raise ValueError("branch required-status policy inventory is unavailable")
-        branch_required = protection["required_status_checks"]
-        branch_source: dict[str, Any] = {
-            "kind": "branch_protection",
-            "protected": branch["protected"],
-            "enforcement_level": None,
-            "required_status_checks": [],
-        }
-        if branch_required is not None:
-            if not isinstance(branch_required, dict):
-                raise ValueError("branch required-status policy is malformed")
-            contexts = branch_required.get("contexts")
-            checks = branch_required.get("checks")
-            if not isinstance(contexts, list) or not isinstance(checks, list):
-                raise ValueError("branch required-status identities are malformed")
-            enforcement_level = branch_required.get("enforcement_level")
-            if enforcement_level is not None and not isinstance(enforcement_level, str):
-                raise ValueError("branch required-status enforcement is malformed")
-            branch_source["enforcement_level"] = enforcement_level
-            branch_checks = []
-            for check in checks:
-                if not isinstance(check, dict) or "app_id" not in check:
-                    raise ValueError("branch required-status check is malformed")
-                branch_checks.append(_required_check_record(check.get("context"), check["app_id"]))
-            represented = {item["context"] for item in branch_checks}
-            for context in contexts:
-                if context not in represented:
-                    if fetched_classic:
-                        raise ValueError("classic protection is missing a required App identity")
-                    branch_checks.append(_required_check_record(context, None))
-            branch_checks = sorted(
-                {(_required_check_sort_key(item)): item for item in branch_checks}.values(),
-                key=_required_check_sort_key,
-            )
-            branch_source["required_status_checks"] = branch_checks
-            required.extend(branch_checks)
-        if isinstance(summary_contexts, list) and any(
-            not any(item["context"] == context for item in required) for context in summary_contexts
-        ):
-            raise ValueError("branch protection details do not cover the summary contexts")
-
-        ruleset_sources: list[dict[str, Any]] = []
-        for rule in (rule for page in pages for rule in page):
-            rule_type = rule.get("type")
-            if not isinstance(rule_type, str) or not rule_type:
-                raise ValueError("ruleset rule type is malformed")
-            if rule_type == "workflows":
-                return {}, "required workflow policy cannot be authenticated by the required-check lane"
-            if rule_type != "required_status_checks":
-                continue
-            ruleset_id = rule.get("ruleset_id")
-            if type(ruleset_id) is not int or ruleset_id <= 0:
-                raise ValueError("required-status ruleset identity is malformed")
-            parameters = rule.get("parameters")
-            entries = parameters.get("required_status_checks") if isinstance(parameters, dict) else None
-            if not isinstance(entries, list) or not entries:
-                raise ValueError("required-status ruleset entries are malformed")
-            strict = parameters.get("strict_required_status_checks_policy")
-            do_not_enforce_on_create = parameters.get("do_not_enforce_on_create")
-            if strict is not None and not isinstance(strict, bool):
-                raise ValueError("required-status ruleset strictness is malformed")
-            if do_not_enforce_on_create is not None and not isinstance(do_not_enforce_on_create, bool):
-                raise ValueError("required-status ruleset creation policy is malformed")
-            identities = []
-            for entry in entries:
-                if not isinstance(entry, dict):
-                    raise ValueError("required-status ruleset check is malformed")
-                identities.append(
-                    _required_check_record(entry.get("context"), entry.get("integration_id"))
-                )
-            identities = sorted(
-                {(_required_check_sort_key(item)): item for item in identities}.values(),
-                key=_required_check_sort_key,
-            )
-            for field in ("ruleset_source_type", "ruleset_source", "ruleset_name"):
-                if rule.get(field) is not None and not isinstance(rule[field], str):
-                    raise ValueError("required-status ruleset metadata is malformed")
-            ruleset_sources.append(
-                {
-                    "kind": "ruleset",
-                    "id": ruleset_id,
-                    "name": rule.get("ruleset_name"),
-                    "source": rule.get("ruleset_source"),
-                    "source_type": rule.get("ruleset_source_type"),
-                    "strict": strict,
-                    "do_not_enforce_on_create": do_not_enforce_on_create,
-                    "required_status_checks": identities,
-                }
-            )
-            required.extend(identities)
-
-        required = sorted(
-            {(_required_check_sort_key(item)): item for item in required}.values(),
-            key=_required_check_sort_key,
-        )
-        policy = {
-            "schema_version": REQUIRED_CHECK_POLICY_SCHEMA,
-            "repository": slug,
-            "base_branch": base_branch,
-            "base_sha": base_sha,
-            "sources": [branch_source, *sorted(ruleset_sources, key=lambda item: item["id"])],
-            "required_checks": required,
-        }
-        policy["digest"] = hashlib.sha256(
-            json.dumps(policy, sort_keys=True, separators=(",", ":")).encode()
-        ).hexdigest()
-        return policy, None
+        return _parse_required_policy(root, slug, base_branch, base_sha, hostname, payloads)
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         return {}, f"required-check policy inventory malformed: {exc}"
 
@@ -972,292 +1001,338 @@ def _circleci_status_node(status: dict[str, Any], hostname: str) -> str | None:
     return None
 
 
-def _enrich_circleci_statuses(
-    root: Path, slug: str, head_sha: str, hostname: str,
-    statuses: list[dict[str, Any]], *, pr_number: int,
-) -> str | None:
-    """Bind REST publisher evidence to exact GraphQL status nodes and PR policy."""
-    if not statuses:
-        return None
-    malformed = "current-head CircleCI status identity inventory malformed or unstable"
-    by_node = {status["node_id"]: status for status in statuses}
-    if len(by_node) != len(statuses) or type(pr_number) is not int or pr_number <= 0:
-        return malformed
+_CIRCLECI_STATUS_QUERY = (
+    "query($ids:[ID!]!,$pr:Int!){nodes(ids:$ids){__typename ... on StatusContext{"
+    "id context state createdAt isRequired(pullRequestNumber:$pr) "
+    "creator{login ... on Bot{id databaseId}} commit{oid repository{nameWithOwner}}}}}"
+)
+_CIRCLECI_STATUS_MALFORMED = "current-head CircleCI status identity inventory malformed or unstable"
 
-    query = (
-        "query($ids:[ID!]!,$pr:Int!){nodes(ids:$ids){__typename ... on StatusContext{"
-        "id context state createdAt isRequired(pullRequestNumber:$pr) "
-        "creator{login ... on Bot{id databaseId}} commit{oid repository{nameWithOwner}}}}}"
+
+def _check_graphql_command(hostname: str, pr_number: int, statuses: list[dict], query: str) -> list[str]:
+    command = ["gh", "api", "graphql", "--hostname", hostname, "-f", "query=" + query,
+               "-F", f"pr={pr_number}"]
+    for status in statuses:
+        command.extend(["-f", "ids[]=" + status["node_id"]])
+    return command
+
+
+def _circleci_node_matches(node: dict, status: dict, host_identity: tuple[str, str]) -> bool:
+    slug, head = host_identity
+    creator, commit, required = node["creator"], node["commit"], node["isRequired"]
+    return (
+        node["__typename"] == "StatusContext" and node["context"] == status["context"]
+        and node["state"].lower() == status["state"].lower()
+        and node["createdAt"] == status["createdAt"] and type(required) is bool
+        and commit["oid"] == head and commit["repository"]["nameWithOwner"].casefold() == slug.casefold()
+        and creator["login"] == "circleci-app" and creator["id"] == CIRCLECI_STATUS_BOT_NODE
+        and type(creator["databaseId"]) is int and creator["databaseId"] == CIRCLECI_STATUS_BOT_ID
     )
-    for start in range(0, len(statuses), 100):
-        selected = statuses[start:start + 100]
-        expected = {status["node_id"] for status in selected}
-        command = ["gh", "api", "graphql", "--hostname", hostname, "-f", "query=" + query,
-                   "-F", f"pr={pr_number}"]
-        for status in selected:
-            command.extend(["-f", "ids[]=" + status["node_id"]])
-        result = run_command(command, root, check=False)
-        if result.returncode:
-            return "current-head CircleCI status identity inventory unavailable"
-        try:
-            payload = json.loads(result.stdout)
-            if "errors" in payload:
-                return malformed
-            nodes = payload["data"]["nodes"]
-            if not isinstance(nodes, list) or len(nodes) != len(selected):
-                return malformed
-            for node in nodes:
-                identity = node["id"]
-                expected.remove(identity)
-                status = by_node[identity]
-                creator = node["creator"]
-                commit = node["commit"]
-                required = node["isRequired"]
-                if (node["__typename"] != "StatusContext"
-                        or node["context"] != status["context"]
-                        or node["state"].lower() != status["state"].lower()
-                        or node["createdAt"] != status["createdAt"]
-                        or type(required) is not bool
-                        or commit["oid"] != head_sha
-                        or commit["repository"]["nameWithOwner"].casefold() != slug.casefold()
-                        or creator["login"] != "circleci-app"
-                        or creator["id"] != CIRCLECI_STATUS_BOT_NODE
-                        or type(creator["databaseId"]) is not int
-                        or creator["databaseId"] != CIRCLECI_STATUS_BOT_ID):
-                    return malformed
-                status.update(app={"id": CIRCLECI_STATUS_APP_ID, "slug": "circleci-app"},
-                              isRequired=required, required_for_pr=pr_number if required else None)
-        except (AttributeError, KeyError, TypeError, ValueError):
-            return malformed
+
+
+def _apply_circleci_nodes(payload: Any, selected: list[dict], host_identity: tuple[str, str],
+                          pr_number: int) -> str | None:
+    if "errors" in payload:
+        return _CIRCLECI_STATUS_MALFORMED
+    nodes = payload["data"]["nodes"]
+    if not isinstance(nodes, list) or len(nodes) != len(selected):
+        return _CIRCLECI_STATUS_MALFORMED
+    remaining = {status["node_id"]: status for status in selected}
+    for node in nodes:
+        status = remaining.pop(node["id"])
+        if not _circleci_node_matches(node, status, host_identity):
+            return _CIRCLECI_STATUS_MALFORMED
+        _set_circleci_requirement(status, node["isRequired"], pr_number)
     return None
 
 
-def _current_check_inventory(
-    root: Path,
-    slug: str,
-    head_sha: Any,
-    hostname: str,
-    *,
-    pr_number: int,
-) -> tuple[list[dict[str, Any]], str | None]:
+def _set_circleci_requirement(status: dict, required: bool, pr_number: int) -> None:
+    status.update(app={"id": CIRCLECI_STATUS_APP_ID, "slug": "circleci-app"},
+                  isRequired=required, required_for_pr=pr_number if required else None)
+
+
+def _circleci_status_page(root: Path, hostname: str, selected: list[dict],
+                          host_identity: tuple[str, str], pr_number: int) -> str | None:
+    command = _check_graphql_command(hostname, pr_number, selected, _CIRCLECI_STATUS_QUERY)
+    result = run_command(command, root, check=False)
+    if result.returncode:
+        return "current-head CircleCI status identity inventory unavailable"
+    try:
+        return _apply_circleci_nodes(json.loads(result.stdout), selected, host_identity, pr_number)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return _CIRCLECI_STATUS_MALFORMED
+
+
+def _enrich_circleci_statuses(root: Path, slug: str, head_sha: str, hostname: str,
+                             statuses: list[dict[str, Any]], *, pr_number: int) -> str | None:
+    """Bind exact REST status records to the authenticated App and PR."""
+    if not statuses:
+        return None
+    nodes = {status["node_id"] for status in statuses}
+    if len(nodes) != len(statuses) or type(pr_number) is not int or pr_number <= 0:
+        return _CIRCLECI_STATUS_MALFORMED
+    for start in range(0, len(statuses), 100):
+        selected = statuses[start:start + 100]
+        if error := _circleci_status_page(root, hostname, selected, (slug, head_sha), pr_number):
+            return error
+    return None
+
+
+def _raw_check_evidence(root: Path, slug: str, head: str, hostname: str):
+    base = f"repos/{slug}/commits/{head}"
+    checks = _provider_inventory(root, base + "/check-runs?filter=all&per_page=100", hostname, paginate=True)
+    if checks.returncode:
+        return None, "current-head check-run inventory unavailable"
+    statuses = _provider_inventory(root, base + "/statuses?per_page=100", hostname, paginate=True)
+    if statuses.returncode:
+        return None, "current-head status-context inventory unavailable"
+    return (checks.stdout, statuses.stdout), None
+
+
+def _check_run_pages(pages: object) -> list[dict]:
+    if not isinstance(pages, list) or not pages or any(
+        not isinstance(page, dict)
+        or not isinstance(page.get("check_runs"), list)
+        or any(not isinstance(check, dict) for check in page["check_runs"])
+        for page in pages
+    ):
+        raise ValueError("check-run pages are malformed")
+    return pages
+
+
+def _check_run_has_identity(check: dict, app: dict, head: str) -> bool:
+    return (
+        type(check.get("id")) is int and check["id"] > 0
+        and isinstance(check.get("node_id"), str) and 0 < len(check["node_id"]) <= 256
+        and isinstance(check.get("name"), str) and bool(check["name"])
+        and check.get("head_sha") == head and isinstance(check.get("status"), str)
+        and (check.get("conclusion") is None or isinstance(check["conclusion"], str))
+        and type(app.get("id")) is int and app["id"] > 0
+        and (app.get("slug") is None or isinstance(app["slug"], str))
+    )
+
+
+def _check_run_record(check: dict, head: str) -> dict:
+    app = check.get("app")
+    if not isinstance(app, dict) or not _check_run_has_identity(check, app, head):
+        raise ValueError("check-run identity or lifecycle is malformed")
+    return {
+        "__typename": "CheckRun", "id": check["id"], "node_id": check["node_id"],
+        "name": check["name"], "head_sha": head, "status": check["status"],
+        "conclusion": check.get("conclusion"), "startedAt": check.get("started_at"),
+        "completedAt": check.get("completed_at"), "app": {"id": app["id"], "slug": app.get("slug")},
+    }
+
+
+def _coderabbit_check_base(associations: object, slug: str, head: str, number: int) -> str | None:
+    if not isinstance(associations, list) or len(associations) != 1:
+        return None
+    row = associations[0]
+    if not isinstance(row, dict) or type(row.get("number")) is not int or row["number"] != number:
+        return None
+    if row.get("url") != f"https://api.github.com/repos/{slug}/pulls/{number}":
+        return None
+    if not isinstance(row.get("head"), dict) or row["head"].get("sha") != head:
+        return None
+    base = row.get("base")
+    sha = base.get("sha") if isinstance(base, dict) else None
+    return sha if isinstance(sha, str) and SHA_RE.fullmatch(sha) else None
+
+
+def _add_coderabbit_join(record: dict, check: dict, slug: str, head: str, number: int) -> None:
+    attempt, suite, output = check.get("external_id"), check.get("check_suite"), check.get("output")
+    base = _coderabbit_check_base(check.get("pull_requests"), slug, head, number)
+    if not (base and isinstance(attempt, str) and CODERABBIT_CHECK_ATTEMPT.fullmatch(attempt)
+            and isinstance(suite, dict) and type(suite.get("id")) is int and suite["id"] > 0
+            and isinstance(output, dict)):
+        return
+    record.update(coderabbitAttempt=attempt, coderabbitReportedSuite=suite["id"],
+                  coderabbitTitle=output.get("title"), coderabbitPullRequest=number, coderabbitBase=base)
+
+
+def _status_context_record(status: dict, head: str) -> dict:
+    if (
+        type(status.get("id")) is not int or status["id"] <= 0
+        or not isinstance(status.get("context"), str) or not status["context"]
+        or ("sha" in status and status["sha"] != head)
+        or not isinstance(status.get("state"), str)
+        or not isinstance(status.get("created_at"), str) or not status["created_at"]
+    ):
+        raise ValueError("status-context identity or lifecycle is malformed")
+    return {
+        "__typename": "StatusContext", "id": status["id"], "context": status["context"],
+        "head_sha": head, "state": status["state"], "createdAt": status["created_at"],
+    }
+
+
+def _collect_check_runs(pages: list[dict], slug: str, head: str, host: str, number: int) -> list[dict]:
+    records = []
+    for check in (check for page in pages for check in page["check_runs"]):
+        record = _check_run_record(check, head)
+        if host == "github.com" and record["app"] == CODERABBIT_CHECK_APP and record["name"] == "CodeRabbit":
+            _add_coderabbit_join(record, check, slug, head, number)
+        records.append(record)
+    return records
+
+
+def _append_commit_statuses(records: list[dict], pages: list[list[dict]],
+                            head: str, host: str) -> list[dict]:
+    circleci = []
+    for status in (status for page in pages for status in page):
+        record = _status_context_record(status, head)
+        records.append(record)
+        node = _circleci_status_node(status, host)
+        if node is not None:
+            record["node_id"] = node
+            circleci.append(record)
+    return circleci
+
+
+def _parse_current_check_inventory(root: Path, slug: str, head: str, hostname: str,
+                                   pr_number: int, raw: tuple[str, str]):
+    checks, statuses = map(json.loads, raw)
+    check_pages = _check_run_pages(checks)
+    status_pages = _record_pages(statuses, "status-context pages are malformed")
+    records = _collect_check_runs(check_pages, slug, head, hostname, pr_number)
+    circleci = _append_commit_statuses(records, status_pages, head, hostname)
+    error = _enrich_circleci_statuses(root, slug, head, hostname, circleci, pr_number=pr_number)
+    if error:
+        return [], error
+    return _enrich_check_workflows(root, slug, head, hostname, records, pr_number=pr_number)
+
+
+def _current_check_inventory(root: Path, slug: str, head_sha: Any, hostname: str,
+                             *, pr_number: int) -> tuple[list[dict[str, Any]], str | None]:
     """Read exact-head statuses and check runs with provider App identities."""
     if not isinstance(head_sha, str) or not SHA_RE.fullmatch(head_sha):
         return [], "required-check evidence requires an exact PR head"
-    host_args = ["--hostname", hostname]
-    checks_result = run_command(
-        [
-            "gh",
-            "api",
-            f"repos/{slug}/commits/{head_sha}/check-runs?filter=all&per_page=100",
-            *host_args,
-            "--paginate",
-            "--slurp",
-        ],
-        root,
-        check=False,
-    )
-    if checks_result.returncode:
-        return [], "current-head check-run inventory unavailable"
-    statuses_result = run_command(
-        [
-            "gh",
-            "api",
-            f"repos/{slug}/commits/{head_sha}/statuses?per_page=100",
-            *host_args,
-            "--paginate",
-            "--slurp",
-        ],
-        root,
-        check=False,
-    )
-    if statuses_result.returncode:
-        return [], "current-head status-context inventory unavailable"
+    raw, error = _raw_check_evidence(root, slug, head_sha, hostname)
+    if raw is None:
+        return [], error
     try:
-        check_pages = json.loads(checks_result.stdout)
-        status_pages = json.loads(statuses_result.stdout)
-        if not isinstance(check_pages, list) or not check_pages or any(
-            not isinstance(page, dict)
-            or not isinstance(page.get("check_runs"), list)
-            or any(not isinstance(check, dict) for check in page["check_runs"])
-            for page in check_pages
-        ):
-            raise ValueError("check-run pages are malformed")
-        if not isinstance(status_pages, list) or not status_pages or any(
-            not isinstance(page, list) or any(not isinstance(status, dict) for status in page)
-            for page in status_pages
-        ):
-            raise ValueError("status-context pages are malformed")
-
-        evidence: list[dict[str, Any]] = []
-        for check in (check for page in check_pages for check in page["check_runs"]):
-            app = check.get("app")
-            if (
-                type(check.get("id")) is not int
-                or check["id"] <= 0
-                or not isinstance(check.get("node_id"), str)
-                or not check["node_id"] or len(check["node_id"]) > 256
-                or not isinstance(check.get("name"), str)
-                or not check["name"]
-                or check.get("head_sha") != head_sha
-                or not isinstance(check.get("status"), str)
-                or (check.get("conclusion") is not None and not isinstance(check["conclusion"], str))
-                or not isinstance(app, dict)
-                or type(app.get("id")) is not int
-                or app["id"] <= 0
-                or (app.get("slug") is not None and not isinstance(app["slug"], str))
-            ):
-                raise ValueError("check-run identity or lifecycle is malformed")
-            record = {
-                "__typename": "CheckRun",
-                "id": check["id"],
-                "node_id": check["node_id"],
-                "name": check["name"],
-                "head_sha": head_sha,
-                "status": check["status"],
-                "conclusion": check.get("conclusion"),
-                "startedAt": check.get("started_at"),
-                "completedAt": check.get("completed_at"),
-                "app": {"id": app["id"], "slug": app.get("slug")},
-            }
-            if (hostname == "github.com" and record["app"] == CODERABBIT_CHECK_APP
-                    and record["name"] == "CodeRabbit"):
-                external_id, suite, output = check.get("external_id"), check.get("check_suite"), check.get("output")
-                associations = check.get("pull_requests")
-                association = associations[0] if isinstance(associations, list) and len(associations) == 1 else None
-                if (isinstance(association, dict) and type(association.get("number")) is int
-                        and association["number"] == pr_number
-                        and association.get("url") == f"https://api.github.com/repos/{slug}/pulls/{pr_number}"
-                        and isinstance(association.get("head"), dict) and association["head"].get("sha") == head_sha
-                        and isinstance(association.get("base"), dict)
-                        and isinstance(association["base"].get("sha"), str)
-                        and SHA_RE.fullmatch(association["base"]["sha"])
-                        and isinstance(external_id, str) and CODERABBIT_CHECK_ATTEMPT.fullmatch(external_id)
-                        and isinstance(suite, dict) and type(suite.get("id")) is int and suite["id"] > 0
-                        and isinstance(output, dict)):
-                    record["coderabbitAttempt"] = external_id
-                    record["coderabbitReportedSuite"] = suite["id"]
-                    record["coderabbitTitle"] = output.get("title")
-                    record["coderabbitPullRequest"] = pr_number
-                    record["coderabbitBase"] = association["base"]["sha"]
-            evidence.append(record)
-        circleci_statuses = []
-        for status in (status for page in status_pages for status in page):
-            if (
-                type(status.get("id")) is not int
-                or status["id"] <= 0
-                or not isinstance(status.get("context"), str)
-                or not status["context"]
-                or ("sha" in status and status["sha"] != head_sha)
-                or not isinstance(status.get("state"), str)
-                or not isinstance(status.get("created_at"), str)
-                or not status["created_at"]
-            ):
-                raise ValueError("status-context identity or lifecycle is malformed")
-            record = {
-                "__typename": "StatusContext",
-                "id": status["id"],
-                "context": status["context"],
-                "head_sha": head_sha,
-                "state": status["state"],
-                "createdAt": status["created_at"],
-            }
-            evidence.append(record)
-            node = _circleci_status_node(status, hostname)
-            if node is not None:
-                record["node_id"] = node
-                circleci_statuses.append(record)
-        publisher_error = _enrich_circleci_statuses(
-            root, slug, head_sha, hostname, circleci_statuses, pr_number=pr_number,
-        )
-        if publisher_error:
-            return [], publisher_error
-        return _enrich_check_workflows(root, slug, head_sha, hostname, evidence, pr_number=pr_number)
+        return _parse_current_check_inventory(root, slug, head_sha, hostname, pr_number, raw)
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         return [], f"current-head check inventory malformed: {exc}"
 
 
-def _enrich_check_workflows(
-    root: Path, slug: str, head_sha: str, hostname: str, records: list[dict[str, Any]],
-    *, pr_number: int,
-) -> tuple[list[dict[str, Any]], str | None]:
-    """Join immutable CheckRun identity before evaluating workflow-aware reruns."""
+_WORKFLOW_CHECK_QUERY = (
+    'query($ids:[ID!]!,$pr:Int!){nodes(ids:$ids){__typename ... on CheckRun{'
+    'id databaseId name status conclusion startedAt completedAt '
+    'isRequired(pullRequestNumber:$pr) '
+    'checkSuite{databaseId app{databaseId slug} commit{oid} repository{nameWithOwner} '
+    'matchingPullRequests(first:2){totalCount nodes{number headRefOid baseRefOid baseRepository{nameWithOwner}}} '
+    'workflowRun{id}}}}}'
+)
+_WORKFLOW_CHECK_MALFORMED = 'required-check workflow identity inventory malformed or unstable'
+
+
+def _workflow_node_matches(node: dict, record: dict, suite: dict, target: tuple[str, str]) -> bool:
+    slug, head = target
+    return (
+        type(node.get('databaseId')) is int and node['databaseId'] == record['id']
+        and type(node.get('isRequired')) is bool and node.get('name') == record['name']
+        and node.get('status', '').lower() == record['status'].lower()
+        and (node.get('conclusion') or '').lower() == (record.get('conclusion') or '').lower()
+        and node.get('startedAt') == record.get('startedAt')
+        and node.get('completedAt') == record.get('completedAt')
+        and suite['commit']['oid'] == head
+        and suite['repository']['nameWithOwner'].casefold() == slug.casefold()
+    )
+
+
+def _workflow_run_id(suite: dict) -> str | None:
+    run = suite.get('workflowRun')
+    if run is None:
+        return None
+    run_id = run['id']
+    if not isinstance(run_id, str) or not run_id:
+        raise ValueError('invalid workflow run identity')
+    return run_id
+
+
+def _join_coderabbit_suite(record: dict, suite: dict, target: tuple[str, str], number: int) -> None:
+    reported = record.get('coderabbitReportedSuite')
+    if reported is None:
+        return
+    same_app = suite.get('app') == {'databaseId': CODERABBIT_CHECK_APP['id'], 'slug': CODERABBIT_CHECK_APP['slug']}
+    if (record['workflowRunId'] is not None or type(suite.get('databaseId')) is not int
+            or suite['databaseId'] != reported or not same_app):
+        raise ValueError('CodeRabbit check suite changed during identity join')
+    slug, head = target
+    expected = {'number': number, 'headRefOid': head, 'baseRefOid': record['coderabbitBase'],
+                'baseRepository': {'nameWithOwner': slug}}
+    if suite.get('matchingPullRequests') == {'totalCount': 1, 'nodes': [expected]}:
+        record['coderabbitSuite'] = reported
+
+
+def _workflow_joined_record(node: dict, record: dict, hostname: str,
+                             target: tuple[str, str], number: int) -> dict:
+    suite = node['checkSuite']
+    if not _workflow_node_matches(node, record, suite, target):
+        raise ValueError('check execution changed during identity join')
+    required = node['isRequired']
+    joined = {**record, 'workflowRunId': _workflow_run_id(suite), 'isRequired': required,
+              'required_for_pr': number if required else None}
+    if hostname == 'github.com' and record.get('coderabbitReportedSuite') is not None:
+        _join_coderabbit_suite(joined, suite, target, number)
+    return joined
+
+
+def _workflow_nodes(payload: object, selected: list[dict]) -> list:
+    if not isinstance(payload, dict) or 'errors' in payload:
+        raise ValueError('GraphQL errors or malformed response')
+    nodes = payload['data']['nodes']
+    if not isinstance(nodes, list) or len(nodes) != len(selected):
+        raise ValueError('incomplete check-node inventory')
+    return nodes
+
+
+def _workflow_identity(node: object, expected: dict, joined: dict) -> str:
+    if not isinstance(node, dict) or node.get('__typename') != 'CheckRun':
+        raise ValueError('missing or invalid check node')
+    identity = node.get('id')
+    if not isinstance(identity, str) or identity not in expected or identity in joined:
+        raise ValueError('unexpected or duplicate check node')
+    return identity
+
+
+def _join_workflow_page(root: Path, hostname: str, selected: list[dict], joined: dict,
+                        target: tuple[str, str], number: int) -> str | None:
+    command = _check_graphql_command(hostname, number, selected, _WORKFLOW_CHECK_QUERY)
+    result = run_command(command, root, check=False)
+    if result.returncode:
+        return 'required-check workflow identity inventory unavailable'
+    expected = {record['node_id']: record for record in selected}
+    try:
+        for node in _workflow_nodes(json.loads(result.stdout), selected):
+            identity = _workflow_identity(node, expected, joined)
+            joined[identity] = _workflow_joined_record(node, expected[identity], hostname, target, number)
+    except (KeyError, TypeError, AttributeError, ValueError, json.JSONDecodeError):
+        return _WORKFLOW_CHECK_MALFORMED
+    return None
+
+
+def _chronological_check_records(records: list[dict], joined: dict) -> list[dict]:
+    # Increasing IDs keep same-second status attempts in chronological order.
+    resolved = [joined[item['node_id']] if item.get('__typename') == 'CheckRun' else item for item in records]
+    return sorted(resolved, key=lambda item: item['id'])
+
+
+def _enrich_check_workflows(root: Path, slug: str, head_sha: str, hostname: str,
+                            records: list[dict[str, Any]], *, pr_number: int) -> tuple[list[dict], str | None]:
+    """Join immutable CheckRun identity before considering workflow-aware reruns."""
     if type(pr_number) is not int or pr_number <= 0:
-        return [], 'required-check workflow identity inventory malformed or unstable'
-    checks = [item for item in records if item.get("__typename") == "CheckRun"]
-    by_node = {item['node_id']: item for item in checks}
-    if len(by_node) != len(checks):
+        return [], _WORKFLOW_CHECK_MALFORMED
+    checks = [item for item in records if item.get('__typename') == 'CheckRun']
+    if len({item['node_id'] for item in checks}) != len(checks):
         return [], 'current-head check inventory has duplicate node identities'
-    query = ('query($ids:[ID!]!,$pr:Int!){nodes(ids:$ids){__typename ... on CheckRun{'
-             'id databaseId name status conclusion startedAt completedAt '
-             'isRequired(pullRequestNumber:$pr) '
-             'checkSuite{databaseId app{databaseId slug} commit{oid} repository{nameWithOwner} '
-             'matchingPullRequests(first:2){totalCount nodes{number headRefOid baseRefOid baseRepository{nameWithOwner}}} '
-             'workflowRun{id}}}}}')
     joined = {}
     for start in range(0, len(checks), 100):
         selected = checks[start:start + 100]
-        command = ['gh', 'api', 'graphql', '--hostname', hostname, '-f', 'query=' + query,
-                   '-F', f'pr={pr_number}']
-        for item in selected:
-            command.extend(['-f', 'ids[]=' + item['node_id']])
-        result = run_command(command, root, check=False)
-        if result.returncode:
-            return [], 'required-check workflow identity inventory unavailable'
-        try:
-            payload = json.loads(result.stdout)
-            if not isinstance(payload, dict) or 'errors' in payload:
-                raise ValueError('GraphQL errors or malformed response')
-            nodes = payload['data']['nodes']
-            if not isinstance(nodes, list) or len(nodes) != len(selected):
-                raise ValueError('incomplete check-node inventory')
-            expected = {item['node_id'] for item in selected}
-            for node in nodes:
-                if not isinstance(node, dict) or node.get('__typename') != 'CheckRun':
-                    raise ValueError('missing or invalid check node')
-                identity = node.get('id')
-                if not isinstance(identity, str) or identity not in expected or identity in joined:
-                    raise ValueError('unexpected or duplicate check node')
-                record = by_node[identity]
-                suite = node['checkSuite']
-                if (type(node.get('databaseId')) is not int or node['databaseId'] != record['id']
-                        or (pr_number is not None and type(node.get('isRequired')) is not bool)
-                        or node.get('name') != record['name']
-                        or node.get('status', '').lower() != record['status'].lower()
-                        or (node.get('conclusion') or '').lower() != (record.get('conclusion') or '').lower()
-                        or node.get('startedAt') != record.get('startedAt')
-                        or node.get('completedAt') != record.get('completedAt')
-                        or suite['commit']['oid'] != head_sha
-                        or suite['repository']['nameWithOwner'].casefold() != slug.casefold()):
-                    raise ValueError('check execution changed during identity join')
-                if type(node.get('isRequired')) is not bool:
-                    raise ValueError('invalid check eligibility')
-                workflow_run = suite.get('workflowRun')
-                run_id = None
-                if workflow_run is not None:
-                    run_id = workflow_run['id']
-                    if not isinstance(run_id, str) or not run_id:
-                        raise ValueError('invalid workflow run identity')
-                joined[identity] = {**record, 'workflowRunId': run_id,
-                                    'isRequired': node['isRequired'],
-                                    'required_for_pr': pr_number if node['isRequired'] else None}
-                reported_suite = record.get('coderabbitReportedSuite')
-                if hostname == 'github.com' and reported_suite is not None:
-                    if (run_id is not None or type(suite.get('databaseId')) is not int
-                            or suite['databaseId'] != reported_suite
-                            or suite.get('app') != {'databaseId': CODERABBIT_CHECK_APP['id'],
-                                                    'slug': CODERABBIT_CHECK_APP['slug']}):
-                        raise ValueError('CodeRabbit check suite changed during identity join')
-                    matching_prs = suite.get('matchingPullRequests')
-                    expected_pr = {'number': pr_number, 'headRefOid': head_sha,
-                                   'baseRefOid': record['coderabbitBase'], 'baseRepository': {'nameWithOwner': slug}}
-                    if matching_prs == {'totalCount': 1, 'nodes': [expected_pr]}:
-                        joined[identity]['coderabbitSuite'] = reported_suite
-        except (KeyError, TypeError, AttributeError, ValueError, json.JSONDecodeError):
-            return [], 'required-check workflow identity inventory malformed or unstable'
-    # REST pages are newest first; increasing IDs make same-second ordering
-    # chronological for the existing conservative duplicate policy.
-    return sorted([joined[item['node_id']] if item.get('__typename') == 'CheckRun' else item
-                   for item in records], key=lambda item: item['id']), None
+        error = _join_workflow_page(root, hostname, selected, joined, (slug, head_sha), pr_number)
+        if error:
+            return [], error
+    return _chronological_check_records(records, joined), None
 
 
 def required_checks_snapshot(
