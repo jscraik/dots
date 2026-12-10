@@ -33,6 +33,19 @@ CI runs the native sandbox canary and the three diagnostic regressions first on
 shard 0. It distributes the rest of the suite across all three shards. Each shard
 stops at its first failure to preserve the traceback.
 
+Print the Linux unittest catalog and three shard assignments from the checkout
+root with `python3 -B -m scripts.run_ci_tests 0 3 --plan`. CircleCI checks
+the ordered catalog digest in `.circleci/test-durations.json` on every shard.
+When changing test discovery, inspect the proposed catalog and update that
+digest in the same change. New case IDs use the median recorded duration until
+a full main run supplies measurements for them. The initial weights are the
+frozen sample from the timing-only PR #92, CircleCI job 1133. The first full
+main run with per-case timings, job 1151, served as an independent comparison.
+For later refreshes, use a successful, complete main run and record its
+commit and CircleCI job in the file.
+The validation step checks that every assigned case finished and prints the
+assignment digest for comparison across shard logs.
+
 ```sh
 python3 -m unittest discover -s tests -v
 ruff check --no-cache .
