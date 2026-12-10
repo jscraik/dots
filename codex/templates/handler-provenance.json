@@ -214,7 +214,7 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks."
       ],
-      "candidate_sha256": "98fe40cdce58c7172ace2766c821a1455de96d2b7ae6badf54d361b02958ba8d"
+      "candidate_sha256": "458a74bb9a1728a6a95fbac07eb15a528b9e1f007b6d18cbf0163f5374b4fe43"
     },
     {
       "path": "codex/scripts/scrub-codex-scratch-projects.py",

@@ -21,7 +21,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "015fb6f8392e7aad22554ed2dafa2f8cd03e9926d7a44171ab98789339a7b4f8"
+      "candidate_sha256": "1ff553d4184866a6b8208a0524dd0d12abb9c4cc44495ede6afe6e840134518a"
     },
     {
       "path": "codex/scripts/select-validation-for-changes.py",
@@ -48,7 +48,15 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "ca0fd1aa7d65d6260d504cdc6cf46eb99e6ce7b9284d8c9c690d0aa3ad1581b8"
+      "candidate_sha256": "6cde6be484f708a9caec5dcbb72ab8c0d6b0f53627a42cf63fbc258d238f3819"
+    },
+    {
+      "path": "codex/scripts/duplication_ast.py",
+      "origin": "Extracted from codex/scripts/duplication_advisory.py",
+      "transformations": [
+        "Separate structural fingerprints from Git and repository file admission"
+      ],
+      "candidate_sha256": "9cb5413db724ffa3df311a0ae4fd2bd459be15d04dd78d7a5a32b5dfd1cea7b5"
     },
     {
       "path": "codex/scripts/validate-instruction-routing.py",
@@ -191,7 +199,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "0c171db28dcfafed681fc891c6f841d4ae6f7c194b5fbf5fe462d91073489034"
+      "candidate_sha256": "31e2e91eac133b47178abbd00618182ffbc0b9be1ffdd408911d20c6a3f08383"
     },
     {
       "path": "codex/scripts/hook-governance/arbitrate_hook_results.py",
@@ -570,7 +578,7 @@
       "transformations": [
         "accepted regression logic; synthetic local paths and fixture I/O confinement"
       ],
-      "candidate_sha256": "430cf41d0f5a0325fc118fcf46e3e6ce061b768981664fdd46cf5c8f4a1fe51c"
+      "candidate_sha256": "2e2f1be068d3ee5648b8f0f2644c5c1c2de5fbba8a742d94dd4ebc8a72aebb84"
     },
     {
       "path": "codex/scripts/tests/test_pr_body_refresh.py",

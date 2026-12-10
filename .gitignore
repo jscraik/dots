@@ -276,6 +276,7 @@
 !/codex/scripts/core-hook-fixture-manifest.py
 !/codex/scripts/daily_sweep_evidence_preflight.py
 !/codex/scripts/duplication_advisory.py
+!/codex/scripts/duplication_ast.py
 !/codex/scripts/facts.py
 !/codex/scripts/git-metadata-preflight.py
 !/codex/scripts/git_metadata_core.py
