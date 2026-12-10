@@ -1370,14 +1370,7 @@ def _check_timestamp(item: dict[str, Any]) -> str:
 
 def _check_lifecycle(item: dict[str, Any]) -> str:
     if item.get("__typename") == "CheckRun":
-        status = item.get("status")
-        if not isinstance(status, str) or not status:
-            return ""
-        normalized_status = status.lower()
-        if normalized_status != "completed":
-            return normalized_status
-        conclusion = item.get("conclusion")
-        return conclusion.lower() if isinstance(conclusion, str) and conclusion else normalized_status
+        return _check_run_lifecycle(item)
     for key in ("state", "conclusion", "status"):
         candidate = item.get(key)
         if isinstance(candidate, str) and candidate:
@@ -1385,6 +1378,27 @@ def _check_lifecycle(item: dict[str, Any]) -> str:
     return ""
 
 
+def _check_run_lifecycle(item: dict[str, Any]) -> str:
+    status = item.get("status")
+    if not isinstance(status, str) or not status:
+        return ""
+    normalized_status = status.lower()
+    if normalized_status != "completed":
+        return normalized_status
+    conclusion = item.get("conclusion")
+    return conclusion.lower() if isinstance(conclusion, str) and conclusion else normalized_status
+
+
+def _check_run_identity(
+    item: dict[str, Any], index: int, name: str, workflow: str, app: str, *, attempt_order: bool,
+) -> tuple[str, ...]:
+    if attempt_order:
+        run_id = item.get("workflowRunId")
+        if isinstance(run_id, str) and run_id and app:
+            return ("check", name, run_id, app)
+    elif workflow or app:
+        return ("check", name, workflow, app)
+    return ("check-unidentified", name, str(index))
 def _check_app_identity(item: dict[str, Any]) -> str:
     app = item.get("app")
     if isinstance(app, dict):
@@ -1398,11 +1412,7 @@ def _check_app_identity(item: dict[str, Any]) -> str:
 
 
 def _check_identity(item: dict[str, Any], index: int, *, attempt_order: bool) -> tuple[str, ...]:
-    """Return a safe dedupe key for one GitHub status/check entry.
-
-    Required status attempts retain their authenticated App identity. A check
-    name and App identify a rerun only within a shared workflow run.
-    """
+    # Keep status App identity and workflow run identity for authenticated attempts.
     typename = str(item.get("__typename") or "")
     context = str(item.get("context") or "")
     name = str(item.get("name") or context or item.get("workflowName") or "unnamed check")
@@ -1413,20 +1423,83 @@ def _check_identity(item: dict[str, Any], index: int, *, attempt_order: bool) ->
     workflow = str(item.get("workflowName") or "")
     app = _check_app_identity(item)
     if typename == "CheckRun":
-        if attempt_order:
-            run_id = item.get("workflowRunId")
-            if isinstance(run_id, str) and run_id and app:
-                return ("check", name, run_id, app)
-            return ("check-unidentified", name, str(index))
-        if workflow or app:
-            return ("check", name, workflow, app)
-        return ("check-unidentified", name, str(index))
-    if typename:
-        return (typename, name, workflow, app)
-    # Keep compatibility with small unit fixtures that model a check by name
-    # only; real GitHub CheckRun objects carry __typename.
-    return ("legacy", name)
+        return _check_run_identity(item, index, name, workflow, app, attempt_order=attempt_order)
+    return (typename, name, workflow, app) if typename else ("legacy", name)
 
+
+
+def _group_observed_checks(
+    checks: list[dict[str, Any]], *, attempt_order: bool,
+) -> dict[tuple[str, ...], list[tuple[int, dict[str, Any]]]]:
+    grouped: dict[tuple[str, ...], list[tuple[int, dict[str, Any]]]] = {}
+    for index, item in enumerate(checks):
+        identity = _check_identity(item, index, attempt_order=attempt_order)
+        if attempt_order and item.get('__typename') == 'CheckRun':
+            # An optional run cannot replace a required attempt, or vice versa.
+            identity += ('required' if item.get('isRequired') is True else 'optional',)
+        grouped.setdefault(identity, []).append((index, item))
+    return grouped
+
+
+def _attempt_timestamp(item: dict[str, Any], *, attempt_order: bool) -> str:
+    if attempt_order and item.get("__typename") == "CheckRun":
+        started = item.get("startedAt")
+        if isinstance(started, str) and started:
+            return started
+    return _check_timestamp(item)
+
+
+def _observed_check_rank(
+    index: int, item: dict[str, Any], *, attempt_order: bool, later_success: bool,
+) -> tuple[bool, bool, str, int]:
+    timestamp = _attempt_timestamp(item, attempt_order=attempt_order)
+    lifecycle = _check_lifecycle(item)
+    # Until there is evidence of a later success, a stale completion
+    # must not hide an unresolved attempt with no timestamp.
+    failed = not timestamp and lifecycle in FAILED_CHECKS and not later_success
+    pending = not timestamp and lifecycle not in SUCCESS_CHECKS | FAILED_CHECKS
+    return failed, pending, timestamp, index
+
+
+def _latest_observed_check(
+    entries: list[tuple[int, dict[str, Any]]], *, attempt_order: bool,
+) -> dict[str, Any]:
+    latest_rank = None
+    latest = entries[-1][1]
+    later_success = False
+    for index, item in reversed(entries):
+        rank = _observed_check_rank(index, item, attempt_order=attempt_order, later_success=later_success)
+        if latest_rank is None or rank > latest_rank:
+            latest_rank, latest = rank, item
+        later_success = later_success or (
+            _check_lifecycle(item) in SUCCESS_CHECKS and bool(_check_timestamp(item))
+        )
+    return latest
+
+
+def _observed_check_outcomes(current_checks: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
+    failures: list[str] = []
+    pending: list[str] = []
+    for item in current_checks:
+        name = str(item.get("name") or item.get("context") or item.get("workflowName") or "unnamed check")
+        state = _check_lifecycle(item)
+        if state in FAILED_CHECKS:
+            failures.append(name)
+        elif state not in SUCCESS_CHECKS:
+            pending.append(name)
+    return failures, pending
+
+
+def _observed_checks_result(current_checks: list[dict[str, Any]], head_sha: str) -> dict[str, Any]:
+    unknown = [str(item.get('name') or item.get('context') or 'unnamed check')
+               for item in current_checks
+               if _check_lifecycle(item) not in SUCCESS_CHECKS | PENDING_CHECKS | FAILED_CHECKS]
+    failures, pending = _observed_check_outcomes(current_checks)
+    if failures:
+        return lane("fail", f"required checks failed: {', '.join(failures)}", head_sha=head_sha, failures=failures, pending=pending, unknown_checks=unknown)
+    if pending:
+        return lane("blocked", f"required checks are not complete: {', '.join(pending)}", head_sha=head_sha, failures=[], pending=pending, unknown_checks=unknown)
+    return lane("pass", f"{len(current_checks)} current check contexts passed for current PR head", head_sha=head_sha, checks=current_checks)
 
 
 def observed_checks_lane(pr: dict[str, Any], head_sha: str, *, attempt_order: bool = False) -> dict[str, Any]:
@@ -1435,69 +1508,9 @@ def observed_checks_lane(pr: dict[str, Any], head_sha: str, *, attempt_order: bo
         return lane("blocked", "hosted PR reported no required check rollup for the current head", head_sha=head_sha, checks=[])
     if any(not isinstance(item, dict) for item in checks):
         return lane("blocked", "hosted PR reported malformed check evidence", head_sha=head_sha, checks=[])
-    # GitHub retains every check-run for a commit in the PR rollup.  A rerun
-    # after metadata repair therefore appears beside the failed predecessor
-    # run, even though both refer to the same commit. Evaluate one current
-    # context per name. Prefer the newest reported timestamp, but keep a
-    # timestamp-less non-success duplicate ahead of an older completion so an
-    # unproved rerun cannot be mistaken for a stale success. Timestamp-less
-    # failures are handled the same way unless a later timestamped success in
-    # the API order supersedes them.
-    latest: dict[tuple[str, ...], tuple[int, int, str, int, dict[str, Any]]] = {}
-    grouped: dict[tuple[str, ...], list[tuple[int, dict[str, Any]]]] = {}
-    for index, item in enumerate(checks):
-        if not isinstance(item, dict):
-            continue
-        identity = _check_identity(item, index, attempt_order=attempt_order)
-        if attempt_order and item.get('__typename') == 'CheckRun':
-            # An optional run cannot replace a required attempt, or vice versa.
-            identity += ('required' if item.get('isRequired') is True else 'optional',)
-        grouped.setdefault(identity, []).append((index, item))
-    for identity, entries in grouped.items():
-        for position, (index, item) in enumerate(entries):
-            started = item.get('startedAt') if attempt_order and item.get('__typename') == 'CheckRun' else None
-            timestamp = started if isinstance(started, str) and started else _check_timestamp(item)
-            lifecycle = _check_lifecycle(item)
-            later_timestamped_success = any(
-                _check_lifecycle(later_item) in SUCCESS_CHECKS and _check_timestamp(later_item)
-                for _later_index, later_item in entries[position + 1 :]
-            )
-            timestampless_failure = int(
-                not timestamp
-                and lifecycle in FAILED_CHECKS
-                and not later_timestamped_success
-            )
-            # A non-success duplicate without timestamps is safer than an old
-            # completed duplicate: it must not be hidden by a stale success.
-            # The same applies to a timestamp-less failure until a later
-            # timestamped success supersedes it.
-            pending_without_timestamp = int(
-                not timestamp and lifecycle not in SUCCESS_CHECKS | FAILED_CHECKS
-            )
-            rank = (timestampless_failure, pending_without_timestamp, timestamp, index)
-            previous = latest.get(identity)
-            if previous is None or rank >= previous[:4]:
-                latest[identity] = (*rank, item)
-    current_checks = [entry[4] for entry in latest.values()]
-    unknown = [str(item.get('name') or item.get('context') or 'unnamed check')
-               for item in current_checks
-               if _check_lifecycle(item) not in SUCCESS_CHECKS | PENDING_CHECKS | FAILED_CHECKS]
-    failures: list[str] = []
-    pending: list[str] = []
-    for item in current_checks:
-        name = str(item.get("name") or item.get("context") or item.get("workflowName") or "unnamed check")
-        state = _check_lifecycle(item)
-        if state in PENDING_CHECKS or not state:
-            pending.append(name)
-        elif state in FAILED_CHECKS:
-            failures.append(name)
-        elif state not in SUCCESS_CHECKS:
-            pending.append(name)
-    if failures:
-        return lane("fail", f"required checks failed: {', '.join(failures)}", head_sha=head_sha, failures=failures, pending=pending, unknown_checks=unknown)
-    if pending:
-        return lane("blocked", f"required checks are not complete: {', '.join(pending)}", head_sha=head_sha, failures=[], pending=pending, unknown_checks=unknown)
-    return lane("pass", f"{len(current_checks)} current check contexts passed for current PR head", head_sha=head_sha, checks=current_checks)
+    grouped = _group_observed_checks(checks, attempt_order=attempt_order)
+    current = [_latest_observed_check(entries, attempt_order=attempt_order) for entries in grouped.values()]
+    return _observed_checks_result(current, head_sha)
 
 
 def _validated_required_check_policy(pr: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
