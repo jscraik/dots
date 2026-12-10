@@ -112,7 +112,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "d55e21ed6a8714d668d4a5d186ba096e77320ef2f856d4b0f00665eb2e5afdbf"
+      "candidate_sha256": "27febc0eb2904de5245dcaa3a0a247df73f939b317dcd76bd6a7f41821ffc6e2"
     },
     {
       "path": "codex/scripts/verify-review-repairs.py",
