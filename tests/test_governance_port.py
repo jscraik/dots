@@ -33,6 +33,7 @@ DEPENDENCIES = ('scripts/validate-codex-config.py', 'scripts/config_permission_p
                 'scripts/config_marketplace_policy.py',
                 'scripts/config_profile_policy.py',
                 'scripts/config_project_policy.py',
+                'scripts/config_governance_policy.py',
                 'scripts/repair-runtime-config-drift.py',
                 'scripts/install-codex.py', 'scripts/deployment_scope.py',
                 'scripts/desktop_compatibility.py',

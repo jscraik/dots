@@ -2,6 +2,11 @@
   "schema_version": 1,
   "files": [
     {
+      "path": "codex/scripts/config_governance_policy.py",
+      "origin": "Extracted approval, feature, schema and agent validation from validate-codex-config.py.",
+      "candidate_sha256": "f4e679e2e4885c448c5086b7e957cc690081dd615df40c372cda235c6bc521ab"
+    },
+    {
       "path": "codex/scripts/config_project_policy.py",
       "origin": "Extracted project trust, local config and prompt checks from validate-codex-config.py.",
       "candidate_sha256": "523637480e8cd99f304d3b2d9a6f2453c53748903475c1c13c60f3aa9d43254b"

@@ -40,6 +40,15 @@ _PERMISSION_POLICY = _load_config_policy('config_permission_policy.py', 'Config 
 _MARKETPLACE_POLICY = _load_config_policy('config_marketplace_policy.py', 'Config marketplace policy')
 _PROFILE_POLICY = _load_config_policy('config_profile_policy.py', 'Config profile policy')
 _PROJECT_POLICY = _load_config_policy('config_project_policy.py', 'Config project policy')
+_GOVERNANCE_POLICY = _load_config_policy('config_governance_policy.py', 'Config governance policy')
+SYSTEM_AGENT_TABLE_KEYS = _GOVERNANCE_POLICY.SYSTEM_AGENT_TABLE_KEYS
+feature_enabled = _GOVERNANCE_POLICY.feature_enabled
+root_approval_policy_is_allowed = _GOVERNANCE_POLICY.root_approval_policy_is_allowed
+validate_agent_registry = _GOVERNANCE_POLICY.validate_agent_registry
+validate_feature_table = _GOVERNANCE_POLICY.validate_feature_table
+validate_mcp_tool_approval_modes = _GOVERNANCE_POLICY.validate_mcp_tool_approval_modes
+validate_multi_agent_v2_schema_policy = _GOVERNANCE_POLICY.validate_multi_agent_v2_schema_policy
+validate_root_approvals_reviewer = _GOVERNANCE_POLICY.validate_root_approvals_reviewer
 canonical_paths_match = _PROJECT_POLICY.canonical_paths_match
 classify_trusted_project_blast_radius = _PROJECT_POLICY.classify_trusted_project_blast_radius
 validate_no_project_local_configs = _PROJECT_POLICY.validate_no_project_local_configs
@@ -142,22 +151,15 @@ DISALLOWED_TRACKED_PROJECTION_PATHS = ('.codex/environments',)
 LOCAL_MEMORY_CLI_STATE_PATH = local_path_text('@HOME@/.local-memory')
 COMPUTER_USE_PLUGIN_ID = 'unified-computer-use@openai-bundled'
 COMPUTER_USE_PLUGIN_SERVER_NAME = 'cua_repl'
-LEGACY_APPROVALS_REVIEWERS = {'guardian_subagent'}
-APP_TOOL_APPROVAL_MODES = {'auto', 'prompt', 'writes', 'approve'}
 FORBIDDEN_GLOBAL_PROFILE_NAMES = {'custom'}
-REQUIRED_MCP_TOOL_APPROVALS = {('github', 'add_issue_comment'): 'prompt', ('github', 'create_pull_request'): 'prompt', ('github', 'create_pull_request_review'): 'prompt', ('github', 'get_file_contents'): 'approve', ('github', 'get_pull_request'): 'approve', ('github', 'get_pull_request_comments'): 'approve', ('github', 'get_pull_request_reviews'): 'approve', ('github', 'get_pull_request_status'): 'approve', ('github', 'list_pull_requests'): 'approve', ('github', 'push_files'): 'prompt', ('linear', 'save_comment'): 'approve', ('openaiDeveloperDocs', 'fetch_openai_doc'): 'approve', ('openaiDeveloperDocs', 'search_openai_docs'): 'approve'}
 VALID_REASONING_EFFORTS = {'low', 'medium', 'high', 'xhigh'}
 DISALLOWED_EPHEMERAL_MCP_COMMANDS = {'npx', 'uvx', 'bunx', 'pnpm', 'npm', 'yarn', 'bun'}
 REQUIRED_FEATURES_TRUE = {'unified_exec', 'memories', 'runtime_metrics', 'code_mode', 'code_mode_only'}
-REQUIRED_REJECT_APPROVAL_KEYS = {'sandbox_approval', 'rules', 'mcp_elicitations'}
 REQUIRED_MULTI_AGENT_FEATURES_TRUE = {'multi_agent_v2'}
 REQUIRED_MULTI_AGENT_FEATURES_FALSE: set[str] = set()
 REQUIRED_HOOK_FEATURE_KEYS_TRUE = {'hooks'}
-REMOVED_OR_NOOP_FEATURE_KEYS = {'apply_patch_freeform', 'codex_git_commit', 'enable_fanout', 'guardian_approval', 'image_detail_original', 'js_repl', 'js_repl_tools_only', 'personality', 'plugin_hooks', 'realtime_conversation', 'responses_websockets', 'responses_websockets_v2', 'skill_env_var_dependency_prompt', 'sqlite', 'tool_search', 'undo'}
-UNSUPPORTED_LOCAL_FEATURE_KEYS = {'apps_mcp_gateway', 'auto_review', 'child_agents_md', 'general_analytics', 'multi_agent_mcp_gateway', 'request_user_input', 'smart_approvals', 'voice_transcription'}
 ROOT_TABLE_NAME = '<root>'
 DUPLICATE_SINGLETON_KEYS = {'approval_policy', 'approvals_reviewer', 'model', 'model_provider', 'profile', 'sandbox_mode'}
-SYSTEM_AGENT_TABLE_KEYS = {'interrupt_message', 'job_max_runtime_seconds', 'max_depth', 'max_threads'}
 
 def configured_agent_role_names(agents: object) -> set[str]:
     """Return configured role-object names, excluding [agents] system settings."""
@@ -414,21 +416,9 @@ def detect_duplicate_singleton_keys(raw_toml: str) -> list[str]:
     return warnings
 
 def approvals_reviewer_is_valid(approvals_reviewer: object, valid_agent_roles: set[str]) -> bool:
-    """
-    Determine whether an approvals reviewer identifier refers to a built-in reviewer or a defined agent role.
-
-    Parameters:
-        approvals_reviewer (object): The reviewer identifier to validate; expected to be a string.
-        valid_agent_roles (set[str]): Set of agent role names considered valid reviewers.
-
-    Returns:
-        True if approvals_reviewer is a string and refers to a built-in reviewer or a member of valid_agent_roles, False otherwise.
-    """
-    if not isinstance(approvals_reviewer, str):
-        return False
-    if approvals_reviewer in LEGACY_APPROVALS_REVIEWERS:
-        return False
-    return approvals_reviewer in BUILTIN_APPROVALS_REVIEWERS or approvals_reviewer in valid_agent_roles
+    return _GOVERNANCE_POLICY.approvals_reviewer_is_valid(
+        approvals_reviewer, valid_agent_roles, BUILTIN_APPROVALS_REVIEWERS,
+    )
 
 def validate_prompt_customization(config: dict[str, object]) -> list[str]:
     return _PROJECT_POLICY.validate_prompt_customization(config, HOME_PROJECTION_SOURCE_ROOT)
@@ -445,216 +435,18 @@ def is_https_or_local(url: str) -> bool:
         return True
     return bool(parsed.scheme == 'http' and parsed.hostname in {'127.0.0.1', 'localhost'})
 
-def root_approval_policy_is_allowed(value: object) -> bool:
-    """
-    Determine whether a repository root `approval_policy` value is allowed under repository rules.
-
-    Parameters:
-        value (object): Parsed `approval_policy` from config.toml; may be a string or a mapping.
-
-    Returns:
-        bool: `True` if `value` is the string `"never"` or `"on-request"`, or if it is a mapping containing a `"reject"` mapping where every key in `REQUIRED_REJECT_APPROVAL_KEYS` is `True`; `False` otherwise.
-    """
-    if value in {'never', 'on-request'}:
-        return True
-    if not isinstance(value, dict):
-        return False
-    reject = value.get('reject')
-    if not isinstance(reject, dict):
-        return False
-    return all(reject.get(key) is True for key in REQUIRED_REJECT_APPROVAL_KEYS)
-
-def validate_root_approvals_reviewer(data: dict[str, object]) -> list[str]:
-    """Require auto-review as the root approval reviewer."""
-    if data.get('approvals_reviewer') == 'auto_review':
-        return []
-    return ['root approvals_reviewer must stay auto_review; guardian_subagent is retired']
-
 def validate_app_approvals_reviewers(data: dict[str, object]) -> list[str]:
-    """Require app approval prompts to route through supported reviewers."""
-    errors: list[str] = []
-    apps = data.get('apps')
-    if not isinstance(apps, dict):
-        return errors
-    default_app_config = apps.get('_default')
-    if not isinstance(default_app_config, dict):
-        errors.append('apps._default must stay configured for app approval defaults')
-    elif default_app_config.get('approvals_reviewer') != 'auto_review':
-        errors.append('apps._default.approvals_reviewer must stay auto_review')
-    else:
-        if default_app_config.get('default_tools_approval_mode') != 'prompt':
-            errors.append('apps._default.default_tools_approval_mode must stay prompt')
-        if default_app_config.get('destructive_enabled') is not False:
-            errors.append('apps._default.destructive_enabled must stay false')
-        if default_app_config.get('open_world_enabled') is not False:
-            errors.append('apps._default.open_world_enabled must stay false')
-    for app_id, app_config in apps.items():
-        if not isinstance(app_config, dict):
-            errors.append(f'apps.{app_id} must be a table')
-            continue
-        reviewer = app_config.get('approvals_reviewer')
-        if reviewer is not None and reviewer not in BUILTIN_APPROVALS_REVIEWERS:
-            errors.append(f'apps.{app_id}.approvals_reviewer must be one of {sorted(BUILTIN_APPROVALS_REVIEWERS)}')
-        default_mode = app_config.get('default_tools_approval_mode')
-        if default_mode is not None and default_mode not in APP_TOOL_APPROVAL_MODES:
-            errors.append(f'apps.{app_id}.default_tools_approval_mode must be one of {sorted(APP_TOOL_APPROVAL_MODES)}')
-        tools = app_config.get('tools')
-        if tools is not None and (not isinstance(tools, dict)):
-            errors.append(f'apps.{app_id}.tools must be a table')
-            continue
-        if isinstance(tools, dict):
-            for tool_name, tool_config in tools.items():
-                if not isinstance(tool_config, dict):
-                    errors.append(f'apps.{app_id}.tools.{tool_name} must be a table')
-                    continue
-                approval_mode = tool_config.get('approval_mode')
-                if approval_mode is not None and approval_mode not in APP_TOOL_APPROVAL_MODES:
-                    errors.append(f'apps.{app_id}.tools.{tool_name}.approval_mode must be one of {sorted(APP_TOOL_APPROVAL_MODES)}')
-    return errors
+    return _GOVERNANCE_POLICY.validate_app_approvals_reviewers(data, BUILTIN_APPROVALS_REVIEWERS)
 
-def validate_mcp_tool_approval_modes(data: dict[str, object]) -> list[str]:
-    """Keep known MCP tool approval modes aligned with their risk profile."""
-    errors: list[str] = []
-    mcp_servers = data.get('mcp_servers')
-    if not isinstance(mcp_servers, dict):
-        return errors
-    for (server_name, tool_name), expected_mode in sorted(REQUIRED_MCP_TOOL_APPROVALS.items()):
-        if server_name == 'github' and server_name not in mcp_servers:
-            continue
-        server = mcp_servers.get(server_name)
-        if not isinstance(server, dict):
-            errors.append(f'mcp server {server_name!r} must stay configured')
-            continue
-        tools = server.get('tools')
-        if not isinstance(tools, dict):
-            errors.append(f'mcp_servers.{server_name}.tools must stay configured')
-            continue
-        tool_config = tools.get(tool_name)
-        if not isinstance(tool_config, dict):
-            errors.append(f'mcp_servers.{server_name}.tools.{tool_name} must stay configured')
-            continue
-        approval_mode = tool_config.get('approval_mode')
-        if approval_mode != expected_mode:
-            errors.append(f'mcp_servers.{server_name}.tools.{tool_name}.approval_mode must stay {expected_mode}')
-    return errors
-
-def validate_feature_table(features: object, *, label: str, errors: list[str]) -> dict[str, object]:
-    """
-    Validate a feature table and append human-readable errors for deprecated, unsupported, or removed feature keys.
-
-    Parameters:
-        features (object): Mapping of feature keys to values; if not a mapping, no validation is performed.
-        label (str): Prefix used in error messages (e.g., "features" or "profiles.<name>.features").
-        errors (list[str]): Mutable list to append validation error messages.
-
-    Returns:
-        dict[str, object]: The original `features` mapping when it is a dict; otherwise an empty dict.
-    """
-    if not isinstance(features, dict):
-        errors.append(f'{label} must be a table')
-        return {}
-    for key in sorted(UNSUPPORTED_LOCAL_FEATURE_KEYS & set(features)):
-        errors.append(f'{label}.{key} is not a live Codex feature key; remove it or map it to a current feature')
-    for key in sorted(REMOVED_OR_NOOP_FEATURE_KEYS & set(features)):
-        errors.append(f'{label}.{key} is removed or ignored by the live Codex feature registry')
-    if 'codex_hooks' in features:
-        errors.append(f'{label}.codex_hooks is deprecated; use {label}.hooks')
-    if 'multi_agent' in features:
-        errors.append(f'{label}.multi_agent is deprecated; use {label}.multi_agent_v2')
-    if 'context_management' in features:
-        context_management = features['context_management']
-        if not isinstance(context_management, bool) and (not isinstance(context_management, dict) or set(context_management) - {'experimental_mode'} or any(not isinstance(value, bool) for value in context_management.values())):
-            errors.append(f'{label}.context_management must be a boolean or a table containing only boolean experimental_mode')
-    return features
-
-def validate_multi_agent_v2_schema_policy(features: dict[str, object]) -> list[str]:
-    """Keep the local collaboration tool schema aligned with model-reserved functions."""
-    multi_agent_v2 = features.get('multi_agent_v2')
-    if not isinstance(multi_agent_v2, dict):
-        return ['features.multi_agent_v2 must use table form so its reserved tool schema policy is explicit']
-    if multi_agent_v2.get('hide_spawn_agent_metadata') is not True:
-        return ['features.multi_agent_v2.hide_spawn_agent_metadata must stay true so collaboration.spawn_agent matches the model-reserved schema']
-    return []
-
-def feature_enabled(features: dict[str, object], key: str) -> bool:
-    """Return whether a boolean or table-form feature is explicitly enabled."""
-    feature = features.get(key)
-    if isinstance(feature, bool):
-        return feature
-    if isinstance(feature, dict):
-        return feature.get('enabled') is True
-    return False
 
 def validate_config_schema_feature_flags() -> list[str]:
-    """Reject stale aliases and preserve the checked runtime feature contract."""
-    if not CONFIG_SCHEMA_PATH.is_file():
-        return [ValidationResourceError(f'config schema does not exist: {CONFIG_SCHEMA_PATH}')]
-    try:
-        schema = json.loads(CONFIG_SCHEMA_PATH.read_text(encoding='utf-8'))
-    except (OSError, json.JSONDecodeError) as exc:
-        message = f'config schema is not readable: {CONFIG_SCHEMA_PATH} ({exc})'
-        return [ValidationResourceError(message) if isinstance(exc, OSError) else message]
-    feature_properties = schema.get('properties', {}).get('features', {}).get('properties', {}) if isinstance(schema, dict) else {}
-    if not isinstance(feature_properties, dict):
-        return ['schemas/config.schema.json must define properties.features.properties']
-    if 'codex_hooks' in feature_properties:
-        return ['schemas/config.schema.json must not advertise deprecated features.codex_hooks; use features.hooks']
-    if 'guardian_approval' in feature_properties:
-        return ['schemas/config.schema.json must not advertise legacy features.guardian_approval; use features.auto_review']
-    removed_feature_keys = [key for key in sorted(REMOVED_OR_NOOP_FEATURE_KEYS) if key in feature_properties]
-    if removed_feature_keys:
-        return ['schemas/config.schema.json must not advertise removed or ignored feature keys: ' + ', '.join(removed_feature_keys)]
-    definitions = schema.get('definitions', {})
-    profile = definitions.get('ConfigProfile', {}) if isinstance(definitions, dict) else {}
-    profile_properties = profile.get('properties', {}) if isinstance(profile, dict) else {}
-    profile_features = profile_properties.get('features', {}) if isinstance(profile_properties, dict) else {}
-    profile_feature_properties = profile_features.get('properties', {}) if isinstance(profile_features, dict) else {}
-    errors: list[str] = []
-    for location, properties in (('properties.features', feature_properties), ('definitions.ConfigProfile.properties.features', profile_feature_properties)):
-        if isinstance(properties, dict) and 'multi_agent' in properties:
-            errors.append(f'schemas/config.schema.json must not advertise deprecated {location}.properties.multi_agent')
-        if location.startswith('definitions') and isinstance(properties, dict) and REMOVED_OR_NOOP_FEATURE_KEYS & properties.keys():
-            errors.append(f'schemas/config.schema.json must not advertise removed features under {location}.properties')
-        context_management = properties.get('context_management') if isinstance(properties, dict) else None
-        if context_management != {'$ref': '#/definitions/FeatureToml_for_ContextManagementConfigToml'}:
-            errors.append(f'schemas/config.schema.json must reference FeatureToml_for_ContextManagementConfigToml at {location}.properties.context_management')
-    union = definitions.get('FeatureToml_for_ContextManagementConfigToml') if isinstance(definitions, dict) else None
-    if not isinstance(union, dict) or union.get('anyOf') != [{'type': 'boolean'}, {'$ref': '#/definitions/ContextManagementConfigToml'}]:
-        errors.append('context_management schema must accept a boolean or ContextManagementConfigToml')
-    table = definitions.get('ContextManagementConfigToml') if isinstance(definitions, dict) else None
-    if not isinstance(table, dict) or table.get('type') != 'object' or table.get('additionalProperties') is not False or (not isinstance(table.get('properties'), dict)) or (set(table['properties']) != {'experimental_mode'}) or (not isinstance(table['properties'].get('experimental_mode'), dict)) or (table['properties']['experimental_mode'].get('type') != 'boolean'):
-        errors.append('context_management schema must define a closed table with boolean experimental_mode')
-    return errors
+    return _GOVERNANCE_POLICY.validate_config_schema_feature_flags(CONFIG_SCHEMA_PATH, ValidationResourceError)
 
-def app_tool_approval_modes_from_schema(schema_path: Path) -> tuple[set[str], str | None]:
-    """Read the AppToolApproval enum from a generated Codex config schema."""
-    try:
-        schema = json.loads(schema_path.read_text(encoding='utf-8'))
-    except (OSError, json.JSONDecodeError) as exc:
-        message = f'config schema is not readable: {schema_path} ({exc})'
-        return (set(), ValidationResourceError(message) if isinstance(exc, OSError) else message)
-    definitions = schema.get('definitions') if isinstance(schema, dict) else None
-    approval = definitions.get('AppToolApproval') if isinstance(definitions, dict) else None
-    modes = approval.get('enum') if isinstance(approval, dict) else None
-    if not isinstance(modes, list) or not all(isinstance(mode, str) for mode in modes):
-        return (set(), f'config schema must define definitions.AppToolApproval.enum: {schema_path}')
-    return (set(modes), None)
 
 def validate_app_tool_approval_schema_parity(notes: list[str] | None=None) -> list[str]:
-    """Keep local approval modes aligned with generated local and live Codex schemas."""
-    errors: list[str] = []
-    schema_paths = [CONFIG_SCHEMA_PATH]
-    if CODEX_SOURCE_SCHEMA_PATH.is_file() and CODEX_SOURCE_SCHEMA_PATH != CONFIG_SCHEMA_PATH:
-        schema_paths.append(CODEX_SOURCE_SCHEMA_PATH)
-    elif notes is not None:
-        notes.append(f'warning: CODEX_SOURCE_SCHEMA_PATH is unavailable ({CODEX_SOURCE_SCHEMA_PATH}); live-schema parity was skipped')
-    for schema_path in schema_paths:
-        modes, error = app_tool_approval_modes_from_schema(schema_path)
-        if error is not None:
-            errors.append(error)
-        elif modes != APP_TOOL_APPROVAL_MODES:
-            errors.append(f'APP_TOOL_APPROVAL_MODES must match {schema_path}: expected {sorted(modes)}, actual {sorted(APP_TOOL_APPROVAL_MODES)}')
-    return errors
+    return _GOVERNANCE_POLICY.validate_app_tool_approval_schema_parity(
+        CONFIG_SCHEMA_PATH, CODEX_SOURCE_SCHEMA_PATH, ValidationResourceError, notes,
+    )
 
 def profile_config_path(profile_name: str) -> Path:
     """Return the repository path for a standalone profile config."""
@@ -736,41 +528,6 @@ def validate_profile_mcp_transports(profiles: dict[str, dict[str, object]], erro
     _PROFILE_POLICY.validate_profile_mcp_transports(
         profiles, errors, validate_ownership=validate_unified_computer_use_runtime_policy,
     )
-
-def validate_agent_registry(data: dict[str, object]) -> list[str]:
-    """Validate [agents] limits and enforce this repository's role retirement."""
-    errors: list[str] = []
-    agents = data.get('agents', {})
-    if not isinstance(agents, dict):
-        return errors
-    max_threads = agents.get('max_threads')
-    if max_threads is not None and (isinstance(max_threads, bool) or not isinstance(max_threads, int) or max_threads < 1):
-        errors.append('[agents].max_threads must be an integer >= 1')
-    interrupt_message = agents.get('interrupt_message')
-    if interrupt_message is not None and (not isinstance(interrupt_message, bool)):
-        errors.append('[agents].interrupt_message must be a boolean when provided')
-    if 'enabled' in agents:
-        errors.append('[agents].enabled is unsupported; use [features.multi_agent_v2].enabled instead')
-    max_depth = agents.get('max_depth')
-    if isinstance(max_depth, bool) or not isinstance(max_depth, int) or max_depth < 2:
-        errors.append('[agents].max_depth must be an integer >= 2')
-    job_max_runtime = agents.get('job_max_runtime_seconds')
-    if isinstance(job_max_runtime, bool) or not isinstance(job_max_runtime, int) or job_max_runtime < 60:
-        errors.append('[agents].job_max_runtime_seconds must be an integer >= 60')
-    for agent_name, agent_config in sorted(agents.items()):
-        if agent_name in {'enabled', 'interrupt_message', 'job_max_runtime_seconds', 'max_depth', 'max_threads'}:
-            continue
-        if not isinstance(agent_config, dict):
-            errors.append(f'[agents].{agent_name} is unsupported; use a documented [agents] system setting or a role-object table')
-            continue
-        if isinstance(agent_config, dict):
-            config_file = agent_config.get('config_file')
-            if config_file is not None:
-                if not isinstance(config_file, str) or not config_file.strip():
-                    errors.append(f'agent {agent_name!r} config_file must be a non-empty string when provided')
-                    continue
-                errors.append(f'agent {agent_name!r} config_file is retired by repository policy; route generic collaborators by task capability and evidence requirements instead')
-    return errors
 
 def validate_mcp_command_args(name: str, server: dict[str, object]) -> list[str]:
     args = server.get('args', [])
