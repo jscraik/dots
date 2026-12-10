@@ -1,12 +1,38 @@
-"""Verify managed Git and Desktop project event directories."""
+"""Verify project event directories and resources in managed Git worktrees."""
 
 import os
 import stat
+import subprocess
 import tomllib
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import NamedTuple
+
+
+def ignored_receipt_destination(root):
+    """Keep generated readiness evidence out of a worktree's tracked files."""
+    receipt = root / '.tmp/pr-readiness.v1.json'
+    ignored = subprocess.run(['git', '-C', str(root), 'check-ignore', '--quiet',
+                              str(receipt)], check=False, capture_output=True)
+    if ignored.returncode != 0:
+        raise ValueError('Managed receipt destination requires a Git ignore rule or local info/exclude entry')
+    receipt.parent.mkdir(mode=0o700, exist_ok=True)
+    return receipt
+
+
+def admit_readiness_resource(root, path, base, output, data, admit, protected_root, physical, native_only):
+    """Recheck Git metadata around the resource check to catch a changed worktree."""
+    if output and (path.parent != root / '.tmp' or path.suffix != '.json'):
+        raise ValueError('Managed readiness receipts require an existing .tmp JSON destination')
+    if len(root.relative_to(base).parts) != 2:
+        raise ValueError('Readiness requires an exact managed repository root') from None
+    admit()
+    require_readiness_path(path, root, output, data, protected_root, physical)
+    admit()
+    if native_only(path, path.resolve(), data):
+        raise ValueError('Readiness resource leaves the deployment policy scope: native-only project')
+    return path
 
 
 class WorktreeFilesystem(NamedTuple):

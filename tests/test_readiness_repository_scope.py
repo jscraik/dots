@@ -215,6 +215,15 @@ class ReadinessRepositoryTests(unittest.TestCase):
         self.assertFalse(self.receipt.exists())
         self.assertFalse(list((self.root / '.tmp').glob('.readiness-*')))
 
+    def test_receipt_cleanup_closes_descriptor_when_unlink_fails(self):
+        with (
+            mock.patch.object(SCOPE.os, 'unlink', side_effect=PermissionError('cannot unlink')),
+            mock.patch.object(SCOPE.os, 'close') as close,
+            self.assertRaisesRegex(PermissionError, 'cannot unlink'),
+        ):
+            SCOPE._close_temporary_receipt(42, '.readiness-fixture')
+        close.assert_called_once_with(42)
+
     def test_unsafe_receipt_leaves_and_stale_identity_are_refused(self):
         for kind in ('dangling', 'fifo', 'directory', 'writable'):
             path = self.root / '.tmp' / (kind + '.json')

@@ -426,10 +426,14 @@ def validate_native_only_projects(projects):
     return _load_sibling('deployment_resources').validate_native_roots(projects)
 
 
+def _machine_policy_digest(data):
+    return next((row['sha256'] for row in data.get('files', ())
+                 if row['path'] == 'codex/.machine-policy.json'), None)
+
+
 def native_only_roots(data, *, requested=None, resolved=None):
     # Bind the exclusion to the same sealed inventory that admitted the policy.
-    digest = next((row['sha256'] for row in data.get('files', ())
-                   if row['path'] == 'codex/.machine-policy.json'), None)
+    digest = _machine_policy_digest(data)
     if digest is None:
         return ()
     roots, exceptions = _native_only_projects(digest)
@@ -474,8 +478,7 @@ def _event_directory_identity(directory):
 
 
 def create_readiness_project(data):
-    digest = next((row['sha256'] for row in data.get('files', ())
-                   if row['path'] == 'codex/.machine-policy.json'), None)
+    digest = _machine_policy_digest(data)
     if digest is None:
         return {}
     return _sealed_machine_policy(digest).get('create_readiness_project', {})
@@ -492,8 +495,7 @@ def create_readiness_repository(worktree):
 
 
 def body_repair_project(data):
-    digest = next((row['sha256'] for row in data.get('files', ())
-                   if row['path'] == 'codex/.machine-policy.json'), None)
+    digest = _machine_policy_digest(data)
     if digest is None:
         return {}
     return _read_sealed_machine_policy(digest).get('body_repair_project', {})
@@ -511,8 +513,7 @@ def body_repair_binding(worktree):
 
 
 def hosted_readiness_project(data):
-    digest = next((row['sha256'] for row in data.get('files', ())
-                   if row['path'] == 'codex/.machine-policy.json'), None)
+    digest = _machine_policy_digest(data)
     return _read_sealed_machine_policy(digest).get('hosted_readiness_project', {}) if digest else {}
 
 
@@ -564,8 +565,7 @@ def _require_managed_event_directory(value, *, data, create_readiness=False, bod
 
 
 def hook_event_directory(data):
-    digest = next((row['sha256'] for row in data.get('files', ())
-                   if row['path'] == 'codex/.machine-policy.json'), None)
+    digest = _machine_policy_digest(data)
     return _sealed_machine_policy(digest).get('hook_event_directory') if digest else None
 
 
@@ -623,20 +623,8 @@ def require_repository_path(repository, value, *, output=False, data=None, creat
     if not _within(root, base):
         return require_path(path, output=output, data=data)
     admit = functools.partial(_require_repository_event, root, data, create_readiness, body_repair, hosted_readiness)
-    return _managed_readiness_resource(root, path, base, output, data, admit)
-
-
-def _managed_readiness_resource(root, path, base, output, data, admit):
-    if output and (path.parent != root / '.tmp' or path.suffix != '.json'):
-        raise ValueError('Managed readiness receipts require an existing .tmp JSON destination')
-    if len(root.relative_to(base).parts) != 2:
-        raise ValueError('Readiness requires an exact managed repository root') from None
-    admit()
-    _load_sibling('deployment_events').require_readiness_path(path, root, output, data, ROOT, physical)
-    admit()
-    if native_only_path(path, path.resolve(), data):
-        raise ValueError('Readiness resource leaves the deployment policy scope: native-only project')
-    return path
+    return _load_sibling('deployment_events').admit_readiness_resource(
+        root, path, base, output, data, admit, ROOT, physical, native_only_path)
 
 
 def repository_read(repository, value, *, create_readiness=False, body_repair=False,
@@ -670,16 +658,6 @@ def require_repository_identity(repository, expected, *, create_readiness=False,
         raise ValueError('Readiness repository identity changed')
 
 
-def _ignored_receipt_destination(root):
-    receipt = root / '.tmp/pr-readiness.v1.json'
-    ignored = subprocess.run(['git', '-C', str(root), 'check-ignore', '--quiet',
-                              str(receipt)], check=False, capture_output=True)
-    if ignored.returncode != 0:
-        raise ValueError('Managed receipt destination requires a Git ignore rule or local info/exclude entry')
-    receipt.parent.mkdir(mode=0o700, exist_ok=True)
-    return receipt
-
-
 def repository_receipt(repository, fallback, *, create_readiness=False, hosted_readiness=False):
     data = context()
     root = Path(repository).absolute()
@@ -687,7 +665,7 @@ def repository_receipt(repository, fallback, *, create_readiness=False, hosted_r
         return fallback
     require_repository_path(root, root, data=data, create_readiness=create_readiness,
                             hosted_readiness=hosted_readiness)
-    receipt = _ignored_receipt_destination(root)
+    receipt = _load_sibling('deployment_events').ignored_receipt_destination(root)
     require_repository_path(root, receipt, output=True, data=data, create_readiness=create_readiness,
                             hosted_readiness=hosted_readiness)
     return receipt
@@ -731,15 +709,17 @@ def _close_temporary_receipt(descriptor, temporary):
         os.unlink(temporary, dir_fd=descriptor)
     except FileNotFoundError:
         pass
-    os.close(descriptor)
+    finally:
+        # A cleanup failure still has to release the open directory.
+        os.close(descriptor)
 
 
 def _write_contained_receipt(path, raw, recheck):
     parent_identity = _event_directory_identity(path.parent)
     if parent_identity[2] != os.getuid() or parent_identity[3] & 0o022:
         raise ValueError('Readiness receipt parent is unsafe')
-    descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     temporary = '.readiness-' + secrets.token_hex(16)
+    descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         _write_temporary_receipt(descriptor, temporary, raw, parent_identity)
         recheck()
