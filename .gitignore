@@ -305,6 +305,8 @@
 !/codex/scripts/hook-governance/verify_gate_taxonomy.py
 !/codex/scripts/plan-graph-lint.py
 !/codex/scripts/pr-body-refresh.py
+!/codex/scripts/pr_body_snapshot.py
+!/codex/scripts/pr_body_template.py
 !/codex/scripts/pr-post-merge-reconciliation.py
 !/codex/scripts/pr-review-request.py
 !/codex/scripts/pr_finding_history.py
