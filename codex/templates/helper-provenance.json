@@ -103,7 +103,15 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "c03b21a6ddfea47e5438b9568bbb6bc1722c7553d5bcf46fc86b308c59a198be"
+      "candidate_sha256": "a3978fa34b1980fd35476eea9a4804a8a803f362907d15c19b70e29efa715896"
+    },
+    {
+      "path": "codex/scripts/pr_finding_replay.py",
+      "origin": "Extracted from codex/scripts/pr_finding_history.py",
+      "transformations": [
+        "Replay validated finding, response and recheck records separately from CLI input and schema validation"
+      ],
+      "candidate_sha256": "d938b8c6a7139feee50b18a11bb353f105cd4e449e8d70a5b0d427a47e70aa69"
     },
     {
       "path": "codex/scripts/pr_maintainer_acceptance.py",
@@ -122,7 +130,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "a375eb9f5f79b2da3d71fa079f88995814c1a8e52c5a62969cc8f31d05d9090d"
+      "candidate_sha256": "276f94f48fb38ea27c16cdcec91197a2bba52e83551f97e1b8598d4332e6a4c3"
     },
     {
       "path": "codex/scripts/pr-body-refresh.py",

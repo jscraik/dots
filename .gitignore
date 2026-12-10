@@ -296,6 +296,7 @@
 !/codex/scripts/pr-post-merge-reconciliation.py
 !/codex/scripts/pr-review-request.py
 !/codex/scripts/pr_finding_history.py
+!/codex/scripts/pr_finding_replay.py
 !/codex/scripts/pr_maintainer_acceptance.py
 !/codex/scripts/render-agent-artifact-summary.py
 !/codex/scripts/select-validation-for-changes.py
