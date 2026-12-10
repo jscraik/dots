@@ -228,6 +228,8 @@
 !/codex/rules/
 !/codex/rules/workflow-guardrails.md
 !/codex/scripts/validate-execpolicy-rules.py
+!/codex/scripts/execpolicy_cases.py
+!/codex/scripts/execpolicy_static.py
 !/codex/templates/guidance-provenance.json
 !/codex/templates/requirements.toml
 !/codex/templates/rules/
