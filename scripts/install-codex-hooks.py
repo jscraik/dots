@@ -21,11 +21,15 @@ SOURCE_PATHS = {
     'codex/hooks/lifeos-codex.sh', 'codex/hooks/pre-tool-use-dispatch.sh',
     'codex/hooks/pre-tool-use-guard.sh', 'codex/hooks/user-prompt-submit.sh',
     'codex/hooks/post-tool-use-review.sh', 'codex/hooks/stop-guard.sh',
+    'codex/hooks/pre-commit-tests.sh', 'codex/hooks/pre-scaffold-typecheck.sh',
+    'codex/hooks/pr-readiness-guard.sh',
     'codex/scripts/admit-hook-fixture.py', 'codex/scripts/deployment_scope.py',
     'codex/scripts/install-codex.py', 'codex/templates/projection-provenance.json',
-    'codex/templates/handler-provenance.json', 'docs/validation.md',
+    'codex/templates/handler-provenance.json',
+    'codex/templates/reconciliation-provenance.json', 'docs/validation.md',
     'docs/installation.md', 'scripts/install-codex-hooks.py',
 }
+CI_CATALOG = '.circleci/test-durations.json'
 
 
 def digest(raw):
@@ -44,7 +48,8 @@ def selected_changes(previous, candidate):
     before, after = (file_rows(item['files']) for item in (previous, candidate))
     changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
     for name in sorted(changed):
-        if name not in after or (name not in SOURCE_PATHS and not name.startswith('tests/')):
+        if name not in after or (name not in SOURCE_PATHS and name != CI_CATALOG
+                                 and not name.startswith('tests/')):
             raise ValueError('Hook release includes an unrelated source change: ' + name)
     return [after[name] for name in sorted(changed & SOURCE_PATHS)]
 

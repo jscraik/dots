@@ -83,7 +83,7 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         checkout.mkdir(parents=True)
         legacy = self.home / 'Dev/SkillsBar'
         self.config.write_text(f'[projects."{legacy}"]\ntrust_level = "trusted"\n'
-                               f'[projects."{checkout}"]\ntrust_level = "untrusted"\n')
+                               f'[projects."{checkout}/"]\ntrust_level = "untrusted"\n')
         with (mock.patch.object(self.scope, 'require_path', side_effect=ValueError('outside')),
               mock.patch.object(self.scope, 'native_only_roots', return_value=(checkout.parent,)),
               mock.patch.object(self.scope, 'trusted_desktop_checkout', return_value=True)):

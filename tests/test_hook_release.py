@@ -42,6 +42,12 @@ class HookReleaseTests(unittest.TestCase):
         for name in ('codex/config.toml', 'codex/templates/hooks.json', 'codex/rules/default.rules'):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'unrelated source change'):
                 self.release.selected_changes({'files': []}, {'files': [{'path': name}]})
+        provenance = {'path': 'codex/templates/reconciliation-provenance.json'}
+        catalog = {'path': '.circleci/test-durations.json'}
+        self.assertEqual(
+            self.release.selected_changes({'files': []}, {'files': [provenance, catalog]}),
+            [provenance],
+        )
 
     def stage(self):
         for parent, text in ((self.runtime, 'old'), (self.staging, 'new')):

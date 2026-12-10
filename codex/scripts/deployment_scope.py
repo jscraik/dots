@@ -764,6 +764,17 @@ def trusted_desktop_checkout(path, root, home):
     return False
 
 
+def desktop_project_record_allows(path, root, projects):
+    """Give exact registrations precedence over the legacy case fallback."""
+    exact = [settings for name, settings in projects.items() if Path(name) == path]
+    if not exact:
+        return True
+    return root == path and all(
+        isinstance(settings, dict) and settings.get('trust_level') == 'trusted'
+        for settings in exact
+    )
+
+
 def require_event_directory(value, *, data, hook_cwd=False, desktop_cwd=False):
     """Recognise Desktop trust for event directories without granting output access."""
     try:
@@ -791,7 +802,9 @@ def require_event_directory(value, *, data, hook_cwd=False, desktop_cwd=False):
         if not root.is_absolute() or home.is_relative_to(root) or '..' in root.parts:
             continue
         if native_only:
-            desktop_allowed = (desktop_cwd and (root == path or str(path) not in projects)
+            if not desktop_project_record_allows(path, root, projects):
+                continue
+            desktop_allowed = (desktop_cwd
                                and trusted_desktop_checkout(path, root, home))
             if not (desktop_allowed or exact_grant and root == path):
                 continue

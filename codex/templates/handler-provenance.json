@@ -66,7 +66,7 @@
         "Require target-bound receipts for lifecycle writes and reject unknown verbs and host overrides.",
         "Require target-bound update receipts for comments, edits, reviews and merges; deny raw close, ready and reopen in favour of the distinct operation-bound lifecycle helper, preserving branch deletion restrictions and fail-closed unknown verbs and host overrides."
       ],
-      "candidate_sha256": "b264f7750e7ec1b73f371057296f6aee95e1e7fc7299210b59deb4d8d8b30879"
+      "candidate_sha256": "07e1e0016a73461625f73b47810d4fb438c34b428e5f637d07c08b2816ac71e5"
     },
     {
       "path": "codex/hooks/pre-commit-tests.sh",
@@ -77,7 +77,7 @@
         "fixed root-owned hook dependency path and absolute Bash launch",
         "Reject shell expansions before literal commit option admission; preserve native approval and signing safeguards"
       ],
-      "candidate_sha256": "e6d9a165758987f5572ae3d2f3e814d6278be484cb0f3c7bd68fd86283806cfb"
+      "candidate_sha256": "795709064534d136513d22c76c1171d7e1dd3d54946d8936e9300c0990b56b06"
     },
     {
       "path": "codex/hooks/pre-compact-guard.sh",
@@ -98,7 +98,7 @@
         "fixed root-owned hook dependency path and absolute Bash launch",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "17e51581d86afa7e4aa952e39a477028225f58da887ad1bf02ce70e00576cb14"
+      "candidate_sha256": "2aec26228e4b74e6cfdb4a739b4f10bee74262f1b20051c3de057d777d20b9ba"
     },
     {
       "path": "codex/hooks/pre-tool-use-dispatch.sh",
@@ -385,7 +385,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New fixed private-package identity and resource adapter; fixture defaults retained.; Add fixed packaged-context admission; retain default disposable admission and original checks. Classify only the two unused native app metadata fields separately in machine mode; retain resource/output and rehearsal checks. Attach fixed stage and field diagnostics to existing admission rejections without changing guards or exception behaviour. Extend only the machine-mode unused metadata set with CODEX_APP_RUNTIME_CLI_PATH and CODEX_MCP_NODE_PATH after names-only native-parent replay; retain direct resource/output checks, strict rehearsals and unknown-name denials. Admit only event working directories of verified managed Git worktrees linked to trusted project roots; retain all other resource and output checks. Reject session stores as event working directories while preserving transcript admission. Resolve machine-mode Aikido only from the versioned protected toolchain while retaining disposable rehearsal providers. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
-      "candidate_sha256": "ef15ed1cf0e7abd5adc6156a1cfc892c72c292114022df4aad14e0ee5d45c0ac"
+      "candidate_sha256": "242c44223e9d96ed3a2c1a3c02c9bd3beea10bb30ee8421d2bfe061bdcb0b70c"
     },
     {
       "path": "codex/scripts/aikido-mcp.sh",

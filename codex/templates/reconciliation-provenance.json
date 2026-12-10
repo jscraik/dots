@@ -48,7 +48,7 @@
     {
       "path": "codex/hooks/pre-commit-tests.sh",
       "prior_candidate_sha256": "da8c32b3ee00003e38fabaea57151d518935326235741e2cbc4ac92a2bb5eb7b",
-      "candidate_sha256": "e6d9a165758987f5572ae3d2f3e814d6278be484cb0f3c7bd68fd86283806cfb",
+      "candidate_sha256": "795709064534d136513d22c76c1171d7e1dd3d54946d8936e9300c0990b56b06",
       "transformation": "Use the fixed root-owned hook dependency path and absolute Bash launch."
     },
     {
