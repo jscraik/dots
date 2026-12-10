@@ -9,7 +9,7 @@ import re
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, TypeGuard
 
 
 def _fixture_scope():
@@ -514,294 +514,261 @@ def quota_retry_body(head: str, source: str) -> str:
     )
 
 
+PENDING_CODEX_SUMMARY = re.compile(
+    r"<!-- codex-pull-request-review-summary -->\s+<!-- codex-review-state:v1 (.*?) -->\s+## Codex Review Summary\s*",
+    re.DOTALL,
+)
+FAILED_CODEX_ACTIVITY = re.compile(
+    '<!-- codex-pull-request-review-summary -->\\s+<!-- codex-review-state:v1 ([^\\n]+) -->\\s+<!-- codex-security-review:v1 ([^\\n]+) -->\\s+## Codex Review Summary\\s+This comment shows the latest Codex review activity on this pull request\\.\\s+\\| Review \\| Status \\| Commit \\| Review trigger \\|\\s+\\| --- \\| --- \\| --- \\| --- \\|\\s+\\| 📝 \\*\\*Code Review\\*\\* \\| ⚠️ \\*\\*Failed\\*\\* <relative-time datetime="([^"]+)">\\3</relative-time> \\| `([0-9a-f]{7,40}|[0-9a-f]{64})` \\| Manual request \\|\\s+\\| 🔒 \\*\\*Security Review\\*\\* \\| ✅ \\*\\*Completed\\*\\* <relative-time datetime="([^"]+)">\\5</relative-time> \\| `([0-9a-f]{7,40}|[0-9a-f]{64})` \\| (?:Draft marked ready|Manual request|Automatic|PR opened|New commits) \\|\\s+<details>\\s*<summary>ℹ️ About Codex in GitHub</summary>\\s*<br/>\\s*\\[Your team has set up Codex to review pull requests in this repo\\]\\(https://chatgpt\\.com/codex/cloud/settings/general\\)\\. Reviews are triggered when you\\s+- Open a pull request for review\\s+- Mark a draft as ready\\s+- Comment "@codex review" or "@codex security review"\\.\\s+Codex reacts with 👀 while any review is running, comments if it has suggestions, and reacts with 👍 once all reviews finish with no findings\\.\\s*</details>\\s*'
+)
+CODEX_REVIEW_STATE_KEYS = {"code_review", "security_review"}
+SECURITY_ACTIVITY_KEYS = {
+    "blockingSeverityThreshold", "headSha", "mergeGateEnabled", "pullRequestNumber", "repository", "status",
+}
+
+
+def _decode_codex_state(value: str):
+    return json.loads(value, object_pairs_hook=GATE._unique_provider_object)
+
+
 def pending_codex_summary(body: str, head: str) -> bool:
-    """Recognize a minimal neutral pending marker; unknown content stays blocking."""
-    match = GATE.re.fullmatch(
-        "<!-- codex-pull-request-review-summary -->\\s+<!-- codex-review-state:v1 (.*?) -->\\s+## Codex Review Summary\\s*",
-        body,
-        GATE.re.DOTALL,
-    )
+    """Unknown content must still block a pending retry."""
+    match = PENDING_CODEX_SUMMARY.fullmatch(body)
     if not match:
         return False
     try:
-        state = json.loads(match[1], object_pairs_hook=GATE._unique_provider_object)
+        state = _decode_codex_state(match[1])
     except (ValueError, TypeError):
         return False
-    if not isinstance(state, dict) or set(state) != {"code_review", "security_review"}:
+    if not isinstance(state, dict) or set(state) != CODEX_REVIEW_STATE_KEYS:
         return False
-    pending = {
-        "commit_sha": head,
-        "has_any_findings": None,
-        "has_unresolved_findings": None,
-        "status": "running",
-    }
-    unstarted = {key: None for key in pending}
-    return state["code_review"] == pending and state["security_review"] in (
-        unstarted,
-        pending,
+    pending = _codex_activity_state(head, "running", None)
+    unstarted = dict.fromkeys(pending)
+    return state["code_review"] == pending and state["security_review"] in (unstarted, pending)
+
+
+def _codex_activity_state(head: str, status: str, findings: bool | None) -> dict:
+    return {"commit_sha": head, "has_any_findings": findings,
+            "has_unresolved_findings": findings, "status": status}
+
+
+def _comment_belongs_to_pr(url: object, prefix: str) -> TypeGuard[str]:
+    return (isinstance(url, str) and url.casefold().startswith(prefix.casefold())
+            and url[len(prefix):].isdigit())
+
+
+def _codex_failure_state_is_exact(state: object, head: str) -> bool:
+    if not isinstance(state, dict) or set(state) != CODEX_REVIEW_STATE_KEYS:
+        return False
+    if any(not _codex_activity_has_findings_flags(item) for item in state.values()):
+        return False
+    return state["code_review"] == _codex_activity_state(head, "failed", True)
+
+
+def _codex_activity_has_findings_flags(activity: object) -> bool:
+    return isinstance(activity, dict) and all(
+        type(activity.get(key)) is bool for key in ("has_any_findings", "has_unresolved_findings")
     )
 
 
-def failed_codex_activity(
-    entry: dict,
-    failure: dict,
-    args: argparse.Namespace,
-    head: str,
-    request_time: datetime,
+def _codex_security_activity_head(security: object, args: argparse.Namespace) -> str | None:
+    if not isinstance(security, dict) or set(security) != SECURITY_ACTIVITY_KEYS:
+        return None
+    head, repository = security["headSha"], security["repository"]
+    if not isinstance(head, str) or not GATE.SHA_RE.fullmatch(head):
+        return None
+    if (security["blockingSeverityThreshold"] not in ("P0", "P1", "P2", "P3")
+            or security["mergeGateEnabled"] is not False or security["status"] != "completed"):
+        return None
+    if type(security["pullRequestNumber"]) is not int or security["pullRequestNumber"] != args.pr:
+        return None
+    if not isinstance(repository, str) or repository.casefold() != args.repo.casefold():
+        return None
+    return head
+
+
+def _failed_codex_activity_has_exact_commits(match: re.Match[str], args: argparse.Namespace, head: str) -> bool:
+    try:
+        state, security = (_decode_codex_state(match[i]) for i in (1, 2))
+    except (ValueError, TypeError):
+        return False
+    if not _codex_failure_state_is_exact(state, head):
+        return False
+    security_head = _codex_security_activity_head(security, args)
+    return (security_head is not None and head.startswith(match[4])
+            and security_head.startswith(match[6])
+            and state["security_review"] == _codex_activity_state(security_head, "completed", False))
+
+
+def _failed_codex_activity_chronology(
+    match: re.Match[str], entry: dict, failure: dict, request_time: datetime,
 ) -> bool:
-    """Bind the fixed failed activity envelope to a later quota failure, not clearance."""
-    prefix = f"https://github.com/{args.repo}/pull/{args.pr}#issuecomment-"
-    url = entry.get("html_url")
-    if (
-        entry.get("user") != failure.get("user")
-        or not isinstance(url, str)
-        or (not url.casefold().startswith(prefix.casefold()))
-        or (not url[len(prefix) :].isdigit())
-    ):
-        return False
-    body = GATE._review_body(entry)
-    match = re.fullmatch(
-        '<!-- codex-pull-request-review-summary -->\\s+<!-- codex-review-state:v1 ([^\\n]+) -->\\s+<!-- codex-security-review:v1 ([^\\n]+) -->\\s+## Codex Review Summary\\s+This comment shows the latest Codex review activity on this pull request\\.\\s+\\| Review \\| Status \\| Commit \\| Review trigger \\|\\s+\\| --- \\| --- \\| --- \\| --- \\|\\s+\\| 📝 \\*\\*Code Review\\*\\* \\| ⚠️ \\*\\*Failed\\*\\* <relative-time datetime="([^"]+)">\\3</relative-time> \\| `([0-9a-f]{7,40}|[0-9a-f]{64})` \\| Manual request \\|\\s+\\| 🔒 \\*\\*Security Review\\*\\* \\| ✅ \\*\\*Completed\\*\\* <relative-time datetime="([^"]+)">\\5</relative-time> \\| `([0-9a-f]{7,40}|[0-9a-f]{64})` \\| (?:Draft marked ready|Manual request|Automatic|PR opened|New commits) \\|\\s+<details>\\s*<summary>ℹ️ About Codex in GitHub</summary>\\s*<br/>\\s*\\[Your team has set up Codex to review pull requests in this repo\\]\\(https://chatgpt\\.com/codex/cloud/settings/general\\)\\. Reviews are triggered when you\\s+- Open a pull request for review\\s+- Mark a draft as ready\\s+- Comment "@codex review" or "@codex security review"\\.\\s+Codex reacts with 👀 while any review is running, comments if it has suggestions, and reacts with 👍 once all reviews finish with no findings\\.\\s*</details>\\s*',
-        body,
-    )
-    if not match:
-        return False
-    try:
-        state = json.loads(match[1], object_pairs_hook=GATE._unique_provider_object)
-        security = json.loads(match[2], object_pairs_hook=GATE._unique_provider_object)
-    except (ValueError, TypeError):
-        return False
-    if not isinstance(state, dict) or set(state) != {"code_review", "security_review"}:
-        return False
-    if any(
-        not isinstance(item, dict)
-        or any(
-            type(item.get(key)) is not bool
-            for key in ("has_any_findings", "has_unresolved_findings")
-        )
-        for item in state.values()
-    ):
-        return False
-    if state["code_review"] != {
-        "commit_sha": head,
-        "has_any_findings": True,
-        "has_unresolved_findings": True,
-        "status": "failed",
-    }:
-        return False
-    if not isinstance(security, dict) or set(security) != {
-        "blockingSeverityThreshold",
-        "headSha",
-        "mergeGateEnabled",
-        "pullRequestNumber",
-        "repository",
-        "status",
-    }:
-        return False
-    security_head = security["headSha"]
-    if (
-        not isinstance(security_head, str)
-        or not GATE.SHA_RE.fullmatch(security_head)
-        or security["blockingSeverityThreshold"] not in ("P0", "P1", "P2", "P3")
-        or (security["mergeGateEnabled"] is not False)
-        or (security["status"] != "completed")
-        or (type(security["pullRequestNumber"]) is not int)
-        or (security["pullRequestNumber"] != args.pr)
-        or (not isinstance(security["repository"], str))
-        or (security["repository"].casefold() != args.repo.casefold())
-        or (
-            state["security_review"]
-            != {
-                "commit_sha": security_head,
-                "has_any_findings": False,
-                "has_unresolved_findings": False,
-                "status": "completed",
-            }
-        )
-        or (not head.startswith(match[4]))
-        or (not security_head.startswith(match[6]))
-    ):
-        return False
     completed = GATE._codex_event_time(match[3])
     security_time = GATE._codex_event_time(match[5])
     updated = GATE._codex_event_time(entry.get("updated_at"))
     failed_at = GATE._codex_event_time(failure.get("created_at"))
-    return bool(
-        completed
-        and security_time
-        and updated
-        and failed_at
-        and (security_time <= completed)
-        and (request_time <= completed < failed_at)
-        and (updated < failed_at)
-        and (completed <= updated or completed.replace(microsecond=0) == updated)
-    )
+    return bool(completed and security_time and updated and failed_at
+                and security_time <= completed and request_time <= completed < failed_at
+                and updated < failed_at
+                and (completed <= updated or completed.replace(microsecond=0) == updated))
 
 
-def quota_retry_source(
-    root: Path, args: argparse.Namespace, head: str, entries: list[dict]
-) -> dict:
-    """Admit one Codex retry after authenticated failure and this head's request."""
-    source = args.retry_source
+def failed_codex_activity(
+    entry: dict, failure: dict, args: argparse.Namespace, head: str, request_time: datetime,
+) -> bool:
+    """Bind a failed activity envelope to the later quota failure."""
     prefix = f"https://github.com/{args.repo}/pull/{args.pr}#issuecomment-"
-    if (
-        args.reviewer != "codex"
-        or args.clarify
-        or args.clarify_source is not None
-        or (getattr(args, "retry_unavailable_source", None) is not None)
-        or (getattr(args, "reinspect_source", None) is not None)
-        or (not isinstance(source, str))
-        or (not source.casefold().startswith(prefix.casefold()))
-        or (not source[len(prefix) :].isdigit())
-    ):
-        raise ValueError(
-            "quota retry requires an exact-PR Codex source without other request modes"
-        )
-    matches = [
-        entry
-        for entry in entries
-        if isinstance(entry.get("html_url"), str)
-        and entry["html_url"].casefold() == source.casefold()
-    ]
+    if entry.get("user") != failure.get("user") or not _comment_belongs_to_pr(entry.get("html_url"), prefix):
+        return False
+    match = FAILED_CODEX_ACTIVITY.fullmatch(GATE._review_body(entry))
+    return (match is not None and _failed_codex_activity_has_exact_commits(match, args, head)
+            and _failed_codex_activity_chronology(match, entry, failure, request_time))
+
+
+CODEX_RETRY_SOURCE_ERROR = "quota retry requires an exact-PR Codex source without other request modes"
+CODEX_RETRY_ORDER_ERROR = "quota failure is separated from its request by another Codex event"
+CODEX_REVIEW_REQUEST = re.compile(r"@codex\s+review\b", re.IGNORECASE)
+CODEX_REVIEW_LOGIN = "chatgpt-codex-connector"
+
+
+class CodexQuotaHistory(NamedTuple):
+    failure: dict
+    created: datetime
+    prefix: str
+    request_time: datetime
+    request_id: int
+    prior: list[dict]
+    retries: list[dict]
+
+
+def _permits_codex_retry(args: argparse.Namespace) -> bool:
+    return (args.reviewer == "codex" and not args.clarify and args.clarify_source is None
+            and getattr(args, "retry_unavailable_source", None) is None
+            and getattr(args, "reinspect_source", None) is None)
+
+
+def _codex_retry_failure(entries: list[dict], args: argparse.Namespace, prefix: str) -> tuple[dict, datetime]:
+    source = args.retry_source
+    if not _permits_codex_retry(args) or not _comment_belongs_to_pr(source, prefix):
+        raise ValueError(CODEX_RETRY_SOURCE_ERROR)
+    matches = [entry for entry in entries if _matching_comment_url(entry, source)]
     if len(matches) != 1:
-        raise ValueError(
-            "quota retry requires one authenticated Codex service-failure source"
-        )
+        raise ValueError("quota retry requires one authenticated Codex service-failure source")
     failure = matches[0]
-    user = failure.get("user")
-    created = GATE._codex_event_time(failure.get("created_at"))
-    updated = GATE._codex_event_time(failure.get("updated_at"))
-    if (
-        not isinstance(user, dict)
-        or user.get("login") != "chatgpt-codex-connector[bot]"
-        or user.get("type") != "Bot"
-        or (type(user.get("id")) is not int)
-        or (user["id"] <= 0)
-        or (not created)
-        or (not updated)
-        or (updated < created)
-        or (
-            not GATE._bot_response_is_only_unavailability(
-                GATE._review_body(failure), login="chatgpt-codex-connector"
-            )
-        )
-    ):
-        raise ValueError(
-            "quota retry requires an authenticated standalone Codex service failure"
-        )
-    actor = authenticated_actor(root)
-    prior = [
-        entry
-        for entry in unedited_actor_requests(
-            entries, actor, prefix, {request_body("codex", head, False)}
-        )
-        if (
-            GATE._codex_event_time(entry["created_at"]),
-            int(entry["html_url"][len(prefix) :]),
-        )
-        < (created, int(failure["html_url"][len(prefix) :]))
-    ]
+    created, updated = (GATE._codex_event_time(failure.get(key)) for key in ("created_at", "updated_at"))
+    if (not _authenticated_codex_failure(failure) or not created or not updated or updated < created
+            or not _codex_unavailability(GATE._review_body(failure))):
+        raise ValueError("quota retry requires an authenticated standalone Codex service failure")
+    return failure, created
+
+
+def _authenticated_codex_failure(entry: dict) -> bool:
+    user = entry.get("user")
+    return (isinstance(user, dict) and user.get("login") == f"{CODEX_REVIEW_LOGIN}[bot]"
+            and user.get("type") == "Bot" and type(user.get("id")) is int and user["id"] > 0)
+
+
+def _codex_unavailability(body: str) -> bool:
+    return GATE._bot_response_is_only_unavailability(body, login=CODEX_REVIEW_LOGIN)
+
+
+def _created_comment_order(entry: dict, prefix: str) -> tuple[datetime, int]:
+    return GATE._codex_event_time(entry["created_at"]), int(entry["html_url"][len(prefix):])
+
+
+def _codex_quota_history(
+    entries: list[dict], actor: dict, head: str, prefix: str, failure: dict, created: datetime,
+) -> CodexQuotaHistory:
+    failure_order = created, int(failure["html_url"][len(prefix):])
+    initial = unedited_actor_requests(entries, actor, prefix, {request_body("codex", head, False)})
+    prior = [entry for entry in initial if _created_comment_order(entry, prefix) < failure_order]
     if not prior:
-        raise ValueError(
-            "quota source must follow an authenticated exact current-head request"
-        )
-    request_time, request_id = max(
-        (
-            GATE._codex_event_time(entry["created_at"]),
-            int(entry["html_url"][len(prefix) :]),
-        )
-        for entry in prior
-    )
-    existing_retries = [
-        entry
-        for entry in unedited_actor_requests(
-            entries, actor, prefix, {quota_retry_body(head, failure["html_url"])}
-        )
-        if (
-            GATE._codex_event_time(entry["created_at"]),
-            int(entry["html_url"][len(prefix) :]),
-        )
-        > (created, int(failure["html_url"][len(prefix) :]))
-    ]
-    for entry in entries:
-        if entry == failure:
-            continue
-        body = GATE._review_body(entry)
-        is_request = (
-            GATE.re.search("@codex\\s+review\\b", body, GATE.re.IGNORECASE) is not None
-        )
-        is_response = GATE._review_login(entry) == "chatgpt-codex-connector"
-        if not is_request and (not is_response):
-            continue
-        event_created = GATE._codex_event_time(entry.get("created_at"))
-        event_time = (
-            GATE._codex_event_time(entry.get("updated_at"))
-            if is_response
-            else event_created
-        )
-        if not event_created or not event_time or event_time < event_created:
-            raise ValueError("Codex request or response chronology is unavailable")
-        if event_time < request_time or entry in prior:
-            continue
-        if is_response and failed_codex_activity(
-            entry, failure, args, head, request_time
-        ):
-            continue
-        if (
-            is_response
-            and (event_time < created or existing_retries)
-            and pending_codex_summary(body, head)
-        ):
-            continue
-        url = entry.get("html_url")
-        ordered_url = (
-            isinstance(url, str)
-            and url.casefold().startswith(prefix.casefold())
-            and url[len(prefix) :].isdigit()
-        )
-        if (
-            event_time == event_created == request_time
-            and ordered_url
-            and (int(url[len(prefix) :]) < request_id)
-        ):
-            continue
-        if entry in existing_retries:
-            continue
-        if (
-            event_time <= created
-            or is_request
-            or (
-                not GATE._bot_response_is_only_unavailability(
-                    body, login="chatgpt-codex-connector"
-                )
-            )
-        ):
-            raise ValueError(
-                "quota failure is separated from its request by another Codex event"
-            )
+        raise ValueError("quota source must follow an authenticated exact current-head request")
+    request_time, request_id = max(_created_comment_order(entry, prefix) for entry in prior)
+    retries = unedited_actor_requests(entries, actor, prefix, {quota_retry_body(head, failure["html_url"])})
+    later_retries = [entry for entry in retries if _created_comment_order(entry, prefix) > failure_order]
+    return CodexQuotaHistory(failure, created, prefix, request_time, request_id, prior, later_retries)
+
+
+def _codex_event_chronology(entry: dict, response: bool) -> tuple[datetime, datetime]:
+    created = GATE._codex_event_time(entry.get("created_at"))
+    event_time = GATE._codex_event_time(entry.get("updated_at")) if response else created
+    if not created or not event_time or event_time < created:
+        raise ValueError("Codex request or response chronology is unavailable")
+    return created, event_time
+
+
+def _is_older_tied_codex_event(
+    entry: dict, created: datetime, event_time: datetime, history: CodexQuotaHistory,
+) -> bool:
+    url = entry.get("html_url")
+    return (event_time == created == history.request_time and _comment_belongs_to_pr(url, history.prefix)
+            and int(url[len(history.prefix):]) < history.request_id)
+
+
+def _codex_response_is_admitted(
+    entry: dict, body: str, event_time: datetime, args: argparse.Namespace, head: str, history: CodexQuotaHistory,
+) -> bool:
+    if failed_codex_activity(entry, history.failure, args, head, history.request_time):
+        return True
+    return (event_time < history.created or bool(history.retries)) and pending_codex_summary(body, head)
+
+
+def _require_codex_event_order(entry: dict, args: argparse.Namespace, head: str, history: CodexQuotaHistory) -> None:
+    if entry == history.failure:
+        return
+    body = GATE._review_body(entry)
+    request = CODEX_REVIEW_REQUEST.search(body) is not None
+    response = GATE._review_login(entry) == CODEX_REVIEW_LOGIN
+    if not request and not response:
+        return
+    created, event_time = _codex_event_chronology(entry, response)
+    if event_time < history.request_time or entry in history.prior:
+        return
+    if response and _codex_response_is_admitted(entry, body, event_time, args, head, history):
+        return
+    _require_no_intervening_codex_event(entry, body, request, created, event_time, history)
+
+
+def _require_no_intervening_codex_event(
+    entry: dict, body: str, request: bool, created: datetime, event_time: datetime, history: CodexQuotaHistory,
+) -> None:
+    if _is_older_tied_codex_event(entry, created, event_time, history) or entry in history.retries:
+        return
+    if event_time <= history.created or request or not _codex_unavailability(body):
+        raise ValueError(CODEX_RETRY_ORDER_ERROR)
+
+
+def _require_codex_retry_hosted_pr(root: Path, args: argparse.Namespace, head: str, url: str) -> None:
     pr, error = GATE.gh_pr(root, number=args.pr, for_export=True)
-    if (
-        error
-        or not pr
-        or pr.get("state") != "OPEN"
-        or (pr.get("headRefOid") != head)
-        or (str(pr.get("url", "")).casefold() != prefix.split("#")[0].casefold())
-    ):
+    if (error or not pr or pr.get("state") != "OPEN" or pr.get("headRefOid") != head
+            or str(pr.get("url", "")).casefold() != url.casefold()):
         raise ValueError(error or "quota retry PR identity or head changed")
     if not isinstance(pr.get("reviews"), list):
-        raise ValueError("quota retry formal review inventory is unavailable")  # noqa: TRY004 - MIG-HELPER-1: preserve the domain-invalid-evidence API; instructions/migration-scope.md#helper-boundary-decisions
-    for review in pr["reviews"]:
-        if GATE._review_login(review) != "chatgpt-codex-connector":
+        raise ValueError("quota retry formal review inventory is unavailable")  # noqa: TRY004 -- blocked evidence
+    _require_no_current_codex_review(pr["reviews"], head)
+
+
+def _require_no_current_codex_review(reviews: list[dict], head: str) -> None:
+    for review in reviews:
+        if GATE._review_login(review) != CODEX_REVIEW_LOGIN:
             continue
         reviewed_head = GATE._review_sha(review)
-        if not isinstance(reviewed_head, str) or not GATE.SHA_RE.fullmatch(
-            reviewed_head
-        ):
+        if not isinstance(reviewed_head, str) or not GATE.SHA_RE.fullmatch(reviewed_head):
             raise ValueError("quota retry formal review commit identity is unavailable")
         if reviewed_head == head:
-            raise ValueError(
-                "quota retry cannot repeat an existing current-head Codex review"
-            )
+            raise ValueError("quota retry cannot repeat an existing current-head Codex review")
+
+
+def quota_retry_source(root: Path, args: argparse.Namespace, head: str, entries: list[dict]) -> dict:
+    """Admit one Codex retry after authenticated failure and this head's request."""
+    url = f"https://github.com/{args.repo}/pull/{args.pr}"
+    prefix = f"{url}#issuecomment-"
+    failure, created = _codex_retry_failure(entries, args, prefix)
+    history = _codex_quota_history(entries, authenticated_actor(root), head, prefix, failure, created)
+    for entry in entries:
+        _require_codex_event_order(entry, args, head, history)
+    _require_codex_retry_hosted_pr(root, args, head, url)
     return failure
 
 
