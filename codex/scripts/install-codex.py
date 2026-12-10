@@ -4066,7 +4066,9 @@ def instruction_delta(root, old, new):
     if template in changed:
         before, after = (json.loads(git_output(root, 'show', revision + ':' + template),
                                     object_pairs_hook=SCOPE.unique) for revision in (old, new))
-        if after['config'].get('project_doc_fallback_filenames') != ['AGENT.md', 'CONTRIBUTING.md']:
+        if after['config'].get('project_doc_fallback_filenames') != [
+            'AGENT.md', 'CONTRIBUTING.md', 'CODESTYLE.md', 'ARCHITECTURE.md', 'ALGORITHM.md',
+        ]:
             raise ValueError('Reviewed instruction fallback names must preserve canonical order and membership')
         compat = module('instruction_prompt_delta', root / 'codex/scripts/desktop_compatibility.py')
         for path in INSTRUCTION_PROMPTS:

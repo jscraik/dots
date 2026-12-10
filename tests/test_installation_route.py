@@ -476,17 +476,14 @@ class DesktopProposalPublicationTests(unittest.TestCase):
     def test_reviewed_instruction_delta_requires_canonical_fallbacks(self):
         template = 'codex/templates/policy-bundle.json'
         key = 'project_doc_fallback_filenames'
-        canonical = ['AGENT.md', 'CONTRIBUTING.md']
-        for prior, reviewed in (
-            (canonical, ['AGENT.md']),
-            (canonical, ['CONTRIBUTING.md']),
-            (canonical, canonical[::-1]),
-            (canonical, [*canonical, 'ARCHITECTURE.md']),
-            (['AGENT.md'], ['AGENT.md']),
-        ):
-            before = json.dumps({'config': {key: prior, 'project_doc_max_bytes': 1024}})
-            after = json.dumps({'config': {key: reviewed, 'project_doc_max_bytes': 2048}})
-            with (self.subTest(prior=prior, reviewed=reviewed),
+        canonical = ['AGENT.md', 'CONTRIBUTING.md', 'CODESTYLE.md', 'ARCHITECTURE.md', 'ALGORITHM.md']
+        before = json.dumps({'config': {key: canonical[:2]}})
+        after = json.dumps({'config': {key: canonical}})
+        with mock.patch.object(self.installer, 'git_output', side_effect=[template + '\0', before, after]):
+            self.assertTrue(self.installer.instruction_delta(ROOT, 'before', 'after'))
+        for reviewed in (canonical[:2], canonical[:-1], canonical[::-1], [*canonical, 'README.md']):
+            after = json.dumps({'config': {key: reviewed}})
+            with (self.subTest(reviewed=reviewed),
                   mock.patch.object(self.installer, 'git_output', side_effect=[template + '\0', before, after]),
                   self.assertRaisesRegex(ValueError, 'fallback names must preserve canonical order and membership')):
                 self.installer.instruction_delta(ROOT, 'before', 'after')

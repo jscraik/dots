@@ -27,7 +27,10 @@
     ],
     "project_doc_fallback_filenames": [
       "AGENT.md",
-      "CONTRIBUTING.md"
+      "CONTRIBUTING.md",
+      "CODESTYLE.md",
+      "ARCHITECTURE.md",
+      "ALGORITHM.md"
     ],
     "project_doc_max_bytes": 65536,
     "service_tier": "default",

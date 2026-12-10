@@ -150,10 +150,9 @@ reasoning and verbosity defaults, compaction prompt path, and Desktop commit, PR
 PR-watch instructions. Other runtime-only state is removed by reconciliation
 and remains recoverable in the reported backup. Desktop-owned Computer Use
 plugin tables, including disabled consent and nested settings, are preserved.
-The ordered `project_doc_fallback_filenames` list is also managed. Keep
-`AGENT.md` and `CONTRIBUTING.md` as the canonical fallback names; architecture,
-vocabulary, and changelog documents remain selectively loaded references,
-not instruction fallbacks. Make intentional configuration changes in the repository first.
+When `AGENTS.md` is absent, Codex checks the managed fallback names in order:
+`AGENT.md`, `CONTRIBUTING.md`, `CODESTYLE.md`, `ARCHITECTURE.md`, and
+`ALGORITHM.md`. Make intentional configuration changes in the repository first.
 The `workspace-net` and `readonly-net` profile descriptions also follow the
 canonical labels. This label synchronization does not change filesystem roots,
 network access, profile selection, or approval policy.
