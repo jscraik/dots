@@ -53,7 +53,7 @@
         "Omit raw failed-tool output from advisory context and persisted receipts.",
         "Include unclassified failure output only in the hashed deduplication key."
       ],
-      "candidate_sha256": "1e280973b973fe4b5ce1b9824e0f53774b3c79302db9ea9158ab444bd22a8f9f"
+      "candidate_sha256": "c2da16a17436d8bda6ba1a7eecdddcd7698734cd859dfe49172a85aab742d9e8"
     },
     {
       "path": "codex/hooks/pr-readiness-guard.sh",
@@ -149,7 +149,7 @@
         "fixture scope and event admission before handler actions",
         "fixed root-owned hook dependency path and absolute Bash launch"
       ],
-      "candidate_sha256": "475adc9353c793286063b68014aafec3a6e89419046481e1f722ebb739c179b5"
+      "candidate_sha256": "be6f74eb95fe2660f7cb50105c8d5f54404c67cb9038e0c545a30ac1123d70c4"
     },
     {
       "path": "codex/hooks/subagent-start.sh",
@@ -385,7 +385,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New fixed private-package identity and resource adapter; fixture defaults retained.; Add fixed packaged-context admission; retain default disposable admission and original checks. Classify only the two unused native app metadata fields separately in machine mode; retain resource/output and rehearsal checks. Attach fixed stage and field diagnostics to existing admission rejections without changing guards or exception behaviour. Extend only the machine-mode unused metadata set with CODEX_APP_RUNTIME_CLI_PATH and CODEX_MCP_NODE_PATH after names-only native-parent replay; retain direct resource/output checks, strict rehearsals and unknown-name denials. Admit only event working directories of verified managed Git worktrees linked to trusted project roots; retain all other resource and output checks. Reject session stores as event working directories while preserving transcript admission. Resolve machine-mode Aikido only from the versioned protected toolchain while retaining disposable rehearsal providers. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
-      "candidate_sha256": "ed819979505dfd69b85421429ba7a4c1d845c8cc68b3f3503149defd11132138"
+      "candidate_sha256": "ef15ed1cf0e7abd5adc6156a1cfc892c72c292114022df4aad14e0ee5d45c0ac"
     },
     {
       "path": "codex/scripts/aikido-mcp.sh",

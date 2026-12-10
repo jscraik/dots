@@ -1113,7 +1113,7 @@ def admit_event(event, *, cwd_scope=None):
     if event.get('cwd'):
         _checked('event', 'cwd', require_event_directory,
                  Path(event['cwd']).expanduser(), data=data, hook_cwd=True,
-                 desktop_cwd=cwd_scope in {'--prompt-cwd', '--pre-tool-cwd'})
+                 desktop_cwd=cwd_scope in {'--prompt-cwd', '--pre-tool-cwd', '--stop-cwd'})
     if event.get('transcript_path'):
         _checked('event', 'transcript_path', require_path,
                  Path(event['transcript_path']).expanduser(), data=data)

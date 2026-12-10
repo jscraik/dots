@@ -939,6 +939,15 @@ class HookHandlerTests(unittest.TestCase):
         self.assertNotIn('synthetic-secret-sentinel', result.stdout + result.stderr)
         self.assertEqual(path.read_text(), 'synthetic-secret-sentinel')
 
+    def test_post_tool_success_leaves_unadmitted_directory_unread(self):
+        event = {'tool_name': 'Bash', 'cwd': '/unadmitted/checkout', 'tool_input': {'command': 'pwd'}}
+        output = self.output('post-tool-use-review.sh', event | {'tool_response': {'exit_code': 0}})
+        self.assertEqual(output, {'continue': True})
+        failed = self.fixture.run('post-tool-use-review.sh', event | {'tool_response': {'exit_code': 1}})
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn('hook fixture admission failed', failed.stderr)
+        self.assertFalse((self.fixture.runtime / 'usage-data/hook-events.jsonl').exists())
+
     def test_post_tool_distinguishes_unclassified_failures_with_the_same_exit_code(self):
         outputs = ['x' * 240 + suffix for suffix in ('fixture-detail-one', 'fixture-detail-two')]
         advisories = [

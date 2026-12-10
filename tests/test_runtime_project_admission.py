@@ -112,6 +112,9 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
                 self.assertEqual(self.scope.admit_event(event, cwd_scope='--pre-tool-cwd'), self.home)
             with self.assertRaisesRegex(ValueError, 'Native-only project'):
                 self.scope.admit_event(shell, cwd_scope='--prompt-cwd')
+            self.assertEqual(self.scope.admit_event({'cwd': str(checkout)}, cwd_scope='--stop-cwd'), self.home)
+            with self.assertRaisesRegex(ValueError, 'Native-only project'):
+                self.scope.admit_event(shell, cwd_scope='--stop-cwd')
             with self.assertRaisesRegex(ValueError, 'not a trusted project'):
                 self.scope.admit_event(shell | {'tool_input': {'workdir': str(untrusted)}},
                                        cwd_scope='--pre-tool-cwd')

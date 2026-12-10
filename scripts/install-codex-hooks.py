@@ -20,6 +20,7 @@ SOURCE_PATHS = {
     '.gitignore',
     'codex/hooks/lifeos-codex.sh', 'codex/hooks/pre-tool-use-dispatch.sh',
     'codex/hooks/pre-tool-use-guard.sh', 'codex/hooks/user-prompt-submit.sh',
+    'codex/hooks/post-tool-use-review.sh', 'codex/hooks/stop-guard.sh',
     'codex/scripts/admit-hook-fixture.py', 'codex/scripts/deployment_scope.py',
     'codex/scripts/install-codex.py', 'codex/templates/projection-provenance.json',
     'codex/templates/handler-provenance.json', 'docs/validation.md',
