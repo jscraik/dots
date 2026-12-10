@@ -56,6 +56,7 @@
 !/codex/scripts/config_projection_policy.py
 !/codex/scripts/repair-runtime-config-drift.py
 !/codex/scripts/project-codex-hooks.py
+!/codex/scripts/hook_manifest_policy.py
 !/codex/scripts/admit-hook-fixture.py
 !/codex/scripts/admit-policy-fixture.py
 !/codex/scripts/reconcile-config-projection.sh

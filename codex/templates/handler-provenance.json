@@ -2,6 +2,11 @@
   "schema_version": 1,
   "files": [
     {
+      "path": "codex/scripts/hook_manifest_policy.py",
+      "origin": "Extracted core hook manifest and Braid overlay validation from project-codex-hooks.py.",
+      "candidate_sha256": "03a14e1aa7d0efceaf400a6669eb5f6ec91e992f9cc9090b6feb35aba6c6af4d"
+    },
+    {
       "path": "codex/scripts/config_mcp_policy.py",
       "origin": "Extracted MCP transport and desktop registration validation from validate-codex-config.py.",
       "candidate_sha256": "1d9cbd338d6137ddf58e222e5eb6fde01acdf56924949c3341fe19a3c424fbb6"

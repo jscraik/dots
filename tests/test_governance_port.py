@@ -42,6 +42,7 @@ DEPENDENCIES = ('scripts/validate-codex-config.py', 'scripts/config_permission_p
                 'scripts/migration_scope.py', 'scripts/marketplace_identity.py',
                 'schemas/config.schema.json',
                 'instructions/compact-prompt.md', 'scripts/project-codex-hooks.py',
+                'scripts/hook_manifest_policy.py',
                 'model-catalogs/oss-local-qwen35.json',
                 'model-catalogs/oss-inspect-gemma4-12b-mlx.json',
                 'model-catalogs/oss-security-h4rithd-coder.json')
@@ -127,6 +128,20 @@ class GovernancePortTests(unittest.TestCase):
         return subprocess.run([sys.executable, '-B', str(self.codex / 'scripts/project-codex-hooks.py'),
                                '--source', str(source), '--target', str(target), *args],
                               env=self.env, capture_output=True, text=True, timeout=15, check=False)
+
+    def test_hook_manifest_policy_rejects_symlink_before_loading(self):
+        source, target = self.runtime_fixture()
+        policy = self.codex / 'scripts/hook_manifest_policy.py'
+        with tempfile.TemporaryDirectory(dir=Path('/tmp').resolve()) as outside:
+            candidate = Path(outside) / 'policy.py'
+            candidate.write_text("raise AssertionError('unadmitted manifest policy executed')\n")
+            policy.unlink()
+            policy.symlink_to(candidate)
+            result = self.publish(source, target, '--without-braid')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('Hook manifest policy source must not be a symlink', result.stderr)
+        self.assertNotIn('unadmitted manifest policy executed', result.stderr)
+        self.assertFalse(target.exists())
 
     def test_full_runtime_check_with_managed_hook_copy(self):
         source, target = self.runtime_fixture()
