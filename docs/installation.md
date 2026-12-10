@@ -363,6 +363,22 @@ project trust allowed in the live config. Managed directory records attest
 their file inventories and modes. Verify the loaded Codex configuration and
 the configured MCP inventory separately on the target machine.
 
+### Hook-only updates
+
+On Studio, run `scripts/install-codex.py prepare-hooks --state-dir STATE_DIR
+--source-revision SIGNED_COMMIT` with the protected Python from the clean
+reviewed checkout. Use `apply`, `check` or `rollback` from that same checkout
+with `--state-dir STATE_DIR --plan-digest DIGEST` from preparation. The hook
+release verifies the existing policy seal and publishes only the hook tree,
+its helper tree and the package reference. The app, catalogs, native hook
+registrations and live config stay under their existing owners.
+
+Keep the predecessor and the hook release state. If publication is interrupted,
+rerun `apply` or `rollback` with the same digest from the Terminal. A mixed
+generation fails closed. Before a full managed update, run the reviewed hook
+release's `rollback` through the same installer to restore the original full
+installation reference.
+
 ### Instruction-only updates
 
 For reviewed instruction-only changes, run `prepare-instruction-update` with

@@ -110,6 +110,8 @@
 !/requirements/codex-validation.txt
 !/requirements/codex-validation-ci.lock
 !/scripts/
+!/scripts/install-codex-hooks.py
+!/tests/test_hook_release.py
 !/scripts/check-source.py
 !/scripts/check-python-shape.py
 !/scripts/check-typescript-shape.mjs
