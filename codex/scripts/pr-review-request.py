@@ -9,6 +9,7 @@ import re
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 
 def _fixture_scope():
@@ -21,6 +22,8 @@ def _fixture_scope():
     spec = importlib.util.spec_from_file_location(
         "dots_helper_scope", directory / "helper_fixture_scope.py"
     )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("PR review request scope is unavailable")
     scope = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(scope)
     return scope
@@ -102,34 +105,7 @@ def clarification_sources(entries: list[dict], source: str, head: str) -> list[d
     ]
 
 
-def request_bound_quota_source(
-    entries: list[dict], source: str, head: str, actor: dict | None
-) -> list[dict]:
-    """Bind a SHA-less quota notification to one immediate unedited request.
-
-    This temporal association admits another inspection request only. It is
-    neither cryptographic provider linkage nor review clearance.
-    """
-    if actor is None:
-        return []
-    prefix, separator, suffix = source.partition("#issuecomment-")
-    if not separator or not suffix.isdigit():
-        return []
-    selected = [item for item in entries if item.get("html_url") == source]
-    if len(selected) != 1:
-        return []
-    notification = selected[0]
-    user = notification.get("user")
-    if (
-        not isinstance(user, dict)
-        or user.get("id") != 136622811
-        or type(user.get("id")) is not int
-        or user.get("login") != "coderabbitai[bot]"
-        or user.get("type") != "Bot"
-    ):
-        return []
-    body = GATE._review_body(notification)
-    quota = (
+INCLUDED_QUOTA_NOTICE = re.compile(
         r"<!-- coderabbit-ai-generated:v1 -->\n\n"
         r"<!-- This is an auto-generated reply by CodeRabbit -->\n"
         r"<!-- CodeRabbit review command invocation: v2:[0-9a-f]{64} -->\n"
@@ -142,103 +118,129 @@ def request_bound_quota_source(
         r"Your next included review will be available in (?P<minutes>[0-9]{1,5}) minutes?\.\n\n"
         r"</dd>\n</dl>\n</details>\n?"
     )
-    quota_match = re.fullmatch(quota, body)
-    if quota_match is None:
-        return []
-    cooldown_minutes = int(quota_match["minutes"])
-    if cooldown_minutes > 10080:
-        return []
-    response_time = GATE._codex_event_time(notification.get("created_at"))
-    if (
-        response_time is None
-        or GATE._codex_event_time(notification.get("updated_at")) != response_time
-        or datetime.now(UTC) - response_time
-        < timedelta(minutes=max(60, cooldown_minutes))
-    ):
-        return []
-    # Any competing invocation in the bounded window makes correlation unknown.
+
+
+def _is_coderabbit_notice(notice: dict) -> bool:
+    user = notice.get("user")
+    return (isinstance(user, dict) and user.get("id") == 136622811
+            and type(user.get("id")) is int and user.get("login") == "coderabbitai[bot]"
+            and user.get("type") == "Bot")
+
+
+def _included_quota_notice(entries: list[dict], source: str) -> dict | None:
+    selected = [item for item in entries if item.get("html_url") == source]
+    if len(selected) != 1 or not _is_coderabbit_notice(selected[0]):
+        return None
+    return selected[0]
+
+
+def _elapsed_quota_notice(notice: dict) -> datetime | None:
+    match = INCLUDED_QUOTA_NOTICE.fullmatch(GATE._review_body(notice))
+    if match is None or (cooldown := int(match["minutes"])) > 10080:
+        return None
+    response = GATE._codex_event_time(notice.get("created_at"))
+    if response is None or GATE._codex_event_time(notice.get("updated_at")) != response:
+        return None
+    if datetime.now(UTC) - response < timedelta(minutes=max(60, cooldown)):
+        return None
+    return response
+
+
+def _adjacent_coderabbit_invocations(entries: list[dict], response: datetime) -> list[dict]:
+    # A competing or edited invocation makes the source association unknown.
     invocations = []
     for item in entries:
         created = GATE._codex_event_time(item.get("created_at"))
         if created is None:
             return []
-        if response_time - timedelta(seconds=60) <= created <= response_time:
-            if GATE._codex_event_time(item.get("updated_at")) != created:
-                return []
-            if "@coderabbitai" in GATE._review_body(item).casefold():
-                invocations.append(item)
+        if not response - timedelta(seconds=60) <= created <= response:
+            continue
+        if GATE._codex_event_time(item.get("updated_at")) != created:
+            return []
+        if "@coderabbitai" in GATE._review_body(item).casefold():
+            invocations.append(item)
+    return invocations
+
+
+def _verified_quota_request(
+    invocations: list[dict], actor: dict, prefix: str, head: str, response: datetime,
+) -> dict | None:
     requests = unedited_actor_requests(
-        invocations,
-        actor,
-        prefix + "#issuecomment-",
-        {request_body("coderabbitai", head, False)},
-    )
+        invocations, actor, prefix + "#issuecomment-", {request_body("coderabbitai", head, False)})
     if len(invocations) != 1 or len(requests) != 1:
-        return []
+        return None
     request = requests[0]
-    if GATE._codex_event_time(request["created_at"]) >= response_time:
+    if GATE._codex_event_time(request["created_at"]) >= response:
+        return None
+    return request
+
+
+def request_bound_quota_source(
+    entries: list[dict], source: str, head: str, actor: dict | None,
+) -> list[dict]:
+    if actor is None:
         return []
-    # Include both records in the existing pre-mutation source comparison.
-    return [{**notification, "retry_request_binding": request}]
+    prefix, separator, suffix = source.partition("#issuecomment-")
+    if not separator or not suffix.isdigit():
+        return []
+    notice = _included_quota_notice(entries, source)
+    if notice is None or (response := _elapsed_quota_notice(notice)) is None:
+        return []
+    invocations = _adjacent_coderabbit_invocations(entries, response)
+    request = _verified_quota_request(invocations, actor, prefix, head, response)
+    # Both records must pass the existing pre-mutation source comparison.
+    return [{**notice, "retry_request_binding": request}] if request is not None else []
+
+
+INCLUDED_LIMIT_MARKERS = (
+    "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->",
+    "> ## Review limit reached",
+    "The included review limit has been reached and this organization has disabled usage-based review continuation.",
+    "<!-- end of auto-generated comment: rate limited by coderabbit.ai -->",
+)
+INCLUDED_LIMIT_COOLDOWN = re.compile(r"\*\*Next included review available in [0-9]+ minutes?\.\*\*")
+
+
+def _review_limit_reported(body: str) -> bool:
+    if "Action not completed" in body and "Review rate limited." in body:
+        return True
+    return (all(marker in body for marker in INCLUDED_LIMIT_MARKERS)
+            and INCLUDED_LIMIT_COOLDOWN.search(body) is not None)
+
+
+def _retry_delay_elapsed(entry: dict) -> bool:
+    try:
+        response = datetime.fromisoformat(entry.get("updated_at", entry["created_at"]))
+    except (KeyError, AttributeError, TypeError, ValueError):
+        return False
+    return response.tzinfo is not None and datetime.now(UTC) - response >= timedelta(hours=1)
 
 
 def retry_sources(
-    entries: list[dict], source: str, head: str, actor: dict | None = None
+    entries: list[dict], source: str, head: str, actor: dict | None = None,
 ) -> list[dict]:
-    """Admit a delayed retry only for an authenticated failed current-head review."""
-    admitted = []
-    for entry in clarification_sources(entries, source, head):
-        body = GATE._review_body(entry)
-        legacy_limit = "Action not completed" in body and "Review rate limited." in body
-        included_limit = (
-            all(
-                marker in body
-                for marker in (
-                    "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->",
-                    "> ## Review limit reached",
-                    "The included review limit has been reached and this organization has disabled usage-based review continuation.",
-                    "<!-- end of auto-generated comment: rate limited by coderabbit.ai -->",
-                )
-            )
-            and re.search(
-                "\\*\\*Next included review available in [0-9]+ minutes?\\.\\*\\*", body
-            )
-            is not None
-        )
-        if not (legacy_limit or included_limit):
-            continue
-        try:
-            response_time = datetime.fromisoformat(
-                entry.get("updated_at", entry["created_at"])
-            )
-        except (KeyError, AttributeError, TypeError, ValueError):
-            continue
-        if response_time.tzinfo is None or datetime.now(
-            UTC
-        ) - response_time < timedelta(hours=1):
-            continue
-        admitted.append(entry)
+    """Admit a delayed retry after an authenticated current-head review failed."""
+    candidates = clarification_sources(entries, source, head)
+    admitted = [entry for entry in candidates
+                if _review_limit_reported(GATE._review_body(entry)) and _retry_delay_elapsed(entry)]
     return admitted or request_bound_quota_source(entries, source, head, actor)
 
 
+def _mentions_review_invocation(item: dict, source: str) -> bool:
+    prefix = ("<!-- coderabbit-ai-generated:v1 -->\n\n"
+              "<!-- This is an auto-generated reply by CodeRabbit -->\n"
+              "<!-- CodeRabbit review command invocation: v2:")
+    return item.get("html_url") == source and GATE._review_body(item).startswith(prefix)
+
+
 def selected_sources(
-    root: Path, entries: list[dict], source: str, head: str, clarify: bool
+    root: Path, entries: list[dict], source: str, head: str, clarify: bool,
 ) -> list[dict]:
     if clarify:
         return clarification_sources(entries, source, head)
     selected = retry_sources(entries, source, head)
-    if selected:
+    if selected or not any(_mentions_review_invocation(item, source) for item in entries):
         return selected
-    if not any(
-        item.get("html_url") == source
-        and GATE._review_body(item).startswith(
-            "<!-- coderabbit-ai-generated:v1 -->\n\n"
-            "<!-- This is an auto-generated reply by CodeRabbit -->\n"
-            "<!-- CodeRabbit review command invocation: v2:"
-        )
-        for item in entries
-    ):
-        return []
     return retry_sources(entries, source, head, authenticated_actor(root))
 
 
@@ -247,246 +249,261 @@ def authenticated_actor(root: Path) -> dict:
     return GATE.authenticated_review_actor(root)
 
 
-def unedited_actor_requests(
-    entries: list[dict], actor: dict, prefix: str, bodies: set[str]
-) -> list[dict]:
-    """Select exact-body, exact-PR requests by this actor, preserving input order."""
-    return [
-        entry
-        for entry in entries
-        if isinstance(entry.get("body"), str)
-        and entry["body"] in bodies
-        and isinstance(entry.get("html_url"), str)
-        and entry["html_url"].casefold().startswith(prefix.casefold())
-        and entry["html_url"][len(prefix) :].isdigit()
-        and isinstance(entry.get("user"), dict)
-        and (type(entry["user"].get("id")) is int)
-        and (entry["user"]["id"] == actor["id"])
-        and (entry["user"].get("login") == actor["login"])
-        and (GATE._codex_event_time(entry.get("created_at")) is not None)
-        and (
-            GATE._codex_event_time(entry.get("updated_at"))
-            == GATE._codex_event_time(entry["created_at"])
-        )
-    ]
+def _unedited_actor_request(entry: dict, actor: dict, prefix: str, bodies: set[str]) -> bool:
+    text, url = entry.get("body"), entry.get("html_url")
+    if not isinstance(text, str) or text not in bodies or not isinstance(url, str):
+        return False
+    if not url.casefold().startswith(prefix.casefold()) or not url[len(prefix):].isdigit():
+        return False
+    user = entry.get("user")
+    if not isinstance(user, dict) or type(user.get("id")) is not int:
+        return False
+    if user["id"] != actor["id"] or user.get("login") != actor["login"]:
+        return False
+    created = GATE._codex_event_time(entry.get("created_at"))
+    return created is not None and GATE._codex_event_time(entry.get("updated_at")) == created
 
 
-def reinspection_source(
-    root: Path,
-    args: argparse.Namespace,
-    head: str,
-    entries: list[dict],
-    receipt_base: tuple[str, str],
-) -> dict:
-    """Admit one new inspection for a later, still-outstanding CodeRabbit concern."""
+def unedited_actor_requests(entries: list[dict], actor: dict, prefix: str, bodies: set[str]) -> list[dict]:
+    """Require the exact request body, PR, actor and unedited timestamps."""
+    return [entry for entry in entries if _unedited_actor_request(entry, actor, prefix, bodies)]
+
+
+REINSPECTION_SOURCE_ERROR = "reinspection requires an exact-PR CodeRabbit concern source, without clarification"
+REINSPECTION_CONCERN_ERROR = "reinspection requires one authenticated current-head CodeRabbit concern"
+REINSPECTION_CLEARED_ERROR = "the selected reinspection concern has already been cleared"
+FULL_REVIEW_INVOCATION = re.compile(r"\s*@coderabbitai\s+full\s+review(?:\s|$)", re.IGNORECASE)
+
+
+class ReinspectionTarget(NamedTuple):
+    url: str
+    issue_prefix: str
+    source: str
+    inline: bool
+    suffix: str
+
+
+class ReinspectionEvidence(NamedTuple):
+    entry: dict
+    inline: list[dict]
+    created: datetime
+    updated: datetime
+
+
+def _reinspection_target(args: argparse.Namespace) -> ReinspectionTarget:
     source = args.reinspect_source
-    pr_url = f"https://github.com/{args.repo}/pull/{args.pr}"
-    prefix = f"{pr_url}#issuecomment-"
-    inline_prefix = f"{pr_url}#discussion_r"
-    is_issue = isinstance(source, str) and source.casefold().startswith(
-        prefix.casefold()
+    url = f"https://github.com/{args.repo}/pull/{args.pr}"
+    issue_prefix, inline_prefix = f"{url}#issuecomment-", f"{url}#discussion_r"
+    if not isinstance(source, str) or not _allows_coderabbit_reinspection(args):
+        raise ValueError(REINSPECTION_SOURCE_ERROR)
+    inline = source.casefold().startswith(inline_prefix.casefold())
+    prefix = inline_prefix if inline else issue_prefix
+    suffix = source[len(prefix):]
+    if not source.casefold().startswith(prefix.casefold()) or re.fullmatch(r"[1-9][0-9]*", suffix) is None:
+        raise ValueError(REINSPECTION_SOURCE_ERROR)
+    return ReinspectionTarget(url, issue_prefix, source, inline, suffix)
+
+
+def _allows_coderabbit_reinspection(args: argparse.Namespace) -> bool:
+    return (args.reviewer == "coderabbitai" and not args.clarify and not args.clarify_source
+            and not getattr(args, "retry_unavailable_source", None))
+
+
+def _authenticated_coderabbit(entry: dict) -> bool:
+    user = entry.get("user")
+    return (isinstance(user, dict) and GATE._review_login(entry) == "coderabbitai"
+            and user.get("type") == "Bot" and type(user.get("id")) is int and user["id"] > 0)
+
+
+def _inline_reinspection_entry(entry: dict, target: ReinspectionTarget, args: argparse.Namespace, head: str) -> bool:
+    api_url = f"https://api.github.com/repos/{args.repo}/pulls/{args.pr}"
+    reply_url, body = entry.get("pull_request_url"), entry.get("body")
+    return (
+        type(entry.get("id")) is int and entry["id"] == int(target.suffix)
+        and entry.get("in_reply_to_id") is None
+        and GATE._review_sha(entry) == head and entry.get("original_commit_id") == head
+        and isinstance(reply_url, str) and reply_url.casefold() == api_url.casefold()
+        and _authenticated_coderabbit(entry)
+        and isinstance(body, str) and bool(body.strip())
     )
-    is_inline = isinstance(source, str) and source.casefold().startswith(
-        inline_prefix.casefold()
-    )
-    suffix = (
-        source[len(inline_prefix if is_inline else prefix) :]
-        if isinstance(source, str)
-        else ""
-    )
-    if (
-        args.reviewer != "coderabbitai"
-        or args.clarify
-        or args.clarify_source
-        or getattr(args, "retry_unavailable_source", None)
-        or not (is_issue or is_inline)
-        or re.fullmatch(r"[1-9][0-9]*", suffix) is None
-    ):
-        raise ValueError(
-            "reinspection requires an exact-PR CodeRabbit concern source, without clarification"
-        )
+
+
+def _select_reinspection_concern(
+    target: ReinspectionTarget, args: argparse.Namespace, head: str, inline: list[dict], entries: list[dict],
+) -> dict:
+    if target.inline:
+        admitted = [item for item in inline if _matching_comment_url(item, target.source)]
+    else:
+        admitted = clarification_sources(entries, target.source, head)
+    if len(admitted) != 1 or (target.inline and not _inline_reinspection_entry(admitted[0], target, args, head)):
+        raise ValueError(REINSPECTION_CONCERN_ERROR)
+    return admitted[0]
+
+
+def _matching_comment_url(entry: dict, source: str) -> bool:
+    url = entry.get("html_url")
+    return isinstance(url, str) and url.casefold() == source.casefold()
+
+
+def _load_reinspection_evidence(
+    root: Path, args: argparse.Namespace, head: str, entries: list[dict], target: ReinspectionTarget,
+) -> ReinspectionEvidence:
     inline, error = GATE.review_comments(root, args.pr)
     if error:
         raise ValueError(error)
-    if is_inline:
-        admitted = [
-            item
-            for item in inline
-            if isinstance(item.get("html_url"), str)
-            and item["html_url"].casefold() == source.casefold()
-        ]
-    else:
-        admitted = clarification_sources(entries, source, head)
-    if len(admitted) != 1:
-        raise ValueError(
-            "reinspection requires one authenticated current-head CodeRabbit concern"
-        )
-    entry = admitted[0]
-    if is_inline:
-        user = entry.get("user")
-        api_url = f"https://api.github.com/repos/{args.repo}/pulls/{args.pr}"
-        if (
-            type(entry.get("id")) is not int
-            or entry["id"] != int(suffix)
-            or entry.get("in_reply_to_id") is not None
-            or GATE._review_sha(entry) != head
-            or entry.get("original_commit_id") != head
-            or not isinstance(entry.get("pull_request_url"), str)
-            or entry["pull_request_url"].casefold() != api_url.casefold()
-            or not isinstance(user, dict)
-            or GATE._review_login(entry) != "coderabbitai"
-            or user.get("type") != "Bot"
-            or type(user.get("id")) is not int
-            or user["id"] <= 0
-            or not isinstance(entry.get("body"), str)
-            or not entry["body"].strip()
-        ):
-            raise ValueError(
-                "reinspection requires one authenticated current-head CodeRabbit concern"
-            )
-    created = GATE._codex_event_time(entry.get("created_at"))
-    updated = GATE._codex_event_time(entry.get("updated_at"))
+    concern = _select_reinspection_concern(target, args, head, inline, entries)
+    created = GATE._codex_event_time(concern.get("created_at"))
+    updated = GATE._codex_event_time(concern.get("updated_at"))
     if not created or not updated or updated < created:
-        raise ValueError(
-            "reinspection concern timestamps are unavailable or inconsistent"
-        )
-    if "CodeRabbit" not in GATE.outstanding_bot_concerns(
-        [], [entry] if is_inline else [], [] if is_inline else [entry], head
-    ):
+        raise ValueError("reinspection concern timestamps are unavailable or inconsistent")
+    if not _is_reinspection_concern(concern, target.inline, head):
         raise ValueError("reinspection source is not a review concern")
-    actor = authenticated_actor(root)
-    original_body = request_body("coderabbitai", head, False)
-    historical = historical_full_request(original_body)
-    original_bodies = {
-        original_body,
-        historical,
-        original_body.replace("\n\n", " ", 1),
-        historical.replace("\n\n", " ", 1),
-    }
-    prior = [
-        item
-        for item in unedited_actor_requests(entries, actor, prefix, original_bodies)
-        if GATE._codex_event_time(item["created_at"]) < created
-    ]
-    if not prior:
-        raise ValueError(
-            "reinspection concern must follow an authenticated current-head inspection request"
-        )
-    same_source = GATE.reinspection_request_body(head, entry["html_url"])
-    historical_same_source = historical_full_request(same_source)
-    reusable = {
-        same_source,
-        historical_same_source,
-        historical_same_source.replace("\n\n", " ", 1),
-    }
+    return ReinspectionEvidence(concern, inline, created, updated)
+
+
+def _is_reinspection_concern(concern: dict, inline: bool, head: str) -> bool:
+    return "CodeRabbit" in GATE.outstanding_bot_concerns(
+        [], [concern] if inline else [], [] if inline else [concern], head,
+    )
+
+
+def _original_inspection_bodies(head: str) -> set[str]:
+    body = request_body("coderabbitai", head, False)
+    historical = historical_full_request(body)
+    return {body, historical, body.replace("\n\n", " ", 1), historical.replace("\n\n", " ", 1)}
+
+
+def _reusable_inspection_bodies(head: str, source: str) -> set[str]:
+    body = GATE.reinspection_request_body(head, source)
+    historical = historical_full_request(body)
+    return {body, historical, historical.replace("\n\n", " ", 1)}
+
+
+def _require_reinspection_history(
+    entries: list[dict], actor: dict, target: ReinspectionTarget, evidence: ReinspectionEvidence, head: str,
+) -> None:
+    originals = unedited_actor_requests(entries, actor, target.issue_prefix, _original_inspection_bodies(head))
+    if not any(GATE._codex_event_time(item["created_at"]) < evidence.created for item in originals):
+        raise ValueError("reinspection concern must follow an authenticated current-head inspection request")
+    reusable = _reusable_inspection_bodies(head, evidence.entry["html_url"])
     for item in entries:
-        body = item.get("body")
-        if (
-            not isinstance(body, str)
-            or re.match(
-                r"\s*@coderabbitai\s+full\s+review(?:\s|$)", body, re.IGNORECASE
-            )
-            is None
-        ):
-            continue
-        if body in reusable:
-            if not unedited_actor_requests([item], actor, prefix, reusable):
-                raise ValueError(
-                    "existing source-bound request is not authenticated and unedited"
-                )
-            if GATE._codex_event_time(item["created_at"]) <= updated:
-                raise ValueError(
-                    "existing source-bound request does not follow the current finding"
-                )
-            continue  # The execution path will reuse this exact request.
-        if not is_inline:
-            continue
-        # An older inline finding must not be used as a new source after any
-        # subsequent full-review request, including a differently sourced retry.
-        url = item.get("html_url")
-        started = GATE._codex_event_time(item.get("created_at"))
-        changed = GATE._codex_event_time(item.get("updated_at"))
-        if (
-            not isinstance(url, str)
-            or not url.casefold().startswith(prefix.casefold())
-            or re.fullmatch(r"[1-9][0-9]*", url[len(prefix) :]) is None
-            or not started
-            or not changed
-            or changed < started
-            or changed >= created
-        ):
-            raise ValueError(
-                "inline reinspection concern must be later than every full-review request"
-            )
+        _check_following_review_request(item, actor, target, evidence, reusable)
+
+
+def _check_following_review_request(
+    item: dict, actor: dict, target: ReinspectionTarget, evidence: ReinspectionEvidence, reusable: set[str],
+) -> None:
+    body = item.get("body")
+    if not isinstance(body, str) or FULL_REVIEW_INVOCATION.match(body) is None:
+        return
+    if body in reusable:
+        _require_reusable_request(item, actor, target.issue_prefix, reusable, evidence.updated)
+    elif target.inline:
+        _require_older_inline_request(item, target.issue_prefix, evidence.created)
+
+
+def _require_reusable_request(item: dict, actor: dict, prefix: str, bodies: set[str], updated: datetime) -> None:
+    if not unedited_actor_requests([item], actor, prefix, bodies):
+        raise ValueError("existing source-bound request is not authenticated and unedited")
+    if GATE._codex_event_time(item["created_at"]) <= updated:
+        raise ValueError("existing source-bound request does not follow the current finding")
+
+
+def _require_older_inline_request(item: dict, prefix: str, concern_created: datetime) -> None:
+    # An older inline finding cannot be reused after a subsequent full review request.
+    url = item.get("html_url")
+    started = GATE._codex_event_time(item.get("created_at"))
+    changed = GATE._codex_event_time(item.get("updated_at"))
+    if (not isinstance(url, str) or not url.casefold().startswith(prefix.casefold())
+            or re.fullmatch(r"[1-9][0-9]*", url[len(prefix):]) is None
+            or not started or not changed or changed < started or changed >= concern_created):
+        raise ValueError("inline reinspection concern must be later than every full-review request")
+
+
+def _current_reinspection_pr(
+    root: Path, args: argparse.Namespace, head: str, target: ReinspectionTarget,
+    receipt_base: tuple[str, str] | None,
+) -> dict:
     pr, error = GATE.gh_pr(root, number=args.pr, for_export=True)
-    if (
-        error
-        or not pr
-        or pr.get("state") != "OPEN"
-        or (pr.get("headRefOid") != head)
-        or (str(pr.get("url", "")).casefold() != prefix.split("#")[0].casefold())
-    ):
+    if (error or not pr or pr.get("state") != "OPEN" or pr.get("headRefOid") != head
+            or str(pr.get("url", "")).casefold() != target.url.casefold()):
         raise ValueError(error or "reinspection PR identity or head changed")
     if (pr.get("baseRefName"), pr.get("baseRefOid")) != receipt_base:
-        raise ValueError(
-            "reinspection PR base no longer matches the inspection receipt"
-        )
+        raise ValueError("reinspection PR base no longer matches the inspection receipt")
+    _require_outstanding_coderabbit_concern(root, pr, head)
+    return pr
+
+
+def _require_outstanding_coderabbit_concern(root: Path, pr: dict, head: str) -> None:
     lane = GATE.reviews_lane(root, pr, head)
     if "CodeRabbit" not in lane.get("details", {}).get("outstanding_bot_concerns", []):
-        raise ValueError(
-            "CodeRabbit no longer has a verified outstanding review concern"
-        )
+        raise ValueError("CodeRabbit no longer has a verified outstanding review concern")
     if not isinstance(pr.get("reviews"), list):
-        raise ValueError("reinspection formal review inventory is unavailable")  # noqa: TRY004 -- blocked hosted evidence
-    has_summary = any(
-        GATE._review_login(item) == "coderabbitai"
-        and "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->"
-        in GATE._review_body(item)
-        for item in entries
-    )
-    statuses = GATE._coderabbit_statuses(root, args.repo, head) if has_summary else None
+        raise ValueError("reinspection formal review inventory is unavailable")  # noqa: TRY004 -- blocked evidence
+
+
+def _has_coderabbit_summary(entries: list[dict]) -> bool:
+    marker = "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->"
+    return any(GATE._review_login(item) == "coderabbitai" and marker in GATE._review_body(item)
+               for item in entries)
+
+
+def _reinspection_completion_snapshot(
+    root: Path, repo: str, pr: dict, head: str, inline: list[dict], entries: list[dict],
+) -> dict | None:
+    has_summary = _has_coderabbit_summary(entries)
+    statuses = GATE._coderabbit_statuses(root, repo, head) if has_summary else None
     if has_summary and statuses is None:
         raise ValueError("CodeRabbit completion status inventory unavailable")
-    completion, error = GATE.coderabbit_completion_review(
-        root, pr, head, inline, entries
-    )
+    completion, error = GATE.coderabbit_completion_review(root, pr, head, inline, entries)
     if error:
         raise ValueError(error)
-    verified, error = GATE._codex_completion_snapshot(
-        root, pr, inline, entries, None, args.repo
-    )
+    verified, error = GATE._codex_completion_snapshot(root, pr, inline, entries, None, repo)
     if not verified:
         raise ValueError(error or "reinspection review inventory unavailable")
-    if has_summary and GATE._coderabbit_statuses(root, args.repo, head) != statuses:
-        raise ValueError(
-            "CodeRabbit completion status inventory changed or became unavailable"
-        )
-    if completion is not None and completion.get("html_url") == entry.get("html_url"):
-        raise ValueError("the selected reinspection concern has already been cleared")
-    # Retain only this concern and all potential clearances. Another later
-    # concern must not reopen a selected source that was already cleared.
-    clear_reviews = [
-        item for item in pr["reviews"] if GATE._bot_review_is_acceptable(item, head)
-    ]
-    clear_inline = [
-        item
-        for item in inline
-        if (is_inline and item == entry)
-        or GATE._bot_review_is_acceptable({**item, "state": "COMMENTED"}, head)
-    ]
-    selected_comments = [
-        item
-        for item in entries
-        if (is_issue and item == entry)
-        or GATE._bot_review_is_acceptable({**item, "state": "COMMENTED"}, head)
-    ]
+    _require_same_completion_statuses(root, repo, head, has_summary, statuses)
+    return completion
+
+
+def _require_same_completion_statuses(root: Path, repo: str, head: str, has_summary: bool, statuses) -> None:
+    if has_summary and GATE._coderabbit_statuses(root, repo, head) != statuses:
+        raise ValueError("CodeRabbit completion status inventory changed or became unavailable")
+
+
+def _selected_comment_evidence(items: list[dict], selected: dict | None, head: str) -> list[dict]:
+    return [item for item in items if item == selected
+            or GATE._bot_review_is_acceptable({**item, "state": "COMMENTED"}, head)]
+
+
+def _require_uncleared_reinspection(
+    pr: dict, entries: list[dict], head: str, evidence: ReinspectionEvidence,
+    inline: bool, completion: dict | None,
+) -> None:
+    concern = evidence.entry
+    if completion is not None and completion.get("html_url") == concern.get("html_url"):
+        raise ValueError(REINSPECTION_CLEARED_ERROR)
+    # Other concerns cannot reopen a specifically selected concern after clearance.
+    reviews = [item for item in pr["reviews"] if GATE._bot_review_is_acceptable(item, head)]
+    inline_entries = _selected_comment_evidence(evidence.inline, concern if inline else None, head)
+    comments = _selected_comment_evidence(entries, None if inline else concern, head)
     if completion is not None:
-        selected_comments.append(completion)
-    if "CodeRabbit" not in GATE.outstanding_bot_concerns(
-        clear_reviews, clear_inline, selected_comments, head
-    ):
-        raise ValueError("the selected reinspection concern has already been cleared")
-    return entry
+        comments.append(completion)
+    if "CodeRabbit" not in GATE.outstanding_bot_concerns(reviews, inline_entries, comments, head):
+        raise ValueError(REINSPECTION_CLEARED_ERROR)
+
+
+def reinspection_source(
+    root: Path, args: argparse.Namespace, head: str, entries: list[dict], receipt_base: tuple[str, str] | None,
+) -> dict:
+    """Admit one new inspection for a later, still-outstanding CodeRabbit concern."""
+    target = _reinspection_target(args)
+    evidence = _load_reinspection_evidence(root, args, head, entries, target)
+    actor = authenticated_actor(root)
+    _require_reinspection_history(entries, actor, target, evidence, head)
+    pr = _current_reinspection_pr(root, args, head, target, receipt_base)
+    completion = _reinspection_completion_snapshot(root, args.repo, pr, head, evidence.inline, entries)
+    _require_uncleared_reinspection(pr, entries, head, evidence, target.inline, completion)
+    return evidence.entry
 
 
 def quota_retry_body(head: str, source: str) -> str:

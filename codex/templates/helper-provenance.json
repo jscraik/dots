@@ -172,7 +172,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "ecc6ab5526e81bd651960f6de506d93ad5fed1dec27282c62d0c4c79354a89dc"
+      "candidate_sha256": "07e16f4568e93b8a5b68fed1af771737e7d402b38079d50778adaed2d7610362"
     },
     {
       "path": "codex/scripts/pr-post-merge-reconciliation.py",
