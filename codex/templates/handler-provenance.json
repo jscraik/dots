@@ -2,6 +2,16 @@
   "schema_version": 1,
   "files": [
     {
+      "path": "codex/scripts/config_mcp_policy.py",
+      "origin": "Extracted MCP transport and desktop registration validation from validate-codex-config.py.",
+      "candidate_sha256": "1d9cbd338d6137ddf58e222e5eb6fde01acdf56924949c3341fe19a3c424fbb6"
+    },
+    {
+      "path": "codex/scripts/config_projection_policy.py",
+      "origin": "Extracted canonical source and runtime projection checks from validate-codex-config.py.",
+      "candidate_sha256": "8d9bc0e3dc65da5ec3d8dc8dd0c1cc0048d9aa440b4c616373bb63117f46923d"
+    },
+    {
       "path": "codex/scripts/config_governance_policy.py",
       "origin": "Extracted approval, feature, schema and agent validation from validate-codex-config.py.",
       "candidate_sha256": "f4e679e2e4885c448c5086b7e957cc690081dd615df40c372cda235c6bc521ab"

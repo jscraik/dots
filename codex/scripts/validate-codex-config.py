@@ -5,23 +5,14 @@ from migration_scope import deployment_module, local_path_text, require_policy_p
 
 require_policy_scope()
 import argparse  # noqa: E402
-import json  # noqa: E402
 import os  # noqa: E402
-import re  # noqa: E402
-import shlex  # noqa: E402
-import subprocess  # noqa: E402
 import sys  # noqa: E402
-from fnmatch import fnmatchcase  # noqa: E402
 from importlib import import_module  # noqa: E402
 from importlib.util import module_from_spec, spec_from_file_location  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import Any  # noqa: E402
-from urllib.parse import urlparse  # noqa: E402
 
-from desktop_compatibility import (  # noqa: E402
-    DESKTOP_OWNED_COMPUTER_USE_PLUGIN_IDS,
-    computer_use_plugin_preservation_errors,
-)
+from desktop_compatibility import DESKTOP_OWNED_COMPUTER_USE_PLUGIN_IDS  # noqa: E402
 
 def _load_config_policy(filename: str, label: str):
     path = Path(__file__).resolve().with_name(filename)
@@ -41,6 +32,12 @@ _MARKETPLACE_POLICY = _load_config_policy('config_marketplace_policy.py', 'Confi
 _PROFILE_POLICY = _load_config_policy('config_profile_policy.py', 'Config profile policy')
 _PROJECT_POLICY = _load_config_policy('config_project_policy.py', 'Config project policy')
 _GOVERNANCE_POLICY = _load_config_policy('config_governance_policy.py', 'Config governance policy')
+_MCP_POLICY = _load_config_policy('config_mcp_policy.py', 'Config MCP policy')
+_PROJECTION_POLICY = _load_config_policy('config_projection_policy.py', 'Config projection policy')
+discover_installed_unified_computer_use_contract = _MCP_POLICY.discover_installed_unified_computer_use_contract
+validate_local_memory_cli_policy = _MCP_POLICY.validate_local_memory_cli_policy
+validate_mcp_servers = _MCP_POLICY.validate_mcp_servers
+validate_unified_computer_use_runtime_policy = _MCP_POLICY.validate_unified_computer_use_runtime_policy
 SYSTEM_AGENT_TABLE_KEYS = _GOVERNANCE_POLICY.SYSTEM_AGENT_TABLE_KEYS
 feature_enabled = _GOVERNANCE_POLICY.feature_enabled
 root_approval_policy_is_allowed = _GOVERNANCE_POLICY.root_approval_policy_is_allowed
@@ -96,64 +93,14 @@ except ModuleNotFoundError:
     tomllib = import_module('tomli')
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = deployment_module().ROOT / 'codex' if deployment_module() is not None else SCRIPT_DIR.parent
-CONFIG_REPO_ROOT = REPO_ROOT.parent
 CONFIG_PATH = REPO_ROOT / 'config.toml'
-REPO_LOCAL_CONFIG_PATH = REPO_ROOT / '.codex' / 'config.toml'
-HOME_CONFIG_PATH = Path.home() / '.codex' / 'config.toml'
-HOME_HOOKS_PATH = Path.home() / '.codex' / 'hooks.json'
-HOME_AGENTS_PATH = Path.home() / '.codex' / 'agents'
 CONFIG_SCHEMA_PATH = REPO_ROOT / 'schemas' / 'config.schema.json'
 CODEX_SOURCE_SCHEMA_PATH = Path(os.environ.get('CODEX_SOURCE_SCHEMA_PATH', Path.home() / 'dev' / 'codex' / 'codex-rs' / 'core' / 'config.schema.json')).expanduser()
 CANON_ROOT_DEFAULT = Path(local_path_text('@HOME@/dev/dots/codex'))
 HOME_PROJECTION_SOURCE_ROOT = Path(os.environ.get('CODEX_CONFIG_SOURCE_ROOT', CANON_ROOT_DEFAULT if CANON_ROOT_DEFAULT.exists() else REPO_ROOT)).expanduser()
-HOOKS_CONFIG_PATH = HOME_PROJECTION_SOURCE_ROOT / 'hooks' / 'hooks.json'
 CANONICAL_AGENTS_MANIFEST_PATH = HOME_PROJECTION_SOURCE_ROOT / 'agents' / 'manifest.json'
-UNIFIED_COMPUTER_USE_PLUGIN_ROOT = Path(os.environ.get('CODEX_UNIFIED_COMPUTER_USE_PLUGIN_ROOT', '/Applications/ChatGPT.app/Contents/Resources/plugins/openai-bundled/plugins/unified-computer-use')).expanduser()
-UNIFIED_COMPUTER_USE_NODE_PATH = Path(os.environ.get('CODEX_UNIFIED_COMPUTER_USE_NODE_PATH', '/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node')).expanduser()
-UNIFIED_COMPUTER_USE_NODE_REPL_PATH = Path(os.environ.get('CODEX_UNIFIED_COMPUTER_USE_NODE_REPL_PATH', '/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl')).expanduser()
-UNIFIED_COMPUTER_USE_NODE_MODULE_DIR = UNIFIED_COMPUTER_USE_NODE_PATH.parent.parent / 'lib' / 'node_modules'
-COMPUTER_USE_LAUNCHER_COMPONENTS = frozenset({'node_repl', 'unified-computer-use', 'computer-use-client-launcher', 'SkyComputerUseService', 'Codex Computer Use.app'})
-COMPUTER_USE_LAUNCHER_BOUNDARY_PATTERN = re.compile('(?:^|[/\\\\\'\\"`\\s({<=,:;|&])(?:' + '|'.join(re.escape(component) for component in sorted(COMPUTER_USE_LAUNCHER_COMPONENTS, key=len, reverse=True)) + ')(?=$|[/\\\\\'\\"`\\s)$}>;,<:|&\\]}])')
-COMPUTER_USE_LAUNCHER_VALUE_SEPARATOR_PATTERN = re.compile('[/\\\\\'\\"`\\s($<>=,:;|&){}]+')
-COMPUTER_USE_EXECUTION_WRAPPERS = frozenset({'bash', 'dash', 'env', 'fish', 'sh', 'zsh'})
-
-def discover_installed_unified_computer_use_contract() -> list[str]:
-    """Validate the app-owned CUA launcher without importing its runtime."""
-    errors: list[str] = []
-    manifest_path = UNIFIED_COMPUTER_USE_PLUGIN_ROOT / '.mcp.json'
-    launch_path = UNIFIED_COMPUTER_USE_PLUGIN_ROOT / 'scripts' / 'launch.mjs'
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-        server = manifest['mcpServers']['cua_repl']
-    except (OSError, json.JSONDecodeError, KeyError, TypeError) as exc:
-        errors.append(f'unified Computer Use manifest is unavailable or invalid: {exc}')
-        server = None
-    expected_server = {'command': 'node', 'args': ['scripts/launch.mjs'], 'enabled': False, 'enabled_tools': ['js', 'js_reset'], 'omit_tools_from': ['code_mode', 'deferred'], 'startup_timeout_sec': 120}
-    if not isinstance(server, dict):
-        errors.append('unified Computer Use manifest cua_repl must be a table')
-    else:
-        for key, expected in expected_server.items():
-            if server.get(key) != expected:
-                errors.append(f'unified Computer Use manifest cua_repl.{key} must be {expected!r}')
-    try:
-        launch_text = launch_path.read_text(encoding='utf-8')
-    except OSError as exc:
-        errors.append(f'unified Computer Use launcher is unavailable: {exc}')
-        launch_text = ''
-    for required_fragment in ('CUA_REPL_NODE_REPL_PATH', 'NODE_REPL_TRUSTED_SERVICES', 'browser: "@oai/browser-desktop/service"', 'sky: "@oai/sky/service"'):
-        if required_fragment not in launch_text:
-            errors.append(f'unified Computer Use launcher must contain {required_fragment!r}')
-    for executable in (UNIFIED_COMPUTER_USE_NODE_PATH, UNIFIED_COMPUTER_USE_NODE_REPL_PATH):
-        if not executable.is_file() or not os.access(executable, os.X_OK):
-            errors.append(f'unified Computer Use executable is unavailable: {executable}')
-    return errors
-DISALLOWED_TRACKED_PROJECTION_PATHS = ('.codex/environments',)
-LOCAL_MEMORY_CLI_STATE_PATH = local_path_text('@HOME@/.local-memory')
-COMPUTER_USE_PLUGIN_ID = 'unified-computer-use@openai-bundled'
-COMPUTER_USE_PLUGIN_SERVER_NAME = 'cua_repl'
 FORBIDDEN_GLOBAL_PROFILE_NAMES = {'custom'}
 VALID_REASONING_EFFORTS = {'low', 'medium', 'high', 'xhigh'}
-DISALLOWED_EPHEMERAL_MCP_COMMANDS = {'npx', 'uvx', 'bunx', 'pnpm', 'npm', 'yarn', 'bun'}
 REQUIRED_FEATURES_TRUE = {'unified_exec', 'memories', 'runtime_metrics', 'code_mode', 'code_mode_only'}
 REQUIRED_MULTI_AGENT_FEATURES_TRUE = {'multi_agent_v2'}
 REQUIRED_MULTI_AGENT_FEATURES_FALSE: set[str] = set()
@@ -192,15 +139,7 @@ def validate_root_model(config: dict[str, object]) -> list[str]:
     return []
 
 def validate_goal_feature(config: dict[str, object]) -> list[str]:
-    """
-    Validate the root-level `[features]` goals toggle.
-
-    Parameters:
-        config (dict[str, object]): Parsed root config table.
-
-    Returns:
-        list[str]: Validation errors for missing or disabled goal feature config.
-    """
+    """Require the root-level goals feature to be enabled."""
     features = config.get('features')
     if not isinstance(features, dict):
         return ['[features] table must exist with goals = true']
@@ -208,211 +147,38 @@ def validate_goal_feature(config: dict[str, object]) -> list[str]:
         return ['features.goals must stay true']
     return []
 
-def validate_unified_computer_use_runtime_policy(
-        config: dict[str, object], discovery_errors: list[str] | tuple[str, ...]=(),
-        *, allow_repairable_desktop_plugins: bool=False) -> list[str]:
-    """Keep canonical config out of desktop-owned runtime registration."""
-    errors = [f'unified Computer Use runtime discovery failed: {error}' for error in discovery_errors] + validate_computer_use_mcp_policy(config)
-    plugins = config.get('plugins')
-    if allow_repairable_desktop_plugins:
-        errors.extend(computer_use_plugin_preservation_errors(config))
-    elif isinstance(plugins, dict):
-        for plugin_id in DESKTOP_OWNED_COMPUTER_USE_PLUGIN_IDS:
-            if plugin_id in plugins:
-                errors.append(f'plugins.{plugin_id} must not appear in canonical config; the desktop app owns plugin consent')
-    return errors
 
-def validate_tracked_projection_paths(tracked_paths: list[str]) -> list[str]:
-    """Reject tracked repo-local projection paths that should remain generated."""
-    errors: list[str] = []
-    for tracked_path in tracked_paths:
-        normalized = tracked_path.strip('/')
-        for disallowed_path in DISALLOWED_TRACKED_PROJECTION_PATHS:
-            if normalized == disallowed_path or normalized.startswith(f'{disallowed_path}/'):
-                errors.append(f'{disallowed_path}/ must not be tracked; track codex/environments/ as canonical source and leave repo-local .codex/environments/ as generated projection state')
-                break
-    return sorted(set(errors))
-
-def _captured_source_paths(deployed) -> tuple[list[str], str | None]:
-    try:
-        deployed.context()
-        source = json.loads(deployed.read_regular(deployed.ROOT / 'codex/.public-source.json'))
-        paths = [row['path'] for row in source]
-        if not paths or len(paths) != len(set(paths)):
-            raise ValueError('Source inventory must be nonempty and unique')
-        return paths, None
-    except (KeyError, OSError, TypeError, ValueError) as error:
-        return [], 'unable to inspect captured public-source inventory: ' + str(error)
+def _toml_header(line: str, array_counts: dict[str, int]) -> str | None:
+    if line.startswith('[[') and ']]' in line:
+        name = line[2:line.index(']]')].strip()
+        array_counts[name] = array_counts.get(name, 0) + 1
+        return f'{name}[{array_counts[name]}]'
+    if line.startswith('[') and ']' in line:
+        return line[1:line.index(']')].strip()
+    return None
 
 
-def _git_tracked_paths() -> tuple[list[str], str | None]:
-    try:
-        result = subprocess.run(['git', '-C', str(CONFIG_REPO_ROOT), 'ls-files'],
-                                check=False, capture_output=True, text=True)
-    except OSError as error:
-        return [], f'unable to inspect git-tracked files: {error}'
-    if result.returncode != 0:
-        stderr = result.stderr.strip() or result.stdout.strip()
-        return [], f'unable to inspect git-tracked files: {stderr}'
-    return result.stdout.splitlines(), None
+def _singleton_assignment(line: str) -> str | None:
+    if '=' not in line:
+        return None
+    name = line.split('=', 1)[0].strip().strip('"')
+    return name if name in DUPLICATE_SINGLETON_KEYS else None
 
-
-def tracked_repo_paths() -> tuple[list[str], str | None]:
-    """Use Git, or its captured public-source inventory in a sealed package."""
-    deployed = deployment_module()
-    return _git_tracked_paths() if deployed is None else _captured_source_paths(deployed)
-
-
-RETIRED_MEMORY_COMPONENTS = {'local-memory', 'local-memory-mcp', 'localmemory'}
-
-
-def _memory_command_tokens(value: str) -> list[str]:
-    try:
-        lexer = shlex.shlex(value, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        return list(lexer)
-    except ValueError:
-        return [value]
-
-
-def _retired_memory_component(component: str) -> bool:
-    name = component.lower().replace('_', '-').removeprefix('npm:')
-    return name.split('@', 1)[0] in RETIRED_MEMORY_COMPONENTS
-
-
-def _uses_retired_memory(name, server):
-    values = [name, server.get('command', '')]
-    arguments = server.get('args', [])
-    if isinstance(arguments, list):
-        values.extend(arguments)
-    return any(_retired_memory_component(component)
-               for value in values if isinstance(value, str)
-               for token in _memory_command_tokens(value)
-               for component in Path(token).parts)
-
-
-def _memory_server_errors(servers):
-    if not isinstance(servers, dict):
-        return []
-    return [
-        f'mcp_servers.{name} must not enable the retired Local Memory service'
-        for name, server in servers.items()
-        if isinstance(server, dict) and server.get('enabled') is not False
-        and _uses_retired_memory(name, server)
-    ]
-
-
-def validate_local_memory_cli_policy(config: dict[str, object]) -> list[str]:
-    """Reject restored access to the retired Local Memory service."""
-    errors = _memory_server_errors(config.get('mcp_servers', {}))
-    permissions = config.get('permissions', {})
-    profiles = permissions.values() if isinstance(permissions, dict) else ()
-    if any(isinstance(profile, dict) and isinstance(profile.get('workspace_roots'), dict)
-           and profile['workspace_roots'].get(LOCAL_MEMORY_CLI_STATE_PATH) is True for profile in profiles):
-        errors.append('retired Local Memory state must not be a writable root')
-    projects = config.get('projects', {})
-    if isinstance(projects, dict) and LOCAL_MEMORY_CLI_STATE_PATH in projects:
-        errors.append('retired Local Memory state must not be a trusted project')
-    return errors
-
-
-def _launcher_components(value):
-    direct = COMPUTER_USE_LAUNCHER_VALUE_SEPARATOR_PATTERN.split(value)
-    try:
-        shell_tokens = shlex.split(value)
-    except ValueError:
-        shell_tokens = []
-    for token in shell_tokens:
-        direct.extend(re.split('[/\\\\]', token))
-    return direct
-
-
-def _launcher_shell_pattern_matches(components):
-    extglob_prefixes = ('?(', '*(', '+(', '@(', '!(')
-    if any(component.startswith(launcher) and component[len(launcher):].startswith(extglob_prefixes)
-           for component in components for launcher in COMPUTER_USE_LAUNCHER_COMPONENTS):
-        return True
-    glob_components = (component for component in components if any(char in component for char in '*?['))
-    return any(fnmatchcase(launcher, component)
-               for component in glob_components for launcher in COMPUTER_USE_LAUNCHER_COMPONENTS)
-
-
-def _contains_computer_use_launcher_component(value: str, *, allow_shell_patterns: bool=False) -> bool:
-    """Match launcher names only at executable or path-component boundaries."""
-    if COMPUTER_USE_LAUNCHER_BOUNDARY_PATTERN.search(value) is not None:
-        return True
-    components = _launcher_components(value)
-    if any(component in COMPUTER_USE_LAUNCHER_COMPONENTS for component in components):
-        return True
-    return allow_shell_patterns and _launcher_shell_pattern_matches(components)
-
-
-def _launcher_arguments(server, command, cwd):
-    parts = [command] if isinstance(command, str) else []
-    if isinstance(cwd, str):
-        parts.append(cwd)
-    args = server.get('args')
-    if isinstance(args, list):
-        parts.extend(str(arg) for arg in args)
-    return parts
-
-
-def _is_computer_use_launcher(server: object) -> bool:
-    """Return whether an MCP server starts a known Computer Use runtime."""
-    if not isinstance(server, dict):
-        return False
-    command, cwd = server.get('command'), server.get('cwd')
-    parts = _launcher_arguments(server, command, cwd)
-    args = server.get('args')
-    normalized_args = [str(arg) for arg in args] if isinstance(args, list) else []
-    expected_launcher = str(UNIFIED_COMPUTER_USE_PLUGIN_ROOT / 'scripts' / 'launch.mjs')
-    if command == str(UNIFIED_COMPUTER_USE_NODE_PATH) and expected_launcher in normalized_args and cwd == str(UNIFIED_COMPUTER_USE_PLUGIN_ROOT):
-        return True
-    name = Path(command).name if isinstance(command, str) else ''
-    return any(_contains_computer_use_launcher_component(part, allow_shell_patterns=index >= (2 if isinstance(cwd, str) else 1) and name in COMPUTER_USE_EXECUTION_WRAPPERS)
-               for index, part in enumerate(parts))
-
-def validate_computer_use_mcp_policy(config: dict[str, object]) -> list[str]:
-    """Use only the app-managed unified Computer Use plugin."""
-    errors: list[str] = []
-    mcp_servers = config.get('mcp_servers')
-    if isinstance(mcp_servers, dict):
-        for server_name, server in mcp_servers.items():
-            if not isinstance(server, dict):
-                continue
-            if server_name in {'computer-use', 'node_repl', 'cua_repl'} or _is_computer_use_launcher(server):
-                errors.append(f'mcp_servers.{server_name} must not alias a Computer Use launcher; the desktop app owns runtime registration')
-    return errors
 
 def detect_duplicate_singleton_keys(raw_toml: str) -> list[str]:
-    """Detect duplicate singleton assignments in the same TOML table."""
-    current_table = ROOT_TABLE_NAME
-    array_table_counts: dict[str, int] = {}
-    seen: dict[tuple[str, str], int] = {}
-    warnings: list[str] = []
-    for line_number, raw_line in enumerate(raw_toml.splitlines(), start=1):
-        stripped = raw_line.strip()
-        if not stripped or stripped.startswith('#'):
+    """Keep first-occurrence locations for table-local singleton diagnostics."""
+    table, array_counts, seen, warnings = ROOT_TABLE_NAME, {}, {}, []
+    for number, raw_line in enumerate(raw_toml.splitlines(), start=1):
+        line = raw_line.strip()
+        if not line or line.startswith('#'):
             continue
-        if stripped.startswith('[[') and ']]' in stripped:
-            table_name = stripped[2:stripped.index(']]')].strip()
-            array_table_counts[table_name] = array_table_counts.get(table_name, 0) + 1
-            current_table = f'{table_name}[{array_table_counts[table_name]}]'
+        if (header := _toml_header(line, array_counts)) is not None:
+            table = header
             continue
-        if stripped.startswith('[') and ']' in stripped:
-            current_table = stripped[1:stripped.index(']')].strip()
-            continue
-        if '=' not in stripped:
-            continue
-        key = stripped.split('=', 1)[0].strip().strip('"')
-        if key not in DUPLICATE_SINGLETON_KEYS:
-            continue
-        seen_key = (current_table, key)
-        previous_line = seen.get(seen_key)
-        if previous_line is None:
-            seen[seen_key] = line_number
-            continue
-        warnings.append(f'warning: duplicate_singleton_key table={current_table!r} key={key!r} lines={previous_line},{line_number}')
+        if (key := _singleton_assignment(line)) is not None:
+            first = seen.setdefault((table, key), number)
+            if first != number:
+                warnings.append(f'warning: duplicate_singleton_key table={table!r} key={key!r} lines={first},{number}')
     return warnings
 
 def approvals_reviewer_is_valid(approvals_reviewer: object, valid_agent_roles: set[str]) -> bool:
@@ -422,18 +188,6 @@ def approvals_reviewer_is_valid(approvals_reviewer: object, valid_agent_roles: s
 
 def validate_prompt_customization(config: dict[str, object]) -> list[str]:
     return _PROJECT_POLICY.validate_prompt_customization(config, HOME_PROJECTION_SOURCE_ROOT)
-
-def is_https_or_local(url: str) -> bool:
-    """
-    Determine whether a URL uses HTTPS or refers to a local HTTP host.
-
-    Returns:
-        `true` if the URL's scheme is `https`, or if the scheme is `http` and the hostname is `127.0.0.1` or `localhost`, `false` otherwise.
-    """
-    parsed = urlparse(url)
-    if parsed.scheme == 'https':
-        return True
-    return bool(parsed.scheme == 'http' and parsed.hostname in {'127.0.0.1', 'localhost'})
 
 def validate_app_approvals_reviewers(data: dict[str, object]) -> list[str]:
     return _GOVERNANCE_POLICY.validate_app_approvals_reviewers(data, BUILTIN_APPROVALS_REVIEWERS)
@@ -466,55 +220,6 @@ def validate_forbidden_global_profiles(*, include_home: bool=True) -> list[str]:
         if include_home and (home_path.exists() or home_path.is_symlink()):
             errors.append(f"{home_path} is forbidden; Jamie's global config uses no custom profile")
     return errors
-def validate_profile_symlinks(errors: list[str]) -> None:
-    """Validate home-directory projection for standalone profile config files."""
-    for name in sorted(EXPECTED_PROFILE_NAMES):
-        home_path = Path.home() / '.codex' / f'{name}.config.toml'
-        expected_target = (HOME_PROJECTION_SOURCE_ROOT / f'{name}.config.toml').resolve()
-        if not home_path.exists():
-            errors.append(f'~/.codex/{name}.config.toml must exist')
-        elif deployment_module() is not None:
-            if (home_path.is_symlink() or not home_path.is_file() or home_path.samefile(expected_target)
-                    or home_path.read_bytes() != expected_target.read_bytes()):
-                errors.append(f'~/.codex/{name}.config.toml must be an independent exact installed copy')
-        elif not home_path.is_symlink():
-            errors.append(f'~/.codex/{name}.config.toml must be a symlink to {profile_config_path(name)}')
-        elif not canonical_paths_match(home_path.resolve(), expected_target):
-            errors.append(f"~/.codex/{name}.config.toml must resolve to {HOME_PROJECTION_SOURCE_ROOT / f'{name}.config.toml'} (resolved {home_path.resolve()})")
-
-def validate_home_config_projection() -> list[str]:
-    """Require the global config projection to be an isolated mutable copy.
-
-    Codex Desktop persists runtime-owned settings back to ``~/.codex/config.toml``.
-    Keeping that path as a symlink (or hard link) makes those writes modify the
-    tracked policy source, so the main config is intentionally projected as a
-    regular file. Standalone profile files remain symlinked and are validated by
-    ``validate_profile_symlinks``.
-    """
-    errors: list[str] = []
-    if not HOME_CONFIG_PATH.exists():
-        return ['~/.codex/config.toml must exist as a mutable runtime copy']
-    if HOME_CONFIG_PATH.is_symlink():
-        return [f'~/.codex/config.toml must be a regular mutable runtime copy, not a symlink; source is {CONFIG_PATH}']
-    if not HOME_CONFIG_PATH.is_file():
-        return ['~/.codex/config.toml must be a regular mutable runtime copy']
-    try:
-        if CONFIG_PATH.exists() and HOME_CONFIG_PATH.samefile(CONFIG_PATH):
-            errors.append('~/.codex/config.toml must not share the tracked config.toml inode; project it with strategy=copy-runtime')
-    except OSError:
-        pass
-    try:
-        parsed = tomllib.loads(HOME_CONFIG_PATH.read_text(encoding='utf-8'))
-    except (OSError, UnicodeError, tomllib.TOMLDecodeError) as exc:
-        errors.append(f'~/.codex/config.toml mutable runtime copy must be valid TOML: {exc}')
-    else:
-        if not isinstance(parsed, dict):
-            errors.append('~/.codex/config.toml mutable runtime copy must parse as a TOML table')
-        elif not errors:
-            errors.extend(validate_auth_environment_routing_id(parsed))
-            errors.extend(validate_default_signing_socket_absence(parsed, label='~/.codex/config.toml'))
-    return errors
-
 def validate_profile_configs(profiles: dict[str, dict[str, object]], root_model: object,
                              valid_agent_roles: set[str], errors: list[str]) -> None:
     _PROFILE_POLICY.validate_profile_configs(
@@ -529,115 +234,24 @@ def validate_profile_mcp_transports(profiles: dict[str, dict[str, object]], erro
         profiles, errors, validate_ownership=validate_unified_computer_use_runtime_policy,
     )
 
-def validate_mcp_command_args(name: str, server: dict[str, object]) -> list[str]:
-    args = server.get('args', [])
-    if not isinstance(args, list):
-        return []
-    return [f'mcp server {name!r} hides ephemeral package execution command {arg!r} in args; pin an installed binary instead' for arg in args if isinstance(arg, str) and Path(arg).name in DISALLOWED_EPHEMERAL_MCP_COMMANDS]
-
-def validate_mcp_servers(data: dict[str, object]) -> tuple[list[str], list[str]]:
-    """Validate active MCP server shape and workstation-required MCP policy."""
-    errors: list[str] = []
-    notes: list[str] = []
-    mcp_servers = data.get('mcp_servers', {})
-    if not isinstance(mcp_servers, dict) or not mcp_servers:
-        return (['config.toml must define one or more active mcp_servers'], notes)
-    disabled_server_count = 0
-    active_server_count = 0
-    required_count = 0
-    for name, server in sorted(mcp_servers.items()):
-        if not isinstance(server, dict):
-            errors.append(f'mcp server {name!r} must be a table')
-            continue
-        enabled = server.get('enabled', True)
-        if not isinstance(enabled, bool):
-            errors.append(f'mcp server {name!r} enabled must be boolean when provided')
-            continue
-        if not enabled:
-            errors.append(f'mcp_servers.{name}.enabled must stay true; configured MCP servers remain available')
-            disabled_server_count += 1
-            continue
-        active_server_count += 1
-        has_command = 'command' in server
-        has_url = 'url' in server
-        if has_command == has_url:
-            errors.append(f'mcp server {name!r} must define exactly one of command or url')
-            continue
-        if 'startup_timeout_sec' not in server:
-            errors.append(f'mcp server {name!r} missing startup_timeout_sec')
-        if 'required' not in server or not isinstance(server.get('required'), bool):
-            errors.append(f'mcp server {name!r} missing boolean required field')
-        elif server.get('required') is True:
-            required_count += 1
-        if server.get('required') is not False:
-            errors.append(f'mcp_servers.{name}.required must stay false; MCP startup must stay non-blocking')
-        if has_command:
-            command = server.get('command')
-            if not isinstance(command, str) or not command.startswith('/'):
-                errors.append(f'mcp server {name!r} command must use an absolute path')
-            elif Path(command).name in DISALLOWED_EPHEMERAL_MCP_COMMANDS:
-                errors.append(f'mcp server {name!r} uses ephemeral package execution command {Path(command).name!r}; pin an installed binary instead')
-            errors.extend(validate_mcp_command_args(name, server))
-        else:
-            url = server.get('url')
-            if not isinstance(url, str) or not is_https_or_local(url):
-                errors.append(f'mcp server {name!r} url must use https or explicit localhost/127.0.0.1 http')
-        if 'http_headers' in server:
-            errors.append(f'mcp server {name!r} should not use literal http_headers; prefer bearer_token_env_var or env_http_headers')
-    notes.append(f'active_mcp_servers={active_server_count}')
-    notes.append(f'disabled_mcp_servers={disabled_server_count}')
-    notes.append(f'required_mcp_servers={required_count}')
-    return (errors, notes)
-
-def _validate_runtime_hooks() -> list[str]:
-    if not HOME_HOOKS_PATH.exists():
-        return ['~/.codex/hooks.json must exist']
-    if HOME_HOOKS_PATH.is_symlink() or not HOME_HOOKS_PATH.is_file():
-        return ['~/.codex/hooks.json must be a regular managed copy, not a symlink']
-    if not HOOKS_CONFIG_PATH.is_file():
-        return ['Canonical hooks/hooks.json is missing']
-    if HOME_HOOKS_PATH.samefile(HOOKS_CONFIG_PATH):
-        return ['Runtime hooks must not share the canonical source inode']
-    if HOME_HOOKS_PATH.read_bytes() != HOOKS_CONFIG_PATH.read_bytes():
-        return ['~/.codex/hooks.json must match canonical hooks/hooks.json']
-    return []
-
-
-def _validate_runtime_agent_contents() -> list[str]:
-    errors = []
-    manifest = HOME_AGENTS_PATH / 'manifest.json'
-    if manifest.exists() or manifest.is_symlink():
-        errors.append('~/.codex/agents/manifest.json is retired; remove the stale manifest projection')
-    roles = sorted(HOME_AGENTS_PATH.rglob('*.toml'))
-    if roles:
-        preview = ', '.join(str(path) for path in roles[:3])
-        if len(roles) > 3:
-            preview += ', ...'
-        errors.append(f'~/.codex/agents must remain free of named-role TOMLs; found {len(roles)} TOML file(s): {preview}')
+def _validate_runtime_config_fields(config: dict[str, object]) -> list[str]:
+    errors = validate_auth_environment_routing_id(config)
+    errors.extend(validate_default_signing_socket_absence(config, label='~/.codex/config.toml'))
     return errors
 
 
-def _validate_runtime_agents() -> list[str]:
-    if HOME_AGENTS_PATH.exists() and HOME_AGENTS_PATH.is_symlink():
-        return ['~/.codex/agents must be a real directory (not a symlink) to avoid duplicate role scans']
-    if HOME_AGENTS_PATH.exists() and not HOME_AGENTS_PATH.is_dir():
-        return ['~/.codex/agents must be a directory']
-    return _validate_runtime_agent_contents() if HOME_AGENTS_PATH.is_dir() else []
-
-
 def _validate_projection(snapshot_only: bool, errors: list[str]) -> None:
-    paths, paths_error = tracked_repo_paths()
-    if paths_error is not None:
-        errors.append(paths_error)
-    else:
-        errors.extend(validate_tracked_projection_paths(paths))
-    if REPO_LOCAL_CONFIG_PATH.exists():
-        errors.append('repo-local .codex/config.toml is deprecated and must not exist; use the tracked codex/config.toml source and its isolated ~/.codex/config.toml runtime copy')
-    if not snapshot_only:
-        errors.extend(validate_home_config_projection())
-        validate_profile_symlinks(errors)
-        errors.extend(_validate_runtime_hooks())
-        errors.extend(_validate_runtime_agents())
+    paths = _PROJECTION_POLICY.ProjectionPaths(REPO_ROOT, HOME_PROJECTION_SOURCE_ROOT, Path.home() / '.codex')
+    errors.extend(_PROJECTION_POLICY.projection_source_errors(paths))
+    if snapshot_only:
+        return
+    errors.extend(_PROJECTION_POLICY.validate_home_config_projection(paths, _validate_runtime_config_fields))
+    errors.extend(_PROJECTION_POLICY.validate_profile_projection(
+        EXPECTED_PROFILE_NAMES, paths, installed=deployment_module() is not None,
+        paths_match=canonical_paths_match,
+    ))
+    errors.extend(_PROJECTION_POLICY.validate_runtime_hooks(paths))
+    errors.extend(_PROJECTION_POLICY.validate_runtime_agents(paths.runtime))
 
 
 def _validate_root_approvals(data: dict[str, object], errors: list[str]) -> None:
