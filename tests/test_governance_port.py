@@ -29,7 +29,8 @@ MARKETPLACE_REVISION_BINDINGS = {
     'openai-primary-runtime': 'value_0180',
     'drawio': 'value_0181',
 }
-DEPENDENCIES = ('scripts/validate-codex-config.py', 'scripts/repair-runtime-config-drift.py',
+DEPENDENCIES = ('scripts/validate-codex-config.py', 'scripts/config_permission_policy.py',
+                'scripts/repair-runtime-config-drift.py',
                 'scripts/install-codex.py', 'scripts/deployment_scope.py',
                 'scripts/desktop_compatibility.py',
                 'scripts/migration_scope.py', 'scripts/marketplace_identity.py',
@@ -210,6 +211,18 @@ class GovernancePortTests(unittest.TestCase):
             command.append('--config-stdin')
         return subprocess.run(command, input=text, env=self.env, capture_output=True,
                               text=True, timeout=30, check=False)
+
+    def test_config_validator_rejects_a_symlinked_permission_module(self):
+        with tempfile.TemporaryDirectory(dir=self.home.parent) as outside:
+            sibling = Path(outside) / 'permission_policy.py'
+            sibling.write_text("raise AssertionError('unadmitted policy module executed')\n")
+            policy = self.codex / 'scripts/config_permission_policy.py'
+            policy.unlink()
+            policy.symlink_to(sibling)
+            result = self.validate(self.generated['config'])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Config permission policy source must not be a symlink', result.stderr)
+        self.assertNotIn('unadmitted policy module executed', result.stderr)
 
     def test_complete_snapshot_and_negative_policy(self):
         result = self.validate(self.generated['config'])

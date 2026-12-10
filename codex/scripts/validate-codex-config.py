@@ -1,7 +1,7 @@
 """Validate solo-dev Codex config governance and MCP hygiene."""
 from __future__ import annotations
 
-from migration_scope import deployment_module, local_path_text, require_policy_scope
+from migration_scope import deployment_module, local_path_text, require_policy_path, require_policy_scope
 
 require_policy_scope()
 import argparse  # noqa: E402
@@ -11,10 +11,10 @@ import re  # noqa: E402
 import shlex  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
-import uuid  # noqa: E402
 from collections.abc import Iterator  # noqa: E402
 from fnmatch import fnmatchcase  # noqa: E402
 from importlib import import_module  # noqa: E402
+from importlib.util import module_from_spec, spec_from_file_location  # noqa: E402
 from pathlib import Path  # noqa: E402
 from urllib.parse import urlparse  # noqa: E402
 
@@ -26,6 +26,50 @@ from marketplace_identity import (  # noqa: E402
     MarketplaceIdentityError,
     verify_marketplace_revision,
 )
+
+def _load_permission_policy():
+    path = Path(__file__).resolve().with_name('config_permission_policy.py')
+    if path.is_symlink():
+        raise ValueError('Config permission policy source must not be a symlink')
+    admitted = require_policy_path(path)
+    spec = spec_from_file_location('dots_config_permission_policy', admitted)
+    if spec is None or spec.loader is None:
+        raise ValueError('Config permission policy source is unavailable')
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_PERMISSION_POLICY = _load_permission_policy()
+AUTH_ENV_FIFO_PATH = _PERMISSION_POLICY.AUTH_ENV_FIFO_PATH
+COREPACK_CACHE_PATH = _PERMISSION_POLICY.COREPACK_CACHE_PATH
+DESKTOP_RUNTIME_ENV_NAMES = _PERMISSION_POLICY.DESKTOP_RUNTIME_ENV_NAMES
+EDIT_PERMISSION_PROFILE_NAMES = _PERMISSION_POLICY.EDIT_PERMISSION_PROFILE_NAMES
+KNOWN_PERMISSION_PROFILE_NAMES = _PERMISSION_POLICY.KNOWN_PERMISSION_PROFILE_NAMES
+LEGACY_NODE_REPL_ENV_KEYS = _PERMISSION_POLICY.LEGACY_NODE_REPL_ENV_KEYS
+NETWORKED_PERMISSION_PROFILES = _PERMISSION_POLICY.NETWORKED_PERMISSION_PROFILES
+ONEPASSWORD_SSH_AGENT_SOCKET = _PERMISSION_POLICY.ONEPASSWORD_SSH_AGENT_SOCKET
+READONLY_PERMISSION_PROFILE_NAMES = _PERMISSION_POLICY.READONLY_PERMISSION_PROFILE_NAMES
+ROOT_PERMISSION_PROFILE_NAME = _PERMISSION_POLICY.ROOT_PERMISSION_PROFILE_NAME
+RETIRED_MACOS_ONEPASSWORD_SOCKET = _PERMISSION_POLICY.RETIRED_MACOS_ONEPASSWORD_SOCKET
+active_permission_profile = _PERMISSION_POLICY.active_permission_profile
+enabled_http_mcp_hosts = _PERMISSION_POLICY.enabled_http_mcp_hosts
+permission_profile_workspace_roots = _PERMISSION_POLICY.permission_profile_workspace_roots
+permission_write_entries = _PERMISSION_POLICY.permission_write_entries
+validate_auth_environment_fifo_isolation = _PERMISSION_POLICY.validate_auth_environment_fifo_isolation
+validate_auth_environment_routing_id = _PERMISSION_POLICY.validate_auth_environment_routing_id
+validate_browser_runtime_policy = _PERMISSION_POLICY.validate_browser_runtime_policy
+validate_codex_session_evidence_access = _PERMISSION_POLICY.validate_codex_session_evidence_access
+validate_config_maintenance_write_access = _PERMISSION_POLICY.validate_config_maintenance_write_access
+validate_default_signing_socket_absence = _PERMISSION_POLICY.validate_default_signing_socket_absence
+validate_hook_dependency_isolation = _PERMISSION_POLICY.validate_hook_dependency_isolation
+validate_mcp_network_access = _PERMISSION_POLICY.validate_mcp_network_access
+validate_no_retired_macos_1password_socket = _PERMISSION_POLICY.validate_no_retired_macos_1password_socket
+validate_permission_profile_network = _PERMISSION_POLICY.validate_permission_profile_network
+validate_root_permission_profile_policy = _PERMISSION_POLICY.validate_root_permission_profile_policy
+validate_shell_environment_policy = _PERMISSION_POLICY.validate_shell_environment_policy
+validate_tool_cache_write_access = _PERMISSION_POLICY.validate_tool_cache_write_access
+
 
 try:
     import tomllib
@@ -46,24 +90,11 @@ CANON_ROOT_DEFAULT = Path(local_path_text('@HOME@/dev/dots/codex'))
 HOME_PROJECTION_SOURCE_ROOT = Path(os.environ.get('CODEX_CONFIG_SOURCE_ROOT', CANON_ROOT_DEFAULT if CANON_ROOT_DEFAULT.exists() else REPO_ROOT)).expanduser()
 HOOKS_CONFIG_PATH = HOME_PROJECTION_SOURCE_ROOT / 'hooks' / 'hooks.json'
 CANONICAL_AGENTS_MANIFEST_PATH = HOME_PROJECTION_SOURCE_ROOT / 'agents' / 'manifest.json'
-CODEX_USAGE_EVIDENCE_PATH = local_path_text('@HOME@/dev/dots/codex/usage-data')
-CODEX_SESSION_EVIDENCE_PATHS = (local_path_text('@HOME@/.local/share/codex-storage/sessions'), CODEX_USAGE_EVIDENCE_PATH, local_path_text('@HOME@/.agents/session-collector'))
 BORUMI_GENERATED_CONFIG_PATH = Path(local_path_text('@HOME@/Documents/Borumi AI Workspace/.codex/config.toml'))
 ALLOWED_PROJECT_LOCAL_CONFIG_PATHS = (Path(local_path_text('@HOME@/dev/lifeOS/.codex/config.toml')), BORUMI_GENERATED_CONFIG_PATH)
 ALLOWED_LIFEOS_PROJECT_CONFIG_KEYS = frozenset({'model_verbosity'})
 ALLOWED_LIFEOS_PROJECT_CONFIG_VERBOSITY = frozenset({'low', 'medium', 'high'})
 WORKSTATION_HOME_PATH = local_path_text('@HOME@')
-COREPACK_CACHE_PATH = local_path_text('@HOME@/.cache/corepack')
-REQUIRED_TOOL_CACHE_PATHS = (local_path_text('@HOME@/.npm'), local_path_text('@HOME@/.local/bin'), local_path_text('@HOME@/.local/lib'), local_path_text('@HOME@/.local/share/tessl'), local_path_text('@HOME@/.tessl'), local_path_text('@HOME@/.cache/node'), local_path_text('@HOME@/.cache/uv'), local_path_text('@HOME@/.local/share/mise'), local_path_text('@HOME@/.pnpm-store'), local_path_text('@HOME@/go'), local_path_text('@HOME@/Library/Caches/go-build'), local_path_text('@HOME@/.cargo'), local_path_text('@HOME@/.rustup'), local_path_text('@HOME@/Library/Python'), local_path_text('@HOME@/Library/Caches/pip'), local_path_text('@HOME@/Library/Caches/Homebrew'), local_path_text('@HOME@/.gem'), local_path_text('@HOME@/.bundle'), local_path_text('@HOME@/.codex/tmp'), COREPACK_CACHE_PATH, local_path_text('@HOME@/Library/Caches/mise'), local_path_text('@HOME@/Library/Caches/org.swift.swiftpm'), local_path_text('@HOME@/Library/org.swift.swiftpm'), local_path_text('@HOME@/Library/Developer/Xcode/DerivedData'), local_path_text('@HOME@/Library/Developer/Xcode/SourcePackages'), local_path_text('@HOME@/.swiftpm'))
-HOOK_DEPENDENCY_PATHS = tuple(
-    Path(path)
-    for path in ('/opt/dots-hook-tools', '/usr/bin', '/bin', '/usr/sbin', '/sbin')
-)
-PLUGIN_RUNTIME_WRITE_PATHS = (local_path_text('@HOME@/.codex/.tmp/bundled-marketplaces'), local_path_text('@HOME@/.codex/plugins/cache'), local_path_text('@HOME@/.cache/codex-runtimes'))
-BROWSER_RUNTIME_WRITE_PATHS = (local_path_text('@HOME@/Library/Caches/ms-playwright'), local_path_text('@HOME@/Library/Caches/Chromium'), local_path_text('@HOME@/Library/Application Support/Chromium'), local_path_text('@HOME@/.codex/computer-use'), local_path_text('@HOME@/.codex/plugins/cache/openai-bundled/computer-use'))
-BROWSER_RUNTIME_DOWNLOAD_DOMAINS = ('cdn.playwright.dev', 'playwright.azureedge.net', 'playwright.download.prss.microsoft.com')
-TESSL_RUNTIME_DOWNLOAD_DOMAINS = ('get.tessl.io', 'install.tessl.io')
-TOOLCHAIN_RUNTIME_DOWNLOAD_DOMAINS = ('nodejs.org', 'github.com', 'raw.githubusercontent.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'pypi.org', 'files.pythonhosted.org', 'crates.io', 'index.crates.io', 'static.crates.io', 'static.rust-lang.org', 'proxy.golang.org', 'sum.golang.org', 'go.dev', 'rubygems.org', 'formulae.brew.sh', 'ghcr.io', 'pkg-containers.githubusercontent.com')
 UNIFIED_COMPUTER_USE_PLUGIN_ROOT = Path(os.environ.get('CODEX_UNIFIED_COMPUTER_USE_PLUGIN_ROOT', '/Applications/ChatGPT.app/Contents/Resources/plugins/openai-bundled/plugins/unified-computer-use')).expanduser()
 UNIFIED_COMPUTER_USE_NODE_PATH = Path(os.environ.get('CODEX_UNIFIED_COMPUTER_USE_NODE_PATH', '/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node')).expanduser()
 UNIFIED_COMPUTER_USE_NODE_REPL_PATH = Path(os.environ.get('CODEX_UNIFIED_COMPUTER_USE_NODE_REPL_PATH', '/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl')).expanduser()
@@ -72,7 +103,6 @@ COMPUTER_USE_LAUNCHER_COMPONENTS = frozenset({'node_repl', 'unified-computer-use
 COMPUTER_USE_LAUNCHER_BOUNDARY_PATTERN = re.compile('(?:^|[/\\\\\'\\"`\\s({<=,:;|&])(?:' + '|'.join(re.escape(component) for component in sorted(COMPUTER_USE_LAUNCHER_COMPONENTS, key=len, reverse=True)) + ')(?=$|[/\\\\\'\\"`\\s)$}>;,<:|&\\]}])')
 COMPUTER_USE_LAUNCHER_VALUE_SEPARATOR_PATTERN = re.compile('[/\\\\\'\\"`\\s($<>=,:;|&){}]+')
 COMPUTER_USE_EXECUTION_WRAPPERS = frozenset({'bash', 'dash', 'env', 'fish', 'sh', 'zsh'})
-LEGACY_NODE_REPL_ENV_KEYS = frozenset({'NODE_REPL_NODE_MODULE_DIRS', 'NODE_REPL_NODE_PATH', 'NODE_REPL_TRUSTED_CODE_PATHS', 'NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S', 'CODEX_NODE_REPL_TRUSTED_SERVICES', 'NODE_REPL_UNTRUSTED_ENV_ALLOWLIST', 'BROWSER_USE_AVAILABLE_BACKENDS', 'BROWSER_USE_CODEX_APP_BUILD_FLAVOR', 'BROWSER_USE_CODEX_APP_VERSION', 'CODEX_CLI_PATH', 'SKY_CUA_SERVICE_PATH'})
 
 def discover_installed_unified_computer_use_contract() -> list[str]:
     """Validate the app-owned CUA launcher without importing its runtime."""
@@ -104,13 +134,6 @@ def discover_installed_unified_computer_use_contract() -> list[str]:
         if not executable.is_file() or not os.access(executable, os.X_OK):
             errors.append(f'unified Computer Use executable is unavailable: {executable}')
     return errors
-DISALLOWED_GLOBAL_REPOSITORY_WRITE_PATHS = (local_path_text('@HOME@/dev/dots'), local_path_text('@HOME@/dev/dots/.git'), local_path_text('@HOME@/dev/dots/.codex'), local_path_text('@HOME@/dev/agent-skills'), local_path_text('@HOME@/dev/agent-skills/.git'))
-DESKTOP_RUNTIME_ENV_NAMES = ('CUA_REPL_ENABLED_SURFACES', 'NODE_REPL_UNTRUSTED_ENV_ALLOWLIST', 'NODE_REPL_TRUSTED_SERVICES', 'NODE_REPL_JS_BANNER', 'NODE_REPL_TRUSTED_RPC_ENABLED', 'NODE_REPL_NODE_MODULE_DIRS', 'NODE_REPL_TRUSTED_CODE_PATHS', 'BROWSER_USE_TINYSKY_ENABLED')
-REQUIRED_SHELL_ENV_INCLUDE_ONLY = ('NODE_EXTRA_CA_CERTS', 'CODEX_HOME', 'CODEX_AUTH_ENVIRONMENT_ID', *DESKTOP_RUNTIME_ENV_NAMES)
-RETIRED_MACOS_ONEPASSWORD_SOCKET = local_path_text('@HOME@/Library/Group Containers/2BUA8C4S2C.com.1password/t/s.sock')
-ONEPASSWORD_SSH_AGENT_SOCKET = local_path_text('@HOME@/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock')
-NETWORKED_PERMISSION_PROFILES = ('workspace-net', 'readonly-net')
-AUTH_ENV_FIFO_PATH = local_path_text('@HOME@/.codex/.env')
 DISALLOWED_TRACKED_PROJECTION_PATHS = ('.codex/environments',)
 LOCAL_MEMORY_CLI_STATE_PATH = local_path_text('@HOME@/.local-memory')
 COMPUTER_USE_PLUGIN_ID = 'unified-computer-use@openai-bundled'
@@ -118,10 +141,6 @@ COMPUTER_USE_PLUGIN_SERVER_NAME = 'cua_repl'
 REQUIRED_COMPACT_PROMPT_PHRASES = ('Summarise the conversation as an execution handoff', 'Objective, scope, and completion contract', 'subject to active higher-priority instructions and controls', 'Parent objective status separately from the status of the current child task', 'retain and compress every lane whose state changes the completion claim', 'Do not invent cwd, branch, files, diffs, validation, command output', 'Do not include hidden reasoning, secrets, tokens, credentials', 'Previous compaction summary', 'Do not search session history, rollout logs, hook receipts, or handoff files', 'pre_existing_user_changes:', 'codex_changes:', 'Command: (cwd=<absolute cwd>) <exact command> -> pass|fail|blocked', 'After compaction, continue from completed work and the live state', 'Resume from: <one concrete next command, file edit, validation step, decision point, or unknown>')
 REQUIRED_DEVELOPER_INSTRUCTION_PHRASES = ('For reviews and diagnoses, investigate and report findings; implement when authorized', 'Do not infer authority for external mutations', 'Ask before destructive actions, dependency changes, or secret handling unless explicitly authorized', 'try materially different, safe alternatives within the authorized scope', "After compaction, resume from the handoff's objective, authorization, completed work, and blockers", 'Keep local validation, live runtime, hosted checks, reviews, and delivery status distinct', 'Carry forward authorization already granted for the same scope')
 REQUIRED_PROFILE_KEYS = {'default_permissions', 'approval_policy', 'model_reasoning_summary', 'web_search'}
-ROOT_PERMISSION_PROFILE_NAME = 'workspace-net'
-EDIT_PERMISSION_PROFILE_NAMES = {'workspace-net', 'workspace-no-net'}
-READONLY_PERMISSION_PROFILE_NAMES = {'readonly-net'}
-KNOWN_PERMISSION_PROFILE_NAMES = EDIT_PERMISSION_PROFILE_NAMES | READONLY_PERMISSION_PROFILE_NAMES
 EXPECTED_PROFILE_NAMES = {'docs', 'oss-cloud', 'oss-inspect', 'oss-local', 'oss-local-code', 'oss-local-fallback', 'oss-security'}
 OSS_PROFILE_NAMES = frozenset({'oss-cloud', 'oss-inspect', 'oss-local', 'oss-local-code', 'oss-local-fallback', 'oss-security'})
 OSS_PROFILE_PROVIDER_NAMES = {'oss-cloud': 'ollama-cloud', 'oss-inspect': 'ollama', 'oss-local': 'ollama', 'oss-local-code': 'ollama', 'oss-local-fallback': 'ollama', 'oss-security': 'ollama'}
@@ -204,266 +223,6 @@ def validate_goal_feature(config: dict[str, object]) -> list[str]:
         return ['features.goals must stay true']
     return []
 
-def active_permission_profile(config: dict[str, object]) -> tuple[str | None, dict[str, object] | None]:
-    """Return the selected permission profile name and table, when configured."""
-    selected = config.get('default_permissions')
-    permissions = config.get('permissions')
-    if not isinstance(selected, str) or not selected.strip():
-        return (None, None)
-    if not isinstance(permissions, dict):
-        return (selected, None)
-    profile = permissions.get(selected)
-    if not isinstance(profile, dict):
-        return (selected, None)
-    return (selected, profile)
-
-def permission_profile_workspace_roots(config: dict[str, object]) -> list[str]:
-    """Return enabled workspace roots from the selected permission profile."""
-    _, profile = active_permission_profile(config)
-    if profile is None:
-        return []
-    workspace_roots = profile.get('workspace_roots')
-    if not isinstance(workspace_roots, dict):
-        return []
-    return [str(path) for path, enabled in workspace_roots.items() if enabled is True and isinstance(path, str)]
-
-def validate_root_permission_profile_policy(config: dict[str, object]) -> list[str]:
-    """Require root config to use permission profiles, not legacy sandbox settings."""
-    errors: list[str] = []
-    if 'sandbox_mode' in config:
-        errors.append('root sandbox_mode must be removed when default_permissions is active; use permissions.workspace-net so plugin/tool cache roots and network allowlists stay enforced inside the sandbox')
-    if 'sandbox_workspace_write' in config:
-        errors.append('root sandbox_workspace_write must be removed; use permissions.<profile>.workspace_roots')
-    selected = config.get('default_permissions')
-    permissions = config.get('permissions')
-    if selected != ROOT_PERMISSION_PROFILE_NAME:
-        errors.append(f'root default_permissions must be "{ROOT_PERMISSION_PROFILE_NAME}"')
-    if not isinstance(permissions, dict):
-        errors.append('[permissions] table must exist for profile-based sandboxing')
-        return errors
-    missing_profiles = sorted(KNOWN_PERMISSION_PROFILE_NAMES - set(permissions.keys()))
-    if missing_profiles:
-        errors.append(f'[permissions] missing required profiles: {missing_profiles}')
-    selected_name, selected_profile = active_permission_profile(config)
-    if selected_name is None or selected_profile is None:
-        errors.append(f'default_permissions {selected!r} must resolve to a configured [permissions.<name>] table')
-        return errors
-    for profile_name, profile in sorted(permissions.items()):
-        if not isinstance(profile, dict):
-            errors.append(f'permissions.{profile_name} must be a table')
-            continue
-        errors.extend(validate_permission_profile_network(profile_name, profile))
-    return errors
-
-def validate_permission_profile_network(profile_name: str, profile: dict[str, object]) -> list[str]:
-    """Validate network policy shape for a named permission profile."""
-    errors: list[str] = []
-    network = profile.get('network')
-    if not isinstance(network, dict):
-        errors.append(f'permissions.{profile_name}.network must exist')
-        return errors
-    if profile_name == 'workspace-no-net':
-        if network.get('enabled') is not False:
-            errors.append('permissions.workspace-no-net.network.enabled must be false')
-        return errors
-    if network.get('enabled') is not True:
-        errors.append(f'permissions.{profile_name}.network.enabled must be true')
-    if network.get('allow_local_binding') is not True:
-        errors.append(f'permissions.{profile_name}.network.allow_local_binding must be true for local runtime access')
-    domains = network.get('domains')
-    if not isinstance(domains, dict):
-        errors.append(f'permissions.{profile_name}.network.domains must exist')
-        return errors
-    if domains.get('*') == 'allow':
-        errors.append(f'permissions.{profile_name}.network.domains."*" must not allow wildcard network egress')
-    for host in ('localhost', '127.0.0.1'):
-        if domains.get(host) != 'allow':
-            errors.append(f'permissions.{profile_name}.network.domains."{host}" must allow local runtime access')
-    return errors
-
-def validate_codex_session_evidence_access(config: dict[str, object]) -> list[str]:
-    """
-    Ensure Codex has permanent access to raw session logs and usage evidence paths.
-
-    Checks that every path in CODEX_SESSION_EVIDENCE_PATHS is:
-    - listed in the active permission profile workspace roots,
-    Project trust is separate from filesystem access and is not required here.
-
-    Parameters:
-        config (dict[str, object]): Parsed root configuration table.
-
-    Returns:
-        list[str]: A list of validation error messages for any missing or misconfigured access entries; empty if all checks pass.
-    """
-    errors: list[str] = []
-    selected_name, _ = active_permission_profile(config)
-    writable_roots = permission_profile_workspace_roots(config)
-    for required_path in CODEX_SESSION_EVIDENCE_PATHS:
-        usage_target_present = (required_path == CODEX_USAGE_EVIDENCE_PATH
-                                and str(Path(required_path).resolve()) in writable_roots)
-        if required_path not in writable_roots and not usage_target_present:
-            errors.append(f'permissions.{selected_name}.workspace_roots must include {required_path} for Codex session evidence access')
-    return errors
-
-def validate_tool_cache_write_access(config: dict[str, object]) -> list[str]:
-    """
-    Validate that permission profile workspace roots include tool cache write paths.
-
-    Returns:
-        list[str]: Error messages for each missing required writable root; empty if all required paths are present.
-    """
-    selected_name, _ = active_permission_profile(config)
-    writable_roots = permission_profile_workspace_roots(config)
-    errors: list[str] = []
-    for required_path in REQUIRED_TOOL_CACHE_PATHS:
-        if required_path not in writable_roots:
-            errors.append(f'permissions.{selected_name}.workspace_roots must include {required_path} for mise/npm/uv/corepack/SwiftPM/Tessl runtime writes')
-    return errors
-
-def permission_write_entries(profile: dict[str, object], surface: str) -> list[tuple[object, object]]:
-    """Flatten direct and nested filesystem grants for write-policy checks."""
-    roots = profile.get(surface)
-    if not isinstance(roots, dict):
-        return []
-    entries = []
-    for base, access in roots.items():
-        if surface == 'filesystem' and isinstance(base, str) and isinstance(access, dict):
-            entries.extend((base if subpath == '.' else str(Path(base) / subpath), mode)
-                           for subpath, mode in access.items() if isinstance(subpath, str))
-        else:
-            entries.append((base, access))
-    return entries
-
-
-def validate_hook_dependency_isolation(config: dict[str, object]) -> list[str]:
-    """Keep every fixed hook dependency directory outside sandbox-writable roots."""
-    permissions = config.get('permissions')
-    if not isinstance(permissions, dict):
-        return []
-    trusted_paths = tuple(path.resolve(strict=False) for path in HOOK_DEPENDENCY_PATHS)
-    errors: list[str] = []
-    for profile_name, profile in sorted(permissions.items()):
-        if not isinstance(profile, dict):
-            continue
-        for surface in ('workspace_roots', 'filesystem'):
-            for value, access in permission_write_entries(profile, surface):
-                if not (access is True if surface == 'workspace_roots' else access == 'write'):
-                    continue
-                path_text = value
-                if surface == 'filesystem' and isinstance(value, str):
-                    if value == ':workspace_roots':
-                        continue  # The same profile's roots are checked above.
-                    path_text = {':root': '/', ':slash_tmp': '/tmp',
-                                 ':tmpdir': os.environ.get('TMPDIR', '/tmp')}.get(value, value)
-                    if path_text.endswith('/**'):
-                        path_text = path_text[:-3] or '/'
-                    if any(char in path_text for char in '*?[]{}'):
-                        errors.append(f'permissions.{profile_name}.{surface} needs an exact path '
-                                      f'for fixed security-hook dependency path checks: {value}')
-                        continue
-                if not isinstance(path_text, str):
-                    errors.append(f'permissions.{profile_name}.{surface} keys must be absolute '
-                                  f'for fixed security-hook dependency path checks: {value}')
-                    continue
-                try:
-                    expanded = Path(path_text).expanduser()
-                    if not expanded.is_absolute():
-                        errors.append(f'permissions.{profile_name}.{surface} keys must be absolute '
-                                      f'for fixed security-hook dependency path checks: {value}')
-                        continue
-                    writable_root = expanded.resolve(strict=False)
-                except (OSError, RuntimeError):
-                    errors.append(f'permissions.{profile_name}.{surface} cannot resolve fixed '
-                                  f'security-hook dependency path grant: {value}')
-                    continue
-                if any(path == writable_root or path.is_relative_to(writable_root)
-                       or writable_root.is_relative_to(path) for path in trusted_paths):
-                    errors.append(f'permissions.{profile_name}.{surface} must not make fixed '
-                                  f'security-hook dependency path writable: {value}')
-    return errors
-
-def validate_config_maintenance_write_access(config: dict[str, object]) -> list[str]:
-    """Keep repository writes task-scoped instead of granting them globally."""
-    errors: list[str] = []
-    permissions = config.get('permissions')
-    if not isinstance(permissions, dict):
-        return errors
-    protected = [Path(path).resolve() for path in DISALLOWED_GLOBAL_REPOSITORY_WRITE_PATHS]
-    for profile_name, profile in sorted(permissions.items()):
-        if not isinstance(profile, dict):
-            continue
-        for surface in ('workspace_roots', 'filesystem'):
-            for root, access in permission_write_entries(profile, surface):
-                writable = access is True if surface == 'workspace_roots' else access == 'write'
-                if not isinstance(root, str) or not writable:
-                    continue
-                path_text = '/' if root == ':root' else root
-                if surface == 'filesystem' and path_text.endswith('/**'):
-                    path_text = path_text[:-3] or '/'
-                if surface == 'filesystem' and any(char in path_text for char in '*?[]{}'):
-                    errors.append(f'permissions.{profile_name}.{surface} must use an exact write path instead of {root}; use task-scoped access')
-                    continue
-                try:
-                    resolved = Path(path_text).expanduser().resolve()
-                except (OSError, RuntimeError):
-                    errors.append(f'permissions.{profile_name}.{surface} cannot resolve {root}')
-                    continue
-                if any(path == resolved or resolved in path.parents for path in protected):
-                    errors.append(f'permissions.{profile_name}.{surface} must not grant {root} globally; use task-scoped access')
-    return errors
-
-def validate_auth_environment_fifo_isolation(config: dict[str, object]) -> list[str]:
-    """Keep the auth FIFO inaccessible to ordinary networked workloads."""
-    errors: list[str] = []
-    permissions = config.get('permissions')
-    if not isinstance(permissions, dict):
-        return errors
-    for profile_name in NETWORKED_PERMISSION_PROFILES:
-        profile = permissions.get(profile_name)
-        filesystem = profile.get('filesystem') if isinstance(profile, dict) else None
-        roots = profile.get('workspace_roots') if isinstance(profile, dict) else None
-        if not isinstance(filesystem, dict) or filesystem.get(AUTH_ENV_FIFO_PATH) != 'deny':
-            errors.append(f'permissions.{profile_name}.filesystem must deny access to {AUTH_ENV_FIFO_PATH}')
-        if isinstance(roots, dict) and AUTH_ENV_FIFO_PATH in roots:
-            errors.append(f'permissions.{profile_name}.workspace_roots must not include {AUTH_ENV_FIFO_PATH}')
-    return errors
-
-def validate_browser_runtime_policy(config: dict[str, object]) -> list[str]:
-    """Keep Browser, Chrome, Playwright, and Computer Use runtime paths aligned."""
-    errors: list[str] = []
-    notify = config.get('notify')
-    if isinstance(notify, list) and any('SkyComputerUseClient' in str(part) for part in notify):
-        errors.append('notify must not launch SkyComputerUseClient; route Computer Use through SkyComputerUseService')
-    permissions = config.get('permissions')
-    if not isinstance(permissions, dict):
-        return errors
-    for profile_name in sorted(EDIT_PERMISSION_PROFILE_NAMES):
-        profile = permissions.get(profile_name)
-        if not isinstance(profile, dict):
-            continue
-        workspace_roots = profile.get('workspace_roots')
-        if not isinstance(workspace_roots, dict):
-            errors.append(f'permissions.{profile_name}.workspace_roots must exist')
-            continue
-        for required_path in (*PLUGIN_RUNTIME_WRITE_PATHS, *BROWSER_RUNTIME_WRITE_PATHS):
-            if workspace_roots.get(required_path) is not True:
-                errors.append(f'permissions.{profile_name}.workspace_roots must include {required_path} for installed plugin, Browser, Playwright, and Computer Use runtime access')
-    workspace_net = permissions.get('workspace-net')
-    if isinstance(workspace_net, dict):
-        network = workspace_net.get('network')
-        domains = network.get('domains') if isinstance(network, dict) else None
-        if isinstance(domains, dict):
-            for domain in BROWSER_RUNTIME_DOWNLOAD_DOMAINS:
-                if domains.get(domain) != 'allow':
-                    errors.append(f'permissions.workspace-net.network.domains."{domain}" must allow Playwright browser downloads')
-            for domain in TESSL_RUNTIME_DOWNLOAD_DOMAINS:
-                if domains.get(domain) != 'allow':
-                    errors.append(f'permissions.workspace-net.network.domains."{domain}" must allow Tessl native CLI downloads')
-            for domain in TOOLCHAIN_RUNTIME_DOWNLOAD_DOMAINS:
-                if domains.get(domain) != 'allow':
-                    errors.append(f'permissions.workspace-net.network.domains."{domain}" must allow language and package-manager downloads')
-    return errors
-
 def validate_unified_computer_use_runtime_policy(
         config: dict[str, object], discovery_errors: list[str] | tuple[str, ...]=(),
         *, allow_repairable_desktop_plugins: bool=False) -> list[str]:
@@ -478,134 +237,6 @@ def validate_unified_computer_use_runtime_policy(
                 errors.append(f'plugins.{plugin_id} must not appear in canonical config; the desktop app owns plugin consent')
     return errors
 
-def enabled_http_mcp_hosts(config: dict[str, object]) -> set[str]:
-    """Return public HTTP MCP hostnames that need sandbox network allow rules."""
-    mcp_servers = config.get('mcp_servers')
-    if not isinstance(mcp_servers, dict):
-        return set()
-    hosts: set[str] = set()
-    for server in mcp_servers.values():
-        if not isinstance(server, dict) or server.get('enabled', True) is not True:
-            continue
-        url = server.get('url')
-        if not isinstance(url, str):
-            continue
-        parsed = urlparse(url)
-        if parsed.scheme not in {'http', 'https'} or not parsed.hostname:
-            continue
-        hostname = parsed.hostname
-        if hostname in {'localhost', '127.0.0.1'}:
-            continue
-        hosts.add(hostname)
-    return hosts
-
-def validate_mcp_network_access(config: dict[str, object]) -> list[str]:
-    """Ensure enabled HTTP MCP servers are reachable from the active network sandbox."""
-    errors: list[str] = []
-    permissions = config.get('permissions')
-    if not isinstance(permissions, dict):
-        return errors
-    workspace_net = permissions.get('workspace-net')
-    if not isinstance(workspace_net, dict):
-        return errors
-    network = workspace_net.get('network')
-    domains = network.get('domains') if isinstance(network, dict) else None
-    if not isinstance(domains, dict):
-        return errors
-    for hostname in sorted(enabled_http_mcp_hosts(config)):
-        if domains.get(hostname) != 'allow':
-            errors.append(f'permissions.workspace-net.network.domains."{hostname}" must allow the enabled HTTP MCP server inside the sandbox')
-    return errors
-
-def validate_no_retired_macos_1password_socket(config: dict[str, object]) -> list[str]:
-    """Reject 1Password socket permissions and unrestricted socket access."""
-    errors: list[str] = []
-    permissions = config.get('permissions')
-    if not isinstance(permissions, dict):
-        return errors
-    for profile_name in NETWORKED_PERMISSION_PROFILES:
-        profile = permissions.get(profile_name)
-        network = profile.get('network') if isinstance(profile, dict) else None
-        unix_sockets = network.get('unix_sockets') if isinstance(network, dict) else None
-        if isinstance(unix_sockets, dict):
-            for socket_path, label in ((RETIRED_MACOS_ONEPASSWORD_SOCKET, 'retired'), (ONEPASSWORD_SSH_AGENT_SOCKET, 'active')):
-                if socket_path in unix_sockets:
-                    if label == 'retired':
-                        errors.append(f'permissions.{profile_name}.network.unix_sockets."{socket_path}" must be absent on macOS; 1Password CLI uses signed XPC through its bounded host route')
-                    else:
-                        errors.append(f'permissions.{profile_name}.network.unix_sockets."{socket_path}" must be absent; signed commits use the bounded host-capable Git route')
-        if isinstance(network, dict) and network.get('dangerously_allow_all_unix_sockets') is True:
-            errors.append(f'permissions.{profile_name}.network.dangerously_allow_all_unix_sockets must be false or absent; arbitrary Unix sockets are forbidden')
-    return errors
-
-def _shell_env_pattern_matches(pattern: str, name: str) -> bool:
-    """Match Codex's case-insensitive * and ? wildcards, treating brackets literally."""
-    return fnmatchcase(name.casefold(), pattern.casefold().replace('[', '[[]'))
-
-def validate_default_signing_socket_absence(config: dict[str, object], *, label: str='') -> list[str]:
-    """Reject default-environment access to the 1Password signing socket."""
-    shell_env = config.get('shell_environment_policy')
-    if not isinstance(shell_env, dict):
-        return []
-    errors: list[str] = []
-    prefix = f'{label} ' if label else ''
-    include_only = shell_env.get('include_only')
-    if isinstance(include_only, list) and any(isinstance(pattern, str) and _shell_env_pattern_matches(pattern, 'SSH_AUTH_SOCK') for pattern in include_only):
-        errors.append(f'{prefix}shell_environment_policy.include_only must not inherit SSH_AUTH_SOCK; signed commits use the bounded host-capable Git route')
-    env_values = shell_env.get('set')
-    if isinstance(env_values, dict) and 'SSH_AUTH_SOCK' in env_values:
-        errors.append(f'{prefix}shell_environment_policy.set must not configure SSH_AUTH_SOCK; the 1Password signing-agent socket must be absent from the default environment; signed commits use the bounded host-capable Git route')
-    return errors
-
-def validate_shell_environment_policy(config: dict[str, object]) -> list[str]:
-    """Enforce shell env allowlist and cache locations that prevent drift."""
-    shell_env = config.get('shell_environment_policy')
-    if not isinstance(shell_env, dict):
-        return ['shell_environment_policy must be a table']
-    errors = validate_default_signing_socket_absence(config)
-    if shell_env.get('inherit') != 'all':
-        errors.append('shell_environment_policy.inherit must be all before allowlist filtering')
-    if shell_env.get('ignore_default_excludes') is not False:
-        errors.append('shell_environment_policy.ignore_default_excludes must be false')
-    include_only = shell_env.get('include_only')
-    include_values = include_only if isinstance(include_only, list) else []
-    if not include_values or not all(isinstance(name, str) for name in include_values):
-        errors.append('shell_environment_policy.include_only must be a nonempty string list')
-    elif any(re.match('[A-Za-z_]', name) is None or name == 'SSH_AUTH_SOCK' for name in include_values):
-        errors.append('shell_environment_policy.include_only must not allow unrestricted inheritance')
-    for required_name in REQUIRED_SHELL_ENV_INCLUDE_ONLY:
-        if required_name not in include_values:
-            errors.append(f'shell_environment_policy.include_only must include {required_name} for managed runtime propagation')
-    env_set = shell_env.get('set')
-    env_values = env_set if isinstance(env_set, dict) else {}
-    if env_values.get('COREPACK_HOME') != COREPACK_CACHE_PATH:
-        errors.append(f'shell_environment_policy.set.COREPACK_HOME must be {COREPACK_CACHE_PATH}, not a shared temporary directory')
-    for name in sorted(LEGACY_NODE_REPL_ENV_KEYS | set(DESKTOP_RUNTIME_ENV_NAMES)):
-        if any(isinstance(pattern, str) and _shell_env_pattern_matches(pattern, name) and (not (pattern == name and name in DESKTOP_RUNTIME_ENV_NAMES)) for pattern in include_values):
-            errors.append(f'shell_environment_policy.include_only must not retain legacy {name}')
-        if name in env_values:
-            errors.append(f'shell_environment_policy.set must not retain legacy {name}')
-    return errors
-
-def validate_auth_environment_routing_id(config: dict[str, object]) -> list[str]:
-    """Validate the local runtime routing ID when Desktop has materialized it."""
-    shell_environment_policy = config.get('shell_environment_policy')
-    shell_environment_set = shell_environment_policy.get('set') if isinstance(shell_environment_policy, dict) else None
-    environment_id = shell_environment_set.get('CODEX_AUTH_ENVIRONMENT_ID') if isinstance(shell_environment_set, dict) else None
-    if environment_id is None:
-        return []
-    valid = False
-    if isinstance(environment_id, str):
-        compact_id = len(environment_id) == 26 and all(character.isdigit() or 'a' <= character <= 'z' for character in environment_id)
-        try:
-            uuid_id = str(uuid.UUID(environment_id)) == environment_id.lower()
-        except ValueError:
-            uuid_id = False
-        valid = compact_id or uuid_id
-    if valid:
-        return []
-    return ['~/.codex/config.toml shell_environment_policy.set.CODEX_AUTH_ENVIRONMENT_ID must be a 26-character or UUID 1Password Environment routing ID when set']
-
 def validate_tracked_projection_paths(tracked_paths: list[str]) -> list[str]:
     """Reject tracked repo-local projection paths that should remain generated."""
     errors: list[str] = []
@@ -617,112 +248,144 @@ def validate_tracked_projection_paths(tracked_paths: list[str]) -> list[str]:
                 break
     return sorted(set(errors))
 
+def _captured_source_paths(deployed) -> tuple[list[str], str | None]:
+    try:
+        deployed.context()
+        source = json.loads(deployed.read_regular(deployed.ROOT / 'codex/.public-source.json'))
+        paths = [row['path'] for row in source]
+        if not paths or len(paths) != len(set(paths)):
+            raise ValueError('Source inventory must be nonempty and unique')
+        return paths, None
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        return [], 'unable to inspect captured public-source inventory: ' + str(error)
+
+
+def _git_tracked_paths() -> tuple[list[str], str | None]:
+    try:
+        result = subprocess.run(['git', '-C', str(CONFIG_REPO_ROOT), 'ls-files'],
+                                check=False, capture_output=True, text=True)
+    except OSError as error:
+        return [], f'unable to inspect git-tracked files: {error}'
+    if result.returncode != 0:
+        stderr = result.stderr.strip() or result.stdout.strip()
+        return [], f'unable to inspect git-tracked files: {stderr}'
+    return result.stdout.splitlines(), None
+
+
 def tracked_repo_paths() -> tuple[list[str], str | None]:
     """Use Git, or its captured public-source inventory in a sealed package."""
     deployed = deployment_module()
-    if deployed is not None:
-        try:
-            deployed.context()
-            source = json.loads(deployed.read_regular(deployed.ROOT / 'codex/.public-source.json'))
-            paths = [row['path'] for row in source]
-            if not paths or len(paths) != len(set(paths)):
-                raise ValueError('Source inventory must be nonempty and unique')
-            return paths, None
-        except (KeyError, OSError, TypeError, ValueError) as error:
-            return [], 'unable to inspect captured public-source inventory: ' + str(error)
+    return _git_tracked_paths() if deployed is None else _captured_source_paths(deployed)
+
+
+RETIRED_MEMORY_COMPONENTS = {'local-memory', 'local-memory-mcp', 'localmemory'}
+
+
+def _memory_command_tokens(value: str) -> list[str]:
     try:
-        result = subprocess.run(['git', '-C', str(CONFIG_REPO_ROOT), 'ls-files'], check=False, capture_output=True, text=True)
-    except OSError as exc:
-        return ([], f'unable to inspect git-tracked files: {exc}')
-    if result.returncode != 0:
-        stderr = result.stderr.strip() or result.stdout.strip()
-        return ([], f'unable to inspect git-tracked files: {stderr}')
-    return (result.stdout.splitlines(), None)
+        lexer = shlex.shlex(value, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        return list(lexer)
+    except ValueError:
+        return [value]
+
+
+def _retired_memory_component(component: str) -> bool:
+    name = component.lower().replace('_', '-').removeprefix('npm:')
+    return name.split('@', 1)[0] in RETIRED_MEMORY_COMPONENTS
+
+
+def _uses_retired_memory(name, server):
+    values = [name, server.get('command', '')]
+    arguments = server.get('args', [])
+    if isinstance(arguments, list):
+        values.extend(arguments)
+    return any(_retired_memory_component(component)
+               for value in values if isinstance(value, str)
+               for token in _memory_command_tokens(value)
+               for component in Path(token).parts)
+
+
+def _memory_server_errors(servers):
+    if not isinstance(servers, dict):
+        return []
+    return [
+        f'mcp_servers.{name} must not enable the retired Local Memory service'
+        for name, server in servers.items()
+        if isinstance(server, dict) and server.get('enabled') is not False
+        and _uses_retired_memory(name, server)
+    ]
+
 
 def validate_local_memory_cli_policy(config: dict[str, object]) -> list[str]:
     """Reject restored access to the retired Local Memory service."""
-    errors: list[str] = []
-    retired_names = {'local-memory', 'local-memory-mcp', 'localmemory'}
-    servers = config.get('mcp_servers', {})
-    if isinstance(servers, dict):
-        for name, server in servers.items():
-            if not isinstance(server, dict) or server.get('enabled') is False:
-                continue
-            values = [name, server.get('command', '')]
-            arguments = server.get('args', [])
-            if isinstance(arguments, list):
-                values.extend(arguments)
-            found = False
-            for value in values:
-                if not isinstance(value, str):
-                    continue
-                try:
-                    lexer = shlex.shlex(value, posix=True, punctuation_chars=True)
-                    lexer.whitespace_split = True
-                    tokens = list(lexer)
-                except ValueError:
-                    tokens = [value]
-                for token in tokens:
-                    for component in Path(token).parts:
-                        candidate = component.lower().replace('_', '-').removeprefix('npm:')
-                        candidate = candidate.split('@', 1)[0]
-                        if candidate in retired_names:
-                            found = True
-            if found:
-                errors.append(f'mcp_servers.{name} must not enable the retired Local Memory service')
+    errors = _memory_server_errors(config.get('mcp_servers', {}))
     permissions = config.get('permissions', {})
     profiles = permissions.values() if isinstance(permissions, dict) else ()
-    if any(isinstance(profile, dict) and isinstance(profile.get('workspace_roots'), dict) and (profile['workspace_roots'].get(LOCAL_MEMORY_CLI_STATE_PATH) is True) for profile in profiles):
+    if any(isinstance(profile, dict) and isinstance(profile.get('workspace_roots'), dict)
+           and profile['workspace_roots'].get(LOCAL_MEMORY_CLI_STATE_PATH) is True for profile in profiles):
         errors.append('retired Local Memory state must not be a writable root')
     projects = config.get('projects', {})
     if isinstance(projects, dict) and LOCAL_MEMORY_CLI_STATE_PATH in projects:
         errors.append('retired Local Memory state must not be a trusted project')
     return errors
 
-def _contains_computer_use_launcher_component(value: str, *, allow_shell_patterns: bool=False) -> bool:
-    """Match launcher names only at executable or path-component boundaries."""
-    if COMPUTER_USE_LAUNCHER_BOUNDARY_PATTERN.search(value) is not None:
-        return True
-    components = COMPUTER_USE_LAUNCHER_VALUE_SEPARATOR_PATTERN.split(value)
+
+def _launcher_components(value):
+    direct = COMPUTER_USE_LAUNCHER_VALUE_SEPARATOR_PATTERN.split(value)
     try:
         shell_tokens = shlex.split(value)
     except ValueError:
         shell_tokens = []
     for token in shell_tokens:
-        components.extend(re.split('[/\\\\]', token))
+        direct.extend(re.split('[/\\\\]', token))
+    return direct
+
+
+def _launcher_shell_pattern_matches(components):
+    extglob_prefixes = ('?(', '*(', '+(', '@(', '!(')
+    if any(component.startswith(launcher) and component[len(launcher):].startswith(extglob_prefixes)
+           for component in components for launcher in COMPUTER_USE_LAUNCHER_COMPONENTS):
+        return True
+    glob_components = (component for component in components if any(char in component for char in '*?['))
+    return any(fnmatchcase(launcher, component)
+               for component in glob_components for launcher in COMPUTER_USE_LAUNCHER_COMPONENTS)
+
+
+def _contains_computer_use_launcher_component(value: str, *, allow_shell_patterns: bool=False) -> bool:
+    """Match launcher names only at executable or path-component boundaries."""
+    if COMPUTER_USE_LAUNCHER_BOUNDARY_PATTERN.search(value) is not None:
+        return True
+    components = _launcher_components(value)
     if any(component in COMPUTER_USE_LAUNCHER_COMPONENTS for component in components):
         return True
-    if not allow_shell_patterns:
-        return False
-    extglob_prefixes = ('?(', '*(', '+(', '@(', '!(')
-    if any(component.startswith(launcher) and component[len(launcher):].startswith(extglob_prefixes) for component in components for launcher in COMPUTER_USE_LAUNCHER_COMPONENTS):
-        return True
-    glob_components = (component for component in components if any(character in component for character in '*?['))
-    return any(fnmatchcase(launcher, component) for component in glob_components for launcher in COMPUTER_USE_LAUNCHER_COMPONENTS)
+    return allow_shell_patterns and _launcher_shell_pattern_matches(components)
 
-def _is_computer_use_launcher(server: object) -> bool:
-    """Return whether an MCP server starts a known Computer Use runtime."""
-    if not isinstance(server, dict):
-        return False
-    command = server.get('command')
+
+def _launcher_arguments(server, command, cwd):
     parts = [command] if isinstance(command, str) else []
-    cwd = server.get('cwd')
     if isinstance(cwd, str):
         parts.append(cwd)
     args = server.get('args')
     if isinstance(args, list):
         parts.extend(str(arg) for arg in args)
+    return parts
+
+
+def _is_computer_use_launcher(server: object) -> bool:
+    """Return whether an MCP server starts a known Computer Use runtime."""
+    if not isinstance(server, dict):
+        return False
+    command, cwd = server.get('command'), server.get('cwd')
+    parts = _launcher_arguments(server, command, cwd)
+    args = server.get('args')
     normalized_args = [str(arg) for arg in args] if isinstance(args, list) else []
-    expected_root = str(UNIFIED_COMPUTER_USE_PLUGIN_ROOT)
     expected_launcher = str(UNIFIED_COMPUTER_USE_PLUGIN_ROOT / 'scripts' / 'launch.mjs')
-    matches_resolved_contract = command == str(UNIFIED_COMPUTER_USE_NODE_PATH) and expected_launcher in normalized_args and (cwd == expected_root)
-    if matches_resolved_contract:
+    if command == str(UNIFIED_COMPUTER_USE_NODE_PATH) and expected_launcher in normalized_args and cwd == str(UNIFIED_COMPUTER_USE_PLUGIN_ROOT):
         return True
-    command_name = Path(command).name if isinstance(command, str) else ''
-    for index, part in enumerate(parts):
-        if _contains_computer_use_launcher_component(part, allow_shell_patterns=index >= (2 if isinstance(cwd, str) else 1) and command_name in COMPUTER_USE_EXECUTION_WRAPPERS):
-            return True
-    return False
+    name = Path(command).name if isinstance(command, str) else ''
+    return any(_contains_computer_use_launcher_component(part, allow_shell_patterns=index >= (2 if isinstance(cwd, str) else 1) and name in COMPUTER_USE_EXECUTION_WRAPPERS)
+               for index, part in enumerate(parts))
 
 def validate_computer_use_mcp_policy(config: dict[str, object]) -> list[str]:
     """Use only the app-managed unified Computer Use plugin."""
