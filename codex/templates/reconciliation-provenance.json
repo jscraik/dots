@@ -54,7 +54,7 @@
     {
       "path": "codex/hooks/pre-tool-use-dispatch.sh",
       "prior_candidate_sha256": "410160a1e4cf544151c390af3e2f56548926d42cd13cfa942dd7efd87c75c515",
-      "candidate_sha256": "603b487d3b24ce6fd9ef1d3000d54da190cbe8f7b5d5b417bf35670934a1a999",
+      "candidate_sha256": "a21d1ea2336cc0b538bde22543658d7a28cf8fe4b04011031bc6c38c9db6d0b8",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.; Deny xargs command construction before protected child routing; retain direct-command behavior. Admit the exact resolver syntax check from a canonical checkout root independently of the installed hook payload; preserve execution, extra-argument and symlink denials. Use the shared PR lifecycle classifier while preserving supported inspection routes.",
       "additional_source": {
         "revision": "283db198d281e239524da23563bd3390fa9910c9",
@@ -203,7 +203,7 @@
     {
       "path": "scripts/check-source.py",
       "prior_candidate_sha256": "d2d73789fc5d3efdc30ce71ca0160e7bdbe10c3bcce3089413456f4de41b31a2",
-      "candidate_sha256": "4d4831d108280213ac856e0e8e83ffc3c03aa8b9555fab0fbcf7ce7cbf3600ed"
+      "candidate_sha256": "c93a2767b758de11720cefe901ad99c59146541517edc7145fcabcd5af57c01d"
     },
     {
       "path": "tests/test_helper_dependencies.py",
@@ -213,7 +213,7 @@
     {
       "path": "tests/test_hook_handlers.py",
       "prior_candidate_sha256": "39a7f836a61985d69a4637e64b334d5baff62b12329a88ab493def05934a0d0f",
-      "candidate_sha256": "d64dfd3d8d7532fde7fafe00680e9b9929c1bc8ef04d1a0d29dfb0c39bec2279",
+      "candidate_sha256": "8f13402757421789d5c379848266baf79cdce34e69a9d7948a76b0d54e34c0be",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Verify fixture Python retains the parent virtual environment. Add automatic SessionStart fsmonitor non-execution and dirty-state regression coverage. Prove exact resolver syntax admission through the actual hook from a separate checkout and preserve execution, extra-argument and symlink denials. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {

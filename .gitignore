@@ -4,12 +4,17 @@
 # Preserve the shared project-config audit's explicit ignore contract.
 .codex/config.toml
 !/.gitignore
+!/pyproject.toml
+!/uv.lock
+!/scripts/check-python-baseline.sh
 !/README.md
 !/MIGRATION.md
 !/ARCHITECTURE.md
 !/GLOSSARY.md
 !/SECURITY.md
 !/CONTRIBUTING.md
+!/CODESTYLE.md
+!/LICENSE
 !/docs/
 !/docs/installation.md
 !/docs/validation.md
@@ -20,6 +25,7 @@
 !/migration-sources.json
 !/.circleci/
 !/.circleci/config.yml
+!/.circleci/test-durations.json
 !/.coderabbit.yaml
 !/.coderabbit/
 !/.coderabbit/instructions/
@@ -114,6 +120,7 @@
 !/tests/test_hook_release.py
 !/scripts/check-source.py
 !/scripts/check-python-shape.py
+!/scripts/run_ci_tests.py
 !/scripts/check-typescript-shape.mjs
 !/scripts/check-project-docs.py
 !/scripts/README.md
@@ -237,6 +244,7 @@
 !/tests/test_desktop_compatibility.py
 !/tests/test_installation_route.py
 !/tests/test_ci_supply_chain.py
+!/tests/test_ci_shard_runner.py
 !/tests/test_deployment_temp.py
 !/tests/test_handover_validation.py
 !/codex/README.md

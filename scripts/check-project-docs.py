@@ -17,6 +17,8 @@ ROOT_DOCS = (
     "CONTRIBUTING.md",
     "SECURITY.md",
     "GLOSSARY.md",
+    "CODESTYLE.md",
+    "LICENSE",
 )
 SUBDIRECTORY_DOCS = ("README.md", "AGENTS.md")
 
@@ -31,15 +33,21 @@ class Finding:
 def relative_directory(value: str) -> Path:
     path = Path(value)
     if path.is_absolute() or ".." in path.parts or path == Path("."):
-        raise argparse.ArgumentTypeError("use a non-root directory relative to the project")
+        raise argparse.ArgumentTypeError(
+            "use a non-root directory relative to the project"
+        )
     return path
 
 
 def read_options() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directories", nargs="*", type=relative_directory)
-    parser.add_argument("--tracked", action="store_true", help="include directories containing tracked files")
-    parser.add_argument("--exclude", action="append", type=relative_directory, default=[])
+    parser.add_argument(
+        "--tracked", action="store_true", help="include tracked directories"
+    )
+    parser.add_argument(
+        "--exclude", action="append", type=relative_directory, default=[]
+    )
     parser.add_argument("--json", action="store_true", help="print a versioned result")
     options = parser.parse_args()
     if options.exclude and not options.tracked:
@@ -49,7 +57,10 @@ def read_options() -> argparse.Namespace:
 
 def git_output(*args: str) -> bytes:
     result = subprocess.run(
-        ["git", *args], capture_output=True, check=True, timeout=15,
+        ["git", *args],
+        capture_output=True,
+        check=True,
+        timeout=15,
     )
     return result.stdout
 
@@ -60,9 +71,11 @@ def tracked_directories(excluded: list[Path]) -> set[Path]:
     files = git_output("ls-files", "--cached", "-z").split(b"\0")
     return {
         parent
-        for value in files if value
+        for value in files
+        if value
         for parent in Path(value.decode(errors="surrogateescape")).parents
-        if parent != Path(".") and not any(parent.is_relative_to(skip) for skip in excluded)
+        if parent != Path(".")
+        and not any(parent.is_relative_to(skip) for skip in excluded)
     }
 
 
@@ -96,7 +109,9 @@ def check_document(root: Path, path: Path) -> Finding | None:
     except FileNotFoundError:
         return Finding(label, "document-missing", "required document is missing")
     except (OSError, UnicodeError):
-        return Finding(label, "document-unreadable", "could not read UTF-8 documentation")
+        return Finding(
+            label, "document-unreadable", "could not read UTF-8 documentation"
+        )
     return None
 
 
@@ -118,20 +133,22 @@ def check_directory(root: Path, directory: Path) -> list[Finding]:
         return [invalid]
     required = ROOT_DOCS if directory == Path(".") else SUBDIRECTORY_DOCS
     return [
-        finding for filename in required
+        finding
+        for filename in required
         if (finding := check_document(root, directory / filename)) is not None
     ]
 
 
 def print_findings(
-    directories: list[Path], findings: list[Finding], *, structured: bool,
+    directories: list[Path], findings: list[Finding], *, structured: bool
 ) -> None:
     if structured:
-        print(json.dumps({
+        report = {
             "schema_version": 1,
             "directories_checked": len(directories),
             "findings": [asdict(finding) for finding in findings],
-        }))
+        }
+        print(json.dumps(report))
         return
     for finding in findings:
         path = finding.path.replace("\r", "\\r").replace("\n", "\\n")
@@ -144,7 +161,10 @@ def discover(options: argparse.Namespace) -> list[Path] | None:
     except ValueError as error:
         print(f"project documentation check: {error}", file=sys.stderr)
     except (OSError, subprocess.SubprocessError):
-        print("project documentation check: could not read the Git inventory", file=sys.stderr)
+        print(
+            "project documentation check: could not read the Git inventory",
+            file=sys.stderr,
+        )
     return None
 
 
@@ -154,7 +174,11 @@ def main() -> int:
     if directories is None:
         return 2
     root = Path.cwd().resolve()
-    findings = [finding for directory in directories for finding in check_directory(root, directory)]
+    findings = [
+        finding
+        for directory in directories
+        for finding in check_directory(root, directory)
+    ]
     print_findings(directories, findings, structured=options.json)
     return int(bool(findings))
 

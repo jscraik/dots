@@ -16,8 +16,11 @@ def ends_with_trailers(message: str) -> bool:
     """Let Git identify the footer, including mixed trailer paragraphs."""
     result = subprocess.run(
         ["git", "interpret-trailers", "--parse", "--no-divider"],
-        input=f"Squash commit\n\n{message}\n", text=True, capture_output=True,
-        check=True, timeout=5,
+        input=f"Squash commit\n\n{message}\n",
+        text=True,
+        capture_output=True,
+        check=True,
+        timeout=5,
     )
     return bool(result.stdout)
 
@@ -34,7 +37,9 @@ def normalize(message: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="verify the message without rewriting it")
+    parser.add_argument(
+        "--check", action="store_true", help="verify the message without rewriting it"
+    )
     args = parser.parse_args()
     message = sys.stdin.read()
     try:
@@ -47,7 +52,10 @@ def main() -> int:
         return 0
     if message.rstrip("\n") == normalized.rstrip("\n"):
         return 0
-    print("Expected exactly one canonical Codex trailer as the final trailer.", file=sys.stderr)
+    print(
+        "Expected exactly one canonical Codex trailer as the final trailer.",
+        file=sys.stderr,
+    )
     return 1
 
 
