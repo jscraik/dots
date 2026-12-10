@@ -93,13 +93,13 @@
     {
       "path": "codex/scripts/hook-governance/hook_runtime_policy.py",
       "prior_candidate_sha256": "8a9694a9be874ef673ff9c81f73482bf82a0e5c235cb71c0057c2795c106cc77",
-      "candidate_sha256": "7814508b4b2f8e6ad10af8750382a9c6d5061871ad0f495e90e26b73a93784b5",
+      "candidate_sha256": "3b0e320ce69e7d19e44db321477604b122fbb98b7a7530ce3d48f62776fc5562",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions."
     },
     {
       "path": "codex/scripts/pr-readiness.py",
       "prior_candidate_sha256": "6c47ce8d869fb46b338f6ed354ec95eb554471c215bc90b9c1d76c69e9cb60ee",
-      "candidate_sha256": "ed3ac50f2d2a3c5c3346f9e4ab03409bcdc6a590f7c89fa8fb05b646339e62b4",
+      "candidate_sha256": "3bb7f0e69e03b3b48e43c6f7a7b0907fa5492f7ffd837c233223c5a24359a35f",
       "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks.; Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks. Accept the observed fixed Codex closing phrases Keep it up! and Nice work! while retaining the complete authenticated, head-bound report and footer contract. Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository. Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository. Qualify separately authorised operation-bound lifecycle receipts with exact transitions, five-minute expiry, remote replacement ancestry, original PR/head coverage and post-state readback; these receipts prove no CI, review or merge clearance. Use the provider workflow run ID to group reruns and keep checks without a workflow run separate. Recognize the observed Tessl project-preflight approval only with a same-head native check attesting the exact formal review ID and zero annotations. Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns. Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
     },
     {
@@ -197,18 +197,18 @@
     {
       "path": "codex/scripts/validate-codex-config.py",
       "prior_candidate_sha256": "e9cdebab1d97447c1ac3ff1dce5894c7c13ccf095c2a1cc8e44716c103768e61",
-      "candidate_sha256": "8f31786a3218bfa649d71e9f93b4e8126ae1549374887f52f93e9bc2181f1c27",
+      "candidate_sha256": "218b414ed22ccaec031644e0858bf607a9f21d96195c4a2b331261aa6b7fafd2",
       "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks.; Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks."
     },
     {
       "path": "scripts/check-source.py",
       "prior_candidate_sha256": "d2d73789fc5d3efdc30ce71ca0160e7bdbe10c3bcce3089413456f4de41b31a2",
-      "candidate_sha256": "c93a2767b758de11720cefe901ad99c59146541517edc7145fcabcd5af57c01d"
+      "candidate_sha256": "5d31eab24fc481865915f9f6fba4e05711a2089d12cbd80597e008cba177bef3"
     },
     {
       "path": "tests/test_helper_dependencies.py",
       "prior_candidate_sha256": "f8c74a3d7d96e5791162b6abdf902c1705a78226deb56347f56a2a09096384b9",
-      "candidate_sha256": "ce89a22c399b2506758d3c313d5d062e5ea65930f004ae8454562b2ec33c1927"
+      "candidate_sha256": "8d7fc657b84640709fee0dbea5c0c5faca448677e066108bb88b0ab602b80c14"
     },
     {
       "path": "tests/test_hook_handlers.py",

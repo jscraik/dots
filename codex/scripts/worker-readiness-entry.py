@@ -34,6 +34,10 @@ def validate_update_request(args, checkout):
                        for value in (args.expected_head_sha, args.expected_base_sha))):
         raise ValueError('Worker update readiness requires the repository, PR, head, base and exact scope')
     require_repository_path(checkout, args.scope_file)
+    verify_update_refs(args, checkout)
+
+
+def verify_update_refs(args, checkout):
     checks = (
         ('HEAD', args.expected_head_sha),
         ('refs/remotes/origin/main', args.expected_base_sha),
@@ -49,6 +53,15 @@ def validate_update_request(args, checkout):
         raise ValueError('Worker update readiness branch differs from the checkout')
 
 
+def receipt_repo_matches(repo, args):
+    return (repo['head_sha'] == args.expected_head_sha
+            and repo['remote_head_sha'] == args.expected_head_sha
+            and repo['base_sha'] == args.expected_base_sha
+            and repo['remote_base_sha'] == args.expected_base_sha
+            and repo['branch'] == args.expected_head
+            and repo['base_branch'] == args.expected_base)
+
+
 def verify_update_result(raw, args):
     receipt = json.loads(raw)
     repo = receipt['repo']
@@ -56,45 +69,50 @@ def verify_update_result(raw, args):
     scope = lanes['scope']['details']
     if (receipt['status'] != 'pass' or receipt['phase'] != 'update'
             or receipt['schema_version'] != 'pr-readiness/v1'
-            or repo['head_sha'] != args.expected_head_sha
-            or repo['remote_head_sha'] != args.expected_head_sha
-            or repo['base_sha'] != args.expected_base_sha
-            or repo['remote_base_sha'] != args.expected_base_sha
-            or repo['branch'] != args.expected_head
-            or repo['base_branch'] != args.expected_base
+            or not receipt_repo_matches(repo, args)
             or lanes['pull_request']['details']['number'] != args.expected_pr
             or sorted(scope['changed_paths']) != sorted(scope['declared_paths'])):
         raise ValueError('Worker update receipt differs from the exact requested target or scope')
 
 
-def run_update(command, args, checkout, tools):
-    validate_update_request(args, checkout)
+def update_environment(tools):
     # A dedicated read-only job supplies only its GitHub read credential.
     if not os.environ.get('GH_TOKEN'):
         raise ValueError('Worker update readiness requires a GitHub read credential')
-    environment = {
+    return {
         'HOME': os.environ['HOME'], 'GH_TOKEN': os.environ['GH_TOKEN'],
         'PATH': f'{tools}:/usr/bin:/bin', 'GIT_TERMINAL_PROMPT': '0',
     }
+
+
+def update_scope(args):
     scope = ['--scope-file', args.scope_file, '--expected-repo', args.expected_repo,
              '--expected-pr', str(args.expected_pr), '--expected-base', args.expected_base,
              '--expected-head', args.expected_head]
     if args.receipt:
         scope.extend(['--receipt', args.receipt])
+    return scope
+
+
+def checked_update_receipt(command, args, checkout, environment, failure):
+    result = subprocess.run(command, cwd=checkout, env=environment,
+                            capture_output=True, text=True, timeout=300)
+    if result.returncode:
+        raise ValueError(failure)
+    verify_update_result(result.stdout, args)
+    return result.stdout
+
+
+def run_update(command, args, checkout, tools):
+    validate_update_request(args, checkout)
+    environment = update_environment(tools)
+    scoped = [*command, *update_scope(args)]
     if args.write_receipt:
-        write = subprocess.run([*command, *scope, '--write-receipt'], cwd=checkout,
-                               env=environment, capture_output=True, text=True, timeout=300)
-        if write.returncode:
-            raise ValueError('Dots update gate did not admit the request')
-        verify_update_result(write.stdout, args)
-    check = subprocess.run(
-        [*command, *scope, '--check-receipt'],
-        cwd=checkout, env=environment, capture_output=True, text=True, timeout=300,
-    )
-    if check.returncode:
-        raise ValueError('Dots update receipt did not pass the hosted recheck')
-    verify_update_result(check.stdout, args)
-    print(check.stdout, end='')
+        checked_update_receipt([*scoped, '--write-receipt'], args, checkout, environment,
+                               'Dots update gate did not admit the request')
+    stdout = checked_update_receipt([*scoped, '--check-receipt'], args, checkout, environment,
+                                    'Dots update receipt did not pass the hosted recheck')
+    print(stdout, end='')
 
 
 def gate_command(tools, checkout, phase):
@@ -113,15 +131,7 @@ def gate_command(tools, checkout, phase):
             '--base', 'main', '--json']
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    if sys.argv[1:] == ['--check-installation']:
-        try:
-            check_installation(Path.cwd())
-        except (OSError, ValueError, KeyError) as error:
-            parser.error(str(error))
-        print('Worker readiness checkout, receipt path and protected tools admitted')
-        return
+def add_target_arguments(parser):
     parser.add_argument('--phase', required=True, choices=('create', 'update'))
     parser.add_argument('--repo-root', type=Path, default=Path.cwd())
     parser.add_argument('--scope-file')
@@ -132,13 +142,19 @@ def main():
     parser.add_argument('--expected-head-sha')
     parser.add_argument('--expected-base-sha')
     parser.add_argument('--receipt')
+
+
+def parse_worker_arguments(parser):
+    add_target_arguments(parser)
     parser.add_argument('--base', choices=('main',))
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument('--write-receipt', action='store_true')
     modes.add_argument('--check-receipt', action='store_true')
     parser.add_argument('--json', action='store_true')
-    args = parser.parse_args()
+    return parser.parse_args()
 
+
+def admit_worker_arguments(parser, args):
     try:
         checkout, tools = check_installation(args.repo_root.absolute())
         if args.phase != context().get('phase', 'create'):
@@ -147,15 +163,12 @@ def main():
             require_repository_path(checkout, args.receipt, output=True)
     except (OSError, ValueError, KeyError) as error:
         parser.error(str(error))
+    return checkout, tools
+
+
+def run_create(parser, command, args, tools):
     environment = {**os.environ, 'PATH': f'{tools}:/usr/bin:/bin',
                    'GIT_TERMINAL_PROMPT': '0'}
-    command = gate_command(tools, checkout, args.phase)
-    if args.phase == 'update':
-        try:
-            run_update(command, args, checkout, tools)
-        except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired) as error:
-            parser.error(str(error))
-        return
     if any(value is not None for value in (args.expected_pr, args.expected_head_sha, args.expected_base_sha)):
         parser.error('PR number and full commit bindings require the update profile')
     command += ['--write-receipt' if args.write_receipt else '--check-receipt']
@@ -164,6 +177,29 @@ def main():
         if value is not None:
             command.extend(['--' + option.replace('_', '-'), value])
     os.execve(command[0], command, environment)
+
+
+def check_installation_cli(parser):
+    try:
+        check_installation(Path.cwd())
+    except (OSError, ValueError, KeyError) as error:
+        parser.error(str(error))
+    print('Worker readiness checkout, receipt path and protected tools admitted')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:] == ['--check-installation']:
+        return check_installation_cli(parser)
+    args = parse_worker_arguments(parser)
+    checkout, tools = admit_worker_arguments(parser, args)
+    command = gate_command(tools, checkout, args.phase)
+    if args.phase == 'create':
+        return run_create(parser, command, args, tools)
+    try:
+        run_update(command, args, checkout, tools)
+    except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired) as error:
+        parser.error(str(error))
 
 
 if __name__ == '__main__':

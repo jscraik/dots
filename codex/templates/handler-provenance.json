@@ -2,6 +2,46 @@
   "schema_version": 1,
   "files": [
     {
+      "path": "codex/scripts/hook_manifest_policy.py",
+      "origin": "Extracted core hook manifest and Braid overlay validation from project-codex-hooks.py.",
+      "candidate_sha256": "03a14e1aa7d0efceaf400a6669eb5f6ec91e992f9cc9090b6feb35aba6c6af4d"
+    },
+    {
+      "path": "codex/scripts/config_mcp_policy.py",
+      "origin": "Extracted MCP transport and desktop registration validation from validate-codex-config.py.",
+      "candidate_sha256": "1d9cbd338d6137ddf58e222e5eb6fde01acdf56924949c3341fe19a3c424fbb6"
+    },
+    {
+      "path": "codex/scripts/config_projection_policy.py",
+      "origin": "Extracted canonical source and runtime projection checks from validate-codex-config.py.",
+      "candidate_sha256": "8d9bc0e3dc65da5ec3d8dc8dd0c1cc0048d9aa440b4c616373bb63117f46923d"
+    },
+    {
+      "path": "codex/scripts/config_governance_policy.py",
+      "origin": "Extracted approval, feature, schema and agent validation from validate-codex-config.py.",
+      "candidate_sha256": "f4e679e2e4885c448c5086b7e957cc690081dd615df40c372cda235c6bc521ab"
+    },
+    {
+      "path": "codex/scripts/config_project_policy.py",
+      "origin": "Extracted project trust, local config and prompt checks from validate-codex-config.py.",
+      "candidate_sha256": "523637480e8cd99f304d3b2d9a6f2453c53748903475c1c13c60f3aa9d43254b"
+    },
+    {
+      "path": "codex/scripts/config_profile_policy.py",
+      "origin": "Extracted standalone profile validation and OSS isolation checks from validate-codex-config.py.",
+      "candidate_sha256": "06b88d934a1e13d723b521d19fcff5396a7fe69643e0d735698deefdece4a17a"
+    },
+    {
+      "path": "codex/scripts/config_marketplace_policy.py",
+      "origin": "Extracted marketplace identity and plugin manifest checks from validate-codex-config.py.",
+      "candidate_sha256": "e6898b78b7c66e3895b43642e2ee91d7dedef13341205b7046174ca0b0c50a6e"
+    },
+    {
+      "path": "codex/scripts/config_permission_policy.py",
+      "origin": "Extracted permission and shell environment validation from validate-codex-config.py.",
+      "candidate_sha256": "0b826a632416bf46ffc8bf3bcbbcf62892ef5319f4f411353d0fcff9b02fa595"
+    },
+    {
       "path": "codex/hooks/hook-runtime-lib.sh",
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "0a614a1764c7a5c97ebd568bb81f98407c99f97908bd4231f0008ca1b1bce671",
@@ -201,7 +241,7 @@
         "Add fixed packaged-context admission; retain default disposable admission and original checks.",
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks."
       ],
-      "candidate_sha256": "cb6e275bd544f9cf185d729007788cb0b3f560a09d0007cfe5155ef055d2d696"
+      "candidate_sha256": "578af287a04a25271748ff61038fc59d17e4b817c9da271d87de2704237f6009"
     },
     {
       "path": "codex/scripts/workflow-priority-gate.py",
@@ -214,7 +254,7 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks."
       ],
-      "candidate_sha256": "98fe40cdce58c7172ace2766c821a1455de96d2b7ae6badf54d361b02958ba8d"
+      "candidate_sha256": "458a74bb9a1728a6a95fbac07eb15a528b9e1f007b6d18cbf0163f5374b4fe43"
     },
     {
       "path": "codex/scripts/scrub-codex-scratch-projects.py",
@@ -229,7 +269,7 @@
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks.",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "0879d6d1210cbcca7296679c7d949f2a90866a197ab2d809fda7d6941f9eb6c7"
+      "candidate_sha256": "cc9e0daed49a626c285d929c3fcb35d1126eadbcebcd401b035c27f0c91f7f4e"
     },
     {
       "path": "codex/scripts/scrub-computer-use-config.py",
@@ -245,7 +285,7 @@
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
         "Qualify atomic absent-file repair publication, exact published Desktop proposal names, and installation locking across proposal inspection and config publication; verify inherited descriptors against the fixed lock inode without releasing parent ownership. Remove an empty pre-staging recovery directory on creation failure and preserve the scrubber output-format contract when lock acquisition fails."
       ],
-      "candidate_sha256": "2aeff9aa9eb05ba0641fbab3f23b502bf64a756bac0f73c261ff1d3f7f490cca"
+      "candidate_sha256": "c3480fb0e17352e3bdbf0df1e7a294acb6c6aa91beb10a13f4be287a7eee7cd1"
     },
     {
       "path": "codex/scripts/audit-project-codex-config-overrides.sh",
@@ -278,7 +318,7 @@
         "Strip empty docstring-line spaces before the first local commit; executable AST and other string values unchanged",
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions."
       ],
-      "candidate_sha256": "7814508b4b2f8e6ad10af8750382a9c6d5061871ad0f495e90e26b73a93784b5"
+      "candidate_sha256": "3b0e320ce69e7d19e44db321477604b122fbb98b7a7530ce3d48f62776fc5562"
     },
     {
       "path": "codex/scripts/pr-readiness.py",
@@ -299,28 +339,28 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "ed3ac50f2d2a3c5c3346f9e4ab03409bcdc6a590f7c89fa8fb05b646339e62b4"
+      "candidate_sha256": "3bb7f0e69e03b3b48e43c6f7a7b0907fa5492f7ffd837c233223c5a24359a35f"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "63112eca64b6d547211ef6d9336b722fe710e02b4fc5821954af4d64bf6c10c7",
       "transformations": [],
-      "candidate_sha256": "b6f5788838486046e264cd30968dbaa9b4f5791f5626ce21f0938c465d91b6bd"
+      "candidate_sha256": "85774cee205201bb6bb9256d22c44111289f4015c346dab218c98ee2ea6416a4"
     },
     {
       "path": "codex/scripts/pr_repair_endorsement.py",
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "3d37f987d3afda988615a54e6ce2a5014f7bedcf22f1de6936c02dc7b99cb46f",
       "transformations": [],
-      "candidate_sha256": "3d37f987d3afda988615a54e6ce2a5014f7bedcf22f1de6936c02dc7b99cb46f"
+      "candidate_sha256": "67430e846e8f88ef747ec00655c9475dc52855bda6b16f0f3376b91f47d03964"
     },
     {
       "path": "codex/scripts/pr_review_clearance.py",
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "e6a0c79f7932729075d535d1bf2d3c3b79adea7d365fda2f5a8e26e0a74f1f22",
       "transformations": [],
-      "candidate_sha256": "e6a0c79f7932729075d535d1bf2d3c3b79adea7d365fda2f5a8e26e0a74f1f22"
+      "candidate_sha256": "5b13e2e3ba60342d8b4f78caf37925c71eb5e7a085319dee03608d0add63b2f9"
     },
     {
       "path": "codex/scripts/pr_review_risk.py",
@@ -330,7 +370,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Classify OAuth, OAuth2, login, password and JWT path words as high risk"
       ],
-      "candidate_sha256": "065a22555e1a336cc0d54e4ac4a2a98670a86ad372fe7729dd5926219e29d66a"
+      "candidate_sha256": "e5dd3c04576405942a8aaaf6b163d8feb54b46b3c2860f7d363fdb44ea370118"
     },
     {
       "path": "codex/scripts/codex-validation-lib.sh",
@@ -385,22 +425,22 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New fixed private-package identity and resource adapter; fixture defaults retained.; Add fixed packaged-context admission; retain default disposable admission and original checks. Classify only the two unused native app metadata fields separately in machine mode; retain resource/output and rehearsal checks. Attach fixed stage and field diagnostics to existing admission rejections without changing guards or exception behaviour. Extend only the machine-mode unused metadata set with CODEX_APP_RUNTIME_CLI_PATH and CODEX_MCP_NODE_PATH after names-only native-parent replay; retain direct resource/output checks, strict rehearsals and unknown-name denials. Admit only event working directories of verified managed Git worktrees linked to trusted project roots; retain all other resource and output checks. Reject session stores as event working directories while preserving transcript admission. Resolve machine-mode Aikido only from the versioned protected toolchain while retaining disposable rehearsal providers. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
-      "candidate_sha256": "ffa58916ce89875ba1af38fb6f9f62cca7789528ccb3a5775bbccffc1ea4b2b3"
+      "candidate_sha256": "0ce79e77635a33b77f19fba0438c17dbf9bbd949e1515943b2f1bb45401bb041"
     },
     {
       "path": "codex/scripts/deployment_resources.py",
       "origin": "Extracted resource root selection, output exclusions and native path alias checks from deployment_scope.py.",
-      "candidate_sha256": "9ceb66fe8375f44933f5bd560fb4a2093622826113edfa84df0c1309d030dfcd"
+      "candidate_sha256": "e0c6428045bed2dced2f1cf0307ea4b6aa57134f7bc65fbff72014f42b469785"
     },
     {
       "path": "codex/scripts/deployment_events.py",
       "origin": "Extracted managed worktree and Desktop project event directory verification from deployment_scope.py.",
-      "candidate_sha256": "8dedcf8ecf19475c04acac9ec87149eb18263436fa3f2dc4a4f76a53939bdb76"
+      "candidate_sha256": "b48fcd959bee74462a40116175d2cf579fc0cffdd04b3f3a44b3a50d76e2e085"
     },
     {
       "path": "codex/scripts/deployment_usage.py",
       "origin": "Extracted retained usage proof validation and atomic directory exchange from deployment_scope.py.",
-      "candidate_sha256": "9bfa04ac6c95771d5cf638a0906c42f95f330c3b8b9f7a6152e668c7db57a8f4"
+      "candidate_sha256": "586a971ec340bfaa1a3a751851014b4d77bbb0f451b360cfb1ea85f8d4736ca8"
     },
     {
       "path": "codex/scripts/aikido-mcp.sh",

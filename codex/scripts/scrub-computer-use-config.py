@@ -34,18 +34,47 @@ def scrub_forbidden_notify(text: str) -> tuple[str, int]:
     """Remove top-level notify assignments that launch SkyComputerUseClient."""
     if tomlkit is None:
         return _scrub_forbidden_notify_fallback(text)
-
     try:
         doc = tomlkit.parse(text)
     except ValueError:
         return _scrub_forbidden_notify_fallback(text)
-
-    removed = 0
-    if "notify" in doc and FORBIDDEN_NOTIFY_TOKEN in str(doc["notify"]):
+    removed = "notify" in doc and FORBIDDEN_NOTIFY_TOKEN in str(doc["notify"])
+    if removed:
         del doc["notify"]
-        removed = 1
+    return tomlkit.dumps(doc), int(removed)
 
-    return tomlkit.dumps(doc), removed
+
+def _notify_assignment(lines: list[str], index: int) -> tuple[str, int]:
+    start = index
+    balance = lines[index].count("[") - lines[index].count("]")
+    index += 1
+    while balance > 0 and index < len(lines):
+        balance += lines[index].count("[") - lines[index].count("]")
+        index += 1
+    return "".join(lines[start:index]), index
+
+
+def _restore_separator(output: list[str], lines: list[str], index: int) -> None:
+    while output and not output[-1].strip():
+        output.pop()
+    if output and index < len(lines) and lines[index].strip():
+        output.append("\n")
+
+
+def _notify_blocks(lines: list[str]):
+    index = 0
+    in_table = False
+    while index < len(lines):
+        line = lines[index]
+        stripped = line.lstrip()
+        in_table = in_table or stripped.startswith("[")
+        if not in_table and stripped.startswith("notify"):
+            start = index
+            text, index = _notify_assignment(lines, index)
+            yield lines[start:index], index, FORBIDDEN_NOTIFY_TOKEN in text
+        else:
+            index += 1
+            yield [line], index, False
 
 
 def _scrub_forbidden_notify_fallback(text: str) -> tuple[str, int]:
@@ -53,62 +82,62 @@ def _scrub_forbidden_notify_fallback(text: str) -> tuple[str, int]:
     lines = text.splitlines(keepends=True)
     output: list[str] = []
     removed = 0
-    index = 0
-    in_table = False
-
-    while index < len(lines):
-        line = lines[index]
-        stripped = line.lstrip()
-        if stripped.startswith("["):
-            in_table = True
-
-        if not in_table and stripped.startswith("notify"):
-            block = [line]
-            balance = line.count("[") - line.count("]")
-            index += 1
-            while balance > 0 and index < len(lines):
-                block.append(lines[index])
-                balance += lines[index].count("[") - lines[index].count("]")
-                index += 1
-
-            block_text = "".join(block)
-            if FORBIDDEN_NOTIFY_TOKEN in block_text:
-                removed += 1
-                while output and output[-1].strip() == "":
-                    output.pop()
-                if output and index < len(lines) and lines[index].strip() != "":
-                    output.append("\n")
-                continue
-
+    for block, next_line, forbidden in _notify_blocks(lines):
+        if forbidden:
+            removed += 1
+            _restore_separator(output, lines, next_line)
+        else:
             output.extend(block)
-            continue
-
-        output.append(line)
-        index += 1
-
-    new_text = "".join(output)
-    if new_text and not new_text.endswith("\n"):
-        new_text += "\n"
-    return new_text, removed
+    rendered = "".join(output)
+    return rendered + ("\n" if rendered and not rendered.endswith("\n") else ""), removed
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Detect or repair forbidden Computer Use client notifier drift."
-    )
-    parser.add_argument(
-        "--config-path",
-        type=Path,
-        default=CONFIG_PATH,
-        help="Path to the Codex config.toml file.",
-    )
-    parser.add_argument(
-        "--repair",
-        action="store_true",
-        help="Rewrite the config when forbidden notify drift is present.",
-    )
+    parser = argparse.ArgumentParser(description="Detect or repair forbidden Computer Use client notifier drift.")
+    parser.add_argument("--config-path", type=Path, default=CONFIG_PATH,
+                        help="Path to the Codex config.toml file.")
+    parser.add_argument("--repair", action="store_true",
+                        help="Rewrite the config when forbidden notify drift is present.")
     parser.add_argument("--json", action="store_true", help="Emit JSON output.")
     return parser.parse_args()
+
+
+def _payload(path: Path, status: str, reason: str) -> dict:
+    return {"schema_version": "computer-use-config-scrub/v1",
+            "service": "computer-use-config-scrub", "status": status,
+            "reason": reason, "path": str(path)}
+
+
+def _blocked(args, path: Path, reason: str, message: str, **details) -> int:
+    if args.json:
+        print(json.dumps(_payload(path, "blocked", reason) | details, sort_keys=True))
+    else:
+        print(message)
+    return 1
+
+
+def _enter_installation_lock(stack, deployment):
+    inherited = os.environ.get('DOTS_INSTALLATION_LOCK_FD')
+    if inherited is not None and not re.fullmatch(r'[0-9]+', inherited):
+        raise ValueError('Invalid inherited installation lock')
+    spec = importlib.util.spec_from_file_location('scrub_installation_lock',
+        require_policy_path(SCRIPT_DIR / 'install-codex.py'))
+    installer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(installer)
+    stack.enter_context(installer.installation_lock(Path(deployment.context()['home']),
+                        inherited_fd=None if inherited is None else int(inherited)))
+
+
+def _run_installation_locked(args, deployment) -> int:
+    with contextlib.ExitStack() as stack:
+        try:
+            _enter_installation_lock(stack, deployment)
+        except (OSError, ValueError):
+            stack.close()
+            path = args.config_path.expanduser()
+            return _blocked(args, path, 'installation_lock_unavailable',
+                            f"FAIL  installation_lock_unavailable: {path}")
+        return _main_locked(args)
 
 
 def main() -> int:
@@ -116,143 +145,102 @@ def main() -> int:
     require_policy_path(args.config_path)
     deployment = deployment_module()
     if args.repair and deployment is not None:
-        stack = contextlib.ExitStack()
-        try:
-            inherited = os.environ.get('DOTS_INSTALLATION_LOCK_FD')
-            if inherited is not None and not re.fullmatch(r'[0-9]+', inherited):
-                raise ValueError('Invalid inherited installation lock')
-            spec = importlib.util.spec_from_file_location('scrub_installation_lock',
-                require_policy_path(SCRIPT_DIR / 'install-codex.py'))
-            installer = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(installer)
-            stack.enter_context(installer.installation_lock(Path(deployment.context()['home']),
-                    inherited_fd=None if inherited is None else int(inherited)))
-        except (OSError, ValueError):
-            stack.close()
-            payload = {'schema_version': 'computer-use-config-scrub/v1',
-                'service': 'computer-use-config-scrub', 'status': 'blocked',
-                'reason': 'installation_lock_unavailable', 'path': str(args.config_path.expanduser())}
-            if args.json:
-                print(json.dumps(payload, sort_keys=True))
-            else:
-                print(f"FAIL  installation_lock_unavailable: {args.config_path.expanduser()}")
-            return 1
-        with stack:
-            return _main_locked(args)
+        return _run_installation_locked(args, deployment)
     return _main_locked(args)
+
+
+def _pending_desktop_review(state, desktop):
+    try:
+        with os.scandir(state) as entries:
+            return any(desktop.is_review_filename(entry.name) for entry in entries)
+    except OSError:
+        raise DesktopRegistrationScanError from None
+
+
+def _require_desktop_preservation(original):
+    # The installed notifier may belong to Desktop and require a reviewed transition.
+    parsed = tomllib.loads(original)
+    deployment = deployment_module()
+    spec = importlib.util.spec_from_file_location('desktop_scrub_guard',
+        deployment.ROOT / 'codex/scripts/desktop_compatibility.py')
+    desktop = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(desktop)
+    state = Path(deployment.context()['state_dir'])
+    pending = _pending_desktop_review(state, desktop)
+    if desktop.requires_preservation(parsed) or pending:
+        raise ValueError('Packaged Desktop registration requires preservation review')
+
+
+def _candidate(original, repair):
+    if repair and deployment_module() is not None:
+        _require_desktop_preservation(original)
+    return scrub_forbidden_notify(original)
+
+
+def _publish_repair(path, scrubbed, original_bytes):
+    spec = importlib.util.spec_from_file_location('scrub_retained_publication',
+        require_policy_path(SCRIPT_DIR / 'repair-runtime-config-drift.py'))
+    publisher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(publisher)
+    return publisher._write_repair(path, scrubbed, expected=original_bytes)
+
+
+def _report_result(as_json, payload, exit_code):
+    if as_json:
+        print(json.dumps(payload, sort_keys=True))
+        return exit_code
+    label = "OK" if exit_code == 0 else "FAIL"
+    print(f"{label}  {payload['reason']}: {payload['path']} (removed_count={payload['removed_count']})")
+    if retained := payload.get('retained_generation_path'):
+        print(f"Retained generation: {retained}; inspect native saves before explicit recovery")
+    return exit_code
+
+
+def _repair_failure(args, path, removed, error):
+    recovery = getattr(error, 'recovery_path', None)
+    return _blocked(args, path, 'config_write_failed',
+                    f"FAIL  could not repair config: {path} ({error})",
+                    removed_count=removed, error=str(error),
+                    retained_generation_path=str(recovery) if recovery else None)
+
+
+def _repair_result(args, path, raw, scrubbed, removed):
+    target = path.resolve() if path.is_symlink() else path
+    try:
+        retained = _publish_repair(target, scrubbed, raw)
+    except OSError as error:
+        return _repair_failure(args, path, removed, error)
+    payload = _payload(path, "repaired", "removed_forbidden_computer_use_client_notify")
+    payload.update(removed_count=removed, retained_generation_path=str(retained) if retained else None)
+    return _report_result(args.json, payload, 0)
+
+
+def _finish(args, path, raw, scrubbed, removed) -> int:
+    if removed and args.repair:
+        return _repair_result(args, path, raw, scrubbed, removed)
+    if removed:
+        payload = _payload(path, "fail", "forbidden_computer_use_client_notify")
+    else:
+        payload = _payload(path, "pass", "no_forbidden_computer_use_client_notify")
+    payload["removed_count"] = removed
+    return _report_result(args.json, payload, int(bool(removed)))
 
 
 def _main_locked(args) -> int:
     require_policy_path(args.config_path)
-    config_path = args.config_path.expanduser()
+    path = args.config_path.expanduser()
     try:
-        original_bytes = config_path.read_bytes()
-        original = original_bytes.decode('utf-8')
-    except OSError as exc:
-        payload = {
-            "schema_version": "computer-use-config-scrub/v1",
-            "service": "computer-use-config-scrub",
-            "status": "blocked",
-            "reason": "config_unreadable",
-            "path": str(config_path),
-            "error": str(exc),
-        }
-        if args.json:
-            print(json.dumps(payload, sort_keys=True))
-        else:
-            print(f"FAIL  config unreadable: {config_path} ({exc})")
-        return 1
-
+        raw = path.read_bytes()
+        original = raw.decode('utf-8')
+    except OSError as error:
+        return _blocked(args, path, "config_unreadable",
+                        f"FAIL  config unreadable: {path} ({error})", error=str(error))
     try:
-        # In packaged runtimes Desktop owns its newer notifier. A historical
-        # retirement helper must not silently remove the current registration.
-        if args.repair and deployment_module() is not None:
-            parsed = tomllib.loads(original)
-            deployment = deployment_module()
-            spec = importlib.util.spec_from_file_location('desktop_scrub_guard',
-                deployment.ROOT / 'codex/scripts/desktop_compatibility.py')
-            desktop = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(desktop)
-            state = Path(deployment.context()['state_dir'])
-            try:
-                with os.scandir(state) as entries:
-                    pending = any(desktop.is_review_filename(entry.name)
-                                  for entry in entries)
-            except OSError:
-                raise DesktopRegistrationScanError from None
-            if desktop.requires_preservation(parsed) or pending:
-                raise ValueError('Packaged Desktop registration requires preservation review')
-        scrubbed, removed = scrub_forbidden_notify(original)
-    except Exception as exc:  # noqa: BLE001 -- MIG-HELPER-1: fail closed without exposing parser payloads.
-        reason = 'desktop_registration_scan_failed' if isinstance(exc, DesktopRegistrationScanError) else 'config_parser_failed'
-        payload = {
-            "schema_version": "computer-use-config-scrub/v1",
-            "service": "computer-use-config-scrub",
-            "status": "blocked",
-            "reason": reason,
-            "path": str(config_path),
-        }
-        if args.json:
-            print(json.dumps(payload, sort_keys=True))
-        else:
-            print(f"FAIL  {reason}: {config_path}")
-        return 1
-    if removed and args.repair:
-        repair_path = config_path.resolve() if config_path.is_symlink() else config_path
-        try:
-            spec = importlib.util.spec_from_file_location('scrub_retained_publication',
-                require_policy_path(SCRIPT_DIR / 'repair-runtime-config-drift.py'))
-            publisher = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(publisher)
-            retained_path = publisher._write_repair(repair_path, scrubbed, expected=original_bytes)
-        except OSError as exc:
-            payload = {
-                "schema_version": "computer-use-config-scrub/v1",
-                "service": "computer-use-config-scrub",
-                "status": "blocked",
-                "reason": "config_write_failed",
-                "path": str(config_path),
-                "removed_count": removed,
-                "error": str(exc),
-                "retained_generation_path": str(exc.recovery_path) if getattr(exc, 'recovery_path', None) else None,
-            }
-            if args.json:
-                print(json.dumps(payload, sort_keys=True))
-            else:
-                print(f"FAIL  could not repair config: {config_path} ({exc})")
-            return 1
-
-    if removed and not args.repair:
-        status = "fail"
-        reason = "forbidden_computer_use_client_notify"
-        exit_code = 1
-    elif removed:
-        status = "repaired"
-        reason = "removed_forbidden_computer_use_client_notify"
-        exit_code = 0
-    else:
-        status = "pass"
-        reason = "no_forbidden_computer_use_client_notify"
-        exit_code = 0
-
-    payload = {
-        "schema_version": "computer-use-config-scrub/v1",
-        "service": "computer-use-config-scrub",
-        "status": status,
-        "reason": reason,
-        "path": str(config_path),
-        "removed_count": removed,
-    }
-    if removed and args.repair:
-        payload['retained_generation_path'] = str(retained_path) if retained_path else None
-    if args.json:
-        print(json.dumps(payload, sort_keys=True))
-    else:
-        label = "OK" if exit_code == 0 else "FAIL"
-        print(f"{label}  {reason}: {config_path} (removed_count={removed})")
-        if payload.get('retained_generation_path'):
-            print(f"Retained generation: {payload['retained_generation_path']}; inspect native saves before explicit recovery")
-    return exit_code
+        scrubbed, removed = _candidate(original, args.repair)
+    except Exception as error:  # noqa: BLE001 -- MIG-HELPER-1: fail closed without exposing parser payloads.
+        reason = 'desktop_registration_scan_failed' if isinstance(error, DesktopRegistrationScanError) else 'config_parser_failed'
+        return _blocked(args, path, reason, f"FAIL  {reason}: {path}")
+    return _finish(args, path, raw, scrubbed, removed)
 
 
 if __name__ == "__main__":

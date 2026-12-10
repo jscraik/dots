@@ -47,8 +47,16 @@
 !/codex/scripts/migration_scope.py
 !/codex/scripts/marketplace_identity.py
 !/codex/scripts/validate-codex-config.py
+!/codex/scripts/config_permission_policy.py
+!/codex/scripts/config_marketplace_policy.py
+!/codex/scripts/config_profile_policy.py
+!/codex/scripts/config_project_policy.py
+!/codex/scripts/config_governance_policy.py
+!/codex/scripts/config_mcp_policy.py
+!/codex/scripts/config_projection_policy.py
 !/codex/scripts/repair-runtime-config-drift.py
 !/codex/scripts/project-codex-hooks.py
+!/codex/scripts/hook_manifest_policy.py
 !/codex/scripts/admit-hook-fixture.py
 !/codex/scripts/admit-policy-fixture.py
 !/codex/scripts/reconcile-config-projection.sh
@@ -220,6 +228,8 @@
 !/codex/rules/
 !/codex/rules/workflow-guardrails.md
 !/codex/scripts/validate-execpolicy-rules.py
+!/codex/scripts/execpolicy_cases.py
+!/codex/scripts/execpolicy_static.py
 !/codex/templates/guidance-provenance.json
 !/codex/templates/requirements.toml
 !/codex/templates/rules/
@@ -230,6 +240,7 @@
 !/codex/templates/rules/pr.rules
 !/codex/templates/rules/project.rules
 !/scripts/check-public-guidance.py
+!/scripts/public_guidance_source.py
 !/scripts/generate-codex-controls.py
 !/tests/test_public_controls.py
 
@@ -242,6 +253,7 @@
 !/scripts/install-codex.py
 !/codex/scripts/install-codex.py
 !/codex/scripts/desktop_compatibility.py
+!/codex/scripts/desktop_repair.py
 !/tests/test_desktop_compatibility.py
 !/tests/test_installation_route.py
 !/tests/test_ci_supply_chain.py
@@ -275,6 +287,7 @@
 !/codex/scripts/core-hook-fixture-manifest.py
 !/codex/scripts/daily_sweep_evidence_preflight.py
 !/codex/scripts/duplication_advisory.py
+!/codex/scripts/duplication_ast.py
 !/codex/scripts/facts.py
 !/codex/scripts/git-metadata-preflight.py
 !/codex/scripts/git_metadata_core.py
@@ -283,6 +296,7 @@
 !/codex/scripts/hook-governance/classify_public_api.py
 !/codex/scripts/hook-governance/evaluate_docstring_ratchet.py
 !/codex/scripts/hook-governance/generate_conformance.py
+!/codex/scripts/hook-governance/conformance_policy.py
 !/codex/scripts/hook-governance/inventory_repos.py
 !/codex/scripts/hook-governance/rollout_check.py
 !/codex/scripts/hook-governance/validate_conformance.py
@@ -294,6 +308,7 @@
 !/codex/scripts/pr-post-merge-reconciliation.py
 !/codex/scripts/pr-review-request.py
 !/codex/scripts/pr_finding_history.py
+!/codex/scripts/pr_finding_replay.py
 !/codex/scripts/pr_maintainer_acceptance.py
 !/codex/scripts/render-agent-artifact-summary.py
 !/codex/scripts/select-validation-for-changes.py

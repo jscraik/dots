@@ -53,7 +53,7 @@ def read_regular(path):
         os.close(parent)
 
 
-def stage(target, *, preview=None):
+def staging_target(target):
     target = Path(os.path.abspath(target))
     temporary_root = Path("/tmp").resolve()
     if target == temporary_root or not target.is_relative_to(temporary_root):
@@ -62,6 +62,11 @@ def stage(target, *, preview=None):
         )
     # Resolve only for the exclusion check; actual access never follows symlinks.
     resolved = target.resolve()
+    require_disposable_resolution(resolved)
+    return target
+
+
+def require_disposable_resolution(resolved):
     account_home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
     if (
         resolved.is_relative_to(account_home)
@@ -70,65 +75,89 @@ def stage(target, *, preview=None):
         or ROOT.is_relative_to(resolved)
     ):
         raise ValueError("Live home and source directories are not staging targets")
+
+
+def staging_payloads(preview):
+    payloads = [
+        (relative, read_regular(ROOT / source)) for source, relative in FILES.items()
+    ]
+    if preview is not None:
+        if not isinstance(preview, bytes):
+            raise ValueError("Preview must be validated bytes")
+        # The experiment must never replace real Codex configuration.
+        payloads.append((".dots-preview/codex-config.toml", preview))
+    return payloads
+
+
+def check_staging_conflict(target, relative, payload):
+    candidate = target / relative
+    for parent in [candidate, *candidate.parents]:
+        if parent == target:
+            break
+        if parent.is_symlink():
+            raise ValueError("Symlink target rejected")
+        if parent != candidate and parent.exists() and not parent.is_dir():
+            raise ValueError("Non-directory target ancestor rejected")
+    if candidate.exists() and read_regular(candidate) != payload:
+        raise ValueError("Existing different file preserved: " + relative)
+
+
+def open_or_create_directory(parent, component):
+    try:
+        os.mkdir(component, mode=0o700, dir_fd=parent)
+    except FileExistsError:
+        pass
+    return os.open(
+        component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent
+    )
+
+
+def open_payload_parent(root_fd, parts):
+    fd = os.dup(root_fd)
+    try:
+        for component in parts:
+            child = open_or_create_directory(fd, component)
+            os.close(fd)
+            fd = child
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def publish_payload(parent, name, payload):
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    try:
+        output = os.open(name, flags, 0o600, dir_fd=parent)
+    except FileExistsError:
+        # Revalidate against the open parent so a replacement cannot escape preflight.
+        conflict = "Concurrent target conflict preserved"
+        if read_regular_at(parent, name, non_regular_error=conflict) != payload:
+            raise ValueError(conflict)
+    else:
+        with os.fdopen(output, "wb") as stream:
+            stream.write(payload)
+
+
+def write_staging_payload(root_fd, relative, payload):
+    parts = Path(relative).parts
+    parent = open_payload_parent(root_fd, parts[:-1])
+    try:
+        publish_payload(parent, parts[-1], payload)
+    finally:
+        os.close(parent)
+
+
+def stage(target, *, preview=None):
+    target = staging_target(target)
     root_fd = open_directory(target)
     try:
         # Preflight all conflicts before creating any files or directories.
-        payloads = [
-            (relative, read_regular(ROOT / source))
-            for source, relative in FILES.items()
-        ]
-        if preview is not None:
-            if not isinstance(preview, bytes):
-                raise ValueError("Preview must be validated bytes")
-            # Never project an experimental template over real Codex configuration.
-            payloads.append((".dots-preview/codex-config.toml", preview))
+        payloads = staging_payloads(preview)
         for relative, payload in payloads:
-            candidate = target / relative
-            for parent in [candidate, *candidate.parents]:
-                if parent == target:
-                    break
-                if parent.is_symlink():
-                    raise ValueError("Symlink target rejected")
-                if parent != candidate and parent.exists() and not parent.is_dir():
-                    raise ValueError("Non-directory target ancestor rejected")
-            if candidate.exists() and read_regular(candidate) != payload:
-                raise ValueError("Existing different file preserved: " + relative)
+            check_staging_conflict(target, relative, payload)
         for relative, payload in payloads:
-            fd = os.dup(root_fd)
-            try:
-                parts = Path(relative).parts
-                for component in parts[:-1]:
-                    try:
-                        os.mkdir(component, mode=0o700, dir_fd=fd)
-                    except FileExistsError:
-                        pass
-                    child = os.open(
-                        component,
-                        os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                        dir_fd=fd,
-                    )
-                    os.close(fd)
-                    fd = child
-                try:
-                    output = os.open(
-                        parts[-1],
-                        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                        0o600,
-                        dir_fd=fd,
-                    )
-                except FileExistsError:
-                    # Revalidate the anchored file after preflight, avoiding a replacement race.
-                    conflict = "Concurrent target conflict preserved"
-                    if (
-                        read_regular_at(fd, parts[-1], non_regular_error=conflict)
-                        != payload
-                    ):
-                        raise ValueError(conflict)
-                else:
-                    with os.fdopen(output, "wb") as stream:
-                        stream.write(payload)
-            finally:
-                os.close(fd)
+            write_staging_payload(root_fd, relative, payload)
     finally:
         os.close(root_fd)
     return len(payloads)

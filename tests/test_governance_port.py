@@ -29,12 +29,20 @@ MARKETPLACE_REVISION_BINDINGS = {
     'openai-primary-runtime': 'value_0180',
     'drawio': 'value_0181',
 }
-DEPENDENCIES = ('scripts/validate-codex-config.py', 'scripts/repair-runtime-config-drift.py',
+DEPENDENCIES = ('scripts/validate-codex-config.py', 'scripts/config_permission_policy.py',
+                'scripts/config_marketplace_policy.py',
+                'scripts/config_profile_policy.py',
+                'scripts/config_project_policy.py',
+                'scripts/config_governance_policy.py',
+                'scripts/config_mcp_policy.py',
+                'scripts/config_projection_policy.py',
+                'scripts/repair-runtime-config-drift.py',
                 'scripts/install-codex.py', 'scripts/deployment_scope.py',
                 'scripts/desktop_compatibility.py',
                 'scripts/migration_scope.py', 'scripts/marketplace_identity.py',
                 'schemas/config.schema.json',
                 'instructions/compact-prompt.md', 'scripts/project-codex-hooks.py',
+                'scripts/hook_manifest_policy.py',
                 'model-catalogs/oss-local-qwen35.json',
                 'model-catalogs/oss-inspect-gemma4-12b-mlx.json',
                 'model-catalogs/oss-security-h4rithd-coder.json')
@@ -120,6 +128,20 @@ class GovernancePortTests(unittest.TestCase):
         return subprocess.run([sys.executable, '-B', str(self.codex / 'scripts/project-codex-hooks.py'),
                                '--source', str(source), '--target', str(target), *args],
                               env=self.env, capture_output=True, text=True, timeout=15, check=False)
+
+    def test_hook_manifest_policy_rejects_symlink_before_loading(self):
+        source, target = self.runtime_fixture()
+        policy = self.codex / 'scripts/hook_manifest_policy.py'
+        with tempfile.TemporaryDirectory(dir=Path('/tmp').resolve()) as outside:
+            candidate = Path(outside) / 'policy.py'
+            candidate.write_text("raise AssertionError('unadmitted manifest policy executed')\n")
+            policy.unlink()
+            policy.symlink_to(candidate)
+            result = self.publish(source, target, '--without-braid')
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('Hook manifest policy source must not be a symlink', result.stderr)
+        self.assertNotIn('unadmitted manifest policy executed', result.stderr)
+        self.assertFalse(target.exists())
 
     def test_full_runtime_check_with_managed_hook_copy(self):
         source, target = self.runtime_fixture()
@@ -210,6 +232,18 @@ class GovernancePortTests(unittest.TestCase):
             command.append('--config-stdin')
         return subprocess.run(command, input=text, env=self.env, capture_output=True,
                               text=True, timeout=30, check=False)
+
+    def test_config_validator_rejects_a_symlinked_permission_module(self):
+        with tempfile.TemporaryDirectory(dir=self.home.parent) as outside:
+            sibling = Path(outside) / 'permission_policy.py'
+            sibling.write_text("raise AssertionError('unadmitted policy module executed')\n")
+            policy = self.codex / 'scripts/config_permission_policy.py'
+            policy.unlink()
+            policy.symlink_to(sibling)
+            result = self.validate(self.generated['config'])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Config permission policy source must not be a symlink', result.stderr)
+        self.assertNotIn('unadmitted policy module executed', result.stderr)
 
     def test_complete_snapshot_and_negative_policy(self):
         result = self.validate(self.generated['config'])

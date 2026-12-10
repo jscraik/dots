@@ -91,24 +91,44 @@ def portable_path(path: Path, *, anchor: Path | None = None) -> str:
     return resolved_path.as_posix()
 
 
+def _normalize_extension(value: object) -> str:
+    if not isinstance(value, str):
+        raise PublicApiClassificationError("classifiable_extensions entries must be strings")
+    extension = value.strip()
+    if not extension:
+        raise PublicApiClassificationError("classifiable_extensions entries must be non-empty")
+    return extension
+
+
 def _normalize_extensions(value: object) -> tuple[str, ...]:
     if not isinstance(value, list):
-        raise PublicApiClassificationError(
-            "classifiable_extensions must be a list of file extensions"
-        )
-    normalized: list[str] = []
-    for item in value:
-        if not isinstance(item, str):
-            raise PublicApiClassificationError(
-                "classifiable_extensions entries must be strings"
-            )
-        extension = item.strip()
-        if not extension:
-            raise PublicApiClassificationError(
-                "classifiable_extensions entries must be non-empty"
-            )
-        normalized.append(extension)
-    return tuple(sorted(set(normalized)))
+        raise PublicApiClassificationError("classifiable_extensions must be a list of file extensions")
+    return tuple(sorted({_normalize_extension(item) for item in value}))
+
+
+def _normalize_patterns(patterns: object, label: str) -> list[str]:
+    if not isinstance(patterns, list) or not patterns:
+        raise PublicApiClassificationError(f"{label} patterns must be a non-empty list")
+    cleaned = []
+    for pattern in patterns:
+        if not isinstance(pattern, str) or not pattern.strip():
+            raise PublicApiClassificationError(f"{label} patterns must contain non-empty strings")
+        cleaned.append(pattern.strip())
+    return cleaned
+
+
+def _normalize_rule(entry: object, label: str) -> dict[str, object]:
+    if not isinstance(entry, dict):
+        raise PublicApiClassificationError(f"{label} must be an object")
+    rule, kind, priority = (entry.get(key) for key in ("rule_id", "kind", "priority"))
+    if not isinstance(rule, str) or not rule.strip():
+        raise PublicApiClassificationError(f"{label} must include a non-empty rule_id")
+    if kind not in ("public", "internal"):
+        raise PublicApiClassificationError(f"{label} kind must be 'public' or 'internal'")
+    if not isinstance(priority, int):
+        raise PublicApiClassificationError(f"{label} priority must be an integer")
+    return {"rule_id": rule.strip(), "kind": kind, "priority": priority,
+            "patterns": _normalize_patterns(entry.get("patterns"), label)}
 
 
 def _normalize_rules(value: object, context: str) -> list[dict[str, object]]:
@@ -116,106 +136,42 @@ def _normalize_rules(value: object, context: str) -> list[dict[str, object]]:
         return []
     if not isinstance(value, list):
         raise PublicApiClassificationError(f"{context} must be a list")
-    normalized: list[dict[str, object]] = []
-    for index, entry in enumerate(value):
-        if not isinstance(entry, dict):
-            raise PublicApiClassificationError(f"{context}[{index}] must be an object")
-        rule_id = entry.get("rule_id")
-        kind = entry.get("kind")
-        priority = entry.get("priority")
-        patterns = entry.get("patterns")
-        if not isinstance(rule_id, str) or not rule_id.strip():
-            raise PublicApiClassificationError(
-                f"{context}[{index}] must include a non-empty rule_id"
-            )
-        if kind not in ("public", "internal"):
-            raise PublicApiClassificationError(
-                f"{context}[{index}] kind must be 'public' or 'internal'"
-            )
-        if not isinstance(priority, int):
-            raise PublicApiClassificationError(
-                f"{context}[{index}] priority must be an integer"
-            )
-        if not isinstance(patterns, list) or not patterns:
-            raise PublicApiClassificationError(
-                f"{context}[{index}] patterns must be a non-empty list"
-            )
-        cleaned_patterns: list[str] = []
-        for pattern in patterns:
-            if not isinstance(pattern, str) or not pattern.strip():
-                raise PublicApiClassificationError(
-                    f"{context}[{index}] patterns must contain non-empty strings"
-                )
-            cleaned_patterns.append(pattern.strip())
-        normalized.append(
-            {
-                "rule_id": rule_id.strip(),
-                "kind": kind,
-                "priority": priority,
-                "patterns": cleaned_patterns,
-            }
-        )
-    return normalized
+    return [_normalize_rule(entry, f"{context}[{index}]") for index, entry in enumerate(value)]
+
+
+def _default_text(value: object, fallback: str) -> str:
+    return value if isinstance(value, str) and value.strip() else fallback
+
+
+def _normalize_repo_rules(name: object, entry: object) -> dict[str, object]:
+    if not isinstance(name, str) or not name:
+        raise PublicApiClassificationError("repositories keys must be non-empty strings")
+    if not isinstance(entry, dict):
+        raise PublicApiClassificationError(f"repositories.{name} must be an object")
+    rules = _normalize_rules(entry.get("rules"), f"repositories.{name}.rules")
+    extensions = entry.get("classifiable_extensions")
+    return {
+        "rules": rules,
+        "classifiable_extensions": None if extensions is None else _normalize_extensions(extensions),
+        "public_api_rule_id": _default_text(entry.get("public_api_rule_id"), f"{name}-default"),
+        "public_api_rule_version": _default_text(entry.get("public_api_rule_version"), "unspecified"),
+        "framework_mapping_source": _default_text(entry.get("framework_mapping_source"), "default"),
+    }
 
 
 def normalize_rule_config(payload: object) -> dict[str, object]:
     if not isinstance(payload, dict):
         raise PublicApiClassificationError("public-api rule source must be an object")
-    default_extensions = payload.get("default_classifiable_extensions")
-    if default_extensions is None:
-        normalized_default_extensions = DEFAULT_CLASSIFIABLE_EXTENSIONS
-    else:
-        normalized_default_extensions = _normalize_extensions(default_extensions)
-    default_rules = _normalize_rules(payload.get("default_rules"), "default_rules")
-    repositories = payload.get("repositories", {})
-    if repositories is None:
-        repositories = {}
-    if not isinstance(repositories, dict):
+    default = payload.get("default_classifiable_extensions")
+    extensions = DEFAULT_CLASSIFIABLE_EXTENSIONS if default is None else _normalize_extensions(default)
+    rules = _normalize_rules(payload.get("default_rules"), "default_rules")
+    repos = payload.get("repositories", {})
+    if repos is None:
+        repos = {}
+    if not isinstance(repos, dict):
         raise PublicApiClassificationError("repositories must be an object")
-    normalized_repositories: dict[str, dict[str, object]] = {}
-    for repo_name, repo_entry in repositories.items():
-        if not isinstance(repo_name, str) or not repo_name:
-            raise PublicApiClassificationError(
-                "repositories keys must be non-empty strings"
-            )
-        if not isinstance(repo_entry, dict):
-            raise PublicApiClassificationError(
-                f"repositories.{repo_name} must be an object"
-            )
-        repo_rules = _normalize_rules(
-            repo_entry.get("rules"), f"repositories.{repo_name}.rules"
-        )
-        repo_extensions = repo_entry.get("classifiable_extensions")
-        normalized_repo_extensions: tuple[str, ...] | None = None
-        if repo_extensions is not None:
-            normalized_repo_extensions = _normalize_extensions(repo_extensions)
-        public_api_rule_id = repo_entry.get("public_api_rule_id")
-        if not isinstance(public_api_rule_id, str) or not public_api_rule_id.strip():
-            public_api_rule_id = f"{repo_name}-default"
-        public_api_rule_version = repo_entry.get("public_api_rule_version")
-        if (
-            not isinstance(public_api_rule_version, str)
-            or not public_api_rule_version.strip()
-        ):
-            public_api_rule_version = "unspecified"
-        framework_mapping_source = repo_entry.get("framework_mapping_source")
-        if (
-            not isinstance(framework_mapping_source, str)
-            or not framework_mapping_source.strip()
-        ):
-            framework_mapping_source = "default"
-        normalized_repositories[repo_name] = {
-            "rules": repo_rules,
-            "classifiable_extensions": normalized_repo_extensions,
-            "public_api_rule_id": public_api_rule_id,
-            "public_api_rule_version": public_api_rule_version,
-            "framework_mapping_source": framework_mapping_source,
-        }
-    return {
-        "default_classifiable_extensions": normalized_default_extensions,
-        "default_rules": default_rules,
-        "repositories": normalized_repositories,
-    }
+    return {"default_classifiable_extensions": extensions, "default_rules": rules,
+            "repositories": {name: _normalize_repo_rules(name, entry) for name, entry in repos.items()}}
 
 
 def list_repo_files(repo_path: Path) -> list[str]:
@@ -232,8 +188,7 @@ def list_repo_files(repo_path: Path) -> list[str]:
             f"unable to list files for repo '{repo_path}': {exc.stderr.strip() or exc}"
         ) from exc
     files = [line.strip() for line in completed.stdout.splitlines() if line.strip()]
-    files.sort()
-    return files
+    return sorted(files)
 
 
 def rule_matches(path: str, rule: dict[str, object]) -> bool:
@@ -256,115 +211,109 @@ def is_classifiable(path: str, extensions: tuple[str, ...]) -> bool:
     return any(lowered.endswith(extension) for extension in extensions)
 
 
-def classify_repository(
-    repo_record: dict[str, object],
-    rule_config: dict[str, object],
-    *,
-    path_anchor: Path | None,
-) -> dict[str, object]:
-    repo_name = repo_record.get("repo_name")
-    repo_path_value = repo_record.get("repo_path")
-    if not isinstance(repo_name, str) or not repo_name:
+def _repo_root(record: dict[str, object]) -> tuple[str, Path]:
+    name, raw_path = record.get("repo_name"), record.get("repo_path")
+    if not isinstance(name, str) or not name:
         raise PublicApiClassificationError("inventory repository is missing repo_name")
-    if not isinstance(repo_path_value, str) or not repo_path_value:
-        raise PublicApiClassificationError(
-            f"inventory repo '{repo_name}' is missing repo_path"
-        )
-    repo_path = Path(repo_path_value)
-    if not repo_path.is_dir():
-        raise PublicApiClassificationError(
-            f"inventory repo '{repo_name}' path does not exist: {repo_path}"
-        )
-    repository_rules = rule_config["repositories"].get(repo_name, {})
-    repo_specific_rules = repository_rules.get("rules", [])
-    if not isinstance(repo_specific_rules, list):
-        repo_specific_rules = []
-    default_rules = rule_config["default_rules"]
-    if not isinstance(default_rules, list):
-        default_rules = []
-    effective_rules = [*default_rules, *repo_specific_rules]
-    classifiable_extensions = repository_rules.get("classifiable_extensions")
-    if isinstance(classifiable_extensions, tuple):
-        extensions = classifiable_extensions
-    else:
-        extensions = rule_config["default_classifiable_extensions"]
-    base_payload: dict[str, object] = {
-        "repo_name": repo_name,
-        "repo_path": portable_path(repo_path, anchor=path_anchor),
-        "public_api_rule_id": repository_rules.get(
-            "public_api_rule_id", f"{repo_name}-default"
-        ),
-        "public_api_rule_version": repository_rules.get(
-            "public_api_rule_version", "unspecified"
-        ),
-        "framework_mapping_source": repository_rules.get(
-            "framework_mapping_source", "default"
-        ),
+    if not isinstance(raw_path, str) or not raw_path:
+        raise PublicApiClassificationError(f"inventory repo '{name}' is missing repo_path")
+    path = Path(raw_path)
+    if not path.is_dir():
+        raise PublicApiClassificationError(f"inventory repo '{name}' path does not exist: {path}")
+    return name, path
+
+
+def _repo_rule_inputs(config: dict[str, object], repo: dict) -> tuple[list, tuple[str, ...]]:
+    repo_rules = repo.get("rules", [])
+    default_rules = config["default_rules"]
+    effective = [*(default_rules if isinstance(default_rules, list) else []),
+                 *(repo_rules if isinstance(repo_rules, list) else [])]
+    extensions = repo.get("classifiable_extensions")
+    if not isinstance(extensions, tuple):
+        extensions = config["default_classifiable_extensions"]
+    return effective, extensions
+
+
+def _classification_header(name: str, path: Path, repo: dict, anchor: Path | None) -> dict[str, object]:
+    return {
+        "repo_name": name,
+        "repo_path": portable_path(path, anchor=anchor),
+        "public_api_rule_id": repo.get("public_api_rule_id", f"{name}-default"),
+        "public_api_rule_version": repo.get("public_api_rule_version", "unspecified"),
+        "framework_mapping_source": repo.get("framework_mapping_source", "default"),
         "classification_updated_at": utc_now_rfc3339(),
     }
-    try:
-        repo_files = list_repo_files(repo_path)
-    except PublicApiClassificationError as exc:
-        return {
-            **base_payload,
-            "classification_status": "error",
-            "classification_error": str(exc),
-            "classified_file_count": 0,
-            "unknown_surface_file_count": 0,
-            "files": [],
-        }
-    file_rows: list[dict[str, str]] = []
-    unknown_surface_file_count = 0
-    for relative_path in repo_files:
-        if not is_classifiable(relative_path, extensions):
-            continue
-        winner = choose_rule(relative_path, effective_rules)
-        if winner is None:
-            label = "unknown-surface"
-            matched_rule_id = ""
-            unknown_surface_file_count += 1
-        else:
-            label = str(winner["kind"])
-            matched_rule_id = str(winner["rule_id"])
-        file_rows.append(
-            {"path": relative_path, "label": label, "matched_rule_id": matched_rule_id}
-        )
-    file_rows.sort(key=lambda item: item["path"])
+
+
+def _classify_file(path: str, rules: list[dict[str, object]]) -> tuple[dict[str, str], bool]:
+    winner = choose_rule(path, rules)
+    if winner is None:
+        return {"path": path, "label": "unknown-surface", "matched_rule_id": ""}, True
+    return {"path": path, "label": str(winner["kind"]), "matched_rule_id": str(winner["rule_id"])}, False
+
+
+def _classify_files(paths: list[str], rules: list, extensions: tuple[str, ...]) -> tuple[list[dict[str, str]], int]:
+    rows = []
+    unknown_count = 0
+    for path in paths:
+        if is_classifiable(path, extensions):
+            row, unknown = _classify_file(path, rules)
+            rows.append(row)
+            unknown_count += int(unknown)
+    rows.sort(key=lambda item: item["path"])
+    return rows, unknown_count
+
+
+def _classification_result(header: dict[str, object], rows: list[dict[str, str]],
+                           unknown: int, error: str | None = None) -> dict[str, object]:
     return {
-        **base_payload,
-        "classification_status": "ok",
-        "classification_error": "",
-        "classified_file_count": len(file_rows),
-        "unknown_surface_file_count": unknown_surface_file_count,
-        "files": file_rows,
+        **header,
+        "classification_status": "error" if error is not None else "ok",
+        "classification_error": "" if error is None else error,
+        "classified_file_count": len(rows),
+        "unknown_surface_file_count": unknown,
+        "files": rows,
     }
+
+
+def classify_repository(repo_record: dict[str, object], rule_config: dict[str, object],
+                        *, path_anchor: Path | None) -> dict[str, object]:
+    name, path = _repo_root(repo_record)
+    repo = rule_config["repositories"].get(name, {})
+    rules, extensions = _repo_rule_inputs(rule_config, repo)
+    header = _classification_header(name, path, repo, path_anchor)
+    try:
+        paths = list_repo_files(path)
+    except PublicApiClassificationError as exc:
+        return _classification_result(header, [], 0, str(exc))
+    rows, unknown = _classify_files(paths, rules, extensions)
+    return _classification_result(header, rows, unknown)
+
+
+def _inventory_repositories(path: Path) -> list:
+    inventory = load_structured_file(path)
+    if not isinstance(inventory, dict):
+        raise PublicApiClassificationError("inventory must be a JSON object")
+    if inventory.get("schema_version") != 1:
+        raise PublicApiClassificationError("inventory schema_version must be 1")
+    repositories = inventory.get("repositories", [])
+    if not isinstance(repositories, list):
+        raise PublicApiClassificationError("inventory.repositories must be a list")
+    return repositories
 
 
 def classify_public_api(inventory_path: Path, rules_path: Path) -> dict[str, object]:
     working_dir = Path.home()
-    inventory_payload = load_structured_file(inventory_path)
-    if not isinstance(inventory_payload, dict):
-        raise PublicApiClassificationError("inventory must be a JSON object")
-    if inventory_payload.get("schema_version") != 1:
-        raise PublicApiClassificationError("inventory schema_version must be 1")
-    repositories = inventory_payload.get("repositories", [])
-    if not isinstance(repositories, list):
-        raise PublicApiClassificationError("inventory.repositories must be a list")
-    rules_payload = load_structured_file(rules_path)
-    rule_config = normalize_rule_config(rules_payload)
-    classified_repos = [
-        classify_repository(
-            repo_record=repo_record, rule_config=rule_config, path_anchor=working_dir
-        )
-        for repo_record in repositories
-        if isinstance(repo_record, dict)
-    ]
-    classified_repos.sort(key=lambda item: item["repo_name"])
+    repositories = _inventory_repositories(inventory_path)
+    rules = normalize_rule_config(load_structured_file(rules_path))
+    classified = [classify_repository(repo, rules, path_anchor=working_dir)
+                  for repo in repositories if isinstance(repo, dict)]
+    classified.sort(key=lambda item: item["repo_name"])
     return {
         "schema_version": "public-api-classification.v1",
         "inventory_path": portable_path(inventory_path, anchor=working_dir),
         "rules_path": portable_path(rules_path, anchor=working_dir),
-        "repositories": classified_repos,
+        "repositories": classified,
     }
 
 
@@ -385,13 +334,17 @@ def main() -> int:
     except (PublicApiClassificationError, FileNotFoundError) as exc:
         print(f"[classify_public_api] {exc}")
         return 1
+    emit_classification(result, args.out)
+    return 0
+
+
+def emit_classification(result: dict[str, object], out: Path | None) -> None:
     output = json.dumps(result, indent=2, sort_keys=True)
-    if args.out is None:
+    if out is None:
         print(output)
     else:
-        _fixture_scope().output(args.out.parent).mkdir(parents=True, exist_ok=True)
-        _fixture_scope().output(args.out).write_text(output + "\n", encoding="utf-8")
-    return 0
+        _fixture_scope().output(out.parent).mkdir(parents=True, exist_ok=True)
+        _fixture_scope().output(out).write_text(output + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

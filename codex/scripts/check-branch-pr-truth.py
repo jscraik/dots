@@ -57,12 +57,8 @@ PROBE_TIMEOUT_SECONDS = 15
 def run(command: list[str], cwd: Path) -> tuple[int, str, str]:
     try:
         completed = subprocess.run(
-            command,
-            cwd=cwd,
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=PROBE_TIMEOUT_SECONDS,
+            command, cwd=cwd, text=True, capture_output=True,
+            check=False, timeout=PROBE_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired as exc:
         return (
@@ -97,22 +93,24 @@ def local_git_report(cwd: Path) -> dict[str, Any]:
             "reason": "not inside a git repository",
             "cwd": str(cwd),
         }
-    root = Path(git_root)
+    return report_git_checkout(cwd, Path(git_root))
+
+
+def head_is_in_main(head: str | None, root: Path) -> bool | None:
+    if not head:
+        return None
+    local_code, _stdout, _stderr = run(["git", "merge-base", "--is-ancestor", head, "main"], root)
+    remote_code, _stdout, _stderr = run(["git", "merge-base", "--is-ancestor", head, "origin/main"], root)
+    if local_code in {0, 1} or remote_code in {0, 1}:
+        return local_code == 0 or remote_code == 0
+    return None
+
+
+def report_git_checkout(cwd: Path, root: Path) -> dict[str, Any]:
     branch = git_value(["symbolic-ref", "--quiet", "--short", "HEAD"], root)
     head = git_value(["rev-parse", "HEAD"], root)
-    upstream = git_value(
-        ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], root
-    )
-    main_contains = None
-    if head:
-        local_code, _stdout, _stderr = run(
-            ["git", "merge-base", "--is-ancestor", head, "main"], root
-        )
-        remote_code, _stdout, _stderr = run(
-            ["git", "merge-base", "--is-ancestor", head, "origin/main"], root
-        )
-        if local_code in {0, 1} or remote_code in {0, 1}:
-            main_contains = local_code == 0 or remote_code == 0
+    upstream = git_value(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], root)
+    main_contains = head_is_in_main(head, root)
     return {
         "status": "pass",
         "cwd": str(cwd),
@@ -125,19 +123,10 @@ def local_git_report(cwd: Path) -> dict[str, Any]:
     }
 
 
-def hosted_pr_report(cwd: Path) -> dict[str, Any]:
-    if shutil.which("gh") is None:
-        return {"status": "unknown", "reason": "gh not found"}
-    code, stdout, stderr = run(
-        [
-            "gh",
-            "pr",
-            "view",
-            "--json",
-            "number,state,url,headRefName,baseRefName,isDraft,mergeable",
-        ],
-        cwd,
-    )
+PR_STATUS_FIELDS = "number,state,url,headRefName,baseRefName,isDraft,mergeable"
+
+
+def parse_pr_report(code: int, stdout: str, stderr: str) -> dict[str, Any]:
     if code != 0:
         reason = stderr or stdout or "gh pr status failed"
         return {"status": "unknown", "reason": reason}
@@ -150,6 +139,12 @@ def hosted_pr_report(cwd: Path) -> dict[str, Any]:
     return {"status": "pass", "pull_request": data}
 
 
+def hosted_pr_report(cwd: Path) -> dict[str, Any]:
+    if shutil.which("gh") is None:
+        return {"status": "unknown", "reason": "gh not found"}
+    return parse_pr_report(*run(["gh", "pr", "view", "--json", PR_STATUS_FIELDS], cwd))
+
+
 def build_report(cwd: Path) -> dict[str, Any]:
     local = local_git_report(cwd)
     hosted = hosted_pr_report(Path(local.get("git_root", cwd)))
@@ -160,12 +155,7 @@ def build_report(cwd: Path) -> dict[str, Any]:
         "proof_boundary": {
             "local_git": "direct git command evidence",
             "hosted_pr": "gh evidence when available; otherwise unknown",
-            "does_not_prove": [
-                "CI status",
-                "review thread state",
-                "tracker state",
-                "merge readiness",
-            ],
+            "does_not_prove": ["CI status", "review thread state", "tracker state", "merge readiness"],
         },
     }
 

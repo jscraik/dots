@@ -468,8 +468,20 @@
       "path": "codex/scripts/validate-execpolicy-rules.py",
       "source_sha256": "dba70e04d94ab617ca5b59e8bf02a757d87d45a62b04d504077e374c79e60aea",
       "decision": "Preserve native rule coverage, hygiene, alias, timeout and retry checks; fixture-only paths, exact managed constraints and required CLI",
-      "candidate_sha256": "2ab8a64a4d2be1168855a0480bbdfce008420da72c9909e7a3072d465f8f5760",
+      "candidate_sha256": "93312755a2590384d92d9a6a583147722b6b4e213bf62b828af699945969c512",
       "transformation": "Retain fixed packaged and disposable admission. Cover Daybreak policy and ordinary content reader fallback in native regression cases."
+    },
+    {
+      "path": "codex/scripts/execpolicy_cases.py",
+      "origin": "extracted from codex/scripts/validate-execpolicy-rules.py",
+      "decision": "Keep the 97 ordered native matcher cases and their fixture path substitution together.",
+      "candidate_sha256": "76c7549c1426e2d7c417cd2a35d6e1877e83a22fd6cc617d364c76d27c3eefa7"
+    },
+    {
+      "path": "codex/scripts/execpolicy_static.py",
+      "origin": "extracted from codex/scripts/validate-execpolicy-rules.py",
+      "decision": "Validate the admitted rule inventory and exact requirements baseline separately from native execution.",
+      "candidate_sha256": "86e7a6f0245181e70fca9a112da31acbe52e44cd27232b3c6fa01c1dd987edf1"
     },
     {
       "path": "AGENTS.md",
@@ -496,13 +508,19 @@
       "path": "scripts/generate-codex-controls.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "b9cbcfd56df82e49dc31e1abd4c4987e0e0dd378e7c03a6570d506d210357fad"
+      "candidate_sha256": "fb37633a46485d2f70379190e593d16dfc94f7525f0b4fbdc429addec6aca30b"
     },
     {
       "path": "scripts/check-public-guidance.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "8dcd005122b1ea28be79783daa124ef9476daa66070c39dc6e6469ca5f6fd368"
+      "candidate_sha256": "a0af20aefe69181db6694ca54dd2ec27049de4ba29daadafd4abf844b84b71a6"
+    },
+    {
+      "path": "scripts/public_guidance_source.py",
+      "origin": "Extracted from scripts/check-public-guidance.py",
+      "decision": "Keep provenance, CommonMark pointers and reviewed Git inventory in the source validator",
+      "candidate_sha256": "978fe6c57b5425391a89b89150367a79c745e644fd7246f56936c97388c4e7f3"
     },
     {
       "path": "tests/test_public_controls.py",

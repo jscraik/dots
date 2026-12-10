@@ -22,7 +22,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -90,31 +90,35 @@ def read_text(path: Path) -> str:
         return _fixture_resource(path).read_text(encoding="utf-8", errors="replace")
 
 
-def extract_task_graphs(markdown: str) -> list[dict[str, Any]]:
-    graphs: list[dict[str, Any]] = []
-    in_fence = False
-    block_lines: list[str] = []
+def _fenced_blocks(markdown: str) -> Iterator[str]:
+    block = None
     for line in markdown.splitlines():
-        stripped = line.strip()
-        if not in_fence:
-            if stripped.startswith("```"):
-                in_fence = True
-                block_lines = []
-            continue
-        if stripped.startswith("```"):
-            block = "\n".join(block_lines)
-            if "tasks:" in block:
-                try:
-                    loaded = yaml.safe_load(block)
-                except yaml.YAMLError:
-                    loaded = None
-                if isinstance(loaded, dict) and "tasks" in loaded:
-                    graphs.append(loaded)
-            in_fence = False
-            block_lines = []
-            continue
-        block_lines.append(line)
-    return graphs
+        if line.strip().startswith("```"):
+            if block is None:
+                block = []
+            else:
+                yield "\n".join(block)
+                block = None
+        elif block is not None:
+            block.append(line)
+
+
+def _load_task_graph(block: str) -> dict[str, Any] | None:
+    if "tasks:" not in block:
+        return None
+    try:
+        loaded = yaml.safe_load(block)
+    except yaml.YAMLError:
+        return None
+    return loaded if isinstance(loaded, dict) and "tasks" in loaded else None
+
+
+def extract_task_graphs(markdown: str) -> list[dict[str, Any]]:
+    return [
+        graph
+        for block in _fenced_blocks(markdown)
+        if (graph := _load_task_graph(block)) is not None
+    ]
 
 
 def _task_id(task: dict[str, Any]) -> str:
@@ -135,116 +139,117 @@ def _depends(task: dict[str, Any]) -> list[str]:
     return out
 
 
+# Visit order reconstructs the first cycle without using the Python call stack.
+def _cycle_from(start: str, edges: dict[str, list[str]], finished: set[str]) -> list[str]:
+    active = {start: 0}
+    stack = [(start, iter(edges[start]))]
+    while stack:
+        node, neighbors = stack[-1]
+        neighbor = next(neighbors, None)
+        if neighbor is None:
+            finished.add(stack.pop()[0])
+            del active[node]
+        elif neighbor in active:
+            return [*list(active)[active[neighbor]:], neighbor]
+        elif neighbor not in finished:
+            active[neighbor] = len(active)
+            stack.append((neighbor, iter(edges[neighbor])))
+    return []
+
+
 def detect_cycle(ids: set[str], deps: dict[str, list[str]]) -> tuple[bool, list[str]]:
-    visiting: set[str] = set()
-    visited: set[str] = set()
-    parent: dict[str, str] = {}
+    edges = {node: [neighbor for neighbor in deps.get(node, []) if neighbor in ids] for node in ids}
+    finished: set[str] = set()
+    for node in sorted(ids):
+        if node not in finished and (cycle := _cycle_from(node, edges, finished)):
+            return True, cycle
+    return False, []
 
-    def dfs(node: str) -> tuple[bool, list[str]]:
-        visiting.add(node)
-        for nxt in deps.get(node, []):
-            if nxt not in ids:
-                continue
-            if nxt in visited:
-                continue
-            if nxt in visiting:
-                cycle = [nxt]
-                cur = node
-                while cur != nxt and cur in parent:
-                    cycle.append(cur)
-                    cur = parent[cur]
-                cycle.append(nxt)
-                cycle.reverse()
-                return (True, cycle)
-            parent[nxt] = node
-            hit, cycle = dfs(nxt)
-            if hit:
-                return (True, cycle)
-        visiting.remove(node)
-        visited.add(node)
-        return (False, [])
 
-    for nid in sorted(ids):
-        if nid in visited:
+def _parse_task(raw: Any, index: int, errors: list[str]) -> tuple[str, list[str]] | None:
+    if not isinstance(raw, dict):
+        errors.append(f"tasks[{index}] must be a mapping/object.")
+        return None
+    task_id = _task_id(raw)
+    if not task_id:
+        errors.append(f"tasks[{index}] missing non-empty `id`.")
+        return None
+    if "depends_on" not in raw:
+        errors.append(f"{task_id}: missing required `depends_on`.")
+    elif not isinstance(raw["depends_on"], list):
+        errors.append(f"{task_id}: `depends_on` must be a list.")
+    return task_id, _depends(raw)
+
+
+def _task_dependencies(tasks: list, errors: list[str]) -> dict[str, list[str]]:
+    duplicates: set[str] = set()
+    deps: dict[str, list[str]] = {}
+    for index, raw in enumerate(tasks, start=1):
+        if (task := _parse_task(raw, index, errors)) is None:
             continue
-        hit, cycle = dfs(nid)
-        if hit:
-            return (True, cycle)
-    return (False, [])
+        task_id, dependencies = task
+        if task_id in deps:
+            duplicates.add(task_id)
+        deps[task_id] = dependencies
+        if task_id in dependencies:
+            errors.append(f"{task_id}: self-dependency is not allowed.")
+    if duplicates:
+        errors.append(f"duplicate task id(s): {', '.join(sorted(duplicates))}.")
+    return deps
+
+
+def _unknown_dependency_errors(deps: dict[str, list[str]]) -> list[str]:
+    errors = []
+    for task_id, dependencies in deps.items():
+        unknown = sorted(dependency for dependency in dependencies if dependency not in deps)
+        if unknown:
+            errors.append(f"{task_id}: unknown dependency id(s): {', '.join(unknown)}.")
+    return errors
 
 
 def validate_graph(graph: dict[str, Any]) -> list[str]:
-    errs: list[str] = []
     tasks = graph.get("tasks")
     if not isinstance(tasks, list) or not tasks:
         return ["`tasks` must be a non-empty list."]
-    ids: set[str] = set()
-    duplicates: set[str] = set()
-    deps_map: dict[str, list[str]] = {}
-    for idx, raw in enumerate(tasks, start=1):
-        if not isinstance(raw, dict):
-            errs.append(f"tasks[{idx}] must be a mapping/object.")
-            continue
-        tid = _task_id(raw)
-        if not tid:
-            errs.append(f"tasks[{idx}] missing non-empty `id`.")
-            continue
-        if "depends_on" not in raw:
-            errs.append(f"{tid}: missing required `depends_on`.")
-        depends = _depends(raw)
-        if "depends_on" in raw and (not isinstance(raw.get("depends_on"), list)):
-            errs.append(f"{tid}: `depends_on` must be a list.")
-        if tid in ids:
-            duplicates.add(tid)
-        ids.add(tid)
-        deps_map[tid] = depends
-        if tid in depends:
-            errs.append(f"{tid}: self-dependency is not allowed.")
-    if duplicates:
-        errs.append(f"duplicate task id(s): {', '.join(sorted(duplicates))}.")
-    for tid, depends in deps_map.items():
-        unknown = sorted([d for d in depends if d not in ids])
-        if unknown:
-            errs.append(f"{tid}: unknown dependency id(s): {', '.join(unknown)}.")
-    has_cycle, cycle = detect_cycle(ids, deps_map)
+    errors: list[str] = []
+    deps = _task_dependencies(tasks, errors)
+    errors.extend(_unknown_dependency_errors(deps))
+    has_cycle, cycle = detect_cycle(set(deps), deps)
     if has_cycle:
-        errs.append(f"dependency cycle detected: {' -> '.join(cycle)}.")
-    return errs
+        errors.append(f"dependency cycle detected: {' -> '.join(cycle)}.")
+    return errors
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Lint markdown task graph contract files."
-    )
-    parser.add_argument(
-        "path", help="Path to plan markdown file (e.g. .agent/PLANS.md)"
-    )
-    args = _fixture_args(parser.parse_args(list(argv) if argv is not None else None))
-    path = Path(args.path).expanduser().resolve()
+def _graph_failures(graphs: list[dict[str, Any]]) -> list[str]:
+    failures = []
+    for index, graph in enumerate(graphs, start=1):
+        errors = validate_graph(graph)
+        if errors:
+            failures.append(f"graph #{index}:")
+            failures.extend(f"  - {error}" for error in errors)
+    return failures
+
+
+def _lint_plan(path: Path) -> int:
     if not path.exists():
         print(f"[FAIL] file not found: {path}", file=sys.stderr)
         return 1
-    text = read_text(path)
-    graphs = extract_task_graphs(text)
+    graphs = extract_task_graphs(read_text(path))
     if not graphs:
-        print(
-            f"[FAIL] {path}: no YAML task graph block with `tasks:` found.",
-            file=sys.stderr,
-        )
+        print(f"[FAIL] {path}: no YAML task graph block with `tasks:` found.", file=sys.stderr)
         return 2
-    failures: list[str] = []
-    for i, graph in enumerate(graphs, start=1):
-        errs = validate_graph(graph)
-        if errs:
-            failures.append(f"graph #{i}:")
-            failures.extend([f"  - {e}" for e in errs])
-    if failures:
-        print(f"[FAIL] {path}: task graph lint failed", file=sys.stderr)
-        for line in failures:
-            print(line, file=sys.stderr)
+    if failures := _graph_failures(graphs):
+        print(f"[FAIL] {path}: task graph lint failed", *failures, sep="\n", file=sys.stderr)
         return 2
     print(f"[OK] {path}: task graph lint passed ({len(graphs)} graph block(s)).")
     return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Lint markdown task graph contract files.")
+    parser.add_argument("path", help="Path to plan markdown file (e.g. .agent/PLANS.md)")
+    args = _fixture_args(parser.parse_args(list(argv) if argv is not None else None))
+    return _lint_plan(Path(args.path).expanduser().resolve())
 
 
 if __name__ == "__main__":

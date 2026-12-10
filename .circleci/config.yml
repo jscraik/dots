@@ -31,10 +31,8 @@ jobs:
           name: Check unnecessary Python regex
           command: /tmp/dots-validation-venv/bin/ruff check --no-cache --preview --select RUF055 .
       - run:
-          name: Check selected Python implementation shape and complexity
-          command: |
-            /tmp/dots-validation-venv/bin/python -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py codex/scripts/deployment_events.py codex/scripts/deployment_resources.py codex/scripts/deployment_usage.py
-            /tmp/dots-validation-venv/bin/ruff check --no-cache --select C901 --config 'lint.mccabe.max-complexity=10' scripts/check-python-shape.py scripts/check-project-docs.py codex/scripts/deployment_events.py codex/scripts/deployment_resources.py codex/scripts/deployment_usage.py
+          name: Enforce Python implementation shape and complexity
+          command: /tmp/dots-validation-venv/bin/python -B scripts/check-python-shape.py --all --ruff /tmp/dots-validation-venv/bin/ruff
       - run:
           name: Check project documentation
           command: /tmp/dots-validation-venv/bin/python -B scripts/check-project-docs.py codex codex/scripts docs scripts tests
