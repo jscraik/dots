@@ -197,7 +197,7 @@
     {
       "path": "codex/scripts/validate-codex-config.py",
       "prior_candidate_sha256": "e9cdebab1d97447c1ac3ff1dce5894c7c13ccf095c2a1cc8e44716c103768e61",
-      "candidate_sha256": "57852cb978e0b9efec3125b200bca3b0f94e15391a5b212aa416c5f810264e51",
+      "candidate_sha256": "3df1af29d1c179b340ea5de526f836ee67b744d4e2303cf6c8f923abf20f1e5a",
       "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks.; Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks."
     },
     {

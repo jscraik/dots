@@ -2,6 +2,11 @@
   "schema_version": 1,
   "files": [
     {
+      "path": "codex/scripts/config_project_policy.py",
+      "origin": "Extracted project trust, local config and prompt checks from validate-codex-config.py.",
+      "candidate_sha256": "523637480e8cd99f304d3b2d9a6f2453c53748903475c1c13c60f3aa9d43254b"
+    },
+    {
       "path": "codex/scripts/config_profile_policy.py",
       "origin": "Extracted standalone profile validation and OSS isolation checks from validate-codex-config.py.",
       "candidate_sha256": "06b88d934a1e13d723b521d19fcff5396a7fe69643e0d735698deefdece4a17a"

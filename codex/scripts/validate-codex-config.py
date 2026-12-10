@@ -11,7 +11,6 @@ import re  # noqa: E402
 import shlex  # noqa: E402
 import subprocess  # noqa: E402
 import sys  # noqa: E402
-from collections.abc import Iterator  # noqa: E402
 from fnmatch import fnmatchcase  # noqa: E402
 from importlib import import_module  # noqa: E402
 from importlib.util import module_from_spec, spec_from_file_location  # noqa: E402
@@ -40,6 +39,10 @@ def _load_config_policy(filename: str, label: str):
 _PERMISSION_POLICY = _load_config_policy('config_permission_policy.py', 'Config permission policy')
 _MARKETPLACE_POLICY = _load_config_policy('config_marketplace_policy.py', 'Config marketplace policy')
 _PROFILE_POLICY = _load_config_policy('config_profile_policy.py', 'Config profile policy')
+_PROJECT_POLICY = _load_config_policy('config_project_policy.py', 'Config project policy')
+canonical_paths_match = _PROJECT_POLICY.canonical_paths_match
+classify_trusted_project_blast_radius = _PROJECT_POLICY.classify_trusted_project_blast_radius
+validate_no_project_local_configs = _PROJECT_POLICY.validate_no_project_local_configs
 EXPECTED_PROFILE_NAMES = _PROFILE_POLICY.EXPECTED_PROFILE_NAMES
 BUILTIN_APPROVALS_REVIEWERS = _PROFILE_POLICY.BUILTIN_APPROVALS_REVIEWERS
 validate_default_auto_review_policy = _PROFILE_POLICY.validate_default_auto_review_policy
@@ -87,7 +90,6 @@ REPO_ROOT = deployment_module().ROOT / 'codex' if deployment_module() is not Non
 CONFIG_REPO_ROOT = REPO_ROOT.parent
 CONFIG_PATH = REPO_ROOT / 'config.toml'
 REPO_LOCAL_CONFIG_PATH = REPO_ROOT / '.codex' / 'config.toml'
-PROJECT_CONFIG_SEARCH_ROOTS = tuple(Path(path).expanduser() for path in os.environ.get('CODEX_PROJECT_CONFIG_SEARCH_ROOTS', os.pathsep.join((str(Path.home() / 'dev'), str(Path.home() / 'Documents')))).split(os.pathsep) if path)
 HOME_CONFIG_PATH = Path.home() / '.codex' / 'config.toml'
 HOME_HOOKS_PATH = Path.home() / '.codex' / 'hooks.json'
 HOME_AGENTS_PATH = Path.home() / '.codex' / 'agents'
@@ -97,11 +99,6 @@ CANON_ROOT_DEFAULT = Path(local_path_text('@HOME@/dev/dots/codex'))
 HOME_PROJECTION_SOURCE_ROOT = Path(os.environ.get('CODEX_CONFIG_SOURCE_ROOT', CANON_ROOT_DEFAULT if CANON_ROOT_DEFAULT.exists() else REPO_ROOT)).expanduser()
 HOOKS_CONFIG_PATH = HOME_PROJECTION_SOURCE_ROOT / 'hooks' / 'hooks.json'
 CANONICAL_AGENTS_MANIFEST_PATH = HOME_PROJECTION_SOURCE_ROOT / 'agents' / 'manifest.json'
-BORUMI_GENERATED_CONFIG_PATH = Path(local_path_text('@HOME@/Documents/Borumi AI Workspace/.codex/config.toml'))
-ALLOWED_PROJECT_LOCAL_CONFIG_PATHS = (Path(local_path_text('@HOME@/dev/lifeOS/.codex/config.toml')), BORUMI_GENERATED_CONFIG_PATH)
-ALLOWED_LIFEOS_PROJECT_CONFIG_KEYS = frozenset({'model_verbosity'})
-ALLOWED_LIFEOS_PROJECT_CONFIG_VERBOSITY = frozenset({'low', 'medium', 'high'})
-WORKSTATION_HOME_PATH = local_path_text('@HOME@')
 UNIFIED_COMPUTER_USE_PLUGIN_ROOT = Path(os.environ.get('CODEX_UNIFIED_COMPUTER_USE_PLUGIN_ROOT', '/Applications/ChatGPT.app/Contents/Resources/plugins/openai-bundled/plugins/unified-computer-use')).expanduser()
 UNIFIED_COMPUTER_USE_NODE_PATH = Path(os.environ.get('CODEX_UNIFIED_COMPUTER_USE_NODE_PATH', '/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node')).expanduser()
 UNIFIED_COMPUTER_USE_NODE_REPL_PATH = Path(os.environ.get('CODEX_UNIFIED_COMPUTER_USE_NODE_REPL_PATH', '/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl')).expanduser()
@@ -145,8 +142,6 @@ DISALLOWED_TRACKED_PROJECTION_PATHS = ('.codex/environments',)
 LOCAL_MEMORY_CLI_STATE_PATH = local_path_text('@HOME@/.local-memory')
 COMPUTER_USE_PLUGIN_ID = 'unified-computer-use@openai-bundled'
 COMPUTER_USE_PLUGIN_SERVER_NAME = 'cua_repl'
-REQUIRED_COMPACT_PROMPT_PHRASES = ('Summarise the conversation as an execution handoff', 'Objective, scope, and completion contract', 'subject to active higher-priority instructions and controls', 'Parent objective status separately from the status of the current child task', 'retain and compress every lane whose state changes the completion claim', 'Do not invent cwd, branch, files, diffs, validation, command output', 'Do not include hidden reasoning, secrets, tokens, credentials', 'Previous compaction summary', 'Do not search session history, rollout logs, hook receipts, or handoff files', 'pre_existing_user_changes:', 'codex_changes:', 'Command: (cwd=<absolute cwd>) <exact command> -> pass|fail|blocked', 'After compaction, continue from completed work and the live state', 'Resume from: <one concrete next command, file edit, validation step, decision point, or unknown>')
-REQUIRED_DEVELOPER_INSTRUCTION_PHRASES = ('For reviews and diagnoses, investigate and report findings; implement when authorized', 'Do not infer authority for external mutations', 'Ask before destructive actions, dependency changes, or secret handling unless explicitly authorized', 'try materially different, safe alternatives within the authorized scope', "After compaction, resume from the handoff's objective, authorization, completed work, and blockers", 'Keep local validation, live runtime, hosted checks, reviews, and delivery status distinct', 'Carry forward authorization already granted for the same scope')
 LEGACY_APPROVALS_REVIEWERS = {'guardian_subagent'}
 APP_TOOL_APPROVAL_MODES = {'auto', 'prompt', 'writes', 'approve'}
 FORBIDDEN_GLOBAL_PROFILE_NAMES = {'custom'}
@@ -387,28 +382,6 @@ def validate_computer_use_mcp_policy(config: dict[str, object]) -> list[str]:
                 errors.append(f'mcp_servers.{server_name} must not alias a Computer Use launcher; the desktop app owns runtime registration')
     return errors
 
-def classify_trusted_project_blast_radius(config: dict[str, object]) -> list[str]:
-    """Return warning notes for broad or overlapping trusted project roots."""
-    projects = config.get('projects')
-    if not isinstance(projects, dict):
-        return []
-    trusted_paths = sorted((project_path for project_path, project_config in projects.items() if isinstance(project_path, str) and isinstance(project_config, dict) and (project_config.get('trust_level') == 'trusted')))
-    warnings: list[str] = []
-    broad_roots = {'/', WORKSTATION_HOME_PATH, str(Path.home())}
-    for project_path in trusted_paths:
-        if project_path in broad_roots:
-            warnings.append(f'warning: trusted_project_blast_radius=broad path={project_path!r}; requires explicit workstation acceptance')
-    overlaps: list[tuple[str, str]] = []
-    for index, parent in enumerate(trusted_paths):
-        parent_prefix = parent.rstrip('/') + '/'
-        for child in trusted_paths[index + 1:]:
-            if child.startswith(parent_prefix):
-                overlaps.append((parent, child))
-    if overlaps:
-        examples = ', '.join((f'{parent!r}->{child!r}' for parent, child in overlaps[:5]))
-        warnings.append(f'warning: trusted_project_overlap count={len(overlaps)} examples={examples}')
-    return warnings
-
 def detect_duplicate_singleton_keys(raw_toml: str) -> list[str]:
     """Detect duplicate singleton assignments in the same TOML table."""
     current_table = ROOT_TABLE_NAME
@@ -457,87 +430,8 @@ def approvals_reviewer_is_valid(approvals_reviewer: object, valid_agent_roles: s
         return False
     return approvals_reviewer in BUILTIN_APPROVALS_REVIEWERS or approvals_reviewer in valid_agent_roles
 
-def resolve_config_path(value: str, base_path: Path | None=None) -> Path:
-    """Resolve a config path the way this repo expects durable prompt files to resolve."""
-    path = Path(value).expanduser()
-    if path.is_absolute():
-        return path
-    if base_path is None:
-        base_path = HOME_PROJECTION_SOURCE_ROOT
-    return base_path / path
-
-def is_canonical_absolute_path(path: Path) -> bool:
-    """Return whether a path is absolute and already normalized to its real target."""
-    return path.is_absolute() and path == path.resolve(strict=False)
-
-def canonical_paths_match(path: Path, expected: Path) -> bool:
-    """Accept case-only spelling differences only for the same filesystem object."""
-    if path == expected:
-        return True
-    if str(path).casefold() != str(expected).casefold():
-        return False
-    try:
-        return path.samefile(expected)
-    except OSError:
-        return False
-
-def expected_compact_prompt_path() -> Path:
-    """Return the canonical compact prompt file path for this repo."""
-    return HOME_PROJECTION_SOURCE_ROOT / 'instructions' / 'compact-prompt.md'
-
-def validate_compact_prompt_file_content(path: Path, content: str) -> list[str]:
-    """Validate structural drift canaries; runtime evaluation owns semantic quality."""
-    errors: list[str] = []
-    for required_phrase in REQUIRED_COMPACT_PROMPT_PHRASES:
-        if required_phrase not in content:
-            errors.append(f'experimental_compact_prompt_file must preserve compact prompt canary {required_phrase!r}: {path}')
-    return errors
-
 def validate_prompt_customization(config: dict[str, object]) -> list[str]:
-    """Validate root prompt customization fields used by Codex CLI and app sessions."""
-    errors: list[str] = []
-    if config.get('project_doc_fallback_filenames') != ['AGENT.md', 'CONTRIBUTING.md']:
-        errors.append('project_doc_fallback_filenames must contain the canonical fallback names in order')
-    developer_instructions = config.get('developer_instructions')
-    if developer_instructions is None:
-        errors.append('developer_instructions must be defined in the root config')
-    elif not isinstance(developer_instructions, str) or not developer_instructions.strip():
-        errors.append('developer_instructions must be a non-empty string when provided')
-    elif isinstance(developer_instructions, str):
-        for required_phrase in REQUIRED_DEVELOPER_INSTRUCTION_PHRASES:
-            if required_phrase not in developer_instructions:
-                errors.append(f'developer_instructions must preserve operating-contract canary {required_phrase!r}')
-    compact_prompt = config.get('compact_prompt')
-    if compact_prompt is not None and (not isinstance(compact_prompt, str) or not compact_prompt.strip()):
-        errors.append('compact_prompt must be a non-empty string when provided')
-    compact_prompt_file = config.get('experimental_compact_prompt_file')
-    if compact_prompt_file is not None:
-        if not isinstance(compact_prompt_file, str) or not compact_prompt_file.strip():
-            errors.append('experimental_compact_prompt_file must be a non-empty string when provided')
-        else:
-            resolved = resolve_config_path(compact_prompt_file)
-            expected_prompt = expected_compact_prompt_path()
-            if not canonical_paths_match(resolved, expected_prompt):
-                errors.append(f'experimental_compact_prompt_file must point at the canonical repo compact prompt: {expected_prompt}')
-            if not resolved.exists():
-                errors.append(f'experimental_compact_prompt_file must point at an existing file: {resolved}')
-            elif not resolved.is_file():
-                errors.append(f'experimental_compact_prompt_file must point at a file: {resolved}')
-            else:
-                try:
-                    content = resolved.read_text(encoding='utf-8')
-                except OSError as exc:
-                    errors.append(f'experimental_compact_prompt_file must be readable: {resolved} ({exc})')
-                except UnicodeDecodeError as exc:
-                    errors.append(f'experimental_compact_prompt_file must be valid UTF-8 text: {resolved} ({exc})')
-                else:
-                    if not content.strip():
-                        errors.append(f'experimental_compact_prompt_file must not be empty: {resolved}')
-                    else:
-                        errors.extend(validate_compact_prompt_file_content(resolved, content))
-    if compact_prompt is not None and compact_prompt_file is not None:
-        errors.append('compact_prompt and experimental_compact_prompt_file must not both be set; inline compact_prompt takes precedence and would shadow the file')
-    return errors
+    return _PROJECT_POLICY.validate_prompt_customization(config, HOME_PROJECTION_SOURCE_ROOT)
 
 def is_https_or_local(url: str) -> bool:
     """
@@ -780,88 +674,6 @@ def validate_forbidden_global_profiles(*, include_home: bool=True) -> list[str]:
         if include_home and (home_path.exists() or home_path.is_symlink()):
             errors.append(f"{home_path} is forbidden; Jamie's global config uses no custom profile")
     return errors
-_PRUNE_DIR_NAMES = frozenset({'.git', '.tmp', '.venv', 'build', 'dist', 'node_modules', 'target', 'vendor'})
-OWNED_GENERATED_CONFIG_ROOTS = (Path.home() / 'dev' / 'trace-narrative' / 'tmp' / 'screenshots',)
-
-def _is_owned_generated_config_root(path: Path) -> bool:
-    """Return whether path is inside an explicitly owned generated-output tree."""
-    resolved = path.resolve()
-    return any(resolved == generated_root.resolve() or generated_root.resolve() in resolved.parents for generated_root in OWNED_GENERATED_CONFIG_ROOTS)
-
-def _iter_codex_config_files(root: Path) -> Iterator[Path]:
-    """Yield project-local Codex configs while pruning dependency and build trees."""
-    for dirpath, dirnames, filenames in os.walk(root):
-        current_dir = Path(dirpath)
-        symlinked_codex_dir = current_dir / '.codex'
-        if symlinked_codex_dir.is_symlink():
-            config_path = symlinked_codex_dir / 'config.toml'
-            if config_path.is_file():
-                yield config_path
-        dirnames[:] = [name for name in dirnames if name not in _PRUNE_DIR_NAMES and (not _is_owned_generated_config_root(current_dir / name))]
-        if current_dir.name == '.codex' and 'config.toml' in filenames:
-            yield (current_dir / 'config.toml')
-
-def _is_allowed_project_local_config(path: Path) -> bool:
-    """Return whether ``path`` has an explicit, content-validated contract."""
-    candidate = Path(os.path.abspath(path))
-    return any(candidate == Path(os.path.abspath(allowed_path)) for allowed_path in ALLOWED_PROJECT_LOCAL_CONFIG_PATHS)
-
-def validate_allowed_project_local_config(path: Path) -> list[str]:
-    """Validate the narrow content contract for a retained project config."""
-    if Path(os.path.abspath(path)) == BORUMI_GENERATED_CONFIG_PATH:
-        return validate_borumi_generated_config(path)
-    if any(candidate.is_symlink() for candidate in (path, path.parent, path.parent.parent)):
-        return [f'allowed LifeOS project config {path} must be a regular file, not a symlink']
-    try:
-        with path.open('rb') as handle:
-            data = tomllib.load(handle)
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        return [f'allowed LifeOS project config {path} is not valid TOML: {exc}']
-    if not isinstance(data, dict):
-        return [f'allowed LifeOS project config {path} must contain a TOML table']
-    unsupported = sorted(set(data) - ALLOWED_LIFEOS_PROJECT_CONFIG_KEYS)
-    if unsupported:
-        return [f'allowed LifeOS project config {path} contains unsupported top-level keys: {unsupported}; keep only {sorted(ALLOWED_LIFEOS_PROJECT_CONFIG_KEYS)}']
-    verbosity = data.get('model_verbosity')
-    if verbosity is not None and (not isinstance(verbosity, str)):
-        return [f'allowed LifeOS project config {path}.model_verbosity must be a string']
-    if verbosity is not None and verbosity not in ALLOWED_LIFEOS_PROJECT_CONFIG_VERBOSITY:
-        return [f'allowed LifeOS project config {path}.model_verbosity must be one of {sorted(ALLOWED_LIFEOS_PROJECT_CONFIG_VERBOSITY)}']
-    return []
-
-def validate_borumi_generated_config(path: Path) -> list[str]:
-    """Accept only Borumi's app-owned MCP descriptor, never policy overrides."""
-    if any(candidate.is_symlink() for candidate in (path, path.parent, path.parent.parent)):
-        return [f'Borumi generated config {path} must be a regular file, not a symlink']
-    try:
-        with path.open('rb') as handle:
-            data = tomllib.load(handle)
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        return [f'Borumi generated config {path} is not valid TOML: {exc}']
-    expected = {'mcp_servers': {'borumi': {'command': '/Applications/Borumi.app/Contents/MacOS/borumi', 'args': ['mcp'], 'cwd': str(path.parent.parent), 'startup_timeout_sec': 10}}}
-    if data != expected:
-        return [f'Borumi generated config {path} must match the exact app-owned MCP descriptor; policy overrides and additional fields are forbidden']
-    return []
-
-def validate_no_project_local_configs() -> list[str]:
-    """Enforce global policy with narrowly validated LifeOS and Borumi files."""
-    project_configs: set[Path] = set()
-    for search_root in PROJECT_CONFIG_SEARCH_ROOTS:
-        if search_root.is_dir():
-            project_configs.update(_iter_codex_config_files(search_root))
-    project_configs.update(path for path in ALLOWED_PROJECT_LOCAL_CONFIG_PATHS if path.exists() or any(parent.is_symlink() for parent in (path.parent, path.parent.parent)))
-    errors: list[str] = []
-    disallowed_configs: list[Path] = []
-    for path in sorted(project_configs):
-        if _is_allowed_project_local_config(path):
-            errors.extend(validate_allowed_project_local_config(path))
-        else:
-            disallowed_configs.append(path)
-    if disallowed_configs:
-        rendered = ', '.join(str(path) for path in disallowed_configs)
-        errors.append(f'project-local .codex/config.toml files are forbidden; use the global ~/.codex/config.toml only: {rendered}')
-    return errors
-
 def validate_profile_symlinks(errors: list[str]) -> None:
     """Validate home-directory projection for standalone profile config files."""
     for name in sorted(EXPECTED_PROFILE_NAMES):
