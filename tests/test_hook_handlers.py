@@ -282,10 +282,18 @@ class HookHandlerTests(unittest.TestCase):
         scripts.mkdir()
         resolver = scripts / 'resolve-homebrew-bin.sh'
         resolver.write_text('#!/bin/bash\nexit 0\n')
+        hooks = checkout / 'codex/hooks'
+        hooks.mkdir(parents=True)
+        (hooks / 'lifeos-codex.sh').write_text('#!/bin/bash\nexit 0\n')
+        (hooks / 'user-prompt-submit.sh').write_text('#!/bin/bash\nexit 0\n')
         for command, denied in (
                 ('bash -n scripts/resolve-homebrew-bin.sh', False),
                 ('bash scripts/resolve-homebrew-bin.sh', True),
-                ('bash -n scripts/resolve-homebrew-bin.sh extra', True)):
+                ('bash -n scripts/resolve-homebrew-bin.sh extra', True),
+                ('bash -n codex/hooks/lifeos-codex.sh', False),
+                ('bash codex/hooks/lifeos-codex.sh', True),
+                ('bash -n codex/hooks/lifeos-codex.sh codex/hooks/user-prompt-submit.sh', True),
+                ('bash -n codex/hooks/lifeos-codex.sh && bash codex/hooks/lifeos-codex.sh', True)):
             with self.subTest(command=command):
                 output = self.output('pre-tool-use-dispatch.sh',
                     {'cwd': str(checkout), 'tool_input': {'command': command,

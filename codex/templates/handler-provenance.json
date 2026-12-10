@@ -21,7 +21,7 @@
         "fixed root-owned hook dependency path and absolute Bash launch",
         "check bootstrap failure before Python or retrieval; preserve owner failure posture"
       ],
-      "candidate_sha256": "40e9ad05f93dfb4df7b45f0de10f970022f711084ab2bea4e621bcf1369c8994"
+      "candidate_sha256": "e3b68b005c940e43b0457298a667124014430c621eecdd42b73ab4422504d50c"
     },
     {
       "path": "codex/hooks/permission-request-guard.sh",
@@ -112,7 +112,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Use the shared PR lifecycle classifier while preserving supported inspection routes."
       ],
-      "candidate_sha256": "603b487d3b24ce6fd9ef1d3000d54da190cbe8f7b5d5b417bf35670934a1a999"
+      "candidate_sha256": "a21d1ea2336cc0b538bde22543658d7a28cf8fe4b04011031bc6c38c9db6d0b8"
     },
     {
       "path": "codex/hooks/pre-tool-use-guard.sh",
@@ -127,7 +127,7 @@
         "Restore literal dollar signs and backticks before inspecting auth path operands.",
         "Require an explicit push refspec destination to avoid relying on configured push mappings."
       ],
-      "candidate_sha256": "46b408c817c347e3457adaad8d437d52b3c7c110300ad754e3223a0231803a58"
+      "candidate_sha256": "4a1eac69bd1f41731bf47f24f35f8a39ab5b25c40ad1fbb6265fb0ca060525b1"
     },
     {
       "path": "codex/hooks/session-start.sh",
@@ -179,7 +179,7 @@
         "fixture scope and event admission before handler actions",
         "fixed root-owned hook dependency path and absolute Bash launch"
       ],
-      "candidate_sha256": "5d98cbd7562aa8779697d3e95653563245f27891de074483df579ad1400066c4"
+      "candidate_sha256": "97661f6c6574369e647fa6f8b5012d84a253a43bb31efd140b0038094852a21d"
     },
     {
       "path": "codex/scripts/pr-reconciliation.py",
@@ -385,7 +385,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New fixed private-package identity and resource adapter; fixture defaults retained.; Add fixed packaged-context admission; retain default disposable admission and original checks. Classify only the two unused native app metadata fields separately in machine mode; retain resource/output and rehearsal checks. Attach fixed stage and field diagnostics to existing admission rejections without changing guards or exception behaviour. Extend only the machine-mode unused metadata set with CODEX_APP_RUNTIME_CLI_PATH and CODEX_MCP_NODE_PATH after names-only native-parent replay; retain direct resource/output checks, strict rehearsals and unknown-name denials. Admit only event working directories of verified managed Git worktrees linked to trusted project roots; retain all other resource and output checks. Reject session stores as event working directories while preserving transcript admission. Resolve machine-mode Aikido only from the versioned protected toolchain while retaining disposable rehearsal providers. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
-      "candidate_sha256": "bba32ea8bab1680ea53c4b2dd5430d010912ea9e210c3925279ca5c82b4ca626"
+      "candidate_sha256": "ed819979505dfd69b85421429ba7a4c1d845c8cc68b3f3503149defd11132138"
     },
     {
       "path": "codex/scripts/aikido-mcp.sh",
