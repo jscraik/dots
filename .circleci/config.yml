@@ -30,6 +30,12 @@ jobs:
             /tmp/dots-validation-venv/bin/python -m pip install --disable-pip-version-check --require-hashes -r requirements/codex-validation-ci.lock
             /tmp/dots-validation-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r requirements/codex-coverage-ci.lock
       - run:
+          name: Verify isolated Python fixture coverage
+          command: |
+            if [ "$CIRCLE_NODE_INDEX" = 0 ]; then
+              /tmp/dots-validation-venv/bin/python -B tests/check_fixture_coverage.py
+            fi
+      - run:
           name: Check Python style
           command: /tmp/dots-validation-venv/bin/ruff check --no-cache .
       - run:
@@ -96,6 +102,7 @@ jobs:
             shard_data="$PWD/.tmp/ci-coverage/$CIRCLE_NODE_INDEX"
             mkdir -p "$shard_data"
             export COVERAGE_FILE="$shard_data/data"
+            export DOTS_FIXTURE_COVERAGE_FILE="$COVERAGE_FILE"
             export COVERAGE_RCFILE="$PWD/.coveragerc"
             /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all /tmp/dots-validation-venv/bin/python -B -m coverage run -m scripts.run_ci_tests "$CIRCLE_NODE_INDEX" "$CIRCLE_NODE_TOTAL"
             python -B -m coverage combine

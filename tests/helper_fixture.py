@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 
+from coverage_fixture import fixture_python
 from policy_fixture import ROOT, PolicyFixture
 
 
@@ -150,7 +151,7 @@ class HelperFixture(PolicyFixture):
             raise AssertionError(result.stdout + result.stderr)
 
     def helper(self, name, *arguments, timeout=90, extra_env=None):
-        command = ["bash"] if name.endswith(".sh") else [sys.executable, "-B"]
+        command = ["bash"] if name.endswith(".sh") else [*fixture_python(self.repo), "-B"]
         return subprocess.run(
             [*command, str(self.codex / "scripts" / name), *arguments],
             cwd=self.codex,
@@ -164,7 +165,7 @@ class HelperFixture(PolicyFixture):
     def accepted_tests(self, pattern, timeout=120):
         return subprocess.run(
             [
-                sys.executable,
+                *fixture_python(self.repo),
                 "-B",
                 "-m",
                 "unittest",
