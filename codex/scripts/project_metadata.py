@@ -13,24 +13,29 @@ from contextlib import contextmanager  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 
+DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def open_metadata_component(parent: int, part: str, create: bool) -> int:
+    if part in {"", ".", ".."} or "/" in part:
+        raise ValueError("metadata component must be a single directory name")
+    if create:
+        try:
+            os.mkdir(part, dir_fd=parent)
+        except FileExistsError:
+            pass
+    return os.open(part, DIRECTORY_FLAGS, dir_fd=parent)
+
+
 @contextmanager
 def metadata_directory(repo: Path, parts: tuple[str, ...], *, create: bool = False):
     """Hold each selected directory open across validation and mutation."""
     descriptors = []
     try:
-        current = os.open(repo, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        current = os.open(repo, DIRECTORY_FLAGS)
         descriptors.append(current)
         for part in parts:
-            if part in {"", ".", ".."} or "/" in part:
-                raise ValueError("metadata component must be a single directory name")
-            if create:
-                try:
-                    os.mkdir(part, dir_fd=current)
-                except FileExistsError:
-                    pass
-            current = os.open(
-                part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=current
-            )
+            current = open_metadata_component(current, part, create)
             descriptors.append(current)
         yield current
     finally:
@@ -43,30 +48,43 @@ def write_metadata(repo: Path, parts: tuple[str, ...], leaf: str, content: str) 
     if leaf in {"", ".", ".."} or "/" in leaf:
         raise ValueError("metadata leaf must be a single filename")
     with metadata_directory(repo, parts, create=True) as directory:
-        try:
-            existing = os.stat(leaf, dir_fd=directory, follow_symlinks=False)
-        except FileNotFoundError:
-            existing = None
-        if existing is not None and not stat.S_ISREG(existing.st_mode):
-            raise OSError("metadata output must be a regular file, not a link")
-        temporary = f".metadata-{secrets.token_hex(12)}.tmp"
-        descriptor = os.open(
-            temporary,
-            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-            0o666,
-            dir_fd=directory,
-        )
-        try:
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                if existing is not None:
-                    os.fchmod(handle.fileno(), stat.S_IMODE(existing.st_mode))
-                handle.write(content)
-            os.replace(temporary, leaf, src_dir_fd=directory, dst_dir_fd=directory)
-        finally:
-            try:
-                os.unlink(temporary, dir_fd=directory)
-            except FileNotFoundError:
-                pass
+        existing = existing_metadata(directory, leaf)
+        publish_metadata_at(directory, leaf, content, existing)
+
+
+def require_regular_metadata(existing: os.stat_result) -> None:
+    if not stat.S_ISREG(existing.st_mode):
+        raise OSError("metadata output must be a regular file, not a link")
+
+
+def existing_metadata(directory: int, leaf: str) -> os.stat_result | None:
+    try:
+        existing = os.stat(leaf, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    require_regular_metadata(existing)
+    return existing
+
+
+def remove_temporary_metadata(directory: int, leaf: str) -> None:
+    try:
+        os.unlink(leaf, dir_fd=directory)
+    except FileNotFoundError:
+        pass
+
+
+def publish_metadata_at(directory: int, leaf: str, content: str, existing: os.stat_result | None) -> None:
+    temporary = f".metadata-{secrets.token_hex(12)}.tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    descriptor = os.open(temporary, flags, 0o666, dir_fd=directory)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            if existing is not None:
+                os.fchmod(handle.fileno(), stat.S_IMODE(existing.st_mode))
+            handle.write(content)
+        os.replace(temporary, leaf, src_dir_fd=directory, dst_dir_fd=directory)
+    finally:
+        remove_temporary_metadata(directory, temporary)
 
 
 def write_environment(repo: Path, content: str) -> None:
@@ -95,40 +113,48 @@ def _preflight_brain_destination(repo: Path, parts: tuple[str, ...], directory: 
         with metadata_directory(repo, parts if directory else parts[:-1]) as parent:
             if not directory:
                 existing = os.stat(parts[-1], dir_fd=parent, follow_symlinks=False)
-                if not stat.S_ISREG(existing.st_mode):
-                    raise OSError("metadata output must be a regular file, not a link")
+                require_regular_metadata(existing)
     except FileNotFoundError:
         # A missing directory prefix has no existing descendants to overwrite.
         # Publication still validates every directory and leaf when writing.
         pass
 
 
-def publish_brain(repo: Path, staging: Path) -> None:
-    """Validate the complete template and destination tree before publication."""
+def brain_template_entry(staging: Path, path: Path) -> tuple[tuple[str, ...], str | None]:
+    if path.is_symlink():
+        raise OSError("staged template must not be a symlink")
+    parts = path.relative_to(staging).parts
+    if path.is_dir():
+        return parts, None
+    if path.is_file():
+        return parts, path.read_text()
+    raise OSError("staged template must be a regular file")
+
+
+def read_brain_template(staging: Path) -> list[tuple[tuple[str, ...], str | None]]:
     source = staging / ".harness"
     if source.is_symlink() or not source.is_dir():
         raise OSError("staged template root must be a directory, not a link")
-    entries: list[tuple[tuple[str, ...], str | None]] = []
-    for path in sorted(source.rglob("*")):
-        if path.is_symlink():
-            raise OSError("staged template must not be a symlink")
-        relative = path.relative_to(staging)
-        if path.is_dir():
-            entries.append((relative.parts, None))
-        elif path.is_file():
-            entries.append((relative.parts, path.read_text()))
-        else:
-            raise OSError("staged template must be a regular file")
+    return [brain_template_entry(staging, path) for path in sorted(source.rglob("*"))]
+
+
+def write_brain_entry(repo: Path, parts: tuple[str, ...], content: str | None) -> None:
+    if content is None:
+        with metadata_directory(repo, parts, create=True):
+            pass
+    else:
+        write_metadata(repo, parts[:-1], parts[-1], content)
+
+
+def publish_brain(repo: Path, staging: Path) -> None:
+    """Validate the complete template and destination tree before publication."""
+    entries = read_brain_template(staging)
     with metadata_directory(repo, ()):
         _preflight_brain_destination(repo, (".harness",), True)
         for parts, content in entries:
             _preflight_brain_destination(repo, parts, content is None)
         for parts, content in entries:
-            if content is None:
-                with metadata_directory(repo, parts, create=True):
-                    pass
-            else:
-                write_metadata(repo, parts[:-1], parts[-1], content)
+            write_brain_entry(repo, parts, content)
 
 
 def ensure_ignore(repo: Path) -> None:
@@ -141,20 +167,20 @@ def ensure_ignore(repo: Path) -> None:
             dir_fd=directory,
         )
         with os.fdopen(descriptor, "r+", encoding="utf-8") as handle:
-            metadata = os.fstat(handle.fileno())
-            if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
-                raise OSError(".gitignore must be a regular file without links")
-            content = handle.read()
-            if any(
-                line in {".codex/config.toml", "/.codex/config.toml"}
-                for line in content.splitlines()
-            ):
-                return
-            handle.seek(0, os.SEEK_END)
-            handle.write(
-                ("\n" if content and not content.endswith("\n") else "")
-                + ".codex/config.toml\n"
-            )
+            append_ignore_entry(handle)
+
+
+def append_ignore_entry(handle) -> None:
+    metadata = os.fstat(handle.fileno())
+    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+        raise OSError(".gitignore must be a regular file without links")
+    content = handle.read()
+    ignored = {".codex/config.toml", "/.codex/config.toml"}
+    if any(line in ignored for line in content.splitlines()):
+        return
+    handle.seek(0, os.SEEK_END)
+    separator = "\n" if content and not content.endswith("\n") else ""
+    handle.write(separator + ".codex/config.toml\n")
 
 
 def remove_config(repo: Path) -> None:

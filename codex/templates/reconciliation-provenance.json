@@ -93,7 +93,7 @@
     {
       "path": "codex/scripts/hook-governance/hook_runtime_policy.py",
       "prior_candidate_sha256": "8a9694a9be874ef673ff9c81f73482bf82a0e5c235cb71c0057c2795c106cc77",
-      "candidate_sha256": "7814508b4b2f8e6ad10af8750382a9c6d5061871ad0f495e90e26b73a93784b5",
+      "candidate_sha256": "3b0e320ce69e7d19e44db321477604b122fbb98b7a7530ce3d48f62776fc5562",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions."
     },
     {

@@ -201,7 +201,7 @@
         "Add fixed packaged-context admission; retain default disposable admission and original checks.",
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks."
       ],
-      "candidate_sha256": "cb6e275bd544f9cf185d729007788cb0b3f560a09d0007cfe5155ef055d2d696"
+      "candidate_sha256": "578af287a04a25271748ff61038fc59d17e4b817c9da271d87de2704237f6009"
     },
     {
       "path": "codex/scripts/workflow-priority-gate.py",
@@ -278,7 +278,7 @@
         "Strip empty docstring-line spaces before the first local commit; executable AST and other string values unchanged",
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions."
       ],
-      "candidate_sha256": "7814508b4b2f8e6ad10af8750382a9c6d5061871ad0f495e90e26b73a93784b5"
+      "candidate_sha256": "3b0e320ce69e7d19e44db321477604b122fbb98b7a7530ce3d48f62776fc5562"
     },
     {
       "path": "codex/scripts/pr-readiness.py",
@@ -306,21 +306,21 @@
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "63112eca64b6d547211ef6d9336b722fe710e02b4fc5821954af4d64bf6c10c7",
       "transformations": [],
-      "candidate_sha256": "b6f5788838486046e264cd30968dbaa9b4f5791f5626ce21f0938c465d91b6bd"
+      "candidate_sha256": "85774cee205201bb6bb9256d22c44111289f4015c346dab218c98ee2ea6416a4"
     },
     {
       "path": "codex/scripts/pr_repair_endorsement.py",
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "3d37f987d3afda988615a54e6ce2a5014f7bedcf22f1de6936c02dc7b99cb46f",
       "transformations": [],
-      "candidate_sha256": "3d37f987d3afda988615a54e6ce2a5014f7bedcf22f1de6936c02dc7b99cb46f"
+      "candidate_sha256": "67430e846e8f88ef747ec00655c9475dc52855bda6b16f0f3376b91f47d03964"
     },
     {
       "path": "codex/scripts/pr_review_clearance.py",
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "e6a0c79f7932729075d535d1bf2d3c3b79adea7d365fda2f5a8e26e0a74f1f22",
       "transformations": [],
-      "candidate_sha256": "e6a0c79f7932729075d535d1bf2d3c3b79adea7d365fda2f5a8e26e0a74f1f22"
+      "candidate_sha256": "5b13e2e3ba60342d8b4f78caf37925c71eb5e7a085319dee03608d0add63b2f9"
     },
     {
       "path": "codex/scripts/pr_review_risk.py",
@@ -330,7 +330,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Classify OAuth, OAuth2, login, password and JWT path words as high risk"
       ],
-      "candidate_sha256": "065a22555e1a336cc0d54e4ac4a2a98670a86ad372fe7729dd5926219e29d66a"
+      "candidate_sha256": "e5dd3c04576405942a8aaaf6b163d8feb54b46b3c2860f7d363fdb44ea370118"
     },
     {
       "path": "codex/scripts/codex-validation-lib.sh",

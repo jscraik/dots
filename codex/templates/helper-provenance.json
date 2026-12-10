@@ -11,7 +11,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "a482738140bcb4e200029dc08f168a699a2cbae9b419babb00ffe8225640370d"
+      "candidate_sha256": "6ac226955ffda6745a0f67d6c24038f2a748d2085d205dc693a098589282bd71"
     },
     {
       "path": "codex/scripts/workflow-closeout.py",
@@ -30,7 +30,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "9f00e0d68c4fb10b416717c5ea1f6bfc5e996039cadbf0cb1512c7a86dd3c1d4"
+      "candidate_sha256": "0d6946e094228a47aba4036e1148218c5d33cbff66c6a3902af8d0d221207a31"
     },
     {
       "path": "codex/scripts/check-branch-pr-truth.py",
@@ -39,7 +39,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "71efa555a89db61ba7d59e330325326e83291c502b85b6d08ca3d70900f355f4"
+      "candidate_sha256": "981f453cdd9750d5b162b6a0ee1fdbbd09223c3f93d4cf8f8874a0ee07c079dd"
     },
     {
       "path": "codex/scripts/duplication_advisory.py",
@@ -57,7 +57,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "dc05bf9394534d5d0762385547e88efa20009ceae7c7fd7e14dd147e0babc1cd"
+      "candidate_sha256": "f7d23f9cb51da52d4c9aa3e15ec849431334fda5c9b7a814f2e2f9569b79e9d9"
     },
     {
       "path": "codex/scripts/validate-agent-governance.py",
@@ -75,7 +75,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "13e0f6e418c0efbcfba09a6ad8acbe6ebf1ecac76efe7a911db859ce03c769c2"
+      "candidate_sha256": "61c5587c2f94fa41ca29f7545c21da8bfc23357a81bd73de04b8463c1c036f76"
     },
     {
       "path": "codex/scripts/render-agent-artifact-summary.py",
@@ -85,7 +85,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "e89527ff0183216be341561729610c20e1010ab1ca6a64efafda3eae5386999a"
+      "candidate_sha256": "5a81fecde562e493728d4e743fc15f51ae434d2e2542446e78ad0bf2d51b9801"
     },
     {
       "path": "codex/scripts/plan-graph-lint.py",
@@ -192,7 +192,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "8f514dc7ba5d753a2253f45a7c94557f635119b5945034424b94e74de4e9d50c"
+      "candidate_sha256": "645033c599a98d4952b750628715a4b85ddb6d89ae86dba19a45efee2ef75f94"
     },
     {
       "path": "codex/scripts/hook-governance/classify_public_api.py",
@@ -202,7 +202,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "ef414f311afebd6c4458893cde40c406caeb59ddb1c4660372508425ebde6723"
+      "candidate_sha256": "cce712f7b941099700727688db4a676261033a0222342c1721d431cbed104987"
     },
     {
       "path": "codex/scripts/hook-governance/evaluate_docstring_ratchet.py",
@@ -212,7 +212,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "8c4dc0023978b67de5f92db10af3cbbd1fb0e8eb8e5bc822a2e08ff45f7ac89a"
+      "candidate_sha256": "b4ccdc67e32b86865cd80e42279da915220b662015a145ebdd40e84a90dcd4b6"
     },
     {
       "path": "codex/scripts/hook-governance/generate_conformance.py",
@@ -221,7 +221,15 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "c651f66fb6ef429677dc3c9aa5c9abfcef42633d6a59943f5005d31eae9d04fb"
+      "candidate_sha256": "2dd32e166ee26670ccc59f716c540bbe589e4927c3c1aee8876692633a633be0"
+    },
+    {
+      "path": "codex/scripts/hook-governance/conformance_policy.py",
+      "origin": "Extracted from codex/scripts/hook-governance/generate_conformance.py",
+      "transformations": [
+        "Keep stages, drift flags and stable digest generation independent of fixture I/O"
+      ],
+      "candidate_sha256": "1b871788018497e457a471b2151d2aa1dee901a6f622b11d3c4992e5ba6b31c1"
     },
     {
       "path": "codex/scripts/hook-governance/inventory_repos.py",
@@ -231,7 +239,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "43721aec89598798da0a2e226082192726222763cb6dbda4684f8ee951e6dd6b"
+      "candidate_sha256": "410e42d66a3f4a65914ea6c79eaac80853d87de528c3e1275098604d6469ff87"
     },
     {
       "path": "codex/scripts/hook-governance/rollout_check.py",
@@ -241,7 +249,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "bce2d4f17d26456da451ccd2a7e3e5ee01293df857d3abf73b4e45c3eee6b299"
+      "candidate_sha256": "3c379bd3fa5f47b862ff56e3e5bbb1a2031955ed41e0d7dcb8ad792fe061a8dc"
     },
     {
       "path": "codex/scripts/hook-governance/validate_conformance.py",
@@ -250,7 +258,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "457b00ca6690a26d70d23ed4e8310e4324bf1a206c5639b524444a613e5c8b5f"
+      "candidate_sha256": "09258274d98f9c406f13674752cf442fae86ee419060e4aaa35d6f65e459e336"
     },
     {
       "path": "codex/scripts/hook-governance/validate_gate_registry.py",
@@ -259,7 +267,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "2ac033fd2514e53e816c957a2cd6aae5c799032cdf7f4d3000e1b4d15f7b3d78"
+      "candidate_sha256": "dd7e89eb0c67a28785955a4e403937aee95f7c5ddb6e3e8c629ac0ed6a0f315f"
     },
     {
       "path": "codex/scripts/hook-governance/verify_gate_taxonomy.py",
@@ -268,7 +276,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "e3bfa21c9832d75974aa357194a8b3b79961a83a02fec6470d2e997c56e45122"
+      "candidate_sha256": "32ee803c79c826a38f0825015ae6be03dbe683fb5b11fe60c497c49d4664d9b3"
     },
     {
       "path": "codex/scripts/hook-governance/verify-git-metadata-preflight.py",
@@ -277,7 +285,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "4e4f63ba3966e6f9e11a27fca4efd32b7d9378c7f6e87fdbb90f6dc61f69a3b3"
+      "candidate_sha256": "cd9420a5d95ecbf49720229157ce22344b908a225fefbaf9654dc629b821f972"
     },
     {
       "path": "codex/scripts/verify-work.sh",
@@ -711,7 +719,7 @@
         "Shared disposable resource admission and missing-helper failure",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "b31e9d1bdb2e93180fc7f7d57f1e35541a866fb2d9fb7b7d277931c23ff996c6"
+      "candidate_sha256": "caa96c0607419b28e8031ca7b8416616223962cc8dc99abf9f6e01b799d7055e"
     },
     {
       "path": "codex/scripts/adapt-hook-fixture-event.py",

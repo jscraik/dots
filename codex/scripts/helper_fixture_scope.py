@@ -1,8 +1,14 @@
-"""Confine migrated helper entrypoints and filesystem resources to test fixtures."""
+"""Admit helper entrypoints, arguments and files in their active policy scope.
+
+Fixtures select an explicit disposable home. Packaged helpers use the verified
+deployment boundary. Argument admission validates paths before helper-specific
+parsing and keeps the spelling that parser receives.
+"""
 
 import importlib.util
 import json
 import os
+import sys
 from pathlib import Path
 
 SPEC = importlib.util.spec_from_file_location(
@@ -57,17 +63,31 @@ def admit_file(file: str, arguments=None):
     SCOPE.require_policy_path(Path(os.environ["TMPDIR"]))
     SCOPE.require_policy_environment()
     if arguments is not None:
-        for name, value in vars(arguments).items():
-            if value is None or isinstance(value, bool):
-                continue
-            for item in value if isinstance(value, (list, tuple)) else (value,):
-                if (isinstance(item, Path) or name in PATH_ARGUMENTS) and item != "-":
-                    # Keep the parser's original spelling for its own traversal
-                    # checks; admission only bounds the resolved resource here.
-                    guard = SCOPE.require_policy_output if name in {
-                        'out', 'output', 'out_dir', 'output_dir'} else SCOPE.require_policy_path
-                    guard(Path(item).expanduser().resolve())
+        admit_arguments(arguments)
     return arguments
+
+
+OUTPUT_ARGUMENTS = {'out', 'output', 'out_dir', 'output_dir'}
+
+
+def admit_resource_argument(name: str, value):
+    if (not isinstance(value, Path) and name not in PATH_ARGUMENTS) or value == "-":
+        return
+    guard = (
+        SCOPE.require_policy_output
+        if name in OUTPUT_ARGUMENTS
+        else SCOPE.require_policy_path
+    )
+    guard(Path(value).expanduser().resolve())
+
+
+def admit_arguments(arguments):
+    for name, value in vars(arguments).items():
+        if value is None or isinstance(value, bool):
+            continue
+        values = value if isinstance(value, (list, tuple)) else (value,)
+        for item in values:
+            admit_resource_argument(name, item)
 
 
 def resource(value):
@@ -91,15 +111,7 @@ def output(value):
     return value
 
 
-def require_helper_bundle(root):
-    """Fail before the aggregate can skip a missing migrated validator."""
-    admit_file(__file__)
-    SCOPE.require_policy_path(Path(root))
-    # The accepted aggregate can inspect another target repository. Check the
-    # canonical helper bundle independently; do not select helpers from that
-    # target or forbid the original target-owned duplication regression.
-    deployed = SCOPE.deployment_module()
-    policy_root = SCOPE.policy_source_root(Path(__file__).resolve().parents[1])
+def helper_inventory(policy_root: Path) -> list[str]:
     manifest_path = resource(policy_root / "templates/helper-provenance.json")
     manifest = json.loads(manifest_path.read_text())
     if manifest.get("schema_version") != 1 or not isinstance(
@@ -109,6 +121,10 @@ def require_helper_bundle(root):
     paths = [row["path"] for row in manifest["files"]]
     if not paths or len(paths) != len(set(paths)):
         raise ValueError("Migrated helper inventory must be nonempty and unique")
+    return paths
+
+
+def require_helper_paths(paths: list[str], policy_root: Path, deployed) -> None:
     for name in paths:
         if not isinstance(name, str) or not name.startswith("codex/"):
             # Original Configs consumer recipes are inert regression resources.
@@ -120,9 +136,17 @@ def require_helper_bundle(root):
             raise ValueError("Missing migrated helper dependency: " + name)
 
 
-if __name__ == "__main__":
-    import sys
+def require_helper_bundle(root):
+    """Fail before the aggregate can skip a missing migrated validator."""
+    admit_file(__file__)
+    SCOPE.require_policy_path(Path(root))
+    # Check the canonical bundle separately from any target repository.
+    deployed = SCOPE.deployment_module()
+    policy_root = SCOPE.policy_source_root(Path(__file__).resolve().parents[1])
+    require_helper_paths(helper_inventory(policy_root), policy_root, deployed)
 
+
+def main() -> None:
     try:
         if len(sys.argv) != 3 or sys.argv[1] != "--verify-bundle":
             raise ValueError(
@@ -132,3 +156,7 @@ if __name__ == "__main__":
     except (OSError, KeyError, TypeError, ValueError, RuntimeError) as error:
         print("helper dependency admission failed: " + str(error), file=sys.stderr)
         raise SystemExit(2) from error
+
+
+if __name__ == "__main__":
+    main()

@@ -129,8 +129,7 @@ def load_json(path: Path) -> tuple[object | None, list[str]]:
         return (None, [f"{path}: unreadable JSON ({exc})"])
 
 
-def validate_contract(root: Path) -> list[str]:
-    """Validate retained coordinator templates, historical schema and fixtures."""
+def validate_templates(root: Path) -> list[str]:
     errors: list[str] = []
     for name, phrases in REQUIRED_TEMPLATES.items():
         template_path = Path("agents/templates") / (name.replace("_", "-") + ".md")
@@ -139,74 +138,80 @@ def validate_contract(root: Path) -> list[str]:
             errors.append(f"{template_path}: template does not exist")
             continue
         text = _fixture_resource(path).read_text(encoding="utf-8")
-        for phrase in phrases:
-            if phrase not in text:
-                errors.append(f"{template_path}: missing required phrase {phrase!r}")
-    schema_path = root / "agents" / "schemas" / "agent-run-manifest.schema.json"
-    schema, schema_errors = load_json(schema_path)
-    errors.extend(schema_errors)
-    if isinstance(schema, dict):
-        required = set(schema.get("required", []))
-        missing_manifest_fields = sorted(REQUIRED_MANIFEST_FIELDS - required)
-        if missing_manifest_fields:
-            errors.append(
-                f"{schema_path}: manifest schema missing required fields {missing_manifest_fields}"
-            )
-        status_values = set(
-            schema.get("properties", {}).get("status", {}).get("enum", [])
-        )
-        policy_path = root / "instructions" / "agents" / "09-audit-trail-policy.md"
-        if policy_path.is_file():
-            policy_text = _fixture_resource(policy_path).read_text(encoding="utf-8")
-            missing_status_docs = sorted(
-                status for status in status_values if status not in policy_text
-            )
-            if missing_status_docs:
-                errors.append(
-                    f"{policy_path}: missing manifest status values {missing_status_docs}"
-                )
-            if "failed_artifact_verification" in policy_text:
-                errors.append(
-                    f"{policy_path}: uses deprecated failed_artifact_verification; use failed_artifact_validation"
-                )
-        else:
-            errors.append(f"{policy_path}: missing audit trail policy")
-    elif not schema_errors:
-        errors.append(f"{schema_path}: must be a JSON object")
-    evals_path = root / "agents" / "evals" / "subagent-artifact-quality.json"
-    evals, eval_errors = load_json(evals_path)
-    errors.extend(eval_errors)
-    if isinstance(evals, dict):
-        fixtures = evals.get("fixtures")
-        if not isinstance(fixtures, list):
-            errors.append(f"{evals_path}: fixtures must be a list")
-        else:
-            fixture_ids = {
-                fixture.get("id") for fixture in fixtures if isinstance(fixture, dict)
-            }
-            missing_fixtures = sorted(REQUIRED_FIXTURES - fixture_ids)
-            if missing_fixtures:
-                errors.append(f"{evals_path}: missing fixtures {missing_fixtures}")
-            for index, fixture in enumerate(fixtures):
-                if not isinstance(fixture, dict):
-                    errors.append(f"{evals_path}: fixture {index} must be an object")
-                    continue
-                for key in (
-                    "id",
-                    "purpose",
-                    "expected_agent_behavior",
-                    "grader_signal",
-                ):
-                    if (
-                        not isinstance(fixture.get(key), str)
-                        or not fixture[key].strip()
-                    ):
-                        errors.append(
-                            f"{evals_path}: fixture {index}.{key} must be non-empty"
-                        )
-    elif not eval_errors:
-        errors.append(f"{evals_path}: must be a JSON object")
+        errors.extend(f"{template_path}: missing required phrase {phrase!r}" for phrase in phrases if phrase not in text)
     return errors
+
+
+def validate_audit_statuses(policy_path: Path, statuses: set[str]) -> list[str]:
+    if not policy_path.is_file():
+        return [f"{policy_path}: missing audit trail policy"]
+    policy_text = _fixture_resource(policy_path).read_text(encoding="utf-8")
+    errors: list[str] = []
+    missing = sorted(status for status in statuses if status not in policy_text)
+    if missing:
+        errors.append(f"{policy_path}: missing manifest status values {missing}")
+    if "failed_artifact_verification" in policy_text:
+        errors.append(f"{policy_path}: uses deprecated failed_artifact_verification; use failed_artifact_validation")
+    return errors
+
+
+def validate_manifest_schema(root: Path) -> list[str]:
+    schema_path = root / "agents" / "schemas" / "agent-run-manifest.schema.json"
+    schema, errors = load_json(schema_path)
+    if not isinstance(schema, dict):
+        return errors or [f"{schema_path}: must be a JSON object"]
+    missing = sorted(REQUIRED_MANIFEST_FIELDS - set(schema.get("required", [])))
+    if missing:
+        errors.append(f"{schema_path}: manifest schema missing required fields {missing}")
+    statuses = set(schema.get("properties", {}).get("status", {}).get("enum", []))
+    policy_path = root / "instructions" / "agents" / "09-audit-trail-policy.md"
+    return errors + validate_audit_statuses(policy_path, statuses)
+
+
+def fixture_field_errors(path: Path, index: int, fixture: object) -> list[str]:
+    if not isinstance(fixture, dict):
+        return [f"{path}: fixture {index} must be an object"]
+    fields = ("id", "purpose", "expected_agent_behavior", "grader_signal")
+    return [f"{path}: fixture {index}.{key} must be non-empty" for key in fields
+            if not isinstance(fixture.get(key), str) or not fixture[key].strip()]
+
+
+def validate_quality_fixtures(root: Path) -> list[str]:
+    evals_path = root / "agents" / "evals" / "subagent-artifact-quality.json"
+    evals, errors = load_json(evals_path)
+    if not isinstance(evals, dict):
+        return errors or [f"{evals_path}: must be a JSON object"]
+    fixtures = evals.get("fixtures")
+    if not isinstance(fixtures, list):
+        return [f"{evals_path}: fixtures must be a list"]
+    fixture_ids = {fixture.get("id") for fixture in fixtures if isinstance(fixture, dict)}
+    missing_fixtures = sorted(REQUIRED_FIXTURES - fixture_ids)
+    if missing_fixtures:
+        errors.append(f"{evals_path}: missing fixtures {missing_fixtures}")
+    for index, fixture in enumerate(fixtures):
+        errors.extend(fixture_field_errors(evals_path, index, fixture))
+    return errors
+
+
+def validate_contract(root: Path) -> list[str]:
+    """Validate retained coordinator templates, historical schema and fixtures."""
+    return validate_templates(root) + validate_manifest_schema(root) + validate_quality_fixtures(root)
+
+
+RECEIPT_KEY = re.compile("^\\s*(?:-\\s*)?([A-Za-z_][A-Za-z0-9_]*):\\s*(.*)$")
+
+
+def receipt_values(lines: list[str]) -> dict[str, str]:
+    fields: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    for line in lines:
+        match = RECEIPT_KEY.match(line)
+        if match and match.group(1) in REQUIRED_RECEIPT_FIELDS:
+            current = [match.group(2).strip()]
+            fields[match.group(1)] = current
+        elif current is not None:
+            current.append(line.strip())
+    return {key: "\n".join(part for part in parts if part).strip() for key, parts in fields.items()}
 
 
 def extract_accountability_receipt(text: str) -> dict[str, str]:
@@ -216,59 +221,24 @@ def extract_accountability_receipt(text: str) -> dict[str, str]:
         text,
         re.MULTILINE,
     )
-    if not match:
-        return {}
-    fields: dict[str, str] = {}
-    current_key: str | None = None
-    current_parts: list[str] = []
-    key_pattern = re.compile("^\\s*(?:-\\s*)?([A-Za-z_][A-Za-z0-9_]*):\\s*(.*)$")
-
-    def flush() -> None:
-        nonlocal current_key, current_parts
-        if current_key is not None:
-            fields[current_key] = "\n".join(
-                part for part in current_parts if part
-            ).strip()
-        current_key = None
-        current_parts = []
-
-    for line in match.group(1).splitlines():
-        key_match = key_pattern.match(line)
-        if key_match:
-            candidate_key = key_match.group(1)
-            if candidate_key not in REQUIRED_RECEIPT_FIELDS:
-                if current_key is not None:
-                    current_parts.append(line.strip())
-                    continue
-                continue
-            flush()
-            current_key = candidate_key
-            value = key_match.group(2).strip()
-            current_parts = [value] if value else []
-            continue
-        if current_key is not None:
-            stripped = line.strip()
-            if stripped:
-                current_parts.append(stripped)
-    flush()
-    return fields
+    return receipt_values(match.group(1).splitlines()) if match else {}
 
 
 def validate_accountability_receipt(path: Path, text: str) -> list[str]:
     """Validate produced artifacts include usable accountability receipt fields."""
-    fields = extract_accountability_receipt(text)
+    return receipt_field_errors(path, extract_accountability_receipt(text))
+
+
+def receipt_field_errors(path: Path, fields: dict[str, str]) -> list[str]:
     if not fields:
         return [f"{path}: missing Accountability Receipt section"]
     errors: list[str] = []
     missing_fields = sorted(REQUIRED_RECEIPT_FIELDS - set(fields))
     if missing_fields:
         errors.append(f"{path}: Accountability Receipt missing fields {missing_fields}")
-    for field in sorted(REQUIRED_RECEIPT_FIELDS & set(fields)):
-        normalized = fields[field].strip().lower()
-        if normalized in PLACEHOLDER_VALUES:
-            errors.append(
-                f"{path}: Accountability Receipt field {field} is empty or placeholder"
-            )
+    errors.extend(f"{path}: Accountability Receipt field {field} is empty or placeholder"
+                  for field in sorted(REQUIRED_RECEIPT_FIELDS & set(fields))
+                  if fields[field].strip().lower() in PLACEHOLDER_VALUES)
     return errors
 
 
@@ -279,30 +249,50 @@ def validate_manifest_path(manifest: str, root: Path) -> bool:
         return False
     descriptors: list[int] = []
     try:
-        directory = _fixture_resource(os).open(
-            root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-        )
-        descriptors.append(directory)
-        for component in relative.parts[:-1]:
-            directory = _fixture_resource(os).open(
-                component,
-                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
-                dir_fd=directory,
-            )
-            descriptors.append(directory)
-        descriptor = _fixture_resource(os).open(
-            relative.parts[-1],
-            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-            dir_fd=directory,
-        )
-        descriptors.append(descriptor)
-        metadata = os.fstat(descriptor)
+        metadata = inspect_manifest(root, relative, descriptors)
         return stat.S_ISREG(metadata.st_mode) and metadata.st_size > 0
     except (OSError, ValueError):
         return False
     finally:
         for descriptor in reversed(descriptors):
             os.close(descriptor)
+
+
+def track_descriptor(descriptors: list[int], path: Path | str, flags: int, **kwargs) -> int:
+    descriptor = _fixture_resource(os).open(path, flags, **kwargs)
+    descriptors.append(descriptor)
+    return descriptor
+
+
+def inspect_manifest(root: Path, relative: Path, descriptors: list[int]) -> os.stat_result:
+    # Walk relative to open directories so the leaf cannot follow a replaced path alias.
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    directory = track_descriptor(descriptors, root, directory_flags)
+    for component in relative.parts[:-1]:
+        directory = track_descriptor(descriptors, component, directory_flags, dir_fd=directory)
+    leaf_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    leaf = track_descriptor(descriptors, relative.parts[-1], leaf_flags, dir_fd=directory)
+    return os.fstat(leaf)
+
+
+def artifact_text_errors(path: Path, text: str) -> list[str]:
+    errors: list[str] = []
+    if "WROTE:" not in text:
+        errors.append(f"{path}: missing WROTE status line")
+    if re.search("^STATUS:", text, re.MULTILINE) and not BLOCKER_STATUS_PATTERN.search(text):
+        errors.append(f"{path}: blocker status must be an exact STATUS line")
+    errors.extend(f"{path}: missing required phrase {phrase!r}"
+                  for phrase in REQUIRED_ARTIFACT_PHRASES if phrase not in text)
+    return errors
+
+
+def manifest_path_errors(path: Path, manifest: str, root: Path) -> list[str]:
+    if not manifest or manifest.lower() in PLACEHOLDER_VALUES or validate_manifest_path(manifest, root):
+        return []
+    return [
+        f"{path}: manifest_path must name a non-empty file of regular type "
+        "relative to the validation root, without traversal or symlinks"
+    ]
 
 
 def validate_artifact(path: Path, root: Path = DEFAULT_ROOT) -> list[str]:
@@ -312,33 +302,16 @@ def validate_artifact(path: Path, root: Path = DEFAULT_ROOT) -> list[str]:
     text = _fixture_resource(path).read_text(encoding="utf-8")
     if not text.strip():
         return [f"{path}: artifact is empty"]
-    errors: list[str] = []
-    has_blocker_status = bool(BLOCKER_STATUS_PATTERN.search(text))
-    if "WROTE:" not in text:
-        errors.append(f"{path}: missing WROTE status line")
-    if re.search("^STATUS:", text, re.MULTILINE) and (not has_blocker_status):
-        errors.append(f"{path}: blocker status must be an exact STATUS line")
-    for phrase in REQUIRED_ARTIFACT_PHRASES:
-        if phrase not in text:
-            errors.append(f"{path}: missing required phrase {phrase!r}")
-    errors.extend(validate_accountability_receipt(path, text))
+    errors = artifact_text_errors(path, text)
     fields = extract_accountability_receipt(text)
-    manifest = fields.get("manifest_path", "")
-    if (
-        manifest
-        and manifest.lower() not in PLACEHOLDER_VALUES
-        and not validate_manifest_path(manifest, root)
-    ):
-        errors.append(
-            f"{path}: manifest_path must name a non-empty file of regular type relative to the validation root, without traversal or symlinks"
-        )
+    errors.extend(receipt_field_errors(path, fields))
+    errors.extend(manifest_path_errors(path, fields.get("manifest_path", ""), root))
     if "file:line" in text and "Evidence" not in text:
         errors.append(f"{path}: placeholder file:line appears without evidence section")
     return errors
 
 
-def main() -> int:
-    """Run artifact contract validation."""
+def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--root", default=str(DEFAULT_ROOT), help="Codex subtree root path"
@@ -346,14 +319,10 @@ def main() -> int:
     parser.add_argument(
         "artifacts", nargs="*", help="Optional produced artifact paths to validate"
     )
-    args = _fixture_args(parser.parse_args())
-    root = Path(args.root).expanduser().resolve()
-    errors = validate_contract(root)
-    for artifact in args.artifacts:
-        artifact_path = Path(artifact)
-        if not artifact_path.is_absolute():
-            artifact_path = root / artifact_path
-        errors.extend(validate_artifact(artifact_path, root))
+    return _fixture_args(parser.parse_args())
+
+
+def print_result(errors: list[str]) -> int:
     if errors:
         print("[validate-agent-artifacts] validation failed:")
         for error in errors:
@@ -361,6 +330,15 @@ def main() -> int:
         return 1
     print("[validate-agent-artifacts] OK: subagent artifact contract is explicit")
     return 0
+
+
+def main() -> int:
+    args = parse_args()
+    root = Path(args.root).expanduser().resolve()
+    errors = validate_contract(root)
+    for artifact in args.artifacts:
+        errors.extend(validate_artifact(root / artifact, root))
+    return print_result(errors)
 
 
 if __name__ == "__main__":

@@ -230,6 +230,7 @@
 !/codex/templates/rules/pr.rules
 !/codex/templates/rules/project.rules
 !/scripts/check-public-guidance.py
+!/scripts/public_guidance_source.py
 !/scripts/generate-codex-controls.py
 !/tests/test_public_controls.py
 
@@ -283,6 +284,7 @@
 !/codex/scripts/hook-governance/classify_public_api.py
 !/codex/scripts/hook-governance/evaluate_docstring_ratchet.py
 !/codex/scripts/hook-governance/generate_conformance.py
+!/codex/scripts/hook-governance/conformance_policy.py
 !/codex/scripts/hook-governance/inventory_repos.py
 !/codex/scripts/hook-governance/rollout_check.py
 !/codex/scripts/hook-governance/validate_conformance.py

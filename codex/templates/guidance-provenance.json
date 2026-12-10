@@ -496,13 +496,19 @@
       "path": "scripts/generate-codex-controls.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "b9cbcfd56df82e49dc31e1abd4c4987e0e0dd378e7c03a6570d506d210357fad"
+      "candidate_sha256": "fb37633a46485d2f70379190e593d16dfc94f7525f0b4fbdc429addec6aca30b"
     },
     {
       "path": "scripts/check-public-guidance.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "8dcd005122b1ea28be79783daa124ef9476daa66070c39dc6e6469ca5f6fd368"
+      "candidate_sha256": "a0af20aefe69181db6694ca54dd2ec27049de4ba29daadafd4abf844b84b71a6"
+    },
+    {
+      "path": "scripts/public_guidance_source.py",
+      "origin": "Extracted from scripts/check-public-guidance.py",
+      "decision": "Keep provenance, CommonMark pointers and reviewed Git inventory in the source validator",
+      "candidate_sha256": "978fe6c57b5425391a89b89150367a79c745e644fd7246f56936c97388c4e7f3"
     },
     {
       "path": "tests/test_public_controls.py",
