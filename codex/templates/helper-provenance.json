@@ -181,7 +181,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "b739bf4652f5444c614aabd83a0a80d8d8004af4b5dff240f361891f2b922589"
+      "candidate_sha256": "590fd348c5f7b9191d24335cd89e0b4e216237238f4dfddc22ea5bc808921006"
     },
     {
       "path": "codex/scripts/facts.py",
