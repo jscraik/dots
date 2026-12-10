@@ -53,22 +53,22 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
 
     def test_prompt_cwd_admits_explicit_trusted_dev_projects_only(self):
         dev = self.home / 'dev'
-        trusted = dev / 'SkillsBar'
-        child = trusted / 'src'
+        checkout = dev / 'SkillsBar'
+        child = checkout / 'src'
         child.mkdir(parents=True)
         sibling = dev / 'Other'
         sibling.mkdir()
         self.config.write_text(f'[projects."{dev}"]\ntrust_level = "trusted"\n'
-                               f'[projects."{trusted}"]\ntrust_level = "trusted"\n')
+                               f'[projects."{checkout}"]\ntrust_level = "trusted"\n')
         with (mock.patch.object(self.scope, 'require_path', side_effect=ValueError('outside')),
               mock.patch.object(self.scope, 'native_only_roots', return_value=(dev,))):
             self.assertEqual(self.scope.require_event_directory(
-                trusted, data=self.data, hook_cwd=True, desktop_cwd=True), trusted)
+                checkout, data=self.data, hook_cwd=True, desktop_cwd=True), checkout)
             for path in (dev, child, sibling):
                 with self.assertRaisesRegex(ValueError, 'not a trusted project'):
                     self.scope.require_event_directory(path, data=self.data, hook_cwd=True, desktop_cwd=True)
             with self.assertRaisesRegex(ValueError, 'Native-only project'):
-                self.scope.require_event_directory(trusted, data=self.data)
+                self.scope.require_event_directory(checkout, data=self.data)
 
     def test_prompt_checkout_spelling_requires_same_dev_directory(self):
         checkout = self.home / 'dev/SkillsBar'
