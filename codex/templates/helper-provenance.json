@@ -172,7 +172,19 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "ddd08130d96fe9c62468f3d0f4118f12938126d06f6cd0998d72c78ab6ee7c6d"
+      "candidate_sha256": "fa5b01228d9352cdd0f5da33a7ef626be0f892a024dbdb02d99be8fa1b07b85c"
+    },
+    {
+      "path": "codex/scripts/pr_review_coderabbit.py",
+      "origin": "extracted from codex/scripts/pr-review-request.py",
+      "transformations": ["Retain authenticated notice matching and source-bound inspection chronology separately from request publication."],
+      "candidate_sha256": "780a090458203eece0359a2d52677fa941842e88a7a482fb7aa8386eca441e20"
+    },
+    {
+      "path": "codex/scripts/pr_review_codex.py",
+      "origin": "extracted from codex/scripts/pr-review-request.py",
+      "transformations": ["Retain exact provider activity, quota chronology and formal review inventory checks separately from request publication."],
+      "candidate_sha256": "0c5fc5960b97d774a069b504f662eb25be393ab877929740879b387088646602"
     },
     {
       "path": "codex/scripts/pr-post-merge-reconciliation.py",
