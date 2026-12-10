@@ -105,7 +105,7 @@
     {
       "path": "codex/scripts/pr-review-request.py",
       "prior_candidate_sha256": "fa6e0acb662715f177204c584a96ce13e2ae71bd571dafeef4a3cb3878a35e19",
-      "candidate_sha256": "cc59243cb829e0b087eb99557262153ab9f1a517c00eb35c2359f2f39a3b711c"
+      "candidate_sha256": "ddd08130d96fe9c62468f3d0f4118f12938126d06f6cd0998d72c78ab6ee7c6d"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
