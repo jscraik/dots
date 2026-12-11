@@ -236,10 +236,80 @@ def orientation(runtime, staging, plan, name):
     raise ValueError('Hook target changed outside the release: ' + name)
 
 
+def reassigned_devices(runtime, staging, plan):
+    """Verify the fully active release and the retained predecessor."""
+    devices = set()
+    for name in TARGETS:
+        for parent, edge in ((runtime, 'after'), (staging, 'before')):
+            current, recorded = snapshot(parent / name), plan[edge][name]
+            old, new = recorded['identity'][0], current['identity'][0]
+            if current != rebind_snapshot(recorded, old, new):
+                raise ValueError('Hook target changed outside the release: ' + name)
+            devices.add((old, new))
+    if len(devices) != 1:
+        raise ValueError('Hook receipt targets do not share one filesystem reassignment')
+    old, new = devices.pop()
+    if old == new:
+        raise ValueError('Hook release has no filesystem reassignment')
+    return old, new
+
+
+def rebind_snapshot(row, old, new):
+    device, inode = row['identity']
+    record = row['record']
+    if device != old or record.get('device', old) != old:
+        raise ValueError('Hook receipt has inconsistent device identity')
+    if 'device' in record:
+        record = dict(record, device=new)
+    return {'identity': [new, inode], 'record': record}
+
+
+def rebind_plan(plan, old, new):
+    return plan | {edge: {name: rebind_snapshot(row, old, new)
+                          for name, row in plan[edge].items()} for edge in ('before', 'after')}
+
+
+def record_device_recovery(home, state, plan, plan_digest):
+    old, new = reassigned_devices(home / '.codex', state / STAGING, plan)
+    receipt = {'schema_version': 1, 'plan_digest': plan_digest, 'state_dir': str(state),
+               'recorded_device': old, 'current_device': new}
+    raw = (json.dumps(receipt, sort_keys=True) + '\n').encode()
+    pin = digest(raw)
+    path = state / f'hook-device-recovery-{pin}.json'
+    INSTALLER.publish_desktop_review(path, raw)
+    INSTALLER.sync_installation_directory(state)
+    if SCOPE.read_regular(path) != raw:
+        raise ValueError('Hook device recovery receipt differs from its reviewed content')
+    return {'status': 'recorded', 'device_recovery_sha256': pin, 'source_revision': plan['revision']}
+
+
+def load_device_recovery(state, plan, plan_digest, pin):
+    path = state / f'hook-device-recovery-{pin}.json'
+    raw = SCOPE.read_regular(path, 4096)
+    if digest(raw) != pin:
+        raise ValueError('Hook device recovery digest mismatch')
+    receipt = json.loads(raw, object_pairs_hook=SCOPE.unique)
+    fields = {'schema_version', 'plan_digest', 'state_dir', 'recorded_device', 'current_device'}
+    if (set(receipt) != fields or receipt['schema_version'] != 1
+            or receipt['plan_digest'] != plan_digest or receipt['state_dir'] != str(state)):
+        raise ValueError('Hook device recovery does not match this release')
+    old, new = (receipt[key] for key in ('recorded_device', 'current_device'))
+    if any(type(device) is not int or device < 0 for device in (old, new)) or old == new:
+        raise ValueError('Invalid hook device recovery identities')
+    return rebind_plan(plan, old, new)
+
+
 def publish(home, state, plan, action, exchange):
     runtime, staging = home / '.codex', state / STAGING
     INSTALLER.recover_rename_permissions(state, runtime)
-    orientations = {name: orientation(runtime, staging, plan, name) for name in TARGETS}
+    try:
+        orientations = {name: orientation(runtime, staging, plan, name) for name in TARGETS}
+    except ValueError:
+        if action == 'check':
+            old, new = reassigned_devices(runtime, staging, plan)
+            raise ValueError(f'Hook release is intact but filesystem device changed from {old} to {new}; '
+                             'the original receipt cannot authorize exchanges')
+        raise
     if action == 'check':
         if not all(orientations.values()):
             raise ValueError('Hook release is not fully active')
@@ -271,5 +341,9 @@ def dispatch(args):
         if not args.plan_digest:
             raise ValueError('An exact hook release plan digest is required')
         plan = load_release(home, state, args.plan_digest, source_root=args.release_source)
+        if args.record_device_recovery:
+            return record_device_recovery(home, state, plan, args.plan_digest)
+        if args.device_recovery_sha256:
+            plan = load_device_recovery(state, plan, args.plan_digest, args.device_recovery_sha256)
         helper = INSTALLER.module('hook_release_exchange', state / 'payload/codex/scripts/repair-runtime-config-drift.py')
         return publish(home, state, plan, args.operation, helper._exchange_paths)

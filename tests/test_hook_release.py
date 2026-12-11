@@ -87,6 +87,52 @@ class HookReleaseTests(unittest.TestCase):
             self.release.publish(self.home, self.state, self.plan, 'apply', self.exchange)
         self.assertEqual((self.runtime / 'hooks/fixture').read_text(), 'old')
 
+    def test_mount_number_drift_keeps_publication_blocked(self):
+        self.stage()
+        self.release.publish(self.home, self.state, self.plan, 'apply', self.exchange)
+        for edge in ('before', 'after'):
+            for row in self.plan[edge].values():
+                row['identity'][0] += 100
+                if 'device' in row['record']:
+                    row['record']['device'] += 100
+        with self.assertRaisesRegex(ValueError, 'release is intact but filesystem device changed'):
+            self.release.publish(self.home, self.state, self.plan, 'check', self.exchange)
+        with self.assertRaisesRegex(ValueError, 'changed outside the release'):
+            self.release.publish(self.home, self.state, self.plan, 'rollback', self.exchange)
+        (self.runtime / 'hooks/fixture').write_text('updated')
+        with self.assertRaisesRegex(ValueError, 'changed outside the release'):
+            self.release.publish(self.home, self.state, self.plan, 'check', self.exchange)
+
+    def test_device_recovery_can_rollback_and_restore_without_touching_consent(self):
+        self.stage()
+        config = self.runtime / 'config.toml'
+        config.write_text('[hooks.state.fixture]\nenabled = false\n')
+        before = self.release.snapshot(config)
+        self.release.publish(self.home, self.state, self.plan, 'apply', self.exchange)
+        old_device = self.plan['before']['hooks']['identity'][0]
+        self.plan = self.release.rebind_plan(self.plan, old_device, old_device + 100)
+        receipt = self.release.record_device_recovery(self.home, self.state, self.plan, 'original')
+        pin = receipt['device_recovery_sha256']
+        with self.assertRaisesRegex(ValueError, 'does not match this release'):
+            self.release.load_device_recovery(self.state, self.plan, 'other', pin)
+        recovered = self.release.load_device_recovery(self.state, self.plan, 'original', pin)
+        for action, status in (('check', 'applied'), ('rollback', 'rolled_back'), ('apply', 'applied')):
+            result = self.release.publish(self.home, self.state, recovered, action, self.exchange)
+            self.assertEqual(result['status'], status)
+            self.assertEqual(self.release.snapshot(config), before)
+
+    def test_device_recovery_requires_a_fully_active_release_and_one_device_change(self):
+        self.stage()
+        old = self.plan['before']['hooks']['identity'][0]
+        stale = self.release.rebind_plan(self.plan, old, old + 100)
+        with self.assertRaisesRegex(ValueError, 'changed outside the release'):
+            self.release.record_device_recovery(self.home, self.state, stale, 'original')
+        self.release.publish(self.home, self.state, self.plan, 'apply', self.exchange)
+        stale['before']['scripts']['identity'][0] += 1
+        with self.assertRaisesRegex(ValueError, 'do not share one filesystem'):
+            self.release.record_device_recovery(self.home, self.state, stale, 'original')
+        self.assertEqual(list(self.state.glob('hook-device-recovery-*.json')), [])
+
     def test_full_update_recognises_overlay_before_reading_full_receipts(self):
         (self.runtime / self.release.REFERENCE).write_bytes(self.release.reference_bytes(self.state))
         (self.state / self.release.INSTALLER.HOOK_RELEASE_PLAN).write_text('{}')

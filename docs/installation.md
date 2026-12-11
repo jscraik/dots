@@ -379,6 +379,20 @@ generation fails closed. Before a full managed update, run the reviewed hook
 release's `rollback` through the same installer to restore the original full
 installation reference.
 
+If macOS assigns a new filesystem device number, run `check` with the
+original plan digest and `--record-device-recovery`. Use
+`--release-source CHECKOUT` if you verify the exact signed historical source
+from another registered worktree. The check requires the hook release to
+be fully active and verifies the contents, inodes and modes of all live and
+retained targets against the original receipt. It records the common change
+in device number in a separate file addressed by its SHA-256 digest.
+
+Use the original `--plan-digest` and the returned
+`--device-recovery-sha256` for the subsequent check or rollback. If a full
+update cannot proceed after rollback, those two digests also identify the
+exact hook release to restore with `apply`. All exchanges still require the
+verified target identities. The original receipt remains available for audit.
+
 ### Instruction-only updates
 
 For reviewed instruction-only changes, run `prepare-instruction-update` with

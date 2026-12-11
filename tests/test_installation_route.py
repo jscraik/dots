@@ -23,6 +23,69 @@ from test_governance_port import ROOT, GEN, IDENTITY
 class DesktopProposalPublicationTests(unittest.TestCase):
     """Publication component checks do not need an installed toolchain."""
 
+    def test_studio_shared_reconciliation_uses_only_selected_defaults(self):
+        installer = self.installer
+        compat = installer.module('studio_shared_fixture', ROOT / 'codex/scripts/desktop_compatibility.py')
+        expected = {'review_model': 'review-default', 'project_doc_fallback_filenames': ['OLD.md']}
+        signed = {'review_model': 'review-default', 'project_doc_fallback_filenames': ['NEW.md']}
+        live = signed | {'review_model': 'session-model', 'model': 'session-model'}
+        installer.reconcile_studio_shared(expected, live, signed, compat)
+        self.assertEqual(live, expected | {'model': 'session-model'})
+        with self.assertRaisesRegex(ValueError, 'review model'):
+            installer.reconcile_studio_shared(expected, live | {'review_model': 'unapproved'}, signed, compat)
+        with self.assertRaisesRegex(ValueError, 'project fallback'):
+            installer.reconcile_studio_shared(
+                expected, live | {'project_doc_fallback_filenames': ['UNREVIEWED.md']}, signed, compat)
+
+    def test_studio_projection_rejects_unsigned_catalog_changes(self):
+        manifest = '.agents/plugins/marketplace.json'
+        executable = 'plugins/visualize/bin/run.sh'
+        visualize = 'plugins/visualize/.codex-plugin/plugin.json'
+        signed, cache = (self.root / name for name in ('signed', 'cache'))
+        keep, omit = {'name': 'visualize'}, {'name': 'deep-research'}
+        for root, plugins in ((signed, [keep, omit]), (cache, [keep])):
+            for name in (manifest, executable, visualize):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / manifest).write_text(json.dumps({'plugins': plugins}))
+            (root / executable).write_text('echo fixture\n')
+            (root / visualize).write_text(json.dumps({'name': 'visualize'} |
+                ({'bundledContentVariant': 'live-disabled'} if root == cache else {})))
+        (signed / 'plugins/deep-research').mkdir()
+        (signed / 'plugins/deep-research/README.md').write_text('fixture')
+        self.installer.verify_bundled_projection(signed, cache)
+        (cache / manifest).write_text(json.dumps({'plugins': []}))
+        with self.assertRaisesRegex(ValueError, 'omits an unreviewed'):
+            self.installer.verify_bundled_projection(signed, cache)
+        (cache / manifest).write_text(json.dumps({'plugins': [keep]}))
+        for entry in ('empty-directory', 'codex/.deployment.json'):
+            with self.subTest(entry=entry):
+                extra = cache / entry
+                extra.parent.mkdir(parents=True, exist_ok=True)
+                if extra.suffix:
+                    extra.write_text('{}')
+                else:
+                    extra.mkdir()
+                with self.assertRaisesRegex(ValueError, 'files or modes'):
+                    self.installer.verify_bundled_projection(signed, cache)
+                shutil.rmtree(cache / entry.split('/')[0])
+        (cache / executable).write_text('echo unsigned change\n')
+        with self.assertRaisesRegex(ValueError, 'files or modes'):
+            self.installer.verify_bundled_projection(signed, cache)
+        (cache / manifest).write_text(json.dumps({'plugins': [keep, {'name': 'unreviewed'}]}))
+        with self.assertRaisesRegex(ValueError, 'plugin declarations'):
+            self.installer.verify_bundled_projection(signed, cache)
+
+    def test_studio_project_spelling_keeps_existing_helper_admission(self):
+        physical = self.root
+        old, alias = str(self.root / 'Studio'), str(self.root / 'studio')
+        independent = str(self.root / 'separate')
+        projects = {old: {'trust_level': 'trusted'}}
+        review = {'studio': {'reconcile_shared_defaults': True}, 'additional_projects': [alias, independent]}
+        with mock.patch.object(self.installer.SCOPE, 'physical', return_value=physical):
+            self.assertEqual(self.installer.newly_admitted_projects(review, projects), [independent])
+            projects[old]['trust_level'] = 'untrusted'
+            self.assertEqual(self.installer.newly_admitted_projects(review, projects), [alias, independent])
+
     def test_native_staged_config_requires_semantic_agreement(self):
         portable = self.root / self.installer.PACKAGED_PUBLIC_CONFIG
         portable.parent.mkdir(parents=True)
@@ -352,13 +415,16 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         }
         proof = {'hooks_state': state, 'notify': ['/fixture/SkyComputerUseClient', 'turn-ended']}
         installed = GEN.toml_document({'hooks': {'state': state}})
-        for observed, expected in ((installed, state), ('', None), ('[hooks.state]\n', {})):
+        subset = dict(list(state.items())[:1])
+        partial = GEN.toml_document({'hooks': {'state': subset}})
+        for observed, expected in ((installed, state), ('', None), ('[hooks.state]\n', {}),
+                                   (partial, subset)):
             with self.subTest(expected=expected):
                 self.assertEqual(self.installer.reviewed_retirement_state(
                     proof, {'installed': installed, 'observed': observed}, compat),
                     {'hooks_state': expected, 'notify': proof['notify']})
         changed = installed.replace('enabled = false', 'enabled = true')
-        with self.assertRaisesRegex(ValueError, 'can only be carried unchanged or fully revoked'):
+        with self.assertRaisesRegex(ValueError, 'cannot add or change existing approvals'):
             self.installer.reviewed_retirement_state(proof, {'installed': installed, 'observed': changed}, compat)
         with self.assertRaisesRegex(ValueError, 'does not start from the pinned retirement consent'):
             self.installer.reviewed_retirement_state(proof, {'installed': changed, 'observed': ''}, compat)

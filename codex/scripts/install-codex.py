@@ -734,6 +734,7 @@ LOCAL_DESKTOP_PATHS = (
     *(('plugins', plugin) for plugin in sorted(LOCAL_DESKTOP_PLUGINS)),
 )
 STUDIO_MODEL_PATHS = (('model',), ('model_reasoning_effort',))
+STUDIO_SHARED_PATHS = (('review_model',), ('project_doc_fallback_filenames',))
 STUDIO_INSTRUCTION_PATHS = (
     ('desktop', 'git-commit-instructions'),
     ('desktop', 'git-pr-instructions'),
@@ -742,6 +743,7 @@ STUDIO_INSTRUCTION_PATHS = (
 STUDIO_PREFERENCE_PATHS = (
     ('desktop', 'autoInstallUpdatesWhenIdle'), ('desktop', 'toys-audio-visualizer-enabled'),
     ('desktop', 'git-pull-request-merge-method'),
+    ('desktop', 'worktree-upstream-refresh-mode'),
 )
 STUDIO_DESKTOP_PATHS = STUDIO_MODEL_PATHS + (
     ('mcp_servers', 'node_repl'), ('plugins', 'computer-history@openai-bundled'),
@@ -1131,6 +1133,21 @@ def add_reviewed_native_projects(policy, previous_projects, additions):
     policy['native_only_projects'] = sorted(set(policy.get('native_only_projects', [])) | set(additions))
 
 
+def case_variant_of_trusted_project(path, existing, projects):
+    return (path != existing and str(path).casefold() == str(existing).casefold()
+            and projects.get(str(existing)) == {'trust_level': 'trusted'}
+            and SCOPE.physical(path).samefile(SCOPE.physical(existing)))
+
+
+def newly_admitted_projects(review, previous_projects):
+    additions = review['additional_projects']
+    if not review.get('studio', {}).get('reconcile_shared_defaults'):
+        return additions
+    return [name for name in additions if not any(
+        case_variant_of_trusted_project(Path(name), Path(existing), previous_projects)
+        for existing in previous_projects)]
+
+
 def selected_machine_policy(generated, template, observed, previous, approved,
                             project_review=None, native_only=(), *, desktop_review=None, aikido_launcher=None):
     compat = module('local_installation_policy', ROOT / 'codex/scripts/desktop_compatibility.py')
@@ -1181,7 +1198,8 @@ def selected_machine_policy(generated, template, observed, previous, approved,
         policy['native_only_projects'] = sorted(native_only)
     if project_review is not None:
         additions = project_review['additional_projects']
-        add_reviewed_native_projects(policy, expected['projects'], additions)
+        newly_admitted = newly_admitted_projects(project_review, expected['projects'])
+        add_reviewed_native_projects(policy, expected['projects'], newly_admitted)
         expected['projects'].update({name: {'trust_level': 'trusted'} for name in additions})
         policy['project_review'] = project_review
         for key in ('create_readiness_project', 'body_repair_project', 'hosted_readiness_project', 'hook_event_directory'):
@@ -1251,6 +1269,8 @@ def reviewed_native_hook_changes(previous, observed, changes, compat, home):
         changes[('hooks', 'state')] = {'path': ['hooks', 'state'],
             'before': compat.get(previous, ('hooks', 'state')),
             'after': compat.get(observed, ('hooks', 'state'))}
+    elif (compat.consent_removals(old_states, new_states) and ('hooks', 'state') in changes):
+        return changes
     elif old_states.keys() != new_states.keys():
         raise ValueError('Reviewed hook identities changed')
     for identity, value in new_states.items():
@@ -1362,9 +1382,10 @@ def reviewed_retirement_state(proof, review, compat):
     observed = compat.get(tomllib.loads(review['observed']), path)
     if not compat.equal(installed, accepted):
         raise ValueError('Desktop review does not start from the pinned retirement consent')
-    if not compat.equal(accepted, observed) and observed not in (
-            {'present': False}, {'present': True, 'value': {}}):
-        raise ValueError('Studio retirement consent can only be carried unchanged or fully revoked')
+    if (not compat.equal(accepted, observed) and observed not in (
+            {'present': False}, {'present': True, 'value': {}})
+            and not compat.consent_removals(accepted.get('value'), observed.get('value'))):
+        raise ValueError('Studio retirement consent cannot add or change existing approvals')
     return dict(proof, hooks_state=observed.get('value'))
 
 
@@ -1529,10 +1550,73 @@ def normalized_desktop_update(original, canonical):
     return normalized, changes
 
 
+def bundled_plugin_names(document):
+    entries = document.get('plugins')
+    if not isinstance(entries, list) or any(type(row) is not dict or type(row.get('name')) is not str
+            or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*', row['name']) for row in entries):
+        raise ValueError('Invalid bundled catalog plugin inventory')
+    names = {row['name'] for row in entries}
+    if len(names) != len(entries):
+        raise ValueError('Duplicate bundled catalog plugin')
+    return names
+
+
+def bundled_catalog_entries(root):
+    entries = {}
+    for path in (root, *root.rglob('*')):
+        info = path.lstat()
+        relative = path.relative_to(root).as_posix()
+        entry = {'mode': stat.S_IMODE(info.st_mode)}
+        if stat.S_ISREG(info.st_mode):
+            entry['sha256'] = hashlib.sha256(SCOPE.read_regular(path)).hexdigest()
+        elif not stat.S_ISDIR(info.st_mode):
+            raise ValueError('Desktop marketplace contains a link or special file')
+        entries[relative] = entry
+    return entries
+
+
+def verify_bundled_projection(signed, cache):
+    manifest = '.agents/plugins/marketplace.json'
+    before, after = (read_json(root / manifest) for root in (signed, cache))
+    allowed, selected = bundled_plugin_names(before), bundled_plugin_names(after)
+    omitted = allowed - selected
+    if omitted - {'deep-research', 'plan'}:
+        raise ValueError('Desktop cache omits an unreviewed signed plugin')
+    filtered = [row for row in before['plugins'] if row['name'] in selected]
+    if json.dumps(after, sort_keys=True) != json.dumps(before | {'plugins': filtered}, sort_keys=True):
+        raise ValueError('Desktop cache changes signed marketplace plugin declarations')
+    removed = {f'plugins/{name}' for name in omitted}
+    expected, actual = (bundled_catalog_entries(root) for root in (signed, cache))
+    prefixes = tuple(path + '/' for path in removed)
+    expected = {path: row for path, row in expected.items() if path not in removed and not path.startswith(prefixes)}
+    ignore_bundled_metadata(expected, actual, signed, cache, manifest)
+    if actual != expected:
+        raise ValueError('Desktop cache changes signed marketplace files or modes')
+
+
+def ignore_bundled_metadata(expected, actual, signed, cache, manifest):
+    if '.bundle-id' not in actual:
+        expected.pop('.bundle-id', None)
+    generated = actual.pop('.materialization-key', None)
+    if generated is not None and ('sha256' not in generated or generated['mode'] & 0o111):
+        raise ValueError('Desktop materialization metadata must be non-executable')
+    if actual[manifest]['mode'] != expected[manifest]['mode']:
+        raise ValueError('Desktop marketplace manifest mode differs from signed source')
+    actual[manifest] = expected[manifest]
+    visualize = 'plugins/visualize/.codex-plugin/plugin.json'
+    if visualize in expected and visualize in actual and expected[visualize] != actual[visualize]:
+        original, projected = (read_json(root / visualize) for root in (signed, cache))
+        allowed = original | {'bundledContentVariant': 'live-disabled'}
+        if (actual[visualize]['mode'] == expected[visualize]['mode']
+                and json.dumps(projected, sort_keys=True) == json.dumps(allowed, sort_keys=True)):
+            actual[visualize] = expected[visualize]
+
+
 def verify_studio_bundled_catalog(home, revision):
-    """Require Codex's native catalog to match the tree signed by OpenAI."""
+    """Verify the pinned cache against the signed app or its filtered projection."""
     identity = module('studio_bundled_catalog', ROOT / 'codex/scripts/marketplace_identity.py')
-    before = identity.verify_marketplace_revision(SIGNED_BUNDLED_CATALOG, revision)
+    cache = home / NATIVE_BUNDLED_CATALOG
+    before = identity.marketplace_tree_revision(SIGNED_BUNDLED_CATALOG)
     result = subprocess.run([
         '/usr/bin/codesign', '--verify', '--strict',
         '-R=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2" and identifier "com.openai.codex"',
@@ -1540,9 +1624,13 @@ def verify_studio_bundled_catalog(home, revision):
     ], capture_output=True, check=False, timeout=30)
     if result.returncode:
         raise ValueError('Studio bundled marketplace requires a verified signed ChatGPT app')
-    if identity.verify_marketplace_revision(SIGNED_BUNDLED_CATALOG, revision) != before:
+    cached = identity.verify_marketplace_revision(cache, revision)
+    if before != revision:
+        verify_bundled_projection(SIGNED_BUNDLED_CATALOG, cache)
+    if identity.marketplace_tree_revision(SIGNED_BUNDLED_CATALOG) != before:
         raise ValueError('Signed Studio bundled catalog changed during verification')
-    identity.verify_marketplace_revision(home / NATIVE_BUNDLED_CATALOG, revision)
+    if identity.verify_marketplace_revision(cache, revision) != cached:
+        raise ValueError('Desktop bundled marketplace changed during verification')
 
 
 def manifest_identities(manifest):
@@ -1599,6 +1687,8 @@ def studio_reviewed_hook_toggles(home, installed, observed, retirement, compat, 
     if compat.equal(before, after):
         return after
     old, new = before.get('value'), after.get('value')
+    if compat.consent_removals(old, new):
+        return after
     if type(old) is not dict or type(new) is not dict or old.keys() != new.keys():
         raise ValueError('Studio trust review cannot add or remove hook consent')
     previous_hooks = manifest_identities(predecessor)
@@ -1621,14 +1711,37 @@ def studio_reviewed_hook_toggles(home, installed, observed, retirement, compat, 
     return after
 
 
+def studio_shared_defaults(root):
+    packaged = root / PACKAGED_PUBLIC_CONFIG
+    return tomllib.loads(SCOPE.read_regular(packaged if packaged.is_file() else root / PUBLIC_CONFIG).decode())
+
+
+def reconcile_studio_shared(expected, observed, defaults, compat):
+    reviewer = observed.get('review_model')
+    if (not isinstance(defaults.get('review_model'), str)
+            or reviewer not in (expected.get('review_model'), defaults['review_model'], observed.get('model'))
+            or not isinstance(reviewer, str)):
+        raise ValueError('Studio review model differs from the predecessor, signed policy and current model')
+    fallback = ('project_doc_fallback_filenames',)
+    actual = compat.get(observed, fallback)
+    if not any(compat.equal(actual, compat.get(config, fallback)) for config in (expected, defaults)):
+        raise ValueError('Studio project fallback differs from the predecessor and signed policy')
+    for path in STUDIO_SHARED_PATHS:
+        compat.put(observed, path, compat.get(expected, path))
+
+
 def studio_config_delta(expected, observed, studio, home, *, mode, retired=False):
     """Validate the exact, bounded Desktop half of a combined trust review."""
-    if (type(studio) is not dict or set(studio) - {'braid_retirement'} != {'desktop_paths', 'catalogs', 'retire_legacy_notifier'}
+    if (type(studio) is not dict or set(studio) - {'braid_retirement', 'reconcile_shared_defaults'} != {
+            'desktop_paths', 'catalogs', 'retire_legacy_notifier'}
             or type(studio['retire_legacy_notifier']) is not bool
+            or type(studio.get('reconcile_shared_defaults', False)) is not bool
             or type(studio['desktop_paths']) is not list):
         raise ValueError('Invalid Studio combined review selection')
     compat = module('studio_desktop_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
     normalized = copy.deepcopy(observed)
+    if studio.get('reconcile_shared_defaults'):
+        reconcile_studio_shared(expected, normalized, studio_shared_defaults(ROOT), compat)
     if 'braid_retirement' in studio:
         if 'hooks' in expected or 'notify' in expected or studio['retire_legacy_notifier']:
             raise ValueError('Unexpected Studio retirement predecessor or notifier selection')
@@ -1782,6 +1895,7 @@ def reviewed_project_config(home, state, reference, proof):
             or any(type(proof[key]) is not str or not re.fullmatch('[0-9a-f]{64}', proof[key]) for key in pins)
             or not git_object_id(proof['source_revision'])
             or 'reviewed_source_tree' in proof and not git_object_id(proof['reviewed_source_tree'])
+            or 'studio' in proof and type(proof['studio']) is not dict
             or type(proof['baseline_config']) is not str
             or hashlib.sha256(reference).hexdigest() != proof['reference_sha256']):
         raise ValueError('Invalid reviewed project trust proof or changed package reference')
@@ -1824,12 +1938,14 @@ def reviewed_project_config(home, state, reference, proof):
                                              read_json(package / MACHINE_POLICY), label=label)
     old_workspaces = [Path(name) for name in projects if Path(name).is_absolute() and Path(name).is_dir()]
     for path in workspace_paths:
-        if any(path.samefile(existing) for existing in old_workspaces):
+        aliases = [existing for existing in old_workspaces if path.samefile(existing)]
+        if aliases and not (proof.get('studio', {}).get('reconcile_shared_defaults') is True
+                and all(case_variant_of_trusted_project(path, existing, projects) for existing in aliases)):
             raise ValueError('Reviewed project trust cannot replace or alias an existing entry')
         old_workspaces.append(path)
     if 'hook_event_directory' in proof:
         policy = read_json(package / MACHINE_POLICY)
-        add_reviewed_native_projects(policy, projects, additions)
+        add_reviewed_native_projects(policy, projects, newly_admitted_projects(proof, projects))
         selected_projects = projects | {name: {'trust_level': 'trusted'} for name in additions}
         validate_hook_event_directory(marker, proof['hook_event_directory'], selected_projects, policy)
     projects.update({name: {'trust_level': 'trusted'} for name in additions})
@@ -2735,7 +2851,7 @@ def assemble(args, *, policy_update=False):
     if local_policy:
         excluded.update(local_policy[0].get('native_only_projects', []))
     if project_review is not None:
-        excluded.update(project_review['additional_projects'])
+        excluded.update(newly_admitted_projects(project_review, local_policy[1]['projects']))
     binding_bytes = SCOPE.read_regular(args.bindings)
     if adoption is not None and hashlib.sha256(binding_bytes).hexdigest() != adoption['bindings_sha256']:
         raise ValueError('Helper adoption bindings changed')
@@ -2835,7 +2951,8 @@ def assemble(args, *, policy_update=False):
         studio = project_review.get('studio', {})
         verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'],
                                   studio_catalogs=studio.get('catalogs'),
-                                  braid_retirement='braid_retirement' in studio, aikido_launcher=aikido_launcher)
+                                  braid_retirement='braid_retirement' in studio, aikido_launcher=aikido_launcher,
+                                  studio_shared=studio.get('reconcile_shared_defaults', False))
     for name, text in generated.items():
         filename = 'config.toml' if name == 'config' else name + '.config.toml'
         write(payload / 'codex' / filename, text.encode())
@@ -4176,7 +4293,7 @@ def instruction_predecessor(home, revision):
 
 
 def verify_instruction_policy(generated, previous, payload, *, project_additions=(), studio_catalogs=None,
-                              braid_retirement=False, aikido_launcher=None):
+                              braid_retirement=False, aikido_launcher=None, studio_shared=False):
     """Block changed private bindings outside the guidance delta."""
     compat = module('installed_instruction_delta', ROOT / 'codex/scripts/desktop_compatibility.py')
     previous_payload = previous / 'payload'
@@ -4199,6 +4316,12 @@ def verify_instruction_policy(generated, previous, payload, *, project_additions
             if compat.equal(compat.get(old, path), before) and compat.equal(compat.get(new, path), after):
                 compat.put(new, path, before)
         if name == 'config':
+            if studio_shared:
+                shared = studio_shared_defaults(payload)
+                for path in STUDIO_SHARED_PATHS:
+                    if not compat.equal(compat.get(new, path), compat.get(shared, path)):
+                        raise ValueError('Rendered Studio setting differs from signed shared policy')
+                    compat.put(new, path, compat.get(old, path))
             if studio_catalogs is not None:
                 for catalog, selection in studio_catalogs.items():
                     prior = old['marketplaces'][catalog]
@@ -4436,6 +4559,10 @@ def main():
     parser.add_argument('--source-revision')
     parser.add_argument('--release-source', type=Path,
                         help='Clean checkout of the signed active hook release for check or recovery')
+    parser.add_argument('--record-device-recovery', action='store_true',
+                        help='Verify an active hook release and record a changed filesystem device number')
+    parser.add_argument('--device-recovery-sha256',
+                        help='Use the exact recorded device recovery for this hook release')
     parser.add_argument('--plan-digest')
     parser.add_argument('--name')
     parser.add_argument('--desktop-review-sha256')
@@ -4452,9 +4579,17 @@ def main():
     parser.add_argument('--usage-directory-repair', type=Path)
     args = parser.parse_args()
     try:
-        if args.release_source is not None and (args.operation not in {'check', 'rollback'}
-                or not (args.state_dir / HOOK_RELEASE_PLAN).is_file()):
-            raise ValueError('--release-source is only for checking or rolling back an existing hook release')
+        hook_release = (args.state_dir / HOOK_RELEASE_PLAN).is_file()
+        if args.record_device_recovery and (not hook_release or args.operation != 'check'
+                or args.device_recovery_sha256 is not None):
+            raise ValueError('Only a check of the original hook release can record device recovery')
+        if args.device_recovery_sha256 is not None and (not hook_release
+                or args.operation not in {'apply', 'check', 'rollback'}
+                or not re.fullmatch(r'[0-9a-f]{64}', args.device_recovery_sha256)):
+            raise ValueError('Use a valid device recovery digest with an existing hook release')
+        release_operations = {'check', 'rollback'} | ({'apply'} if args.device_recovery_sha256 else set())
+        if args.release_source is not None and (args.operation not in release_operations or not hook_release):
+            raise ValueError('--release-source requires an existing hook check, rollback or pinned recovery apply')
         result = dispatch(args)
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
         print(json.dumps({'schema_version': 1, 'status': 'blocked', 'reason': str(error)}))
