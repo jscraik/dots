@@ -1,0 +1,9 @@
+[run]
+source =
+    scripts
+    codex/scripts
+relative_files = true
+patch = subprocess
+
+[report]
+exclude_lines =

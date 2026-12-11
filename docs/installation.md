@@ -375,9 +375,11 @@ registrations and live config stay under their existing owners.
 
 Keep the predecessor and the hook release state. If publication is interrupted,
 rerun `apply` or `rollback` with the same digest from the Terminal. A mixed
-generation fails closed. Before a full managed update, run the reviewed hook
-release's `rollback` through the same installer to restore the original full
-installation reference.
+generation fails closed. Keep the checkout clean at the signed release revision.
+If the protected toolchain selection changes, restore the selection sealed by
+the release before retrying `apply`, `check` or `rollback`. Before a full managed
+update, run the reviewed hook release's `rollback` through the same installer to
+restore the original full installation reference.
 
 ### Instruction-only updates
 
