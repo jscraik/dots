@@ -1,9 +1,13 @@
 """Accepted helper resources assembled exclusively inside the owned test HOME."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from time import monotonic
 
 from coverage_fixture import fixture_python
 from policy_fixture import ROOT, PolicyFixture
@@ -183,3 +187,51 @@ class HelperFixture(PolicyFixture):
             timeout=timeout,
             check=False,
         )
+
+    def parallel_accepted_tests(self, pattern, timeout):
+        """Run independent fixture cases on two cores under the original deadline."""
+        deadline = monotonic() + timeout
+        directory = self.codex / "scripts/tests"
+        pythonpath = os.pathsep.join((str(directory), str(self.repo), self.env["PYTHONPATH"]))
+        env = self.env | {"PYTHONPATH": pythonpath}
+        catalog = subprocess.run(
+            [sys.executable, "-B", __file__, str(directory), pattern],
+            cwd=self.repo, env=env, capture_output=True, text=True, check=False,
+            timeout=max(0, deadline - monotonic()),
+        )
+        if catalog.returncode:
+            raise RuntimeError(f"Fixture discovery failed: {catalog.stderr}")
+        cases = json.loads(catalog.stdout)
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            jobs = [
+                workers.submit(self.run_accepted_cases, batch, env, deadline)
+                for batch in (cases[::2], cases[1::2]) if batch
+            ]
+            return [job.result() for job in jobs]
+
+    def run_accepted_cases(self, cases, env, deadline):
+        result = subprocess.run(
+            [*fixture_python(self.repo), "-B", "-m", "unittest", "-v", *cases],
+            cwd=self.repo, env=env, capture_output=True, text=True, check=False,
+            timeout=max(0, deadline - monotonic()),
+        )
+        return cases, result
+
+
+def fixture_case_ids(suite):
+    for case in suite:
+        if isinstance(case, unittest.TestSuite):
+            yield from fixture_case_ids(case)
+        else:
+            yield case.id()
+
+
+if __name__ == "__main__":
+    directory, pattern = sys.argv[1:]
+    suite = unittest.defaultTestLoader.discover(directory, pattern=pattern)
+    ids = list(fixture_case_ids(suite))
+    for error in unittest.defaultTestLoader.errors:
+        print(error, file=sys.stderr)
+    if unittest.defaultTestLoader.errors or not ids or len(ids) != len(set(ids)):
+        raise SystemExit("Fixture discovery failed or returned an invalid case catalogue")
+    print(json.dumps(ids))

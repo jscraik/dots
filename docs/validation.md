@@ -43,6 +43,10 @@ frozen sample from the timing-only PR #92, CircleCI job 1133. The first full
 main run with per-case timings, job 1151, served as an independent comparison.
 For later refreshes, use a successful, complete main run and record its
 commit and CircleCI job in the file.
+Pipeline 641 reached the one-hour limit on shard 0 while shard 1 finished
+in 50m 16s. The timing file reserves five minutes of estimated load on
+shard 0 while the pre-coverage weights are in use. Reassess the reserve
+after collecting complete coverage-enabled timings on main.
 The validation step checks that every assigned case finished and prints the
 assignment digest for comparison across shard logs.
 
@@ -61,6 +65,9 @@ tracked bytes at readback. The combined report still counts every tracked
 source file, including unexecuted code. Native protected-toolchain invocations
 and other Python command forms receive credit when observed by an
 instrumented execution.
+The nested hook and readiness regression suites discover the complete case
+list, then run two subprocesses under the original shared deadline. Each
+subprocess must finish its assigned cases in order.
 
 ```sh
 python3 -m unittest discover -s tests -v

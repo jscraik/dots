@@ -62,6 +62,9 @@ class ShardRunnerTests(unittest.TestCase):
             groups, [["preflight", "medium"], ["slow"], ["untimed", "fast"]]
         )
         run_ci_tests.verify_assignment(cases, groups)
+        reserved = run_ci_tests.assignment(cases, 3, weights, ["preflight"], 12)
+        self.assertEqual(reserved[0], ["preflight"])
+        run_ci_tests.verify_assignment(cases, reserved)
 
     def test_duplicate_plan_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "exactly once"):

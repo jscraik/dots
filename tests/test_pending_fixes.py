@@ -12,12 +12,7 @@ class PendingFixTests(unittest.TestCase):
         self.addCleanup(self.fixture.assert_preserved, self)
 
     def test_original_hook_regressions_with_supported_denial(self):
-        result = self.fixture.accepted_tests('test_pending_hook_findings.py', timeout=90)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn('skipped=', result.stderr)
-        cases = re.findall(r'^test_\w+ \(([^)]+)\)', result.stderr, re.MULTILINE)
-        self.assertTrue(cases, 'The maintained loader executed no named regressions')
-        self.assertEqual(len(cases), len(set(cases)), 'A source suite was collected twice')
+        self.assert_fixture_suite('test_pending_hook_findings.py', timeout=90)
 
     def test_unsupported_handler_ask_is_denied(self):
         handler = self.fixture.codex / 'hooks/pr-readiness-guard.sh'
@@ -53,11 +48,22 @@ class PendingFixTests(unittest.TestCase):
     def test_reconciled_review_evidence_suites(self):
         # The maintained loader includes native Codex, structured CodeRabbit,
         # and maintainer acceptance. HelperDependencyTests owns review requests.
-        result = self.fixture.accepted_tests('test_pr_readiness.py', timeout=180)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn('skipped=', result.stderr)
-        cases = re.findall(r'^test_\w+ \(([^)]+)\)', result.stderr, re.MULTILINE)
-        self.assertTrue(cases, 'The maintained loader executed no named regressions')
-        self.assertEqual(len(cases), len(set(cases)), 'A source suite was collected twice')
+        cases = self.assert_fixture_suite('test_pr_readiness.py', timeout=180)
         self.assertFalse(any('test_pr_review_request.' in case for case in cases),
                          'The dedicated review-request wrapper already runs these cases')
+
+    def assert_fixture_suite(self, pattern, timeout):
+        completed = []
+        failures = []
+        for assigned, result in self.fixture.parallel_accepted_tests(pattern, timeout):
+            cases = re.findall(r'^test_\w+ \(([^)]+)\)', result.stderr, re.MULTILINE)
+            if result.returncode or "skipped=" in result.stderr or cases != assigned:
+                failures.append(
+                    f"Expected {len(assigned)} completed cases starting with {assigned[0]}; "
+                    f"observed {len(cases)} case names, exit {result.returncode}.\n"
+                    f"{result.stdout}{result.stderr}"
+                )
+            completed.extend(cases)
+        self.assertFalse(failures, "\n".join(failures))
+        self.assertTrue(completed, 'The maintained loader executed no named regressions')
+        return completed
