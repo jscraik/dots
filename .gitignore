@@ -115,6 +115,8 @@
 !/requirements/python-document-reading.txt
 !/requirements/codex-validation.txt
 !/requirements/codex-validation-ci.lock
+!/requirements/codex-coverage-ci.lock
+!/.coveragerc
 !/scripts/
 !/scripts/check-source.py
 !/scripts/check-python-shape.py
@@ -147,6 +149,8 @@
 !/tests/test_policy_generation.py
 !/tests/test_governance_port.py
 !/tests/hook_fixture.py
+!/tests/coverage_fixture.py
+!/tests/check_fixture_coverage.py
 !/tests/policy_fixture.py
 !/tests/test_policy_projection.py
 !/tests/test_policy_projection_runtime.py
