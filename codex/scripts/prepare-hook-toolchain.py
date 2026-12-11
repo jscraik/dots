@@ -27,11 +27,39 @@ NATIVE_PLATFORMS = {
     ("linux", "x86_64"): "linux-amd64",
 }
 
-RELOCATABLE_LAUNCHER = (
-    b'#!/bin/sh\n'
-    b"'''exec' \"$(dirname -- \"$(realpath -- \"$0\")\")/python3.12\" -B \"$0\" \"$@\"\n"
-    b"' '''\n"
-)
+RELOCATABLE_LAUNCHER = b"""#!/bin/sh
+'''true'
+newline='
+'
+# Preserve path bytes that command substitution would otherwise trim.
+read_line() {
+    line_result=$("$@" && printf '.') || return 1
+    line_result=${line_result%.}
+    line_result=${line_result%"$newline"}
+}
+launcher_path=$0
+case $launcher_path in /*) ;; *) launcher_path=$PWD/$launcher_path ;; esac
+links=0
+while [ -L "$launcher_path" ]; do
+    links=$((links + 1))
+    [ "$links" -le 40 ] || exit 1
+    link_target=$(/usr/bin/readlink -n "$launcher_path" && printf '.') || exit 1
+    link_target=${link_target%.}
+    case $link_target in
+        /*) launcher_path=$link_target ;;
+        *)
+            read_line /usr/bin/dirname "$launcher_path" || exit 1
+            launcher_path=$line_result/$link_target ;;
+    esac
+done
+read_line /usr/bin/dirname "$launcher_path" || exit 1
+launcher_dir=$(CDPATH= cd -P "$line_result" && pwd -P && printf '.') || exit 1
+launcher_dir=${launcher_dir%.}
+launcher_dir=${launcher_dir%"$newline"}
+[ -n "$launcher_dir" ] || exit 1
+'exec' "$launcher_dir/python3.12" -B "$0" "$@"
+' '''
+"""
 
 
 def relocate_script(path, interpreter):

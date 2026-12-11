@@ -49,6 +49,72 @@ class HookToolchainTests(unittest.TestCase):
                     self.assertEqual(result.returncode, status, result.stderr)
                     self.assertEqual(result.stdout, 'one argument\n')
 
+    def test_relocated_launcher_follows_symlinks_without_realpath(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            launcher = self.portable_launcher_fixture(root)
+            alias = root / "alias launcher"
+            alias.symlink_to(Path("final location/bin/markdown-it"))
+            outer = root / "outer"
+            outer.symlink_to(alias.name)
+            candidates = [launcher, alias, outer]
+            candidates += [root / "alias dir/bin/markdown-it", Path("final location/bin/markdown-it")]
+            for candidate in candidates:
+                result = self.run_portable_launcher(root, candidate)
+                self.assertEqual(result.returncode, 7, result.stderr)
+                self.assertEqual(result.stdout, "one argument\n")
+
+    def portable_launcher_fixture(self, root):
+        staging = root / "staging"
+        source = "import sys\nprint(sys.argv[1])\nraise SystemExit(int(sys.argv[2]))\n"
+        self.relocated_launcher_fixture(staging, simple=True, source=source)
+        (staging / "bin/python3.12").symlink_to(sys.executable)
+        (staging / "bin/markdown-it").chmod(0o755)
+        (root / "alias dir").symlink_to("final location", target_is_directory=True)
+        return staging.rename(root / "final location") / "bin/markdown-it"
+
+    def test_relocated_launcher_preserves_newlines_in_symlink_targets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            launcher = self.portable_launcher_fixture(root)
+            (root / "middle\n").symlink_to(launcher)
+            alias = root / "newline alias"
+            alias.symlink_to("middle\n")
+            self.wrong_interpreter(root)
+            result = self.run_portable_launcher(root, alias)
+            self.assertEqual(result.returncode, 7, result.stderr)
+            self.assertEqual(result.stdout, "one argument\n")
+
+    def test_relocated_launcher_preserves_newlines_in_parent_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            launcher = self.portable_launcher_fixture(root)
+            parent = root / "newline\n"
+            parent.mkdir()
+            shutil.copy2(launcher, parent / "markdown-it")
+            (parent / "python3.12").symlink_to(sys.executable)
+            self.wrong_interpreter(root / "newline")
+            result = self.run_portable_launcher(root, parent / "markdown-it")
+            self.assertEqual(result.returncode, 7, result.stderr)
+            self.assertEqual(result.stdout, "one argument\n")
+
+    def wrong_interpreter(self, directory):
+        directory.mkdir(exist_ok=True)
+        executable = directory / "python3.12"
+        executable.write_text("#!/bin/sh\nexit 99\n")
+        executable.chmod(0o755)
+
+    def run_portable_launcher(self, root, launcher):
+        return subprocess.run(
+            [str(launcher), "one argument", "7"],
+            env={"HOME": str(root), "PATH": str(root / "empty")},
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+
     def relocated_launcher_fixture(self, root, *, simple, source='from markdown_it.cli.parse import main\n'):
         python = root / 'bin/python3.12'
         launcher = python.with_name('markdown-it')
