@@ -151,7 +151,19 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Bind body update receipt consumption to its explicit repository and PR."
       ],
-      "candidate_sha256": "37bd0d9af443d276a0613565661c558f0ac149c3ce5a564e3475b64ae724b0db"
+      "candidate_sha256": "0a21da3142ccf82a452f153686d1afc4964162e918a657efee4a1d105563cbc0"
+    },
+    {
+      "path": "codex/scripts/pr_body_snapshot.py",
+      "origin": "extracted from codex/scripts/pr-body-refresh.py",
+      "transformations": ["Preserve the protected repository read, immutable update inputs and template tree identity checks."],
+      "candidate_sha256": "cf859b8555bf9456d3a32b57f159914ee86527b81ab174eb142f7e75601ecff4"
+    },
+    {
+      "path": "codex/scripts/pr_body_template.py",
+      "origin": "extracted from codex/scripts/pr-body-refresh.py",
+      "transformations": ["Validate the private Markdown snapshot separately from repository and GitHub operations."],
+      "candidate_sha256": "41e173f241693d5e87c8990cec1067366db658a99ec0a177de8afe8f85b4111c"
     },
     {
       "path": "codex/scripts/pr-review-request.py",
@@ -160,7 +172,19 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "ecc6ab5526e81bd651960f6de506d93ad5fed1dec27282c62d0c4c79354a89dc"
+      "candidate_sha256": "fa5b01228d9352cdd0f5da33a7ef626be0f892a024dbdb02d99be8fa1b07b85c"
+    },
+    {
+      "path": "codex/scripts/pr_review_coderabbit.py",
+      "origin": "extracted from codex/scripts/pr-review-request.py",
+      "transformations": ["Retain authenticated notice matching and source-bound inspection chronology separately from request publication."],
+      "candidate_sha256": "780a090458203eece0359a2d52677fa941842e88a7a482fb7aa8386eca441e20"
+    },
+    {
+      "path": "codex/scripts/pr_review_codex.py",
+      "origin": "extracted from codex/scripts/pr-review-request.py",
+      "transformations": ["Retain exact provider activity, quota chronology and formal review inventory checks separately from request publication."],
+      "candidate_sha256": "0c5fc5960b97d774a069b504f662eb25be393ab877929740879b387088646602"
     },
     {
       "path": "codex/scripts/pr-post-merge-reconciliation.py",
