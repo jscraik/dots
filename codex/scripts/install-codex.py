@@ -20,6 +20,8 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+PUBLIC_CONFIG = 'codex/config.toml'
+PACKAGED_PUBLIC_CONFIG = 'codex/templates/desktop-source.toml'
 COPY_DIRECTORIES = frozenset({'hooks', 'scripts', 'instructions', 'schemas', 'model-catalogs', 'rules'})
 HOOK_RELEASE_PLAN = 'hook-plan.json'
 SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
@@ -2141,6 +2143,8 @@ def validate_policy_transition(home, proof, canonical, *, check_runtime=True):
         if hashlib.sha256(original.encode()).hexdigest() != plan['before']['config.toml']['sha256']:
             raise ValueError('Previous policy backup changed')
         baseline = old.update_desktop_text(old.SCOPE.read_regular(old.ROOT / 'codex/config.toml').decode(), original)
+        if hasattr(old, 'prepared_desktop_text'):
+            baseline = old.prepared_desktop_text(state, baseline)
         if hashlib.sha256(baseline.encode()).hexdigest() != previous['expected_config_sha256']:
             raise ValueError('Previous policy baseline changed')
         desired, target = tomllib.loads(baseline), tomllib.loads(canonical)
@@ -2777,8 +2781,10 @@ def assemble(args, *, policy_update=False):
     payload.mkdir(mode=0o700)
     aikido_launcher = payload / 'codex/scripts/aikido-mcp.sh' if aikido_review is not None else None
     packaged_files = packaged_source_files(files)
+    if any(row['path'] == PACKAGED_PUBLIC_CONFIG for row in packaged_files):
+        raise ValueError('Reserved packaged Desktop source path already exists in Git')
     for row, raw in zip(packaged_files, source_blobs(ROOT, packaged_files)):
-        target = payload / row['path']
+        target = payload / (PACKAGED_PUBLIC_CONFIG if row['path'] == PUBLIC_CONFIG else row['path'])
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         write(target, raw, 0o700 if row['mode'] & 0o111 else 0o600)
     if source != source_candidate(ROOT, args.source_revision):
@@ -2807,13 +2813,14 @@ def assemble(args, *, policy_update=False):
         relocate_package_bindings(effective_bindings, home, payload)
     effective_path = state / 'effective-bindings.json'
     write(effective_path, json.dumps(effective_bindings).encode())
-    generated = generator.render(effective_path)
+    public_path = payload / PACKAGED_PUBLIC_CONFIG
+    generated = generator.render(effective_path, public_path=public_path, target_home=home)
     if SCOPE.read_regular(args.bindings) != binding_bytes:
         raise ValueError('Private bindings changed during generation')
     if transition and hashlib.sha256(binding_bytes).hexdigest() != transition['bindings_sha256']:
         raise ValueError('Private policy binding identity changed after transition review')
     if adoption is not None or local_policy:
-        template = read_json(payload / 'codex/templates/policy-bundle.json')['config']
+        template = generator.load_bundle(public_path=public_path)['config']
         generated['config'], machine = selected_machine_policy(
             generated['config'], template, observed, local_policy, approved_machine_policy,
             project_review, native_only, desktop_review=desktop_review, aikido_launcher=aikido_launcher)
@@ -2895,6 +2902,53 @@ def assemble(args, *, policy_update=False):
     return json.loads(result.stdout)
 
 
+def allowed_staging_policy(public, merged, compat):
+    source, effective = tomllib.loads(public.decode()), tomllib.loads(merged)
+    if compat.invalid_presentation(effective):
+        raise ValueError('Invalid Desktop presentation preferences')
+    paths = {(key,) for key in compat.DESKTOP_PRESENTATION_VALUES}
+    review = effective_previous_review()
+    if review:
+        paths.update(tuple(row['path']) for row in review['changes'])
+    if policy_transition():
+        paths.update(TRANSITION_PRESERVED_PATHS)
+    for path in sorted(paths):
+        if compat.get(source, path)['present']:
+            compat.put(source, path, compat.get(effective, path))
+    return source
+
+
+def stage_desktop_config(state, home, effective):
+    public = SCOPE.read_regular(ROOT / PACKAGED_PUBLIC_CONFIG)
+    generator = module('desktop_policy_preparation', ROOT / 'scripts/generate-codex-policy.py')
+    slots = read_json(ROOT / 'codex/templates/policy-provenance.json')['permission_path_slots']
+    compat = module('desktop_staging_compat', ROOT / 'codex/scripts/desktop_compatibility.py')
+    reviewed_public = allowed_staging_policy(public, effective, compat)
+    edits, expected = generator.account_edits(public, effective, home, slots, absolute_paths=True,
+                                             reviewed_public=reviewed_public)
+    app = Path('/Applications/ChatGPT.app')
+    binary = app / 'Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
+    verify_desktop_signature(app)
+    verify_desktop_signature(binary)
+    writer = module('desktop_account_settings', ROOT / 'scripts/desktop-account-settings.py')
+    prepared = writer.materialize(binary, public, edits, expected)
+    write(state / 'prepared-desktop-config.toml', prepared)
+    return prepared.decode()
+
+
+def prepared_desktop_text(state, effective):
+    if not (ROOT / PACKAGED_PUBLIC_CONFIG).exists() or SCOPE.context()['mode'] != 'machine':
+        return effective
+    staged = SCOPE.read_regular(state / 'prepared-desktop-config.toml').decode()
+    if not equal_config_text(staged, effective):
+        raise ValueError('Prepared Desktop config disagrees with reviewed policy')
+    return staged
+
+
+def equal_config_text(left, right):
+    return json.dumps(tomllib.loads(left), sort_keys=True) == json.dumps(tomllib.loads(right), sort_keys=True)
+
+
 def finish_prepare(state):
     context = SCOPE.context()
     home = Path(context['home'])
@@ -2974,6 +3028,8 @@ def finish_prepare(state):
         if desktop.requires_preservation(admission_view) and not descriptor:
             raise ValueError('Desktop registration needs preservation review before preparation')
         merged = update_desktop_text(canonical, original)
+        if (ROOT / PACKAGED_PUBLIC_CONFIG).exists() and context['mode'] == 'machine':
+            merged = stage_desktop_config(state, home, merged)
         if (local_review and (ROOT / MACHINE_POLICY).exists()
                 and read_json(ROOT / MACHINE_POLICY).get('instruction_update') is True):
             verify_instruction_prompts(tomllib.loads(canonical), tomllib.loads(merged), desktop,
@@ -3147,6 +3203,7 @@ def prepare_desktop_review(state, digest, *, before_write=None):
     installed = update_desktop_text(
         SCOPE.read_regular(ROOT / 'codex/config.toml').decode(),
         original if original_record['kind'] == 'file' else SCOPE.read_regular(ROOT / 'codex/config.toml').decode())
+    installed = prepared_desktop_text(state, installed)
     compat = module('desktop_review', ROOT / 'codex/scripts/desktop_compatibility.py')
     if (compat.sha(installed.encode()) != plan['expected']['config.toml']['sha256']
             or original_record['kind'] == 'file' and compat.sha(original.encode()) != original_record['sha256']):
@@ -3325,6 +3382,7 @@ def apply(state, digest):
                 raise ValueError('Runtime configuration changed before publication')
             merged = update_desktop_text(canonical.decode(),
                 canonical.decode() if original is None else original.decode())
+            merged = prepared_desktop_text(state, merged)
             if merged is None or not same({'kind': 'file', 'sha256': hashlib.sha256(
                     merged.encode()).hexdigest(), 'size': len(merged.encode())}, plan['expected']['config.toml']):
                 raise ValueError('Prepared canonical policy or Desktop state changed')
@@ -3859,6 +3917,11 @@ def verified_public_payload(state, *, formatting_review=False):
     if b'@BRAID_COMMAND@' in SCOPE.read_regular(payload / 'codex/templates/hooks.json'):
         generated.add(packaged_braid(payload).relative_to(payload).as_posix())
     packaged_files = frozen['files'] if historical else packaged_source_files(frozen['files'])
+    if any(row['path'] == PUBLIC_CONFIG for row in packaged_files):
+        generated.add(PACKAGED_PUBLIC_CONFIG)
+        original = next(row for row in packaged_files if row['path'] == PUBLIC_CONFIG)
+        if hashlib.sha256(SCOPE.read_regular(payload / PACKAGED_PUBLIC_CONFIG)).hexdigest() != original['sha256']:
+            raise ValueError('Packaged shared config differs from the reviewed Git source')
     actual_files = {row['path'] for row in SCOPE.fingerprint(payload)}
     if actual_files != {row['path'] for row in packaged_files} | generated:
         raise ValueError('Packaged file inventory changed')
@@ -4371,6 +4434,8 @@ def main():
     parser.add_argument('--braid-bin', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--mode', choices=('rehearsal', 'machine'))
     parser.add_argument('--source-revision')
+    parser.add_argument('--release-source', type=Path,
+                        help='Clean checkout of the signed active hook release for check or recovery')
     parser.add_argument('--plan-digest')
     parser.add_argument('--name')
     parser.add_argument('--desktop-review-sha256')
@@ -4387,10 +4452,17 @@ def main():
     parser.add_argument('--usage-directory-repair', type=Path)
     args = parser.parse_args()
     try:
+        if args.release_source is not None and (args.operation not in {'check', 'rollback'}
+                or not (args.state_dir / HOOK_RELEASE_PLAN).is_file()):
+            raise ValueError('--release-source is only for checking or rolling back an existing hook release')
         result = dispatch(args)
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
         print(json.dumps({'schema_version': 1, 'status': 'blocked', 'reason': str(error)}))
         return 1
+    if args.mode == 'machine' and args.operation in {'prepare', 'prepare-policy-update', 'prepare-hooks'}:
+        print('Before applying, review changed hooks and check which private checkouts need trust '
+              'in ChatGPT Desktop on this Mac. After applying, complete any local approvals and run '
+              'both fresh-session checks in codex/SYNC.md.', file=sys.stderr)
     print(json.dumps(result))
     return 0
 

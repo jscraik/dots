@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="770" height="640" viewBox="0 0 770 640" role="img" aria-labelledby="title">
+  <title id="title">Verify a Desktop update on one Mac</title>
+  <rect width="770" height="640" fill="#ffffff" />
+  <path d="M218 65V98" fill="none" stroke="#496173" stroke-width="2" stroke-linejoin="round" />
+  <polygon points="218,98 223,88 213,88" fill="#496173" />
+  <path d="M218 164V192" fill="none" stroke="#496173" stroke-width="2" stroke-linejoin="round" />
+  <polygon points="218,192 223,182 213,182" fill="#496173" />
+  <path d="M218 318V351" fill="none" stroke="#496173" stroke-width="2" stroke-linejoin="round" />
+  <polygon points="218,351 223,341 213,341" fill="#496173" />
+  <path d="M218 411V430" fill="none" stroke="#496173" stroke-width="2" stroke-linejoin="round" />
+  <polygon points="218,430 223,420 213,420" fill="#496173" />
+  <path d="M218 550V577" fill="none" stroke="#496173" stroke-width="2" stroke-linejoin="round" />
+  <polygon points="218,577 223,567 213,567" fill="#496173" />
+  <path d="M413 255H586V327" fill="none" stroke="#496173" stroke-width="2" stroke-linejoin="round" />
+  <polygon points="586,327 591,317 581,317" fill="#496173" />
+  <path d="M418 490H586V427" fill="none" stroke="#496173" stroke-width="2" stroke-linejoin="round" />
+  <polygon points="586,427 581,437 591,437" fill="#496173" />
+  <rect x="78" y="15" width="280" height="50" rx="18" fill="#d9f4e7" stroke="#24765c" stroke-width="2" />
+  <text x="218" y="46" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">Updated Desktop opens</text>
+  <rect x="58" y="98.5" width="320" height="65" rx="4" fill="#edf3fa" stroke="#476684" stroke-width="2" />
+  <text x="218" y="126" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">Read build, Dots revision,</text>
+  <text x="218" y="148" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">live TOML and hook manifest</text>
+  <path d="M218 192 l195 63 -195 63 -195 -63 Z" fill="#fff3cc" stroke="#8a6a23" stroke-width="2" />
+  <text x="218" y="250" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">Shared settings, permissions</text>
+  <text x="218" y="272" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">and paths match?</text>
+  <rect x="58" y="351" width="320" height="60" rx="4" fill="#edf3fa" stroke="#476684" stroke-width="2" />
+  <text x="218" y="376" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">Open a fresh thread and</text>
+  <text x="218" y="398" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">run both shell probes</text>
+  <path d="M218 430 l200 60 -200 60 -200 -60 Z" fill="#fff3cc" stroke="#8a6a23" stroke-width="2" />
+  <text x="218" y="474" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">Allowed command succeeds</text>
+  <text x="218" y="496" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">and negative control gets</text>
+  <text x="218" y="518" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">hook denial?</text>
+  <rect x="58" y="577" width="320" height="52" rx="18" fill="#d9f4e7" stroke="#24765c" stroke-width="2" />
+  <text x="218" y="609" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">Record verified build and revision</text>
+  <rect x="431" y="327" width="310" height="100" rx="18" fill="#fff0e9" stroke="#984f36" stroke-width="2" />
+  <text x="586" y="361" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">Report mismatch or missing proof.</text>
+  <text x="586" y="383" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">Keep installed files and</text>
+  <text x="586" y="405" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">recovery history.</text>
+  <text x="240" y="340" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#182935">Yes</text>
+  <text x="240" y="569" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#182935">Yes</text>
+  <text x="483" y="245" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#182935">No</text>
+  <text x="484" y="480" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="15" fill="#182935">No</text>
+</svg>

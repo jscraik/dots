@@ -139,7 +139,98 @@ def omit_desktop_device_preferences(config, omitted):
         del desktop[key]
 
 
-def render(bindings_path):
+def join_policy(shared, private):
+    """Local settings may add disjoint leaves, never replace shared policy."""
+    result = dict(shared)
+    for key, value in private.items():
+        if key not in result:
+            result[key] = value
+        elif isinstance(value, dict) and isinstance(result[key], dict):
+            result[key] = join_policy(result[key], value)
+        else:
+            raise ValueError('Local policy collides with a shared setting')
+    return result
+
+
+def config_template(shared, private, slots):
+    reject_persisted_hook_trust(shared)
+    if 'projects' in shared or '@local:' in toml_document(shared):
+        raise ValueError('Shared config cannot include account bindings or project trust')
+    if not isinstance(slots, dict) or any(
+            not isinstance(path, str) or not path.startswith('~/') or str(Path(path)) != path
+            or '..' in Path(path).parts or not isinstance(token, str)
+            or not re.fullmatch(r'@local:value_[0-9]{4}', token) for path, token in slots.items()):
+        raise ValueError('Invalid account-relative permission path binding')
+    if len(set(slots.values())) != len(slots):
+        raise ValueError('Duplicate account-relative permission binding')
+    used = set()
+    for profile in shared.get('permissions', {}).values():
+        for name in ('workspace_roots', 'filesystem'):
+            if name in profile:
+                used.update(slots.keys() & profile[name].keys())
+                profile[name] = {slots.get(path, path): value for path, value in profile[name].items()}
+    if used != slots.keys():
+        raise ValueError('Account-relative binding has no shared permission path')
+    return join_policy(shared, private)
+
+
+def load_bundle(*, public_path=None):
+    bundle = read_json(ROOT / 'codex/templates/policy-bundle.json')
+    source = public_path or ROOT / 'codex/config.toml'
+    shared = tomllib.loads(STAGE.read_regular(source).decode())
+    slots = read_json(ROOT / 'codex/templates/policy-provenance.json')['permission_path_slots']
+    bundle['config'] = config_template(shared, bundle['config'], slots)
+    return bundle
+
+
+def private_additions(shared, effective):
+    """Return only the new native settings after a byte-for-byte public install."""
+    if not isinstance(shared, dict) or not isinstance(effective, dict) or shared.keys() - effective.keys():
+        raise ValueError('Effective configuration removes a shared setting')
+    additions = {}
+    for key, value in effective.items():
+        if key not in shared:
+            additions[key] = value
+        elif isinstance(shared[key], dict) and isinstance(value, dict):
+            nested = private_additions(shared[key], value)
+            if nested:
+                additions[key] = nested
+        elif json.dumps(shared[key], sort_keys=True) != json.dumps(value, sort_keys=True):
+            raise ValueError('Effective configuration changes a shared setting')
+    return additions
+
+
+def account_edits(public_bytes, effective_text, home, slots, *, absolute_paths=False,
+                  reviewed_public=None):
+    """Build upserts from the reviewed policy, preserving native account path spelling."""
+    public = tomllib.loads(public_bytes.decode())
+    effective = tomllib.loads(effective_text)
+    for profile in effective.get('permissions', {}).values():
+        for section in ('workspace_roots', 'filesystem'):
+            table = profile.get(section, {})
+            for portable in slots:
+                absolute = str(home / portable[2:])
+                if absolute in table:
+                    if portable in table:
+                        raise ValueError('Duplicate portable permission path in effective configuration')
+                    table[portable] = table.pop(absolute)
+    private_additions(public if reviewed_public is None else reviewed_public, effective)
+    if absolute_paths:
+        # The admitted runtime validator uses resolved permission paths.
+        # The comparison above proves the spelling change preserves scope.
+        effective = tomllib.loads(effective_text)
+    changes = {key for key in public.keys() | effective.keys()
+               if json.dumps(public.get(key), sort_keys=True)
+               != json.dumps(effective.get(key), sort_keys=True)}
+    if any(not re.fullmatch(r'[A-Za-z0-9_-]+', key) for key in changes):
+        raise ValueError('Invalid top-level native setting path')
+    # Native upsert merges at the selected table. Supply its verified full value
+    # so a nested shared sibling cannot be dropped by the native merge.
+    return [{'keyPath': key, 'value': effective.get(key), 'mergeStrategy': 'replace'}
+            for key in sorted(changes)], effective
+
+
+def render(bindings_path, *, public_path=None, target_home=None):
     bindings = read_json(bindings_path)
     if not isinstance(bindings, dict):
         raise TypeError('Bindings must be an object')
@@ -152,7 +243,12 @@ def render(bindings_path):
             or '..' in Path(path).parts for path in projects)
             or len(projects) != len(set(projects))):
         raise ValueError('Additional trusted projects must be unique absolute paths')
-    bundle = read_json(ROOT / 'codex/templates/policy-bundle.json')
+    bundle = load_bundle(public_path=public_path)
+    if target_home is not None:
+        slots = read_json(ROOT / 'codex/templates/policy-provenance.json')['permission_path_slots']
+        for path, token in slots.items():
+            if bindings.get(token.removeprefix('@local:')) != str(target_home / path.removeprefix('~/')):
+                raise ValueError('Private binding differs from the account-relative permission path')
     if set(bundle) != set(NAMES):
         raise ValueError('Incomplete policy/profile bundle')
     omit_trusted_projects(bundle['config'], omitted)

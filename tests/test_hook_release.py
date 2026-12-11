@@ -43,6 +43,18 @@ class HookReleaseTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'unrelated source change'):
                 self.release.selected_changes({'files': []}, {'files': [{'path': name}]})
 
+    def test_selected_historical_checkout_must_be_registered(self):
+        self.assertEqual(self.release.registered_worktree(self.release.ROOT), self.release.ROOT)
+        with self.assertRaisesRegex(ValueError, 'registered worktree'):
+            self.release.registered_worktree(self.home)
+
+    def test_historical_checkout_cannot_replace_receipt_identity(self):
+        (self.state / 'hook-plan.json').write_text('{"revision":"signed"}')
+        with mock.patch.object(self.release, 'verified_source') as source:
+            with self.assertRaisesRegex(ValueError, 'digest mismatch'):
+                self.release.load_release(self.home, self.state, 'wrong', source_root=self.home)
+            source.assert_not_called()
+
     def stage(self):
         for parent, text in ((self.runtime, 'old'), (self.staging, 'new')):
             for name in ('hooks', 'scripts'):

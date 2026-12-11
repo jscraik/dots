@@ -13,6 +13,20 @@ from hook_fixture import HookFixture
 
 
 class HookHandlerTests(unittest.TestCase):
+    def test_dispatcher_indirect_denial_does_not_write_hook_telemetry(self):
+        payload = {
+            'hook_event_name': 'PreToolUse',
+            'tool_name': 'Bash',
+            'tool_input': {'command': 'cd .; git status --short'},
+        }
+        denial = self.output('pre-tool-use-dispatch.sh', payload)['hookSpecificOutput']
+
+        self.assertEqual(denial['hookEventName'], 'PreToolUse')
+        self.assertEqual(denial['permissionDecision'], 'deny')
+        self.assertIn('Blocked protected or uninspectable indirect shell execution',
+                      denial['permissionDecisionReason'])
+        self.assertFalse((self.fixture.runtime / 'usage-data/hook-events.jsonl').exists())
+
     def test_distinct_unclassified_failures_keep_separate_safe_advisories(self):
         for marker in ('synthetic-secret-first', 'synthetic-secret-second'):
             output = self.output('post-tool-use-review.sh',

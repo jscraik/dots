@@ -6,6 +6,7 @@ import re
 import subprocess
 import threading
 import time
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -86,6 +87,70 @@ class AppServer:
 
 @unittest.skipUnless(os.environ.get('DOTS_CODEX_BIN'), 'DOTS_CODEX_BIN required for installed-runtime proof')
 class HookDiscoveryTests(unittest.TestCase):
+    def test_account_settings_survive_restart_and_reject_stale_updates(self):
+        fixture = HookFixture(self)
+        self.addCleanup(fixture.assert_preserved, self)
+        config = fixture.runtime / 'config.toml'
+        pipe = fixture.runtime / '.env'
+        os.mkfifo(pipe, 0o600)
+        initial = ('default_permissions = "work"\n[features]\nhooks = true\n'
+                   '[permissions.work]\nextends = ":workspace"\n'
+                   '[permissions.work.workspace_roots]\n' + json.dumps(str(fixture.repo)) + ' = true\n'
+                   '[permissions.work.network.domains]\n"blocked.invalid" = "deny"\n'
+                   '[permissions.work.filesystem]\n' + json.dumps(str(pipe)) + ' = "deny"\n').encode()
+        config.write_bytes(initial)
+
+        def start():
+            server = AppServer(fixture, enable_hooks=False)
+            self.addCleanup(server.close)
+            server.rpc('initialize', {'clientInfo': {'name': 'dots-private-settings', 'version': '1'},
+                                      'capabilities': {'experimentalApi': True}})
+            server.process.stdin.write('{"method":"initialized","params":{}}\n')
+            server.process.stdin.flush()
+            return server
+
+        def snapshot(server):
+            response = server.rpc('config/read', {'cwd': str(fixture.repo), 'includeLayers': True})
+            layer = next(row for row in response['layers'] if row['name']['type'] == 'user')
+            return layer['version'], response['config']
+
+        private_root = fixture.home / 'private-sessions'
+        private_root.mkdir()
+        root = {str(private_root): True}
+        registration = {'url': 'https://fixture.invalid/mcp', 'enabled': False}
+        domains = {'fixture.invalid': 'allow'}
+        settings = [('permissions.work.workspace_roots', root),
+                    ('permissions.work.network.domains', domains), ('mcp_servers.fixture', registration)]
+        server = start()
+        version, _ = snapshot(server)
+        edits = [{'keyPath': key, 'value': value, 'mergeStrategy': 'upsert'} for key, value in settings]
+        proposal = {'edits': edits, 'filePath': str(config), 'expectedVersion': version, 'reloadUserConfig': True}
+        self.assertEqual(config.read_bytes(), initial)
+        saved = server.rpc('config/batchWrite', proposal)
+        expected = tomllib.loads(initial.decode())
+        expected['permissions']['work']['workspace_roots'].update(root)
+        expected['permissions']['work']['network']['domains'].update(domains)
+        expected['mcp_servers'] = {'fixture': registration}
+        self.assertEqual(tomllib.loads(config.read_text()), expected)
+        server.close()
+
+        fresh = start()
+        current, effective = snapshot(fresh)
+        self.assertEqual(current, saved['version'])
+        self.assertTrue(effective['features']['hooks'])
+        self.assertEqual(effective['permissions']['work']['workspace_roots'][str(private_root)], True)
+        self.assertIs(effective['permissions']['work']['workspace_roots'][str(fixture.repo)], True)
+        self.assertEqual(effective['permissions']['work']['filesystem'][str(pipe)], 'deny')
+        self.assertEqual(effective['permissions']['work']['network']['domains']['fixture.invalid'], 'allow')
+        self.assertEqual(effective['permissions']['work']['network']['domains']['blocked.invalid'], 'deny')
+        self.assertEqual(effective['mcp_servers']['fixture']['url'], registration['url'])
+        concurrent = b'model_reasoning_effort = "low"\n' + config.read_bytes()
+        config.write_bytes(concurrent)
+        with self.assertRaisesRegex(RuntimeError, 'configVersionConflict'):
+            fresh.rpc('config/batchWrite', proposal | {'expectedVersion': current})
+        self.assertEqual(config.read_bytes(), concurrent)
+        self.assertTrue(pipe.is_fifo())
+
     def test_discovery_consent_changes_and_revocation(self):
         fixture = HookFixture(self)
         self.addCleanup(fixture.assert_preserved, self)

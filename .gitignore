@@ -5,6 +5,7 @@
 .codex/config.toml
 !/.gitignore
 !/README.md
+!/ALGORITHM.md
 !/MIGRATION.md
 !/ARCHITECTURE.md
 !/GLOSSARY.md
@@ -14,6 +15,9 @@
 !/docs/installation.md
 !/docs/validation.md
 !/docs/README.md
+!/docs/desktop-update.drawio
+!/docs/desktop-update-flow.svg
+!/docs/desktop-update-states.svg
 !/docs/AGENTS.md
 !/docs/policy-reference.md
 !/Brewfile
@@ -105,6 +109,7 @@
 !/mise/
 !/mise/config.toml
 !/mise/mise.lock
+!/mise/SYNC.md
 !/requirements/
 !/requirements/python-document-reading.txt
 !/requirements/codex-validation.txt
@@ -158,6 +163,7 @@
 
 !/AGENTS.md
 !/codex/AGENTS.md
+!/codex/config.toml
 !/codex/instructions/1Password.md
 !/codex/instructions/CODESTYLE.md
 !/codex/instructions/project-baselines.md
@@ -379,3 +385,4 @@
 
 !/scripts/normalize-squash-message.py
 !/tests/test_normalize_squash_message.py
+!/scripts/desktop-account-settings.py

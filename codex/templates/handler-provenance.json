@@ -31,7 +31,7 @@
         "fixture scope and event admission before handler actions",
         "Use exact command bytes with the shared token-level destructive Git classifier for approval denials."
       ],
-      "candidate_sha256": "9b94d098ddd1bb8ac5afd0d1f3982d1b828478379541da42ed5bd0371abef9e7"
+      "candidate_sha256": "a1d1610f077b6fdd01c78de27d4bdfe9c0349c25bb90ab28165b76c2fadceb4f"
     },
     {
       "path": "codex/hooks/post-compact-recorder.sh",
@@ -77,7 +77,7 @@
         "fixed root-owned hook dependency path and absolute Bash launch",
         "Reject shell expansions before literal commit option admission; preserve native approval and signing safeguards"
       ],
-      "candidate_sha256": "e6d9a165758987f5572ae3d2f3e814d6278be484cb0f3c7bd68fd86283806cfb"
+      "candidate_sha256": "795709064534d136513d22c76c1171d7e1dd3d54946d8936e9300c0990b56b06"
     },
     {
       "path": "codex/hooks/pre-compact-guard.sh",
@@ -169,7 +169,7 @@
         "fixture scope and event admission before handler actions",
         "fixed root-owned hook dependency path and absolute Bash launch"
       ],
-      "candidate_sha256": "f32149e6c16fe7a3f92975ceef55c03443be8ee2da4f7c94761b62b02f530658"
+      "candidate_sha256": "25b8286d52438fa10a82cf612e88950d72c2695b80d02d9f1c20dc7806ee5817"
     },
     {
       "path": "codex/hooks/user-prompt-submit.sh",

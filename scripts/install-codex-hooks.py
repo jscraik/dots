@@ -21,6 +21,8 @@ SOURCE_PATHS = {
     'codex/hooks/lifeos-codex.sh', 'codex/hooks/pre-tool-use-dispatch.sh',
     'codex/hooks/pre-tool-use-guard.sh', 'codex/hooks/user-prompt-submit.sh',
     'codex/hooks/post-tool-use-review.sh', 'codex/hooks/stop-guard.sh',
+    'codex/hooks/permission-request-guard.sh', 'codex/hooks/subagent-stop.sh',
+    'codex/hooks/pre-commit-tests.sh', 'codex/templates/reconciliation-provenance.json',
     'codex/scripts/admit-hook-fixture.py', 'codex/scripts/deployment_scope.py',
     'codex/scripts/install-codex.py', 'codex/templates/projection-provenance.json',
     'codex/templates/handler-provenance.json', 'docs/validation.md',
@@ -49,8 +51,9 @@ def selected_changes(previous, candidate):
     return [after[name] for name in sorted(changed & SOURCE_PATHS)]
 
 
-def verified_source(revision, home):
-    source = INSTALLER.source_candidate(ROOT, revision)
+def verified_source(revision, home, source_root=None):
+    root = ROOT if source_root is None else registered_worktree(source_root)
+    source = INSTALLER.source_candidate(root, revision)
     env = INSTALLER.child_environment() | {'HOME': str(home), 'GIT_CONFIG_NOSYSTEM': '1',
                                            'GIT_NO_REPLACE_OBJECTS': '1'}
     result = subprocess.run([INSTALLER.system_executable('git'), '--no-replace-objects', 'verify-commit', revision],
@@ -58,6 +61,17 @@ def verified_source(revision, home):
     if result.returncode:
         raise ValueError('Hook release requires a verified signed source commit')
     return source
+
+
+def registered_worktree(path):
+    root = SCOPE.physical(path)
+    inventory = INSTALLER.git_output(ROOT, 'worktree', 'list', '--porcelain', '-z', text=False)
+    if b'worktree ' + os.fsencode(root) not in inventory.split(b'\0'):
+        raise ValueError('Select a registered worktree of the trusted Dots repository')
+    query = ('rev-parse', '--path-format=absolute', '--git-common-dir')
+    if Path(INSTALLER.git_output(ROOT, *query).strip()).resolve() != Path(INSTALLER.git_output(root, *query).strip()).resolve():
+        raise ValueError('Selected release checkout belongs to another Git repository')
+    return root
 
 
 def release_source(state, source):
@@ -184,13 +198,21 @@ def prepare(home, state, revision):
     return {'status': 'prepared', 'plan_digest': digest(SCOPE.read_regular(state / INSTALLER.HOOK_RELEASE_PLAN))}
 
 
-def load_release(home, state, plan_digest):
+def load_release(home, state, plan_digest, *, source_root=None):
     raw = SCOPE.read_regular(state / INSTALLER.HOOK_RELEASE_PLAN)
     if digest(raw) != plan_digest:
         raise ValueError('Hook release plan digest mismatch')
     plan = json.loads(raw, object_pairs_hook=SCOPE.unique)
-    source = verified_source(plan['revision'], home)
-    if plan['home'] != str(home) or INSTALLER.read_json(state / 'origin.json') != source:
+    source = verified_source(plan['revision'], home, source_root)
+    origin = INSTALLER.read_json(state / 'origin.json')
+    if source_root is not None:
+        recorded_root = origin.get('root')
+        if not isinstance(recorded_root, str) or not Path(recorded_root).is_absolute():
+            raise ValueError('Recorded hook release checkout is invalid')
+        # Checkout location is diagnostic. Signature, HEAD, Git tree and every
+        # blob still come from the explicitly selected clean checkout.
+        source = source | {'root': recorded_root}
+    if plan['home'] != str(home) or origin != source:
         raise ValueError('Hook release differs from the reviewed source or host')
     prior = SCOPE.physical(Path(plan['previous']))
     old = INSTALLER.sealed_state(prior, home, package_digest=plan['previous_package'])
@@ -248,6 +270,6 @@ def dispatch(args):
             return prepare(home, state, args.source_revision)
         if not args.plan_digest:
             raise ValueError('An exact hook release plan digest is required')
-        plan = load_release(home, state, args.plan_digest)
+        plan = load_release(home, state, args.plan_digest, source_root=args.release_source)
         helper = INSTALLER.module('hook_release_exchange', state / 'payload/codex/scripts/repair-runtime-config-drift.py')
         return publish(home, state, plan, args.operation, helper._exchange_paths)

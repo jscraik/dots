@@ -526,10 +526,6 @@ backend = "npm:@gitbook/cli"
 version = "11.12.0"
 backend = "npm:@mermaid-js/mermaid-cli"
 
-[[tools."npm:@openai/codex"]]
-version = "0.153.4"
-backend = "npm:@openai/codex"
-
 [[tools."npm:@tauri-apps/cli"]]
 version = "2.12.1"
 backend = "npm:@tauri-apps/cli"

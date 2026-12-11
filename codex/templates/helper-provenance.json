@@ -333,9 +333,10 @@
       "source_sha256": "dfde30ca45cc79ffa05fb46e5f328bcc01872f170569366c248b355b9dfdf9a3",
       "transformations": [
         "public path placeholders; accepted schema/policy content retained",
-        "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
+        "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
+        "Direct workstation users to ChatGPT Desktop and its bundled runtime."
       ],
-      "candidate_sha256": "681ae0e95430a2cc85cfb307d321c38a7fdc72ec486065ba911faffe5f0f2a27"
+      "candidate_sha256": "5ad4a5bc993eba9b2e2f7c118f21cce61439e7fa502d7c1a8fe0190ce547df6a"
     },
     {
       "path": "codex/hooks/README.md",
@@ -345,7 +346,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "e871be29736ea1c98bf06af87ea99eb4db74bad6bf6f1834b74c7ff0be74884e"
+      "candidate_sha256": "72255d1f8d8c87b38a7ed240e3c7d91a41824d26e1ae15f2c92b956ffb956b0d"
     },
     {
       "path": "codex/duplication-policy.json",

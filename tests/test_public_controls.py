@@ -304,6 +304,12 @@ class PublicGuidanceTests(unittest.TestCase):
             bundle = json.loads(subprocess.check_output(
                 ["git", "show", "HEAD:codex/templates/policy-bundle.json"], cwd=ROOT))
             canonical = bundle["config"]
+            public_source = subprocess.check_output(
+                ["git", "ls-tree", "--name-only", "HEAD", "--", "codex/config.toml"], cwd=ROOT)
+            if public_source:
+                import tomllib
+                canonical = tomllib.loads(subprocess.check_output(
+                    ["git", "show", "HEAD:codex/config.toml"], cwd=ROOT).decode())
             for name in bundle.keys() - {"config"}:
                 (runtime / f"{name}.config.toml").touch(mode=0o600)
 

@@ -125,10 +125,12 @@ def reviewed_instructions(root: Path, installer) -> tuple[dict[str, bytes], dict
     if not installer.git_object_id(commit):
         raise ValueError("Invalid source commit")
     config_name = "codex/templates/policy-bundle.json"
+    shared_name = "codex/config.toml"
+    slots_name = "codex/templates/policy-provenance.json"
     map_name = "codex/templates/projection-map.json"
     inventory = installer.git_output(
         root, "ls-tree", "-rz", "--full-tree", commit, "--",
-        "codex/AGENTS.md", "codex/instructions", config_name, map_name, text=False,
+        "codex/AGENTS.md", "codex/instructions", config_name, shared_name, slots_name, map_name, text=False,
     )
     rows = []
     for entry in inventory.split(b"\0"):
@@ -147,9 +149,18 @@ def reviewed_instructions(root: Path, installer) -> tuple[dict[str, bytes], dict
         raise ValueError("Reviewed AGENTS.md is missing")
     renderer = installer.module("guidance_policy_renderer", root / "scripts/generate-codex-policy.py")
     bundle = json.loads(contents.pop(config_name), object_pairs_hook=renderer.unique_object)
+    provenance_bytes = contents.pop(slots_name, None)
     if (not isinstance(bundle, dict) or set(bundle) != set(renderer.NAMES)
             or any(not isinstance(profile, dict) for profile in bundle.values())):
         raise ValueError("Incomplete reviewed policy/profile bundle")
+    if shared_name in contents:
+        import tomllib
+        if provenance_bytes is None:
+            raise ValueError("Reviewed shared config is missing its permission path mapping")
+        provenance = json.loads(provenance_bytes, object_pairs_hook=renderer.unique_object)
+        shared = tomllib.loads(contents.pop(shared_name).decode())
+        bundle["config"] = renderer.config_template(
+            shared, bundle["config"], provenance["permission_path_slots"])
     projection = installer.installation_projection(
         json.loads(contents.pop(map_name), object_pairs_hook=renderer.unique_object))
     return {name.removeprefix("codex/"): data for name, data in contents.items()}, bundle, projection

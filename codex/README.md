@@ -67,10 +67,9 @@ profiles are retired. Their standalone files and projection entries are removed;
 `docs` and the six OSS profiles remain. Historical reports are not installation
 instructions and must not be used to restore the retired profiles.
 
-The terminal CLI is pinned through mise to `npm:@openai/codex@0.153.4`, matching
-the Desktop runtime checked on 2026-09-05. Avoid a second npm-global Codex copy:
-it can shadow the mise package. Verify the resolved executable with
-`codex --version` after installation.
+On Intel and Apple silicon Macs, open Codex in ChatGPT Desktop. The app
+supplies its own runtime. Follow the [Mac sync guide](SYNC.md) to verify
+the installed app and check hooks in a fresh Desktop session.
 
 Shell environment inheritance starts from `all`, then applies the explicit
 `include_only` allowlist and default secret exclusions. `inherit = "none"`

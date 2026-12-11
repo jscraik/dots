@@ -1,6 +1,7 @@
 """Rehearse the real installation entrypoint without live or provider state."""
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import pwd
@@ -21,6 +22,45 @@ from test_governance_port import ROOT, GEN, IDENTITY
 
 class DesktopProposalPublicationTests(unittest.TestCase):
     """Publication component checks do not need an installed toolchain."""
+
+    def test_native_staged_config_requires_semantic_agreement(self):
+        portable = self.root / self.installer.PACKAGED_PUBLIC_CONFIG
+        portable.parent.mkdir(parents=True)
+        portable.touch()
+        staged = self.root / 'prepared-desktop-config.toml'
+        staged.write_text('# Written by Desktop\n[features]\nhooks = true\n')
+        reviewed = '[features]\nhooks=true\n'
+        with (mock.patch.object(self.installer, 'ROOT', self.root),
+              mock.patch.object(self.installer.SCOPE, 'context', return_value={'mode': 'machine'})):
+            self.assertEqual(self.installer.prepared_desktop_text(self.root, reviewed), staged.read_text())
+            with self.assertRaisesRegex(ValueError, 'disagrees with reviewed policy'):
+                self.installer.prepared_desktop_text(self.root, reviewed.replace('true', 'false'))
+
+    def test_native_staging_uses_only_reviewed_preference_changes(self):
+        installer = self.installer
+        compat = installer.module('fixture_desktop_staging', ROOT / 'codex/scripts/desktop_compatibility.py')
+        public = b'model_verbosity="medium"\nmodel_reasoning_summary="auto"\n[desktop]\ngit-pr-instructions="shared"\nother="protected"\n'
+        merged = 'model_reasoning_summary="none"\n[desktop]\ngit-pr-instructions="reviewed"\nother="changed"\n'
+        review = {'changes': [{'path': ['desktop', 'git-pr-instructions']}]}
+        with (mock.patch.object(installer, 'effective_previous_review', return_value=review),
+              mock.patch.object(installer, 'policy_transition', return_value=None)):
+            expected = installer.allowed_staging_policy(public, merged, compat)
+        self.assertNotIn('model_verbosity', expected)
+        self.assertEqual(expected['model_reasoning_summary'], 'none')
+        self.assertEqual(expected['desktop'], {'git-pr-instructions': 'reviewed', 'other': 'protected'})
+        with self.assertRaisesRegex(ValueError, 'changes a shared setting'):
+            GEN.account_edits(public, merged, self.root, {}, reviewed_public=expected)
+
+    def test_machine_prepare_prints_local_approval_notice_and_keeps_json(self):
+        for mode in ('machine', 'rehearsal'):
+            argv = ['install-codex.py', 'prepare', '--state-dir', str(self.root), '--mode', mode]
+            with (self.subTest(mode=mode), mock.patch.object(sys, 'argv', argv),
+                  mock.patch.object(self.installer, 'dispatch', return_value={'status': 'prepared'}),
+                  mock.patch.object(sys, 'stdout', new_callable=io.StringIO) as output,
+                  mock.patch.object(sys, 'stderr', new_callable=io.StringIO) as notice):
+                self.assertEqual(self.installer.main(), 0)
+                self.assertEqual(json.loads(output.getvalue()), {'status': 'prepared'})
+                self.assertEqual('complete any local approvals' in notice.getvalue(), mode == 'machine')
 
     def test_reviewed_aikido_migration_replaces_only_the_command(self):
         home = self.root
