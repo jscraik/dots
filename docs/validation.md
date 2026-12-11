@@ -46,6 +46,19 @@ commit and CircleCI job in the file.
 The validation step checks that every assigned case finished and prints the
 assignment digest for comparison across shard logs.
 
+The separate CircleCI `coverage` job combines Python line data from every
+successful Linux validation shard for the checked-out commit. It fails on
+missing, empty or stale data and checks the exact ratio of executed to
+executable statements against a 90% floor. This also bounds the drop from
+any previous result on the same metric to ten percentage points. The
+`coverage/coverage.json` artifact includes every tracked Python source file in
+`scripts/` and `codex/scripts/`, excluding test directories. The disposable hook
+and helper fixtures explicitly start coverage for Python scripts and nested
+unittest runs, retaining interpreter flags such as `-I -S`. A fixture copy counts toward the
+tracked source only when its bytes match before and after execution. Native
+protected-toolchain invocations and other Python command forms still run
+normally. Their lines receive credit when observed by an instrumented execution.
+
 ```sh
 python3 -m unittest discover -s tests -v
 ruff check --no-cache .
