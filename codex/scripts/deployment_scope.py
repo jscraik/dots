@@ -7,12 +7,14 @@ import importlib.util
 import json
 import os
 import pwd
+import re
 import stat
 import subprocess
 import sys
 import tomllib
 import secrets
 import unicodedata
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -751,6 +753,22 @@ def trusted_project_event_stat(path):
     return info
 
 
+def require_stop_event_directory(path, data):
+    """Admit an owned macOS projectless workspace as Stop metadata only."""
+    root = Path(data['home']) / 'Documents/Codex'
+    parts = path.relative_to(root).parts if path.is_relative_to(root) else ()
+    if (data['mode'] != 'machine' or sys.platform != 'darwin' or len(parts) != 2
+            or '..' in parts or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', parts[0])):
+        return require_event_directory(path, data=data, hook_cwd=True, desktop_cwd=True)
+    date.fromisoformat(parts[0])
+    require_workspace_event_path(path, data)
+    directories = (root, path.parent, path)
+    watched = {directory: trusted_project_event_stat(directory) for directory in directories}
+    if any(trusted_project_event_stat(directory) != info for directory, info in watched.items()):
+        raise ValueError('Desktop Stop directory changed during admission')
+    return path
+
+
 def trusted_desktop_checkout(path, root, home):
     """Match an explicit checkout record across the historical Dev spelling."""
     dev, legacy_dev = home / 'dev', home / 'Dev'
@@ -1111,9 +1129,12 @@ def admit_event(event, *, cwd_scope=None):
     if not isinstance(event, dict):
         raise TypeError('Hook event must be an object')
     if event.get('cwd'):
-        _checked('event', 'cwd', require_event_directory,
-                 Path(event['cwd']).expanduser(), data=data, hook_cwd=True,
-                 desktop_cwd=cwd_scope in {'--prompt-cwd', '--pre-tool-cwd', '--stop-cwd'})
+        cwd = Path(event['cwd']).expanduser()
+        if cwd_scope == '--stop-cwd' and event.get('hook_event_name') == 'Stop':
+            _checked('event', 'cwd', require_stop_event_directory, cwd, data)
+        else:
+            _checked('event', 'cwd', require_event_directory, cwd, data=data, hook_cwd=True,
+                     desktop_cwd=cwd_scope in {'--prompt-cwd', '--pre-tool-cwd', '--stop-cwd'})
     if event.get('transcript_path'):
         _checked('event', 'transcript_path', require_path,
                  Path(event['transcript_path']).expanduser(), data=data)

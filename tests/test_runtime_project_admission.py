@@ -78,6 +78,51 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         self.assertEqual(self.scope.trusted_desktop_checkout(checkout, legacy, self.home),
                          checkout.parent.samefile(legacy.parent))
 
+    def test_macos_projectless_directory_is_admitted_only_for_stop_cwd(self):
+        workspace = self.home / 'Documents/Codex/2026-12-11/desktop-chat'
+        workspace.mkdir(parents=True)
+        event = {'cwd': str(workspace), 'hook_event_name': 'Stop'}
+
+        def without_workspace_access(path, **_):
+            if path.is_relative_to(workspace):
+                raise ValueError('outside')
+            return path
+
+        with (mock.patch.object(self.scope.sys, 'platform', 'darwin'),
+              mock.patch.object(self.scope, 'context', return_value=self.data),
+              mock.patch.object(self.scope, 'require_environment'),
+              mock.patch.object(self.scope, 'resource_roots'),
+              mock.patch.object(self.scope, 'require_path', side_effect=without_workspace_access)):
+            self.scope.admit_event(event, cwd_scope='--stop-cwd')
+            for scope, payload, field in (
+                ('--stop-cwd', event | {'hook_event_name': 'SubagentStop'}, 'cwd'),
+                ('--pre-tool-cwd', event, 'cwd'),
+                ('--stop-cwd', event | {'tool_input': {'cwd': str(workspace)}}, 'tool_input.cwd'),
+                ('--stop-cwd', event | {'transcript_path': str(workspace / 'transcript')}, 'transcript_path'),
+            ):
+                with self.subTest(scope=scope, field=field), self.assertRaises(ValueError) as failure:
+                    self.scope.admit_event(payload, cwd_scope=scope)
+                self.assertIn(f'field={field};', failure.exception._dots_admission_diagnostic)
+            with (mock.patch.dict(self.scope.os.environ, {'CODEX_HOOK_USAGE_ROOT': str(workspace)}),
+                  self.assertRaises(ValueError) as failure):
+                self.scope.admit_event(event, cwd_scope='--stop-cwd')
+            self.assertIn('field=CODEX_HOOK_USAGE_ROOT;', failure.exception._dots_admission_diagnostic)
+
+    def test_macos_projectless_stop_rejects_unsafe_paths(self):
+        workspace = self.home / 'Documents/Codex/2026-12-11/desktop-chat'
+        workspace.mkdir(parents=True)
+        link = workspace.with_name('linked-chat')
+        link.symlink_to(workspace, target_is_directory=True)
+        invalid_date = workspace.parent.with_name('2026-99-99') / workspace.name
+        invalid_date.mkdir(parents=True)
+        workspace.chmod(0o770)
+        with (mock.patch.object(self.scope.sys, 'platform', 'darwin'),
+              mock.patch.object(self.scope, 'require_path', side_effect=ValueError('outside'))):
+            for path in (workspace, link, invalid_date, workspace.parent, workspace / 'child',
+                         workspace.with_name('..')):
+                with self.subTest(path=path), self.assertRaises((OSError, ValueError)):
+                    self.scope.require_stop_event_directory(path, self.data)
+
     def test_prompt_checkout_prefers_exact_untrusted_record_over_legacy_spelling(self):
         checkout = self.home / 'dev/SkillsBar'
         checkout.mkdir(parents=True)
