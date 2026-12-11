@@ -4,6 +4,10 @@ Use the same reviewed Dots revision on each Mac. ChatGPT Desktop supplies the
 Codex runtime. Each Mac keeps its own sign-in, project paths, plugin installs,
 automations and hook approvals.
 
+Studio verified the managed install from signed revision `ce7a186`, including
+local settings and both shell probes. Repeat the verification on each Mac
+and after each Desktop update.
+
 When using 1Password beta Environments, connect the environment on each Mac
 through 1Password. Check the runtime endpoint with `test -p "$HOME/.codex/.env"`.
 Leave the FIFO and its backing connection in place during sync, backup and
@@ -25,9 +29,8 @@ installation must pass that readback before it can replace the previous one.
 > the specific failed check. A successful file copy alone leaves setup pending.
 
 Use the same checkout path when reviewing trust and running the two probes.
-If a command reports `hook fixture admission failed` for `field=cwd`,
-compare Desktop's selected checkout with the command's working directory.
-A linked worktree can have a different path and require its own local review.
+A linked worktree has its own path. See [Working-directory errors](#working-directory-errors)
+if a hook reports `field=cwd`.
 
 Before applying, run this in the reviewed checkout to see the events and
 commands you will be asked to review. On an update, set `previous_revision`
@@ -49,30 +52,82 @@ git diff --name-status "$previous_revision" HEAD -- codex/config.toml codex/temp
 
 1. Sync the [workstation files](../mise/SYNC.md). Install ChatGPT Desktop in
    `/Applications/ChatGPT.app` using the [official download](https://chatgpt.com/download/).
-   Check the [macOS requirements](https://help.openai.com/en/articles/9275200-downloading-the-chatgpt-macos-app)
-   and open Codex in the app.
+   Open Codex in the app once to initialise the local account. The new app
+   supports Apple silicon and Intel on macOS 14 or later. Use the same Dots
+   revision on both architectures and install the native prerequisites on
+   each. [ChatGPT Desktop requirements](https://help.openai.com/en/articles/9275200-downloading-the-chatgpt-macos-app)
 2. From Terminal, record the Desktop build and compare the app and its embedded
-   runtime architectures with `uname -m`. Use a native shell on Apple silicon.
+   runtime architectures with `uname -m`. Use a native shell
+   (`arm64` on Apple silicon, `x86_64` on Intel). Both signature checks
+   should exit `0`. The catalog check pins the app identifier as well as
+   the OpenAI signing team. The bundled executable uses the team check.
 
    ```sh
    uname -m
    sw_vers -productVersion
    app=/Applications/ChatGPT.app
    plutil -extract CFBundleVersion raw "$app/Contents/Info.plist"
-   /usr/bin/codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2"' "$app"
+   bundled="$app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+   /usr/bin/codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2" and identifier "com.openai.codex"' "$app"
+   /usr/bin/codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2"' "$bundled"
    /usr/bin/lipo -archs "$app/Contents/MacOS/ChatGPT"
-   /usr/bin/lipo -archs "$app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
-   "$app/Contents/Resources/codex-cli/bin/codex" --version
+   /usr/bin/lipo -archs "$bundled"
    ```
 
 3. Prepare the native [protected hook tools](../docs/installation.md#protected-hook-tools-prerequisite)
-   and this Mac's private bindings. From a clean checkout at the selected
-   revision, use the [managed installer](../docs/installation.md). Review
-   the plan against the folder inventory below. Apply and check the same
-   plan digest. Retain the predecessor and rollback inputs. Use the
-   [adoption procedure](../docs/installation.md#adopt-an-unmanaged-first-installation)
-   for an existing unmanaged home. Install selected plugins through Desktop
-   and grant changed hooks consent on this Mac.
+   for `darwin-arm64` or `darwin-amd64`. Review the payload inventory and
+   approve the one-time admin selection for the exact digest on this Mac.
+   Prepare private bindings for this account. Omit Studio-only projects and
+   unset device preferences using the options in that same prerequisite.
+4. In Terminal, open the clean Dots checkout at the signed revision you
+   reviewed. Verify the source before preparing.
+
+   ```sh
+   git status --short
+   git verify-commit HEAD
+   revision=$(git rev-parse HEAD)
+   python=/opt/dots-hook-tools/current/bin/python3
+   state_dir="$HOME/.local/share/dots/desktop-$revision"
+   ```
+
+5. Choose the preparation route for this Mac. Use the normal command below
+   for a fresh setup. For an existing unmanaged home, use the
+   [adoption proof](../docs/installation.md#adopt-an-unmanaged-first-installation).
+   For a managed home with local settings to reconcile, review the existing
+   receipt and prepare the Mac's own
+   [reviewed project trust proof](../docs/installation.md#instruction-only-updates)
+   before adding `--reviewed-project-trust "$review_file"`. Studio used
+   that route to retain the exact Desktop-managed `node_repl` registration,
+   private grants, project trust and existing consent. If the active receipt
+   identifies a hook-only release, follow the
+   [hook release rollback procedure](../docs/installation.md#hook-only-updates)
+   to recover the verified full predecessor before preparing. If preparation
+   fails after that rollback, restore the hook release using the same receipts.
+
+   Set `bindings` to the absolute path of this Mac's private bindings JSON
+   and use a fresh `state_dir` before running:
+
+   ```sh
+   "$python" -I -B scripts/install-codex.py prepare --mode machine \
+     --home "$HOME" --source-revision "$revision" --bindings "$bindings" \
+     --state-dir "$state_dir"
+   ```
+
+6. Require `status: prepared`. Review the private plan, record its
+   `plan_digest`, and run apply and check from the same checkout. Both
+   should report `status: applied`. Keep the rollback inputs for one
+   verified predecessor. Install selected plugins through Desktop.
+
+   ```sh
+   "$python" -I -B scripts/install-codex.py apply --state-dir "$state_dir" --plan-digest "$plan_digest"
+   "$python" -I -B scripts/install-codex.py check --state-dir "$state_dir" --plan-digest "$plan_digest"
+   cmp codex/config.toml "$state_dir/payload/codex/templates/desktop-source.toml"
+   ```
+
+7. In Desktop, review trust for each intended private checkout. Review the
+   hook commands and grant consent for the hooks you want enabled. Check
+   the local settings you chose to preserve, then run the
+   [Desktop hook verification](#desktop-hook-verification).
 
 ## What each Mac gets
 
@@ -125,7 +180,7 @@ that Mac's preparation to verify the installed contents. Set `state_dir`
 and `plan_digest` to those two values before running the check.
 
 ```sh
-python3 -B scripts/install-codex.py check --state-dir "$state_dir" --plan-digest "$plan_digest"
+"$python" -I -B scripts/install-codex.py check --state-dir "$state_dir" --plan-digest "$plan_digest"
 ```
 
 A missing folder, stale nested file or unexpected link needs investigation
@@ -142,33 +197,22 @@ loads the policy and hooks in a fresh thread.
 | --- | --- |
 | Fresh install or newly selected private checkout | Open that checkout in Desktop. Review the exact path and the requested hooks. Keep declined or deferred approvals local and report which feature is pending. |
 | Dots revision, with identical Codex configuration and hook implementation | Leave the live TOML and its recognised local approvals in place. Check the new revision's managed files and rerun both probes. |
-| Canonical TOML, hook definitions or handler code | Before applying, show which hooks were added, changed or removed and whether replacing the TOML will displace local project trust or consent. Save the existing local file privately. After the copy, read back the selected project and the loaded hooks. Review changed code even when its manifest command stayed the same. Reapprove in Desktop where required. |
+| Canonical TOML, hook definitions or handler code | Review added, changed and removed hooks and the existing local approvals before staging. After apply, read back selected project trust and the hooks loaded by Desktop. Review changed code even when its manifest command stayed the same. Reapprove in Desktop where required. |
 | Desktop app build only | Keep the installed Dots files. Reopen the checkout, inspect the hooks loaded for the new thread, and run both probes. Review locally if Desktop again requires consent. |
 
-In the verbatim-copy design the shared TOML contains no private project
-approvals or hook trust hashes. An exact replacement can therefore clear
-entries that Desktop stored in the old file. Tell the operator **before**
-replacing it, then report only outstanding actions on readback. A removed
-hook must disappear from the loaded set. Keep a prior refusal or revocation
-in effect. A private backup is for recovery and grants no new consent.
-The current managed installer uses the review procedures below.
+The installer verifies the shared TOML verbatim in private staging, adds
+the reviewed account settings through Desktop's settings service, and
+atomically publishes the effective config. An existing approval can carry
+forward when the reviewed hook identity still matches. A new or changed
+identity may need a fresh local approval. Keep refusals and revocations in
+effect and check that removed hooks disappear from the loaded set.
 
 1. Identify the installed Desktop build using the commands above. Read
    `~/.codex/.dots-package.json` and follow its `state_dir`. A full install
    has a plan and result. A hook-only release has a `hook-plan.json` that
    records its source revision and predecessor. Follow the predecessor for
    the base policy revision. Keep both identities when diagnosing drift.
-2. Open a **new Codex thread in ChatGPT Desktop** in the trusted Dots checkout.
-   Ask it to run `git status --short`, then separately `cd .; git status --short`.
-   Record two passes when Git exits 0 and PreToolUse denies the compound
-   command before the shell starts. For an unexpected denial during normal
-   work, record the exact command and checkout. Use the shell tool's working
-   directory option for ordinary Git commands. If the compound command runs,
-   compare the installed
-   `features.hooks` setting with the sealed policy and inspect this Mac's
-   native hook approvals. Recheck the fresh thread after a reviewed repair.
-   For loaded-hook inspection,
-   use the [thread-specific discovery procedure](../docs/installation.md#first-machine-installation-candidate).
+2. Run the [Desktop hook verification](#desktop-hook-verification).
 3. If Desktop changed a registration or preference, use the
    [Desktop review procedure](../docs/installation.md#desktop-restart-compatibility-candidate).
    For a planned Dots update, use one reviewed full revision for policy,
@@ -177,3 +221,51 @@ The current managed installer uses the review procedures below.
    own check and predecessor records during migration. A hook-only check
    covers that release's targets. Verify the full installation before
    reporting cross-Mac parity.
+
+## Desktop hook verification
+
+Open a **new Codex thread in ChatGPT Desktop** with the locally trusted
+Dots checkout selected. Ask it to run the two literal commands in separate
+shell calls with that working directory.
+
+| Probe | Expected result |
+| --- | --- |
+| `git status --short` | Runs and exits `0`. A dirty working tree can still return `0`. |
+| `cd .; git status --short` | `PreToolUse` denies the compound command before shell execution. There is no shell exit code. |
+
+Both shell probes exercise `PreToolUse`. A pass on the second probe is the
+intentional shell policy denial. A fixture admission error for `field=cwd`
+is a separate failure. If the compound command runs, compare the installed
+`features.hooks` setting with the sealed policy and check local hook consent.
+Use the [thread-specific discovery procedure](../docs/installation.md#first-machine-installation-candidate)
+to inspect the loaded hooks.
+
+Check `Stop` separately. Let a normal turn finish in a new thread in each
+kind of workspace you use, including a projectless Desktop thread if that
+is part of your workflow. Record any hook warning at turn completion with
+the thread's working directory and the Desktop build.
+
+## Working-directory errors
+
+`field=cwd` means the hook rejected the working directory in the event
+before applying its policy. `Stop` receives the thread directory when the
+turn ends, even when the turn only used an app connector. A projectless
+thread can use an app-created folder under `~/Documents/Codex/`. That
+folder has its own admission result, separate from a trusted Dots checkout.
+On macOS, Stop accepts an owned, physical workspace under
+`~/Documents/Codex/YYYY-MM-DD/<folder>` as event metadata only.
+This does not give tools access to the folder.
+
+For a linked Git checkout, repeat both probes with the tool's working
+directory set to the worktree root. For a Desktop-only source under
+`~/dev` or `~/Dev`, the source must be explicitly trusted, the worktree
+name must match the source directory, and Git's metadata must point back
+to that worktree. Explicit distrust of the worktree still blocks it.
+Never trust all of `~/.codex` to clear a working-directory error.
+
+For project work, reopen the thread in the intended checkout and review
+trust for that exact path on this Mac. For ordinary Git commands, use the
+tool's working-directory option. If a projectless thread still hits the
+warning, capture the event name, full error, selected path, installed Dots
+revision and Desktop build. Use a fresh trusted project thread for work
+that needs managed hooks while the projectless path is investigated.
