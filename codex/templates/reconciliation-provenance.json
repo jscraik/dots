@@ -219,8 +219,8 @@
     {
       "path": "tests/test_pending_fixes.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "4f246dd6a687eeb7fcc04da1cd4724aa78d303f1522574d8336f3c4d9c1f330c",
-      "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions."
+      "candidate_sha256": "0ba6aa4f9fa940737c91f96df2488ea424f8e210bd9dfa54ecb3bc57904baf9b",
+      "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Run the discovered hook and readiness cases in two workers under each suite's existing deadline, and check every assigned case completed."
     }
   ],
   "installation_authorised": false,
