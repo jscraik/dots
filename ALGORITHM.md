@@ -29,6 +29,96 @@ publishes the result atomically to `~/.codex/config.toml`.
 | NFR-3 | An interrupted install, invalid config or concurrent edit leaves a recoverable state. Only a verified installation can replace the last known good one in the retention history. |
 | NFR-4 | A compatible ChatGPT Desktop update must continue to load the existing Dots policy, permissions and approved hooks. Verification must pass without reinstalling Dots or rotating its rollback history. |
 
+## Agent workflow on Studio
+
+The goal is to complete authorised work without reconfiguring the Mac for
+each repository. The diagrams describe the target. Verify each change on
+Studio before rolling it out elsewhere. Keep the current gates in place
+until their replacements pass the same safety checks.
+
+### Prepare the description before committing
+
+Use one ignored, worktree-local `.tmp/pr-description.md` throughout the PR.
+Follow the repository template. For Dots, write the summary, impact and risk,
+evidence, reviewer focus and readiness. Include the changed behaviour, scope,
+rollback, exact checks and results, and what remains unverified. Pending CI
+is an honest status. An empty template, hidden instructions or placeholder
+text does not count as a description. Keep private paths and credentials out.
+
+```mermaid
+flowchart TD
+    A[Authorised change] --> B[Implement and test in the target checkout]
+    B --> C[Stage intended files and review the whole PR diff]
+    C --> D[Complete the local PR description]
+    D --> E{Description covers the staged candidate?}
+    E -->|No| D
+    E -->|Yes| F[Sign the commit and verify it]
+    F --> G{Final tree and description still agree?}
+    G -->|No| C
+    G -->|Yes| H[Push the reviewed branch when authorised]
+    H --> I[Verify hosted head and base and check for an existing PR]
+    I --> J[Use the required receipt to open or update the draft]
+    J --> K[Read back the saved body and revision]
+    K --> L{CI and independent review complete for this head?}
+    L -->|Changes needed| B
+    L -->|Pending| M[Report pending checks]
+    M --> L
+    L -->|Passed| N[Merge only with explicit authority]
+```
+
+Use the same local check before commit and push. The agent reviews meaning
+against the full diff. Automation checks structure and freshness. A failed
+check preserves the index and explains the next action. Correct the local
+description before retrying. Never invent future CI results or a commit SHA.
+After a push, subscribe to the existing PR or create one once. On an uncertain
+write, inspect GitHub before retrying. Refresh the body when evidence changes.
+A local description cannot stand in for a saved GitHub description.
+
+### Keep each decision with its owner
+
+```mermaid
+flowchart LR
+    A[Desktop event] --> B{What is requested?}
+    B -->|Conversation| C[Validate event metadata only]
+    B -->|Tool| D[Check workspace and action]
+    D --> E{Sensitive or destructive?}
+    E -->|Yes| F[Apply protections and required approvals]
+    E -->|No| G[Run permitted work]
+    B -->|Publish| H[Verify repository, operation, scope and revision]
+    H --> I{Authorised and current?}
+    I -->|Yes| J[Perform one action and read it back]
+    I -->|No| K[Stop only this action and explain why]
+```
+
+- Desktop owns local project trust and native consent. Event metadata cannot
+  authorise helper file access. Projectless Stop and linked checkout tests
+  cover different cases. Preserve a successful tool result if advice fails.
+- Dots owns shared settings and guards. Keep credential, destructive command
+  and signing protections. Make editorial feedback advisory. A failed check
+  must name the event, operation and failed condition without exposing secrets.
+- Target for PR creation: verify the expressly trusted physical Git source,
+  linked worktree metadata, origin, scoped paths, current refs and requested
+  action. Reject ambiguous origins, explicit distrust and unrelated paths.
+  Never grant general access to the home directory or infer permission to
+  publish from project trust. Keep existing private grants and denials.
+- GitHub and CI own hosted evidence. A draft can precede CI. Incomplete review
+  data, skipped jobs or results for an older commit cannot clear a merge.
+- A Desktop update runs compatibility checks first. Leave a compatible
+  installation alone. For a Dots change, verify one reviewed revision,
+  preserve local consent and keep a verified predecessor. No PR operation
+  should trigger an installer run.
+
+### Studio acceptance checks
+
+Exercise missing, unfinished and complete descriptions, then change the
+candidate before push. Verify the negative cases leave Git history and the
+remote unchanged. Test two independently trusted projects and an excluded
+sibling. Confirm projectless chat completion and both Git probes in a fresh
+Desktop session. Compare private settings, hook consent and FIFO identity
+without reading the FIFO. Repeat on Intel and Apple silicon before declaring
+parity. Retire a superseded PR only after accounting for its unique fixes,
+tests and any recovery steps still used on Studio.
+
 ## Input, process and output
 
 **Input.** One target Mac, its native architecture, one selected component, an

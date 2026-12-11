@@ -121,6 +121,8 @@
 !/scripts/check-python-shape.py
 !/scripts/check-typescript-shape.mjs
 !/scripts/check-project-docs.py
+!/scripts/check-pr-description.py
+!/prek.toml
 !/scripts/README.md
 !/scripts/AGENTS.md
 !/scripts/resolve-homebrew-bin.sh
@@ -141,6 +143,7 @@
 !/tests/test_python_shape.py
 !/tests/test_typescript_shape.mjs
 !/tests/test_project_docs.py
+!/tests/test_pr_description.py
 !/tests/README.md
 !/tests/AGENTS.md
 !/tests/test_codex_preview.py
