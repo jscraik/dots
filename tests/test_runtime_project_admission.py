@@ -78,6 +78,40 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         self.assertEqual(self.scope.trusted_desktop_checkout(checkout, legacy, self.home),
                          checkout.parent.samefile(legacy.parent))
 
+    def test_linked_desktop_checkout_requires_trust_and_matching_git_metadata(self):
+        source = self.home / 'dev/dots'
+        worktree = self.home / '.codex/worktrees/example/dots'
+        metadata = source / '.git/worktrees/dots41'
+        for path in (metadata, worktree):
+            path.mkdir(parents=True)
+            for parent in (path, *path.parents):
+                if parent == self.home:
+                    break
+                parent.chmod(0o700)
+        (worktree / '.git').write_text(f'gitdir: {metadata}\n')
+        (metadata / 'commondir').write_text('../..\n')
+        backlink = metadata / 'gitdir'
+        backlink.write_text(f'{worktree}/.git\n')
+        self.data['package_digest'] = 'fixture'
+        trust = f'[projects."{source}"]\ntrust_level = "trusted"\n'
+        with (mock.patch.object(self.scope, '_read_policy', return_value={}),
+              mock.patch.object(self.scope, 'helper_project_roots', return_value=[]),
+              mock.patch.object(self.scope, 'native_only_roots', return_value=(source,))):
+            check = self.scope.require_event_directory
+            with self.assertRaises(ValueError):
+                check(worktree, data=self.data, desktop_cwd=True)
+            self.config.write_text(trust)
+            self.assertEqual(check(worktree, data=self.data, desktop_cwd=True), worktree)
+            with self.assertRaises(ValueError):
+                check(worktree, data=self.data)
+            self.config.write_text(trust + f'[projects."{worktree}"]\ntrust_level = "untrusted"\n')
+            with self.assertRaises(ValueError):
+                check(worktree, data=self.data, desktop_cwd=True)
+            self.config.write_text(trust)
+            backlink.write_text(f'{source}/.git\n')
+            with self.assertRaises(ValueError):
+                check(worktree, data=self.data, desktop_cwd=True)
+
     def test_macos_projectless_directory_is_admitted_only_for_stop_cwd(self):
         workspace = self.home / 'Documents/Codex/2026-12-11/desktop-chat'
         workspace.mkdir(parents=True)

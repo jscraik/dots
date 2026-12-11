@@ -653,7 +653,7 @@ def hosted_readiness_binding(worktree):
 
 
 def _require_managed_event_directory(value, *, data, create_readiness=False, body_repair=False,
-                                     hosted_readiness=False):
+                                     hosted_readiness=False, desktop_event=False):
     """Admit a managed Git worktree only as an event working directory."""
     home = Path(data['home'])
     path = Path(value).absolute()
@@ -702,7 +702,11 @@ def _require_managed_event_directory(value, *, data, create_readiness=False, bod
                            for root in trusted_project_roots(policy) if root != home))
     if not exact_grant and (native_only_path(repository, resolved_repository, data)
             or not any(_within(repository, root) and _within(resolved_repository, root.resolve()) for root in trusted)):
-        raise ValueError('Managed worktree source is not a trusted project')
+        if not (desktop_event and data['mode'] == 'machine' and path == worktree
+                and repository == resolved_repository and repository.name == worktree.name
+                and native_only_path(repository, resolved_repository, data)):
+            raise ValueError('Managed worktree source is not a trusted project')
+        require_desktop_worktree_source(repository, worktree, home)
     source_ancestors = []
     current = repository
     while current != home and _within(current, home):
@@ -782,10 +786,26 @@ def trusted_desktop_checkout(path, root, home):
     return False
 
 
+def require_desktop_worktree_source(repository, worktree, home):
+    """Require explicit Desktop trust for the physical source of a linked checkout."""
+    config = home / '.codex/config.toml'
+    original = read_regular(config)
+    projects = tomllib.loads(original.decode()).get('projects', {})
+    if not isinstance(projects, dict) or not trusted_desktop_checkout(repository, repository, home):
+        raise ValueError('Managed worktree source is not a Desktop checkout')
+    for path in (repository, worktree):
+        entry = projects.get(str(path), {})
+        if not isinstance(entry, dict) or ((path == repository or str(path) in projects)
+                                          and entry.get('trust_level') != 'trusted'):
+            raise ValueError('Managed worktree lacks Desktop trust')
+    if read_regular(config) != original:
+        raise ValueError('Runtime project changed during admission')
+
+
 def require_event_directory(value, *, data, hook_cwd=False, desktop_cwd=False):
     """Recognise Desktop trust for event directories without granting output access."""
     try:
-        return _require_managed_event_directory(value, data=data)
+        return _require_managed_event_directory(value, data=data, desktop_event=desktop_cwd)
     except ValueError:
         if data['mode'] != 'machine':
             raise
