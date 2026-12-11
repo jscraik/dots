@@ -2,10 +2,12 @@
 
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from deployment_scope_shared import (  # noqa: E402
@@ -19,6 +21,12 @@ from deployment_scope_shared import (  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 MARKER = ROOT / 'codex/.deployment.json'
 RECEIPT = Path('.tmp/pr-readiness.v1.json')
+STACK_REPOSITORY = 'brAInwav-io/RockitHub'
+STACK_REPOSITORY_ID = 1475610521
+STACK_PUBLISHER_ID = 366940928
+STACK_PUBLISHER_LOGIN = 'rockithub-draft-publisher[bot]'
+STACK_REF = re.compile(r'codex/cloud-[a-f0-9]{32}')
+SHA = re.compile(r'[a-f0-9]{40}')
 
 
 def context():
@@ -48,11 +56,82 @@ def require_environment():
         raise ValueError('Worker readiness does not admit Git environment overrides')
 
 
+def _stack_github(tools, checkout, endpoint, token):
+    environment = {'HOME': os.environ['HOME'], 'GH_TOKEN': token, 'PATH': f'{tools}:/usr/bin:/bin'}
+    api = f'repos/{STACK_REPOSITORY}/{endpoint}'
+    result = subprocess.run([str(tools / 'gh'), 'api', '--hostname', 'github.com', api], cwd=checkout,
+                            env=environment, capture_output=True, text=True, timeout=20, check=False)
+    if result.returncode:
+        raise ValueError('Worker readiness could not verify the hosted parent PR')
+    return json.loads(result.stdout)
+
+
+def _read_stack_parent(tools, checkout, base, token):
+    query = urlencode({'state': 'open', 'head': f'brAInwav-io:{base}', 'per_page': 2})
+    parents = _stack_github(tools, checkout, f'pulls?{query}', token)
+    if not isinstance(parents, list) or len(parents) != 1:
+        raise ValueError('Worker readiness requires exactly one open hosted parent PR')
+    return parents[0]
+
+
+def _verify_parent_identity(parent, base, head):
+    user, source, target = parent['user'], parent['head'], parent['base']
+    if parent['state'] != 'open' or (source['ref'], source['sha']) != (base, head):
+        raise ValueError('Worker readiness parent head differs from the bound base')
+    if (source['repo']['id'], target['repo']['id']) != (STACK_REPOSITORY_ID, STACK_REPOSITORY_ID):
+        raise ValueError('Worker readiness parent must be in the same RockitHub repository')
+    if (user['id'], user['login'], user['type']) != (STACK_PUBLISHER_ID, STACK_PUBLISHER_LOGIN, 'Bot'):
+        raise ValueError('Worker readiness parent must be authored by the RockitHub publisher')
+
+
+def _verify_parent_signature(tools, checkout, head, token):
+    commit = _stack_github(tools, checkout, f'commits/{head}', token)
+    verification = commit['commit']['verification']
+    if commit['sha'] != head or verification['verified'] is not True or verification['reason'] != 'valid':
+        raise ValueError('Worker readiness requires the parent signature verified by GitHub')
+
+
+def _stack_base_sha(checkout, base):
+    result = subprocess.run(['/usr/bin/git', 'rev-parse', '--verify', f'refs/remotes/origin/{base}'],
+                            cwd=checkout, capture_output=True, text=True, timeout=15, check=False)
+    sha = result.stdout.strip()
+    if result.returncode or not SHA.fullmatch(sha):
+        raise ValueError('Worker readiness requires the exact local parent ref')
+    return sha
+
+
+def _require_stack_base(args, binding, tools):
+    if args.base == 'main':
+        return
+    allowed = args.phase == 'create' and binding['repository'] == STACK_REPOSITORY
+    if not allowed or not isinstance(args.base, str) or not STACK_REF.fullmatch(args.base):
+        raise ValueError('Worker readiness admits only verified RockitHub stack bases')
+    if not args.scope_file or (args.check_receipt and args.expected_base != args.base):
+        raise ValueError('Worker stacked receipt requires an exact base and scope')
+    require_environment()
+    checkout = args.repo_root or Path.cwd()
+    repository_identity(checkout)
+    token = os.environ.get('GH_TOKEN')
+    if not token:
+        raise ValueError('Worker readiness needs authenticated parent PR readback')
+    _verify_stack_base(checkout, args.base, tools, token)
+
+
+def _verify_stack_base(checkout, base, tools, token):
+    try:
+        head = _stack_base_sha(checkout, base)
+        parent = _read_stack_parent(tools, checkout, base, token)
+        _verify_parent_identity(parent, base, head)
+        _verify_parent_signature(tools, checkout, head, token)
+    except (KeyError, TypeError, subprocess.TimeoutExpired) as error:
+        raise ValueError('Worker readiness parent evidence is incomplete') from error
+
+
 def require_readiness_mode(args):
     from validate_hook_toolchain import runtime_resolve
 
     binding = context()
-    if (args.phase != binding.get('phase', 'create') or args.base != 'main'
+    if (args.phase != binding.get('phase', 'create')
             or args.write_receipt == args.check_receipt or args.review_waiver_file
             or args.export_review_clearance or args.apply_lifecycle
             or args.lifecycle_head or args.replacement_pr or args.expected_thread_id):
@@ -71,6 +150,7 @@ def require_readiness_mode(args):
             or not sys.flags.isolated or not sys.flags.no_site
             or os.environ.get('PATH') != f'{tools}:/usr/bin:/bin'):
         raise ValueError('Worker readiness requires its protected interpreter and tools')
+    _require_stack_base(args, binding, tools)
     if args.receipt is not None:
         require_repository_path(args.repo_root or Path.cwd(), args.receipt, output=True)
 

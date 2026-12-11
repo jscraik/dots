@@ -254,6 +254,15 @@ An existing conflicting launcher requires review. Create an owned, ignored
 branch and PR facts. An out-of-scope checkout, origin, receipt or phase fails
 admission. Repeating an identical installation is safe.
 
+RockitHub's create profile also accepts `--base codex/cloud-…` for a
+publisher-created stack. Populate the matching `refs/remotes/origin/` base
+ref with the exact parent head. Both receipt operations require exactly one
+open, same-repository parent from the installed RockitHub publisher and a
+matching GitHub-verified signature. Use the same `--base` and the matching
+`--expected-base` when checking the receipt. The child scope is measured
+against the verified parent. Other worker repositories and the update profile
+continue to use `main`.
+
 ### Protected update receipts
 
 For a repository whose protected PR base is `main`, provision the same
