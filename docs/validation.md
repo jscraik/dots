@@ -4,6 +4,18 @@ Run local checks from the repository root. For installation readback and rollbac
 
 ## Local checks
 
+For the shared Python development profile, use the mise-pinned uv and
+run `bash scripts/check-python-baseline.sh` from the checkout root.
+The wrapper syncs the development environment from `uv.lock`, runs
+both Ruff lint checks, checks formatting and types for all Python under `scripts/`, runs pytest, and audits
+the installed environment with pip-audit. It returns a failure if any check
+fails. Arguments select pytest cases for local diagnosis. The default runs
+all cases discovered under `tests/`. The default environment is temporary and
+outside the checkout. Set `UV_PROJECT_ENVIRONMENT` to an external directory
+to reuse it. Required CircleCI validation runs the profile on shard zero with
+pytest smoke cases. The full Linux suite retains its existing unittest shards. The protected Linux operator tests
+also require the disposable toolchain described below.
+
 Use Python 3.12 or newer in an existing validation environment containing the
 pins in `requirements/codex-validation.txt`. The instruction-pointer checker
 uses the already-declared `markdown-it-py==4.2.0`. For the full test suite, use
@@ -20,6 +32,19 @@ prerequisite fails that lane instead of producing skipped operator coverage.
 CI runs the native sandbox canary and the three diagnostic regressions first on
 shard 0. It distributes the rest of the suite across all three shards. Each shard
 stops at its first failure to preserve the traceback.
+
+Print the Linux unittest catalog and three shard assignments from the checkout
+root with `python3 -B -m scripts.run_ci_tests 0 3 --plan`. CircleCI checks
+the ordered catalog digest in `.circleci/test-durations.json` on every shard.
+When changing test discovery, inspect the proposed catalog and update that
+digest in the same change. New case IDs use the median recorded duration until
+a full main run supplies measurements for them. The initial weights are the
+frozen sample from the timing-only PR #92, CircleCI job 1133. The first full
+main run with per-case timings, job 1151, served as an independent comparison.
+For later refreshes, use a successful, complete main run and record its
+commit and CircleCI job in the file.
+The validation step checks that every assigned case finished and prints the
+assignment digest for comparison across shard logs.
 
 ```sh
 python3 -m unittest discover -s tests -v
@@ -94,10 +119,10 @@ when the repository adopts the gate for more implementation paths.
 
 From the root of the project being checked, run
 `python3 -B scripts/check-project-docs.py codex codex/scripts docs scripts tests` in Dots.
-The command checks
-the six root documents and `README.md` and `AGENTS.md` in each supplied
-directory. From another project use the path to this validator and that
-project's owned directory list.
+The command checks the [required root documents](../codex/instructions/codestyle/04-docs-config-and-release.md#minimum-repository-documentation),
+including `CODESTYLE.md` and `LICENSE`, and checks `README.md` and `AGENTS.md` in each supplied
+directory. From another project, use the path to this validator and that
+project's maintained directory list.
 
 Use `--tracked` to inventory directories containing tracked paths. Provide
 `--exclude <directory>` for documented out-of-scope trees, such as

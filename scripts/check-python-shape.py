@@ -15,14 +15,25 @@ MAX_BLOCK_DEPTH = 3
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 SCOPES = (*FUNCTIONS, ast.ClassDef)
 BLOCKS = (
-    ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith,
-    ast.Try, ast.TryStar, ast.Match,
+    ast.If,
+    ast.For,
+    ast.AsyncFor,
+    ast.While,
+    ast.With,
+    ast.AsyncWith,
+    ast.Try,
+    ast.TryStar,
+    ast.Match,
 )
+
+
 def is_elif(parent: ast.AST, child: ast.AST) -> bool:
     # An elif shares its parent's indentation even though the AST nests it.
     return (
-        isinstance(parent, ast.If) and isinstance(child, ast.If)
-        and child in parent.orelse and child.col_offset == parent.col_offset
+        isinstance(parent, ast.If)
+        and isinstance(child, ast.If)
+        and child in parent.orelse
+        and child.col_offset == parent.col_offset
     )
 
 
@@ -73,23 +84,32 @@ def export_value(node: ast.stmt, imported: set[str]) -> ast.expr | None:
         target = node.target
     else:
         return None
-    return node.value if isinstance(target, ast.Name) and target.id == "__all__" else None
+    return (
+        node.value if isinstance(target, ast.Name) and target.id == "__all__" else None
+    )
 
 
 def declared_exports(node: ast.stmt, imported: set[str]) -> set[str]:
     value = export_value(node, imported)
     if not isinstance(value, (ast.List, ast.Tuple)):
         return set()
-    names = {item.value for item in value.elts
-             if isinstance(item, ast.Constant) and isinstance(item.value, str)
-             and item.value.isidentifier()}
+    names = {
+        item.value
+        for item in value.elts
+        if isinstance(item, ast.Constant)
+        and isinstance(item.value, str)
+        and item.value.isidentifier()
+    }
     return names if len(names) == len(value.elts) else set()
 
 
 def imported_names(nodes: list[ast.stmt]) -> set[str]:
-    return {alias.asname or alias.name.partition(".")[0]
-            for node in nodes if isinstance(node, (ast.Import, ast.ImportFrom))
-            for alias in node.names}
+    return {
+        alias.asname or alias.name.partition(".")[0]
+        for node in nodes
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for alias in node.names
+    }
 
 
 def is_small_module(path: Path, tree: ast.Module) -> bool:
@@ -99,13 +119,18 @@ def is_small_module(path: Path, tree: ast.Module) -> bool:
     imported = imported_names(body[:-1])
     names = declared_exports(body[-1], imported)
     imports = body[:-1] if names else body
-    if not imports or not all(isinstance(stmt, (ast.Import, ast.ImportFrom)) for stmt in imports):
+    statements = [s for s in imports if isinstance(s, (ast.Import, ast.ImportFrom))]
+    if not statements or len(statements) != len(imports):
         return False
-    if names:
-        return names <= imported
-    # A redundant alias expressly exports a binding without an __all__ assignment.
-    return all(alias.name == alias.asname and alias.name.isidentifier()
-               for stmt in imports for alias in stmt.names)
+    return names <= imported if names else explicitly_exports(statements)
+
+
+def explicitly_exports(statements: list[ast.Import | ast.ImportFrom]) -> bool:
+    return all(
+        alias.name == alias.asname and alias.name.isidentifier()
+        for stmt in statements
+        for alias in stmt.names
+    )
 
 
 def file_findings(path: Path, text: str, tree: ast.Module) -> Iterator[str]:
@@ -131,15 +156,29 @@ def check_file(path: Path) -> list[str]:
 
 def files_from_stdin() -> list[Path]:
     # NUL separation preserves spaces and newlines in repository file names.
-    return [Path(part.decode(sys.getfilesystemencoding(), "surrogateescape"))
-            for part in sys.stdin.buffer.read().split(b"\0") if part]
+    return [
+        Path(part.decode(sys.getfilesystemencoding(), "surrogateescape"))
+        for part in sys.stdin.buffer.read().split(b"\0")
+        if part
+    ]
+
+
+def argument_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--stdin0",
+        action="store_true",
+        help="read NUL-separated Python paths from stdin",
+    )
+    parser.add_argument(
+        "--json", action="store_true", help="print a structured validation result"
+    )
+    parser.add_argument("files", type=Path, nargs="*")
+    return parser
 
 
 def parse_options() -> tuple[list[Path], bool]:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stdin0", action="store_true", help="read NUL-separated Python paths from stdin")
-    parser.add_argument("--json", action="store_true", help="print a structured validation result")
-    parser.add_argument("files", type=Path, nargs="*")
+    parser = argument_parser()
     options = parser.parse_args()
     if options.stdin0 and options.files:
         parser.error("choose explicit paths or --stdin0")
@@ -153,24 +192,30 @@ def records(paths: list[Path]) -> Iterator[dict[str, str | int]]:
     for path in paths:
         for finding in check_file(path):
             line, rule, message = finding.split(": ", 2)
-            yield {"path": str(path), "line": int(line), "rule": rule, "message": message}
+            yield {
+                "path": str(path),
+                "line": int(line),
+                "rule": rule,
+                "message": message,
+            }
 
 
 def print_findings(findings: list[dict[str, str | int]]) -> None:
     for finding in findings:
         path = str(finding["path"]).replace("\r", "\\r").replace("\n", "\\n")
-        print(f'{path}:{finding["line"]}: {finding["rule"]}: {finding["message"]}')
+        print(f"{path}:{finding['line']}: {finding['rule']}: {finding['message']}")
 
 
 def main() -> int:
     paths, json_output = parse_options()
     findings = list(records(paths))
     if json_output:
-        print(json.dumps({
+        report = {
             "schema_version": 1,
             "files_checked": len(paths),
             "findings": findings,
-        }))
+        }
+        print(json.dumps(report))
     else:
         print_findings(findings)
     return int(bool(findings))

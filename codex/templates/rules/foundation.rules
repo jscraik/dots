@@ -16,22 +16,8 @@ prefix_rule(
     match = ["ls", "ls -la"],
     not_match = ["find ."],
 )
-# Content readers remain sandbox/approval governed: a prefix cannot validate
-# every input path; less additionally supports shell escapes and output files.
-prefix_rule(
-    pattern = ["head"],
-    decision = "allow",
-    justification = "Allow reading file heads (read-only).",
-    match = ["head file.txt"],
-    not_match = ["tail file.txt"],
-)
-prefix_rule(
-    pattern = ["tail"],
-    decision = "allow",
-    justification = "Allow reading file tails (read-only).",
-    match = ["tail file.txt"],
-    not_match = ["head file.txt"],
-)
+# Leave content readers such as head, tail and jq to the sandbox and approval
+# policy because their prefixes cannot validate the input paths.
 prefix_rule(
     pattern = ["wc"],
     decision = "allow",
@@ -53,14 +39,6 @@ prefix_rule(
 # fd and find can execute commands; find can also delete files. Prefix rules
 # cannot prove arbitrary trailing arguments are read-only. Leave both to the
 # configured sandbox and approval policy. Use rg --files for routine discovery.
-prefix_rule(
-    pattern = ["jq"],
-    decision = "allow",
-    justification = "Allow JSON parsing (read-only).",
-    match = ["jq . file.json"],
-    not_match = ["python -m json.tool file.json"],
-)
-
 # === Environment / identity ===
 # Intentionally do not auto-allow `env` / `printenv` here. Even read-only
 # environment dumps can expose secrets, so those flows belong in guard.rules.

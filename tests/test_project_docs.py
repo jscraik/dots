@@ -11,7 +11,7 @@ import unittest
 CHECKER = Path(__file__).resolve().parents[1] / "scripts/check-project-docs.py"
 ROOT_FILES = (
     "AGENTS.md", "README.md", "SECURITY.md", "CONTRIBUTING.md",
-    "GLOSSARY.md", "ARCHITECTURE.md",
+    "GLOSSARY.md", "ARCHITECTURE.md", "CODESTYLE.md", "LICENSE",
 )
 
 
@@ -39,6 +39,17 @@ class ProjectDocsTests(unittest.TestCase):
         result = self.run_check()
         self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
         self.assertEqual(json.loads(result.stdout)["findings"], [])
+
+    def test_root_requires_codestyle_and_license(self) -> None:
+        (self.root / "CODESTYLE.md").unlink()
+        (self.root / "LICENSE").unlink()
+        result = self.run_check()
+        self.assertEqual(result.returncode, 1)
+        findings = json.loads(result.stdout)["findings"]
+        self.assertEqual([(finding["path"], finding["rule"]) for finding in findings], [
+            ("CODESTYLE.md", "document-missing"),
+            ("LICENSE", "document-missing"),
+        ])
 
     def test_reports_each_missing_or_unusable_root_doc(self) -> None:
         (self.root / "SECURITY.md").unlink()
