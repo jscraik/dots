@@ -7,8 +7,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import coverage
+from coverage_fixture import fixture_python_shim
 
 
 MODULE = Path(__file__).with_name("coverage_fixture.py")
@@ -39,6 +41,9 @@ class FixtureCoverageCheck(unittest.TestCase):
         self.script = self.repo / RELATIVE_SCRIPT
         self.script.parent.mkdir(parents=True)
         shutil.copyfile(source, self.script)
+        unused = source.with_name("unused.py")
+        unused.write_text("value = 42\n")
+        shutil.copyfile(unused, self.script.with_name(unused.name))
         self.data = root / "coverage" / "data"
         self.data.parent.mkdir()
 
@@ -76,6 +81,16 @@ class FixtureCoverageCheck(unittest.TestCase):
         result = self.measured("-I", "-S", "-B", str(self.script), "marker")
         self.assertEqual((result.returncode, result.stdout, result.stderr), (17, "changed\n", ""))
         self.assertFalse(list(self.data.parent.iterdir()))
+
+    def test_shim_dispatches_only_supported_command_forms(self):
+        shim = self.repo / "python"
+        dispatcher = [sys.executable, "-c", "raise SystemExit(23)"]
+        with patch("coverage_fixture.fixture_python", return_value=dispatcher):
+            shim.write_text(fixture_python_shim(self.repo))
+        native = self.run_command(["/bin/sh", str(shim)], "-I", "-S", "-c", "raise SystemExit(17)")
+        measured = self.run_command(["/bin/sh", str(shim)], "-I", "-S", str(self.script))
+        self.assertEqual(native.returncode, 17, native.stderr)
+        self.assertEqual(measured.returncode, 23, measured.stderr)
 
     def test_nested_unittest_records_the_exact_fixture_source(self):
         test = self.repo / "test_example.py"

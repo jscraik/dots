@@ -3,6 +3,8 @@
 import importlib.util
 import os
 import runpy
+import shlex
+import stat
 import sys
 from pathlib import Path
 
@@ -10,6 +12,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIRS = ("scripts", "codex/scripts")
 PYTHON_FLAGS = {"-B", "-E", "-I", "-O", "-OO", "-P", "-s", "-S", "-u"}
+BOOTSTRAP_FLAGS = ["-I", "-S", "-B"]
+SHIM_TEMPLATE = """#!/bin/sh
+for argument do
+    case "$argument" in
+        {flags}) ;;
+        -m|/*.py) exec {launcher} "$@" ;;
+        *) break ;;
+    esac
+done
+exec {native} "$@"
+"""
 
 
 def fixture_python(repo: Path) -> list[str]:
@@ -22,9 +35,19 @@ def fixture_python(repo: Path) -> list[str]:
         raise RuntimeError("Fixture coverage needs the pinned package and an absolute data path")
     package_dir = Path(spec.origin).resolve().parent.parent
     return [
-        sys.executable, "-I", "-S", "-B", str(Path(__file__).resolve()),
+        sys.executable, *BOOTSTRAP_FLAGS, str(Path(__file__).resolve()),
         "dispatch", str(repo.resolve()), str(package_dir), data,
     ]
+
+
+def fixture_python_shim(repo: Path) -> str:
+    native = shlex.quote(sys.executable)
+    command = fixture_python(repo)
+    if command == [sys.executable]:
+        return f'#!/bin/sh\nexec {native} "$@"\n'
+    return SHIM_TEMPLATE.format(
+        flags="|".join(sorted(PYTHON_FLAGS)), launcher=shlex.join(command), native=native,
+    )
 
 
 def script_index(args: list[str]) -> int:
@@ -65,6 +88,9 @@ def dispatch(repo: Path, package: str, data: str, args: list[str]) -> None:
     index = script_index(args)
     unittest_module = args[index:index + 2] == ["-m", "unittest"] and Path.cwd().resolve() == repo
     if unittest_module or fixture_script(repo, args, index):
+        if args[:index] == BOOTSTRAP_FLAGS:
+            measure(repo, package, data, args[index:])
+            return
         args = [
             *args[:index], str(Path(__file__).resolve()), "measure",
             str(repo), package, data, *args[index:],
@@ -72,15 +98,29 @@ def dispatch(repo: Path, package: str, data: str, args: list[str]) -> None:
     os.execv(sys.executable, [sys.executable, *args])
 
 
-def matching_sources(repo: Path) -> dict[Path, Path]:
-    matches = {}
-    for directory in SOURCE_DIRS:
-        for canonical in (ROOT / directory).rglob("*.py"):
-            relative = canonical.relative_to(ROOT)
-            path = repo / relative
-            if "tests" not in relative.parts and same_source(path, canonical):
-                matches[path] = relative
-    return matches
+def source_identity(path: Path) -> tuple[int, ...] | None:
+    try:
+        info = path.lstat()
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    return (
+        info.st_dev, info.st_ino, info.st_mode, info.st_size,
+        info.st_mtime_ns, info.st_ctime_ns,
+    )
+
+
+def source_snapshot(repo: Path, directories: list[Path]) -> dict[Path, tuple[int, ...]]:
+    snapshot = {}
+    for directory in directories:
+        for path in directory.rglob("*.py"):
+            if "tests" in path.relative_to(repo).parts:
+                continue
+            identity = source_identity(path)
+            if identity is not None:
+                snapshot[path] = identity
+    return snapshot
 
 
 def import_coverage(package: str):
@@ -92,12 +132,15 @@ def import_coverage(package: str):
     return coverage
 
 
-def verified_lines(measured, matches: dict[Path, Path]) -> dict[str, set[int]]:
+def verified_lines(measured, repo: Path, snapshot: dict[Path, tuple[int, ...]]) -> dict[str, set[int]]:
     lines = {}
     for filename in measured.measured_files():
         path = Path(filename)
-        relative = matches.get(path)
-        if relative is not None and same_source(path, ROOT / relative):
+        identity = snapshot.get(path)
+        if identity is None or identity != source_identity(path):
+            continue
+        relative = path.relative_to(repo)
+        if same_source(path, ROOT / relative) and identity == source_identity(path):
             lines[relative.as_posix()] = set(measured.lines(filename) or ())
     return lines
 
@@ -117,16 +160,22 @@ def execute_script(args: list[str]) -> None:
 
 def measure(repo: Path, package: str, data: str, args: list[str]) -> None:
     coverage = import_coverage(package)
-    matches = matching_sources(repo)
-    directories = [str(repo / name) for name in SOURCE_DIRS if (repo / name).is_dir()]
-    collector = coverage.Coverage(config_file=False, data_file=None, source=directories)
+    directories = [repo / name for name in SOURCE_DIRS]
+    snapshot = source_snapshot(repo, directories)
+    include = [f"{directory}/**" for directory in directories]
+    collector = coverage.Coverage(config_file=False, data_file=None, include=include)
     collector.start()
     try:
         execute_script(args)
     finally:
         collector.stop()
+        write_data(coverage, data, verified_lines(collector.get_data(), repo, snapshot))
+
+
+def write_data(coverage, data: str, lines: dict[str, set[int]]) -> None:
+    if lines:
         result = coverage.CoverageData(basename=data, suffix=True)
-        result.add_lines(verified_lines(collector.get_data(), matches))
+        result.add_lines(lines)
         result.write()
 
 

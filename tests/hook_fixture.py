@@ -10,7 +10,7 @@ import tomllib
 from pathlib import Path
 
 import test_governance_port as governance
-from coverage_fixture import fixture_python
+from coverage_fixture import fixture_python_shim
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,7 +46,7 @@ class HookFixture:
         # A symlink outside a venv makes Python resolve the base interpreter
         # and lose its dependencies when the fixture HOME is changed.
         python = self.bin / 'python3'
-        python.write_text('#!/bin/sh\nexec ' + shlex.join(fixture_python(self.repo)) + ' "$@"\n')
+        python.write_text(fixture_python_shim(self.repo))
         python.chmod(0o755)
         # Run the real jq without a caller-owned runtime-manager shim loading
         # the disposable HOME's deliberately untrusted projected config.
