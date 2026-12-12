@@ -112,6 +112,25 @@ silently switch back to an alias or accept an unselected writable-root change.
 
 ## Python source shape
 
+For a fresh clone with the pinned tools on PATH and no existing hooks, run
+
+```sh
+prek install --config prek.toml --hook-type pre-commit
+install -m 755 scripts/python-shape-pre-push.sh .git/hooks/pre-push
+```
+
+Preserve existing hooks and custom hook paths. Integrate the pre-push script
+before any other hook consumes Git's input. The native wrapper checks every
+outgoing ref against a clean HEAD before invoking prek because prek alone
+uses the current checkout and selects only the first ref. Push different
+commits separately from their own clean checkouts. Reinstall the wrapper
+after changing it.
+
+The commit hook checks staged implementation files, including symlinks.
+The push hook runs the full CircleCI shape check even for documentation
+changes. Reproduce the file check without pushing with
+`prek run --config prek.toml --stage pre-push --all-files`.
+
 Run the same full check locally and in CircleCI:
 
 ```sh

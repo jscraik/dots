@@ -22,6 +22,7 @@
 !/docs/AGENTS.md
 !/docs/policy-reference.md
 !/Brewfile
+!/prek.toml
 !/migration-sources.json
 !/.circleci/
 !/.circleci/config.yml
@@ -128,6 +129,7 @@
 !/scripts/
 !/scripts/check-source.py
 !/scripts/check-python-shape.py
+!/scripts/python-shape-pre-push.sh
 !/scripts/run_ci_tests.py
 !/scripts/check-typescript-shape.mjs
 !/scripts/check-project-docs.py
