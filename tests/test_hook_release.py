@@ -172,9 +172,17 @@ verify_registration = Mock()
             with self.assertRaisesRegex(OSError, 'sync failed'):
                 self.release.publish(self.home, self.state, self.plan, 'apply', self.exchange)
         self.assertEqual((self.runtime / 'hooks/fixture').read_text(), 'new')
-        with mock.patch.object(sync, 'sync_installation_directory') as retry:
-            self.release.publish(self.home, self.state, self.plan, 'apply', self.exchange)
-        self.assertEqual(retry.call_args_list[:2], [mock.call(self.runtime), mock.call(self.staging)])
+        events = []
+
+        def exchange(source, target):
+            events.append(('exchange', target.name))
+            self.exchange(source, target)
+
+        with mock.patch.object(sync, 'sync_installation_directory', side_effect=events.append):
+            self.release.publish(self.home, self.state, self.plan, 'apply', exchange)
+        index = events.index(('exchange', 'scripts'))
+        self.assertEqual(events[:2], [self.runtime, self.staging])
+        self.assertGreaterEqual(index, 2)
 
     def test_device_recovery_requires_one_device_change(self):
         self.stage()
@@ -194,6 +202,9 @@ verify_registration = Mock()
 
     def test_rollback_recovers_interrupted_publication(self):
         self.stage()
+        (self.staging / 'hooks').chmod(0o500)
+        self.plan['after']['hooks'] = self.release.snapshot(self.staging / 'hooks')
+
         def interrupt(staged, target):
             if target.name == 'scripts':
                 raise RuntimeError('interrupted second exchange')
@@ -205,7 +216,27 @@ verify_registration = Mock()
         self.assertEqual((self.runtime / self.release.REFERENCE).read_text(), 'old')
         device = self.plan['before']['hooks']['identity'][0]
         stale = self.release.rebind_plan(self.plan, device, device + 100)
+        journal = self.state / 'rename-modes.json'
+        paths = [str(parent / 'hooks') for parent in (self.staging, self.runtime)]
+        record = self.plan['after']['hooks']
+        entry = {'paths': paths, 'device': device + 100, 'inode': record['identity'][1],
+                 'mode': record['record']['mode']}
+        journal.write_text(json.dumps({'schema_version': 1, 'entries': [entry]}))
+        journal.chmod(0o600)
+        (self.runtime / 'hooks').chmod(0o700)
+        original = (self.runtime / 'hooks/fixture').read_bytes()
+        (self.runtime / 'hooks/fixture').write_text('unexpected')
+        with self.assertRaisesRegex(ValueError, 'changed outside the release'):
+            self.release.record_device_recovery(self.home, self.state, stale, 'original')
+        self.assertTrue(journal.exists())
+        (self.runtime / 'hooks/fixture').write_bytes(original)
+        # A later interrupted retry recorded a different intermediate device.
+        entry['device'] = device + 200
+        state_id = [entry['device'], self.state.stat().st_ino]
+        journal.write_text(json.dumps({'schema_version': 2, 'state_identity': state_id, 'entries': [entry]}))
         receipt = self.release.record_device_recovery(self.home, self.state, stale, 'original')
+        self.assertFalse(journal.exists())
+        self.assertEqual((self.runtime / 'hooks').stat().st_mode & 0o777, 0o500)
         recovered = self.release.load_device_recovery(self.state, stale, 'original', receipt['device_recovery_sha256'])
         self.assertEqual(self.release.publish(self.home, self.state, recovered, 'rollback', self.exchange)['status'], 'rolled_back')
         self.assertEqual((self.runtime / 'hooks/fixture').read_text(), 'old')

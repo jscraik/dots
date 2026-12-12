@@ -49,9 +49,9 @@ recovery. The list in the backup identifies which paths existed before sync.
   for item in "${dots_files[@]}"; do
     if [ -e "$HOME/$item" ] || [ -L "$HOME/$item" ]; then
       printf '%s\n' "$item"
-    fi
     else
       printf '%s\n' "$item" >> "$dots_backup/absent"
+    fi
   done > "$dots_backup/existing"
   tar -cf "$dots_backup/before.tar" -C "$HOME" -T "$dots_backup/existing"
   /usr/bin/rsync -Rtci --no-implied-dirs "${dots_files[@]}" "$HOME/"

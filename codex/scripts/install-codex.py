@@ -247,12 +247,31 @@ def packaged_braid(payload):
     return candidate
 
 
-def recover_rename_permissions(state, runtime):
+def journal_device(state, data, verified_devices):
+    """Bind a device change to the original state directory or a verified release."""
+    if not isinstance(data, dict) or data.get('schema_version') != 2:
+        return verified_devices
+    recorded = data.pop('state_identity', None)
+    current = copy_identity(state)
+    if (not isinstance(recorded, list) or len(recorded) != 2 or current is None
+            or any(type(n) is not int or n < 0 for n in recorded) or recorded[1] != current[1]):
+        raise ValueError('Directory rename state changed')
+    data['schema_version'] = 1
+    devices = (recorded[0], current[0])
+    # The journal can be newer than the original plan after a second remount.
+    # Its source device is bound to the saved state identity and each entry.
+    if verified_devices is not None and current[0] != verified_devices[1]:
+        raise ValueError('Directory rename device differs from reviewed recovery')
+    return devices
+
+
+def recover_rename_permissions(state, runtime, *, verified_devices=None, verify=None):
     """Recover only inode-bound temporary modes from an interrupted rename."""
     journal = state / 'rename-modes.json'
     if not os.path.lexists(journal):
         return
     data = read_json(journal)
+    devices = journal_device(state, data, verified_devices)
     if (not isinstance(data, dict) or set(data) != {'schema_version', 'entries'}
             or data['schema_version'] != 1 or not isinstance(data['entries'], list)
             or not 1 <= len(data['entries']) <= 2):
@@ -265,6 +284,9 @@ def recover_rename_permissions(state, runtime):
                     or entry['mode'] > 0o777 or entry['mode'] & 0o022
                     or not isinstance(entry['paths'], list) or not 1 <= len(entry['paths']) <= 2):
                 raise ValueError('Invalid directory rename record')
+            if devices and entry['device'] != devices[0]:
+                raise ValueError('Directory recovery device changed')
+            device = devices[1] if devices else entry['device']
             matched = []
             for value in entry['paths']:
                 path = Path(value)
@@ -279,7 +301,7 @@ def recover_rename_permissions(state, runtime):
                     info = path.lstat()
                 except FileNotFoundError:
                     continue
-                if stat.S_ISDIR(info.st_mode) and (info.st_dev, info.st_ino) == (entry['device'], entry['inode']):
+                if stat.S_ISDIR(info.st_mode) and (info.st_dev, info.st_ino) == (device, entry['inode']):
                     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
                     current = os.fstat(fd)
                     if ((current.st_dev, current.st_ino) != (info.st_dev, info.st_ino)
@@ -293,6 +315,8 @@ def recover_rename_permissions(state, runtime):
                     os.close(fd)
                 raise ValueError('Directory recovery inode is missing or ambiguous')
             opened.append((matched[0], entry['mode']))
+        if verify is not None:
+            verify(data['entries'])
         for fd, mode in opened:
             os.fchmod(fd, mode)
             os.fsync(fd)
@@ -332,7 +356,7 @@ def renameable_directories(state, *paths):
                     entries.append({'device': current.st_dev, 'inode': current.st_ino,
                                     'mode': mode, 'paths': [str(p) for p in paths]})
             if entries:
-                save(journal, {'schema_version': 1, 'entries': entries})
+                save(journal, {'schema_version': 2, 'state_identity': list(copy_identity(state)), 'entries': entries})
                 saved = True
                 sync_installation_directory(state)
                 for fd, mode in opened:

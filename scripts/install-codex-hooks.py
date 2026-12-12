@@ -223,7 +223,9 @@ def materialize(state, prior, marker, source, changes):
         (p for p in payload.rglob("*") if p.is_dir()), reverse=True
     ):
         directory.chmod(0o500)
+        INSTALLER.sync_installation_directory(directory)
     payload.chmod(0o500)
+    INSTALLER.sync_installation_directory(payload)
     return successor
 
 
@@ -334,16 +336,51 @@ def orientation(runtime, staging, plan, name):
     raise ValueError("Hook target changed outside the release: " + name)
 
 
+def journal_snapshot(path, remaining):
+    current = snapshot(path)
+    inode = current["identity"][1]
+    if inode in remaining and current["record"]["kind"] == "directory":
+        mode = remaining.pop(inode)
+        if current["record"]["mode"] not in (mode, mode | 0o200):
+            raise ValueError("Directory recovery mode changed")
+        current["record"]["mode"] = mode
+    return current
+
+
+def verify_journal_targets(runtime, staging, plan, entries):
+    """Allow only journalled temporary owner-write bits on exact release directories."""
+    remaining = {row["inode"]: row["mode"] for row in entries}
+    if len(remaining) != len(entries):
+        raise ValueError("Duplicate hook recovery inode")
+    for name in TARGETS:
+        expected = [plan[edge][name] for edge in ("before", "after")]
+        for parent in (runtime, staging):
+            current = journal_snapshot(parent / name, remaining)
+            if current not in expected:
+                raise ValueError("Hook target changed outside the release: " + name)
+            expected.remove(current)
+    if remaining:
+        raise ValueError("Directory rename journal differs from reviewed targets")
+
+
 def reassigned_devices(runtime, staging, plan):
     """Require one device change and either reviewed orientation per pair."""
     name = next(iter(TARGETS))
     old = plan["before"][name]["identity"][0]
     new = snapshot(runtime / name)["identity"][0]
     rebound = rebind_plan(plan, old, new)
-    for name in TARGETS:
-        orientation(runtime, staging, rebound, name)
     if old == new:
         raise ValueError("Hook release has no filesystem reassignment")
+    INSTALLER.recover_rename_permissions(
+        staging.parent,
+        runtime,
+        verified_devices=(old, new),
+        verify=lambda entries: verify_journal_targets(
+            runtime, staging, rebound, entries
+        ),
+    )
+    for name in TARGETS:
+        orientation(runtime, staging, rebound, name)
     return old, new
 
 
@@ -420,7 +457,11 @@ def load_device_recovery(state, plan, plan_digest, pin):
 
 def publish(home, state, plan, action, exchange):
     runtime, staging = home / ".codex", state / STAGING
-    INSTALLER.recover_rename_permissions(state, runtime)
+    INSTALLER.recover_rename_permissions(
+        state,
+        runtime,
+        verify=lambda entries: verify_journal_targets(runtime, staging, plan, entries),
+    )
     try:
         orientations = {
             name: orientation(runtime, staging, plan, name) for name in TARGETS

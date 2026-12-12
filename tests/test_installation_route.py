@@ -633,7 +633,17 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                                 raise OSError('exchange error')
                 self.assertTrue((state / 'rename-modes.json').exists())
                 self.assertEqual(directory.stat().st_mode & 0o700, 0o500)
+                journal = state / 'rename-modes.json'
+                data = json.loads(journal.read_text())
+                data['entries'][0]['device'] += 100
+                journal.write_text(json.dumps(data))
+                with self.assertRaisesRegex(ValueError, 'device changed'):
+                    self.installer.recover_rename_permissions(state, directory.parent)
+                data['state_identity'][0] += 100
+                journal.write_text(json.dumps(data))
+                directory.chmod(0o700)
                 self.installer.recover_rename_permissions(state, directory.parent)
+                self.assertEqual(directory.stat().st_mode & 0o777, 0o500)
                 self.assertFalse((state / 'rename-modes.json').exists())
 
     def test_inherited_installation_lock_preserves_parent_ownership(self):
