@@ -25,7 +25,7 @@ def unique_object(pairs):
     return result
 
 
-def render(machine_path):
+def read_project(machine_path):
     """Accept one path field; reject secrets and policy overrides by construction."""
     machine = json.loads(
         STAGE.read_regular(Path(machine_path).absolute()),
@@ -33,7 +33,10 @@ def render(machine_path):
     )
     if not isinstance(machine, dict) or set(machine) != {"project_root"}:
         raise ValueError("Machine input requires only project_root")
-    project = machine["project_root"]
+    return validate_project(machine["project_root"])
+
+
+def validate_project(project):
     if (
         not isinstance(project, str)
         or not project.startswith("/")
@@ -42,6 +45,11 @@ def render(machine_path):
         or any(ord(char) < 32 or ord(char) == 127 for char in project)
     ):
         raise ValueError("Invalid absolute project path")
+    return project
+
+
+def render(machine_path):
+    project = read_project(machine_path)
     template = STAGE.read_regular(ROOT / "codex/templates/preview.toml").decode()
     if template.count("{{project_root}}") != 1:
         raise ValueError("Template requires exactly one project placeholder")
@@ -49,7 +57,11 @@ def render(machine_path):
     output = template.replace(
         "{{project_root}}", json.dumps(project, ensure_ascii=False)
     )
-    parsed = tomllib.loads(output)
+    verify_preview(project, tomllib.loads(output))
+    return output.encode()
+
+
+def verify_preview(project, parsed):
     expected = {
         "approval_policy": "on-request",
         "sandbox_mode": "read-only",
@@ -57,7 +69,6 @@ def render(machine_path):
     }
     if parsed != expected:
         raise ValueError("Preview policy contract changed")
-    return output.encode()
 
 
 def main():

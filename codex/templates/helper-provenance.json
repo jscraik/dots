@@ -192,7 +192,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "1357288163769ab6c33574f364ff6b017e48b6762ee7457145feb0c577637224"
+      "candidate_sha256": "ea6b46a77e54bee9cfd326139249a4233115630a3ec10e5c6ea883a4bbb9a206"
     },
     {
       "path": "codex/scripts/daily_sweep_evidence_preflight.py",
@@ -766,7 +766,7 @@
         "Add fixed packaged-context admission; retain default disposable admission and original checks.",
         "Validate unshared sealed sources without following symlinks; capture stable bytes within the Braid size bound before validating the captured manifest."
       ],
-      "candidate_sha256": "7f4c55b5bb794088058c2d2551a3f66d649034a5cc0c3df58014cc5b6230a65d"
+      "candidate_sha256": "1e1d61acb7b38d7fb7c562bf7ab387563c6c267dac1082d44bd5441f9278c044"
     },
     {
       "path": "codex/scripts/tests/runtime_config_fixture.py",

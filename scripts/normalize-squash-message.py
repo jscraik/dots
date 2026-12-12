@@ -35,21 +35,7 @@ def normalize(message: str) -> str:
     return body + separator + CODEX_TRAILER + "\n"
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--check", action="store_true", help="verify the message without rewriting it"
-    )
-    args = parser.parse_args()
-    message = sys.stdin.read()
-    try:
-        normalized = normalize(message)
-    except (OSError, subprocess.SubprocessError):
-        print("Git could not identify the commit message trailers.", file=sys.stderr)
-        return 1
-    if not args.check:
-        sys.stdout.write(normalized)
-        return 0
+def check_trailer(message: str, normalized: str) -> int:
     if message.rstrip("\n") == normalized.rstrip("\n"):
         return 0
     print(
@@ -57,6 +43,28 @@ def main() -> int:
         file=sys.stderr,
     )
     return 1
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--check", action="store_true", help="verify the message without rewriting it"
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    message = sys.stdin.read()
+    try:
+        normalized = normalize(message)
+    except (OSError, subprocess.SubprocessError):
+        print("Git could not identify the commit message trailers.", file=sys.stderr)
+        return 1
+    if args.check:
+        return check_trailer(message, normalized)
+    sys.stdout.write(normalized)
+    return 0
 
 
 if __name__ == "__main__":
