@@ -281,6 +281,17 @@ class DeploymentTempPrimitiveTests(unittest.TestCase):
                 SCOPE._load_sibling('deployment_resources')
             reader.assert_not_called()
 
+    def test_bootstrap_rejects_changed_helpers_before_execution(self):
+        SCOPE._load_sibling.cache_clear()
+        self.addCleanup(SCOPE._load_sibling.cache_clear)
+        for name in ('installation_source', 'installation_helper', 'installation_machine',
+                     'installation_rename', 'installation_copy', 'deployment_package',
+                     'deployment_environment', 'deployment_repository'):
+            with (self.subTest(name=name),
+                  mock.patch.object(SCOPE, 'read_regular', return_value=b'raise AssertionError("executed")'),
+                  self.assertRaisesRegex(ValueError, 'bootstrap source changed')):
+                SCOPE._load_sibling(name)
+
     def test_verified_package_identity_keys_immutable_policy_cache(self):
         SCOPE._read_policy.cache_clear()
         self.addCleanup(SCOPE._read_policy.cache_clear)

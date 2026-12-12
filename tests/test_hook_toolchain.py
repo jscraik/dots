@@ -255,7 +255,9 @@ class HookToolchainTests(unittest.TestCase):
             source = home / 'source'
             scripts = source / 'codex/scripts'
             scripts.mkdir(parents=True)
-            for name in ('install-codex.py', 'migration_scope.py', 'deployment_scope.py',
+            for name in ('install-codex.py', 'migration_scope.py',
+                         *(p.name for p in sorted((ROOT / 'codex/scripts').glob('installation_*.py'))),
+                         'deployment_scope.py',
                          'admit-policy-fixture.py', 'admit-hook-fixture.py',
                          'repair-runtime-config-drift.py', 'desktop_compatibility.py'):
                 shutil.copyfile(ROOT / 'codex/scripts' / name, scripts / name)
@@ -430,7 +432,7 @@ class HookToolchainTests(unittest.TestCase):
             def store(value):
                 raw = json.dumps(value).encode()
                 (state / 'plan.json').write_bytes(raw)
-                return installer.hashlib.sha256(raw).hexdigest()
+                return hashlib.sha256(raw).hexdigest()
             with mock.patch.object(installer, 'ROOT', payload):
                 digest = store(plan)
                 self.assertEqual(installer.load_plan(state, digest, verified_context=context), plan)

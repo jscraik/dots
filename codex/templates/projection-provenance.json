@@ -55,7 +55,133 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New local prepare/apply/check/rollback procedure reusing existing validators and publishers.; Add fixed packaged-context admission; retain default disposable admission and original checks. Apply inode-journalled temporary rename modes on Linux as well as macOS. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Qualify atomic absent-file repair publication, exact published Desktop proposal names, and installation locking across proposal inspection and config publication; verify inherited descriptors against the fixed lock inode without releasing parent ownership.",
-      "candidate_sha256": "e2929df163a7dea7ad37e30478ace712d2f99f7f1f81759fc05fe04134029b5f"
+      "candidate_sha256": "d525fd9ced8b92831fb9871bacbbc88b23e513da4368c06f6a862a8cf9d753a5"
+    },
+    {
+      "path": "codex/scripts/installation_rename.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract directory rename journalling and recovery from install-codex.py.",
+      "candidate_sha256": "892e7745f7f82cea4a49ce6c8d7cd7d6ac5eabb696c60c5e9ecaefd2dcabdd96"
+    },
+    {
+      "path": "codex/scripts/installation_source.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract Git tree and blob validation from install-codex.py.",
+      "candidate_sha256": "533c89fdea5071387cc14569a3c97579d9eccae423aaffe5511b9869f92e2258"
+    },
+    {
+      "path": "codex/scripts/installation_copy.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract managed copy recovery and journal validation from install-codex.py.",
+      "candidate_sha256": "48e982a80365103ce11da5b7f2a010ae385cb96bda915cf33bbc222511d02380"
+    },
+    {
+      "path": "codex/scripts/installation_helper.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract helper overlay and rollback validation from install-codex.py.",
+      "candidate_sha256": "f81173a097c159a889a17400878c3fc1b25fe5f604b970a5caa8c8f5ebf3f734"
+    },
+    {
+      "path": "codex/scripts/installation_machine.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract reviewed machine policy and Desktop project selection from install-codex.py.",
+      "candidate_sha256": "1b7551d5fc3835e11e3c970ad0ca0672c55b86bd0c968fb9684a5fbf31e4f9de"
+    },
+    {
+      "path": "codex/scripts/installation_transition.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract policy transition validation from install-codex.py.",
+      "candidate_sha256": "aad0198c761ed552398970f852b2797f7fb93b9873fb64d8ae4aeffb3e1bc709"
+    },
+    {
+      "path": "codex/scripts/installation_adoption.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract adoption from install-codex.py.",
+      "candidate_sha256": "9ac960fb7f0e14751eab48c9b3166565ac01a7b81e4140c8b07af98e39f8f6e5"
+    },
+    {
+      "path": "codex/scripts/installation_assembly.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract assembly from install-codex.py.",
+      "candidate_sha256": "402861cc08aec22c7239fe059397abbd3a57eed3c31774cc87623773ffcb1c0d"
+    },
+    {
+      "path": "codex/scripts/installation_commands.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract commands from install-codex.py.",
+      "candidate_sha256": "4ec0a2f5ef09d90a4682713f36228e22cc7be7be0cfaea1dc74cb31fc9f1709a"
+    },
+    {
+      "path": "codex/scripts/installation_desktop.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract desktop from install-codex.py.",
+      "candidate_sha256": "cd9c28daa111c07c6cd735ebf024b403ac5f49b857acc62e3aa9c85b173a8361"
+    },
+    {
+      "path": "codex/scripts/installation_generation.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract generation from install-codex.py.",
+      "candidate_sha256": "07eb7e9b751916d324e2b31610f6df0e8ed045b64fb2647d24831f2ebe09cde3"
+    },
+    {
+      "path": "codex/scripts/installation_policy.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract policy from install-codex.py.",
+      "candidate_sha256": "c32227e08186582540fac7e5624cb5106c3fa79436700c570ed8b974f5f9db1a"
+    },
+    {
+      "path": "codex/scripts/installation_preparation.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract preparation from install-codex.py.",
+      "candidate_sha256": "9f39b916cb7a422709225572969ce0a430170a5fae74bcf82d36cc7bbbe69bdd"
+    },
+    {
+      "path": "codex/scripts/installation_projects.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract projects from install-codex.py.",
+      "candidate_sha256": "87d312c80ac715645b02f4803f9a1e5652d121e4dcbb8cbbd89a9c71d9fa84aa"
+    },
+    {
+      "path": "codex/scripts/installation_publication.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract publication from install-codex.py.",
+      "candidate_sha256": "e80ce74f87d6df68e854189134ea2c65cdf5dfb70f88c21111f73439d21b9285"
+    },
+    {
+      "path": "codex/scripts/installation_review.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract review from install-codex.py.",
+      "candidate_sha256": "9d54a837fa24e6bb8409e9a1dfcea96d415c9c2423210637d0225ac22c7a2026"
+    },
+    {
+      "path": "codex/scripts/installation_rollback.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract rollback from install-codex.py.",
+      "candidate_sha256": "1b2a460541efc4383de69c3823f8e0cbb2b01bba896ae7d80f54b7cc87ac5a90"
+    },
+    {
+      "path": "codex/scripts/installation_storage.py",
+      "source_revision": null,
+      "source_sha256": null,
+      "transformation": "Extract storage from install-codex.py.",
+      "candidate_sha256": "0fe4475d24abc5cbc2da0e584f4de6e26e654f5347bc577bf758265f5191c079"
     }
   ],
   "fixture_kind": "full-policy-v1",

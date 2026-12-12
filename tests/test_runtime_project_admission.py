@@ -51,6 +51,80 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.admit(self.project)
 
+    def test_prompt_cwd_admits_explicit_trusted_dev_projects_only(self):
+        dev = self.home / 'dev'
+        checkout = dev / 'SkillsBar'
+        child = checkout / 'src'
+        child.mkdir(parents=True)
+        sibling = dev / 'Other'
+        sibling.mkdir()
+        self.config.write_text(f'[projects."{dev}"]\ntrust_level = "trusted"\n'
+                               f'[projects."{checkout}"]\ntrust_level = "trusted"\n')
+        with (mock.patch.object(self.scope, 'require_path', side_effect=ValueError('outside')),
+              mock.patch.object(self.scope, 'native_only_roots', return_value=(dev,))):
+            self.assertEqual(self.scope.require_event_directory(
+                checkout, data=self.data, hook_cwd=True, desktop_cwd=True), checkout)
+            for path in (dev, child, sibling):
+                with self.assertRaisesRegex(ValueError, 'not a trusted project'):
+                    self.scope.require_event_directory(path, data=self.data, hook_cwd=True, desktop_cwd=True)
+            with self.assertRaisesRegex(ValueError, 'Native-only project'):
+                self.scope.require_event_directory(checkout, data=self.data)
+
+    def test_prompt_checkout_spelling_requires_same_dev_directory(self):
+        checkout = self.home / 'dev/SkillsBar'
+        checkout.mkdir(parents=True)
+        legacy = self.home / 'Dev/SkillsBar'
+        legacy.mkdir(parents=True, exist_ok=True)
+        self.assertEqual(self.scope.trusted_desktop_checkout(checkout, legacy, self.home),
+                         checkout.parent.samefile(legacy.parent))
+
+    def test_prompt_checkout_prefers_exact_untrusted_record_over_legacy_spelling(self):
+        checkout = self.home / 'dev/SkillsBar'
+        checkout.mkdir(parents=True)
+        legacy = self.home / 'Dev/SkillsBar'
+        self.config.write_text(f'[projects."{legacy}"]\ntrust_level = "trusted"\n'
+                               f'[projects."{checkout}/"]\ntrust_level = "untrusted"\n')
+        with (mock.patch.object(self.scope, 'require_path', side_effect=ValueError('outside')),
+              mock.patch.object(self.scope, 'native_only_roots', return_value=(checkout.parent,)),
+              mock.patch.object(self.scope, 'trusted_desktop_checkout', return_value=True)):
+            with self.assertRaisesRegex(ValueError, 'not a trusted project'):
+                self.scope.require_event_directory(checkout, data=self.data, hook_cwd=True, desktop_cwd=True)
+
+    def test_pre_tool_event_admits_trusted_shell_and_edit_working_directories(self):
+        dev = self.home / 'dev'
+        checkout, alternate, untrusted = (dev / name for name in ('SkillsBar', 'Other', 'Unknown'))
+        for directory in (checkout, alternate, untrusted):
+            directory.mkdir(parents=True)
+        self.config.write_text(''.join(f'[projects."{path}"]\ntrust_level = "trusted"\n'
+                                       for path in (checkout, alternate)))
+        shell = {'cwd': str(checkout), 'tool_name': 'Bash',
+                 'tool_input': {'command': 'pwd', 'workdir': str(alternate)}}
+        edit = {'cwd': str(checkout), 'tool_name': 'apply_patch',
+                'tool_input': {'cwd': str(checkout)}}
+        self.data['package_digest'] = 'test'
+        with (mock.patch.dict('os.environ', clear=True),
+              mock.patch.object(self.scope, 'context', return_value=self.data),
+              mock.patch.object(self.scope, 'require_environment'),
+              mock.patch.object(self.scope, '_read_policy', return_value={}),
+              mock.patch.object(self.scope, 'native_temp_roots', return_value=[]),
+              mock.patch.object(self.scope, 'native_only_roots', return_value=(dev,))):
+            for event in (shell, edit):
+                self.assertEqual(self.scope.admit_event(event, cwd_scope='--pre-tool-cwd'), self.home)
+            with self.assertRaisesRegex(ValueError, 'Native-only project'):
+                self.scope.admit_event(shell, cwd_scope='--prompt-cwd')
+            self.assertEqual(self.scope.admit_event({'cwd': str(checkout)}, cwd_scope='--stop-cwd'), self.home)
+            with self.assertRaisesRegex(ValueError, 'Native-only project'):
+                self.scope.admit_event(shell, cwd_scope='--stop-cwd')
+            with self.assertRaisesRegex(ValueError, 'not a trusted project'):
+                self.scope.admit_event(shell | {'tool_input': {'workdir': str(untrusted)}},
+                                       cwd_scope='--pre-tool-cwd')
+            with self.assertRaisesRegex(ValueError, 'Tool working directories disagree'):
+                self.scope.admit_event(shell | {'tool_input': shell['tool_input'] | {'cwd': str(checkout)}},
+                                       cwd_scope='--pre-tool-cwd')
+            with self.assertRaisesRegex(ValueError, 'leaves the deployment policy scope'):
+                self.scope.admit_event(edit | {'transcript_path': str(checkout / 'notes.txt')},
+                                       cwd_scope='--pre-tool-cwd')
+
     def test_private_store_and_alias_rejected(self):
         private = self.home / '.codex/private'
         private.mkdir()

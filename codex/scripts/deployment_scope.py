@@ -4,7 +4,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import pwd
 import stat
 import subprocess
 import sys
@@ -14,66 +13,27 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MARKER = ROOT / 'codex/.deployment.json'
-PROVIDER_KEYS = ('GITHUB_TOKEN', 'GH_TOKEN', 'GH_ENTERPRISE_TOKEN',
-                 'GITHUB_ENTERPRISE_TOKEN', 'OPENAI_API_KEY', 'OP_SERVICE_ACCOUNT_TOKEN')
-_CHECKED_MARKER = None
 _MACOS_TEMP_PARENT = Path('/private/var/folders')
-# Native app metadata is not consumed by migrated handlers. It adds no resource
-# root, provider input or execution authority; rehearsals retain path isolation.
-_NATIVE_APP_METADATA = frozenset({
-    'CODEX_APP_TOOLS_PIPE_PATH', 'CODEX_TECTONIC_PATH',
-    'CODEX_APP_RUNTIME_CLI_PATH', 'CODEX_MCP_NODE_PATH',
-})
-_ENVIRONMENT_PATHS = ('GH_CONFIG_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME',
-                      'TMPDIR', 'CODEX_CONFIG_SOURCE_ROOT', 'CODEX_SOURCE_SCHEMA_PATH',
-                      'CODEX_PROJECT_CONFIG_SEARCH_ROOTS')
-_DIAGNOSTIC_FIELDS = {
-    'deployment': frozenset({'context', 'policy_roots', 'final_context'}),
-    'environment': frozenset(_ENVIRONMENT_PATHS) | _NATIVE_APP_METADATA | {
-        'configuration', 'CODEX_HOME', 'CODEX_HOOK_USAGE_ROOT', 'CODEX_COMPACT_HOOK_LOG',
-        'CODEX_SUBAGENT_HOOK_LOG', 'CODEX_HOOK_BYPASS_LOG', 'CODEX_RUNTIME_CARD_PATH',
-        'other_CODEX_path', 'other_DOTS_path',
-    },
-    'event': frozenset({'cwd', 'transcript_path', 'tool_input.cwd',
-                        'tool_input.workdir', 'runtime_card.path'}),
-    'outputs': frozenset({'.codex/state', '.codex/usage-data', '.codex/.tmp'}),
+# Bind the helpers that can run before the checkout or installed tree is verified.
+_BOOTSTRAP = {
+    'installation_transition': 'aad0198c761ed552398970f852b2797f7fb93b9873fb64d8ae4aeffb3e1bc709',
+    'installation_copy': '48e982a80365103ce11da5b7f2a010ae385cb96bda915cf33bbc222511d02380',
+    'installation_helper': 'f81173a097c159a889a17400878c3fc1b25fe5f604b970a5caa8c8f5ebf3f734',
+    'installation_machine': '1b7551d5fc3835e11e3c970ad0ca0672c55b86bd0c968fb9684a5fbf31e4f9de',
+    'installation_rename': '892e7745f7f82cea4a49ce6c8d7cd7d6ac5eabb696c60c5e9ecaefd2dcabdd96',
+    'installation_source': '533c89fdea5071387cc14569a3c97579d9eccae423aaffe5511b9869f92e2258',
+    'deployment_repository': 'a9a71ac97ec44a8a6f4e657e872c5a6727252f47ac2d0f2277abbe93539dc898',
+    'deployment_package': '81d0e4c5d6c8b4ab43dc3005c2f68d7de60685dbed2295af1fd90d39bc5dc72f',
+    'deployment_environment': '15225fa81d50c7c89377b7e98a09afd5df75ddefe102f8d481f23d1993597d5b',
 }
-_ADMISSION_ERRORS = (IndexError, OSError, TypeError, ValueError, RuntimeError)
-_SAFE_DIAGNOSTICS = frozenset(
-    f'stage={stage}; field={field}; error={kind.__name__}'
-    for stage, fields in _DIAGNOSTIC_FIELDS.items() for field in fields
-    for kind in _ADMISSION_ERRORS
-)
 
 
 def package_source_path(name):
-    """Keep runtime files and fixtures used by installed helpers."""
-    return not name.startswith('tests/') and (
-        not name.startswith('codex/scripts/tests/')
-        or name.startswith('codex/scripts/tests/fixtures/')
-        or name == 'codex/scripts/tests/runtime_config_fixture.py'
-    )
-
-
-def _annotate_rejection(error, stage, field):
-    # Diagnostic metadata must never replace the original rejection.
-    try:
-        if getattr(error, '_dots_admission_diagnostic', None) in _SAFE_DIAGNOSTICS:
-            return
-        kind = next(kind for kind in _ADMISSION_ERRORS if isinstance(error, kind))
-        diagnostic = f'stage={stage}; field={field}; error={kind.__name__}'
-        if diagnostic in _SAFE_DIAGNOSTICS:
-            error._dots_admission_diagnostic = diagnostic
-    except (AttributeError, TypeError):
-        pass
+    return _load_sibling('deployment_package').package_source_path(name)
 
 
 def _checked(stage, field, operation, *args, **kwargs):
-    try:
-        return operation(*args, **kwargs)
-    except _ADMISSION_ERRORS as error:
-        _annotate_rejection(error, stage, field)
-        raise
+    return _load_sibling('deployment_environment')._checked(stage, field, operation, *args, **kwargs)
 
 
 def unique(pairs):
@@ -83,14 +43,6 @@ def unique(pairs):
             raise ValueError('Duplicate deployment field')
         result[key] = value
     return result
-
-
-def validate_marker_shape(data):
-    if (not isinstance(data, dict) or set(data) != {'schema_version', 'mode', 'home',
-            'state_dir', 'files', 'package_digest', 'retained', 'before', 'session_evidence_root'}
-            or type(data['schema_version']) is not int
-            or data['schema_version'] != 2 or not isinstance(data['files'], list)):
-        raise ValueError('Invalid deployment context')
 
 
 def physical(path):
@@ -140,55 +92,7 @@ def read_regular(path, limit=None):
         os.close(fd)
 
 
-def fingerprint(root):
-    result = []
-    for path in sorted(root.rglob('*')):
-        if path == root / 'codex/.deployment.json':
-            continue
-        physical(path)
-        if path.is_dir():
-            continue
-        data = read_regular(path)
-        result.append({'path': path.relative_to(root).as_posix(),
-                       'sha256': hashlib.sha256(data).hexdigest(),
-                       'mode': stat.S_IMODE(path.stat().st_mode)})
-    return result
-
-
-def directory_modes(root):
-    result = []
-    for path in sorted(root.rglob('*')):
-        physical(path)
-        if path.is_dir():
-            info = path.stat()
-            if info.st_uid != os.getuid() or info.st_mode & 0o022:
-                raise ValueError('Managed directories must be owned and unshared')
-            result.append({'path': str(path.relative_to(root)), 'mode': stat.S_IMODE(info.st_mode)})
-    return result
-
-
-def identity(files):
-    return hashlib.sha256(json.dumps(files, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
-
-
-def target_home(value, mode):
-    home = physical(Path(value))
-    account = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
-    temporary = Path('/tmp').resolve()
-    if not home.is_dir() or home.stat().st_uid != os.getuid():
-        raise ValueError('An existing owned target home is required')
-    if mode == 'rehearsal':
-        if home == temporary or not home.is_relative_to(temporary) or home.is_relative_to(account):
-            raise ValueError('Rehearsal cannot target an account home')
-    elif mode == 'machine':
-        if home != account:
-            raise ValueError('Machine deployment must name the current OS account home')
-    else:
-        raise ValueError('Unknown deployment mode')
-    return home
-
-
-@functools.lru_cache(maxsize=3)
+@functools.lru_cache(maxsize=None)
 def _load_sibling(name):
     # The dispatcher passes hooks/../scripts. Keep sibling resolution tied to
     # the physical scope file used to bind the installed package.
@@ -198,8 +102,35 @@ def _load_sibling(name):
     path = source.with_name(f'{name}.py')
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
-    exec(compile(read_regular(path), str(path), 'exec'), module.__dict__)
+    raw = read_regular(path)
+    if name in _BOOTSTRAP and hashlib.sha256(raw).hexdigest() != _BOOTSTRAP[name]:
+        raise ValueError('Deployment bootstrap source changed')
+    exec(compile(raw, str(path), 'exec'), module.__dict__)
     return module
+
+
+def fingerprint(root):
+    return _load_sibling('deployment_package').fingerprint(root, physical, read_regular)
+
+
+def directory_modes(root):
+    return _load_sibling('deployment_package').directory_modes(root, physical)
+
+
+def target_home(value, mode):
+    return _load_sibling('deployment_package').target_home(value, mode, physical)
+
+
+def validate_inventory(data, projection):
+    _load_sibling('deployment_package').validate_inventory(data, projection)
+
+
+def validate_marker_shape(data):
+    _load_sibling('deployment_package').validate_marker_shape(data)
+
+
+def identity(files):
+    return hashlib.sha256(json.dumps(files, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
 def usage_directory_parents(home, backup):
@@ -221,124 +152,6 @@ def exchange_usage_directory(home, proof):
 _ROLLBACK_ADMISSION = None
 
 
-def validate_file_evidence(record):
-    digest = record.get('sha256')
-    if (not isinstance(digest, str) or len(digest) != 64
-            or any(char not in '0123456789abcdef' for char in digest)
-            or type(record.get('size')) is not int or record['size'] < 0):
-        raise ValueError('Invalid managed-file evidence')
-
-
-def managed_leaf_fields(record):
-    metadata = ('mode', 'inode', 'device', 'mtime_ns')
-    if any(type(record.get(key)) is not int or record[key] < 0 for key in metadata) or record['mode'] > 0o7777:
-        raise ValueError('Invalid managed-target metadata')
-    if record['kind'] == 'file':
-        validate_file_evidence(record)
-        return {*metadata, 'sha256', 'size'}
-    if not isinstance(record.get('link'), str) or not record['link'] or '\0' in record['link']:
-        raise ValueError('Invalid managed-link evidence')
-    return {*metadata, 'link'}
-
-
-def managed_directory_fields(record):
-    if (not isinstance(record.get('files'), list) or not isinstance(record.get('directories'), list)
-            or type(record.get('mode')) is not int or not 0 <= record['mode'] <= 0o7777):
-        raise ValueError('Invalid managed directory inventory')
-    return {'files', 'directories', 'mode'}
-
-
-def validate_managed_record(name, record):
-    if (Path(name).name != name or name in {'.', '..'} or not isinstance(record, dict)
-            or record.get('kind') not in {'absent', 'file', 'symlink', 'directory'}):
-        raise ValueError('Invalid managed-target record')
-    fields = {'kind'}
-    if record['kind'] in {'file', 'symlink'}:
-        fields.update(managed_leaf_fields(record))
-    if record['kind'] == 'directory' and name in {'hooks', 'scripts', 'instructions', 'schemas', 'model-catalogs', 'rules'}:
-        fields.update(managed_directory_fields(record))
-    if set(record) != fields:
-        raise ValueError('Unexpected managed-target fields')
-
-
-def validate_retained_inventory(retained):
-    if not isinstance(retained, dict) or set(retained) != {'automations', 'usage-data', 'browser', 'pets'}:
-        raise ValueError('Incomplete retained-state boundary')
-    for record in retained.values():
-        if record in ({'type': 'absent'}, {'type': 'directory'}, {'type': 'conflict'}):
-            continue
-        if (not isinstance(record, dict) or set(record) != {'type', 'target'} or record['type'] != 'symlink'
-                or not isinstance(record['target'], str) or not record['target'] or '\0' in record['target']):
-            raise ValueError('Invalid retained-state record')
-
-
-def validate_inventory(data, projection):
-    names = {row['name'] for row in projection['codex_projection']}
-    if not isinstance(data['before'], dict) or set(data['before']) != names:
-        raise ValueError('Incomplete managed-target inventory')
-    for name, record in data['before'].items():
-        validate_managed_record(name, record)
-    validate_retained_inventory(data['retained'])
-
-
-def _bind_runtime_package(code_root):
-    global ROOT, MARKER
-    reference = code_root / '.dots-package.json'
-    data = json.loads(read_regular(reference), object_pairs_hook=unique)
-    if (not isinstance(data, dict) or set(data) != {'schema_version', 'state_dir'}
-            or type(data['schema_version']) is not int or data['schema_version'] != 1):
-        raise ValueError('Invalid runtime package reference')
-    state = physical(Path(data['state_dir']))
-    home = physical(Path(os.environ['HOME']))
-    if not _private_installation_state(state, home):
-        raise ValueError('Runtime package reference leaves its private state boundary')
-    ROOT, MARKER = state / 'payload', state / 'payload/codex/.deployment.json'
-    if read_regular(reference) != read_regular(ROOT / 'codex/.runtime-source.json'):
-        raise ValueError('Runtime reference differs from its package')
-
-
-def _private_installation_state(state, home):
-    return state != home and state.is_relative_to(home) and not state.is_relative_to(home / '.codex')
-
-
-def _read_admitted_marker():
-    marker_bytes = read_regular(MARKER, 2 * 1024 * 1024)
-    data = json.loads(marker_bytes, object_pairs_hook=unique)
-    validate_marker_shape(data)
-    if any(os.environ.get(name) for name in ('DOTS_TEST_HOME', 'DOTS_FIXTURE_ROOT', 'DOTS_PROJECTION_FIXTURE')):
-        raise ValueError('Deployment context cannot reuse fixture admission flags')
-    home = target_home(data['home'], data['mode'])
-    state = physical(Path(data['state_dir']))
-    if os.environ.get('HOME') != str(home) or not _private_installation_state(state, home) or ROOT != state / 'payload':
-        raise ValueError('Deployment source, state and HOME disagree')
-    physical(home / '.codex')
-    validate_inventory(data, json.loads(read_regular(ROOT / 'codex/projection-map.json')))
-    return data, home, state, hashlib.sha256(marker_bytes).hexdigest()
-
-
-def _require_runtime_copy(code_root):
-    for name in ('hooks', 'scripts', 'instructions', 'schemas', 'model-catalogs', 'rules'):
-        installed, sealed = code_root / name, ROOT / 'codex' / name
-        if (fingerprint(installed) != fingerprint(sealed)
-                or directory_modes(installed) != directory_modes(sealed)
-                or stat.S_IMODE(installed.stat().st_mode) != stat.S_IMODE(sealed.stat().st_mode)):
-            raise ValueError('Installed runtime resources differ from their package')
-
-
-def _require_sealed_package(data, marker_digest, code_root, copied):
-    global _CHECKED_MARKER
-    # The package seal is cached per process. Retained state remains live.
-    if marker_digest == _CHECKED_MARKER:
-        return
-    files = fingerprint(ROOT)
-    if (files != data['files'] or identity(files) != data['package_digest']
-            or any(row['mode'] & 0o222 for row in files)):
-        raise ValueError('Deployment package changed or is not sealed read-only')
-    if copied:
-        _require_runtime_copy(code_root)
-    _CHECKED_MARKER = marker_digest
-
-
 def _read_retained_json(path):
     return json.loads(read_regular(path), object_pairs_hook=unique)
 
@@ -350,23 +163,18 @@ def _require_retained_state(home, state, data, proof):
     usage.require_retained_state(home, state, data, proof, checks)
 
 
-def _require_session_root(data):
-    session_root = data['session_evidence_root']
-    if (not isinstance(session_root, str) or not Path(session_root).is_absolute()
-            or '..' in Path(session_root).parts or Path(session_root).name != 'sessions'):
-        raise ValueError('Invalid bound session-evidence root')
-    require_path(Path(session_root), data=data)
-
-
 def context(*, retained_usage_repair=None):
+    global ROOT, MARKER
+    package = _load_sibling('deployment_package')
     code_root = Path(__file__).resolve().parents[1]
     copied = code_root == Path(os.environ.get('HOME', '')) / '.codex'
     if copied:
-        _bind_runtime_package(code_root)
-    data, home, state, marker_digest = _read_admitted_marker()
-    _require_sealed_package(data, marker_digest, code_root, copied)
+        ROOT = package.bind_runtime_package(code_root, physical, read_regular, unique)
+        MARKER = ROOT / 'codex/.deployment.json'
+    data, home, state, marker_digest = package.read_admitted_marker(ROOT, MARKER, physical, read_regular, target_home, unique)
+    package.require_sealed_package(data, marker_digest, code_root, copied, ROOT, fingerprint, directory_modes, identity)
     _require_retained_state(home, state, data, retained_usage_repair)
-    _require_session_root(data)
+    package.require_session_root(data, require_path)
     return data
 
 
@@ -379,15 +187,7 @@ def _read_policy(package_digest):
 
 @functools.lru_cache(maxsize=1)
 def _macos_temp_path():
-    try:
-        result = subprocess.run(['/usr/bin/getconf', 'DARWIN_USER_TEMP_DIR'],
-                                capture_output=True, text=True, check=True, timeout=5)
-    except (OSError, subprocess.SubprocessError) as error:
-        raise ValueError('OS user temporary directory unavailable') from error
-    path = Path(result.stdout.strip())
-    if not path.is_absolute() or '..' in path.parts or path.name != 'T':
-        raise ValueError('Invalid OS user temporary directory')
-    return path
+    return _load_sibling('deployment_environment').macos_temp_path(subprocess)
 
 
 def native_temp_roots(data, policy):
@@ -409,9 +209,7 @@ def _read_sealed_machine_policy(digest):
     return json.loads(raw, object_pairs_hook=unique)
 
 
-@functools.lru_cache(maxsize=16)
-def _sealed_machine_policy(digest):
-    return _read_sealed_machine_policy(digest)
+_sealed_machine_policy = functools.lru_cache(maxsize=16)(_read_sealed_machine_policy)
 
 
 @functools.lru_cache(maxsize=16)
@@ -465,8 +263,7 @@ def resource_roots(data):
 
 
 def _within(path, root):
-    # POSIX component containment, without Python 3.12 constructing each parent.
-    # Callers still resolve aliases separately and reject traversal explicitly.
+    # Avoid constructing each parent while checking lexical containment on Python 3.12.
     return path.parts[:len(root.parts)] == root.parts
 
 
@@ -477,39 +274,30 @@ def _event_directory_identity(directory):
     return info.st_dev, info.st_ino, info.st_uid, stat.S_IMODE(info.st_mode)
 
 
+def _repository():
+    return _load_sibling('deployment_repository').Repository(
+        require_repository_path, read_regular, _load_sibling('deployment_events'),
+        _event_directory_identity, require_repository_identity, _write_contained_receipt)
+
+
 def create_readiness_project(data):
     digest = _machine_policy_digest(data)
-    if digest is None:
-        return {}
-    return _sealed_machine_policy(digest).get('create_readiness_project', {})
+    return _sealed_machine_policy(digest).get('create_readiness_project', {}) if digest is not None else {}
 
 
 def create_readiness_repository(worktree):
     data = context()
-    grant = create_readiness_project(data)
-    if not grant or not Path(worktree).is_relative_to(Path(data['home']) / '.codex/worktrees'):
-        return None
-    require_repository_path(worktree, worktree, data=data, create_readiness=True)
-    gitdir = Path(read_regular(Path(worktree) / '.git').decode().strip()[8:])
-    return grant['repository'] if str(gitdir.parent.parent.parent) == grant['path'] else None
+    return _repository().binding(worktree, data, create_readiness_project(data), create_readiness=True)
 
 
 def body_repair_project(data):
     digest = _machine_policy_digest(data)
-    if digest is None:
-        return {}
-    return _read_sealed_machine_policy(digest).get('body_repair_project', {})
+    return _read_sealed_machine_policy(digest).get('body_repair_project', {}) if digest is not None else {}
 
 
 def body_repair_binding(worktree):
     data = context()
-    grant = body_repair_project(data)
-    root = Path(worktree)
-    if not grant or not root.is_relative_to(Path(data['home']) / '.codex/worktrees'):
-        return None
-    require_repository_path(root, root, data=data, body_repair=True)
-    gitdir = Path(read_regular(root / '.git').decode().splitlines()[0][8:])
-    return grant['repository'] if str(gitdir.parent.parent.parent) == grant['path'] else None
+    return _repository().binding(worktree, data, body_repair_project(data), body_repair=True)
 
 
 def hosted_readiness_project(data):
@@ -519,37 +307,19 @@ def hosted_readiness_project(data):
 
 def hosted_readiness_binding(worktree):
     data = context()
-    grant = hosted_readiness_project(data)
-    root = Path(worktree)
-    if not grant or not root.is_relative_to(Path(data['home']) / '.codex/worktrees'):
-        return None
-    require_repository_path(root, root, data=data, hosted_readiness=True)
-    gitdir = Path(read_regular(root / '.git').decode().splitlines()[0][8:])
-    return grant['repository'] if str(gitdir.parent.parent.parent) == grant['path'] else None
+    return _repository().binding(worktree, data, hosted_readiness_project(data), hosted_readiness=True)
 
 
 def _managed_source_grant(data, create_readiness, body_repair, hosted_readiness):
-    if body_repair:
-        return body_repair_project(data)
-    if create_readiness:
-        return create_readiness_project(data)
-    if hosted_readiness:
-        return hosted_readiness_project(data)
-    return {}
+    choices = ((body_repair, body_repair_project), (create_readiness, create_readiness_project),
+               (hosted_readiness, hosted_readiness_project))
+    return next((lookup(data) for selected, lookup in choices if selected), {})
 
 
 def _require_managed_source(repository, is_root, data, grant):
-    home = Path(data['home'])
-    policy = _read_policy(data['package_digest'])
-    trusted = [root for root in helper_project_roots(policy, data)
-               if root != home and not _within(root, home / '.codex')]
-    resolved = repository.resolve()
-    selected_grant = grant()
-    matches = _load_sibling('deployment_events').source_is_trusted
-    exact_grant = (is_root and repository == resolved and str(repository) == selected_grant.get('path')
-                   and matches(repository, resolved, (root for root in trusted_project_roots(policy) if root != home)))
-    if not exact_grant and (native_only_path(repository, resolved, data) or not matches(repository, resolved, trusted)):
-        raise ValueError('Managed worktree source is not a trusted project')
+    _load_sibling('deployment_repository').require_managed_source(
+        repository, is_root, data, grant, _read_policy(data['package_digest']), trusted_project_roots,
+        helper_project_roots, native_only_path, _load_sibling('deployment_events').source_is_trusted)
 
 
 def _require_managed_event_directory(value, *, data, create_readiness=False, body_repair=False,
@@ -570,40 +340,27 @@ def hook_event_directory(data):
 
 
 def require_workspace_event_path(path, data):
-    home = Path(data['home'])
-    protected = (home / '.codex', home / '.config', home / '.ssh', home / '.aws',
-                 home / 'Library', Path(data['state_dir']), Path(data['session_evidence_root']))
-    if any(_within(path, root.resolve()) for root in protected):
-        raise ValueError('Private runtime storage is not a project directory')
+    _load_sibling('deployment_repository').require_workspace_event_path(path, data)
 
 
 def trusted_project_event_stat(path):
-    info = physical(path).stat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
-        raise ValueError('Unsafe runtime project directory')
-    return info
+    return _load_sibling('deployment_repository').trusted_project_event_stat(path, physical)
 
 
-def _runtime_event_directory(value, data, hook_cwd):
-    home = Path(data['home'])
-    requested = Path(value).absolute()
-    path = physical(requested)
-    native_only = native_only_path(requested, path, data)
-    if native_only and not (hook_cwd and str(requested) == str(path) == hook_event_directory(data)):
-        raise ValueError('Native-only project is not a helper event directory')
-    require_workspace_event_path(path, data)
-    return _load_sibling('deployment_events').verify_runtime_project(
-        path, home, native_only, read_regular, physical, trusted_project_event_stat)
+def trusted_desktop_checkout(path, root, home):
+    return _load_sibling('deployment_repository').trusted_desktop_checkout(path, root, home, physical)
 
 
-def require_event_directory(value, *, data, hook_cwd=False):
+def require_event_directory(value, *, data, hook_cwd=False, desktop_cwd=False):
     """Recognise Desktop trust for event directories without granting output access."""
     try:
         return _require_managed_event_directory(value, data=data)
     except ValueError:
         if data['mode'] != 'machine':
             raise
-    return _runtime_event_directory(value, data, hook_cwd)
+    return _load_sibling('deployment_repository').runtime_event_directory(
+        value, data, hook_cwd, desktop_cwd, physical, native_only_path, hook_event_directory,
+        _load_sibling('deployment_events'), read_regular, trusted_project_event_stat, trusted_desktop_checkout)
 
 
 def _require_repository_event(root, data, create_readiness, body_repair, hosted_readiness):
@@ -627,69 +384,32 @@ def require_repository_path(repository, value, *, output=False, data=None, creat
         root, path, base, output, data, admit, ROOT, physical, native_only_path)
 
 
-def repository_read(repository, value, *, create_readiness=False, body_repair=False,
-                            hosted_readiness=False):
-    path = require_repository_path(repository, value, create_readiness=create_readiness,
-                                   body_repair=body_repair, hosted_readiness=hosted_readiness)
-    raw = read_regular(path)
-    require_repository_path(repository, value, create_readiness=create_readiness,
-                                   body_repair=body_repair, hosted_readiness=hosted_readiness)
+def repository_read(repository, value, *, create_readiness=False, body_repair=False, hosted_readiness=False):
+    access = dict(create_readiness=create_readiness, body_repair=body_repair, hosted_readiness=hosted_readiness)
+    raw = read_regular(require_repository_path(repository, value, **access))
+    require_repository_path(repository, value, **access)
     return raw
 
 
-def repository_identity(repository, *, create_readiness=False, body_repair=False,
-                            hosted_readiness=False):
+def repository_identity(repository, *, create_readiness=False, body_repair=False, hosted_readiness=False):
     data = context()
-    root = Path(repository).absolute()
-    if not _within(root, Path(data['home']) / '.codex/worktrees'):
-        return None
-    verify = functools.partial(require_repository_path, root, root, data=data, create_readiness=create_readiness,
-                               body_repair=body_repair, hosted_readiness=hosted_readiness)
-    verify()
-    result = _load_sibling('deployment_events').snapshot_repository_identity(root, read_regular, _event_directory_identity)
-    verify()
-    return result
+    return _repository().snapshot(repository, data, create_readiness=create_readiness,
+                                  body_repair=body_repair, hosted_readiness=hosted_readiness)
 
 
-def require_repository_identity(repository, expected, *, create_readiness=False, body_repair=False,
-                            hosted_readiness=False):
-    if repository_identity(repository, create_readiness=create_readiness,
-                                   body_repair=body_repair, hosted_readiness=hosted_readiness) != expected:
+def require_repository_identity(repository, expected, **access):
+    if repository_identity(repository, **access) != expected:
         raise ValueError('Readiness repository identity changed')
 
 
-def repository_receipt(repository, fallback, *, create_readiness=False, hosted_readiness=False):
+def repository_receipt(repository, fallback, **access):
     data = context()
-    root = Path(repository).absolute()
-    if not _within(root, Path(data['home']) / '.codex/worktrees'):
-        return fallback
-    require_repository_path(root, root, data=data, create_readiness=create_readiness,
-                            hosted_readiness=hosted_readiness)
-    receipt = _load_sibling('deployment_events').ignored_receipt_destination(root)
-    require_repository_path(root, receipt, output=True, data=data, create_readiness=create_readiness,
-                            hosted_readiness=hosted_readiness)
-    return receipt
+    return _repository().receipt(repository, fallback, data, **access)
 
 
-def _recheck_receipt(root, path, data, expected_identity, create_readiness, hosted_readiness):
-    require_repository_path(root, path, output=True, data=data, create_readiness=create_readiness,
-                            hosted_readiness=hosted_readiness)
-    if expected_identity is not None:
-        require_repository_identity(root, expected_identity, create_readiness=create_readiness,
-                                    hosted_readiness=hosted_readiness)
-
-
-def write_repository_receipt(repository, value, raw, expected_identity=None, *, create_readiness=False, hosted_readiness=False):
+def write_repository_receipt(repository, value, raw, expected_identity=None, **access):
     data = context()
-    path = require_repository_path(repository, value, output=True, data=data, create_readiness=create_readiness,
-                                hosted_readiness=hosted_readiness)
-    root = Path(repository).absolute()
-    if not _within(root, Path(data['home']) / '.codex/worktrees'):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(raw)
-        return
-    recheck = functools.partial(_recheck_receipt, root, path, data, expected_identity, create_readiness, hosted_readiness)
-    _write_contained_receipt(path, raw, recheck)
+    _repository().write(repository, value, raw, data, expected_identity, **access)
 
 
 def _write_temporary_receipt(descriptor, temporary, raw, parent_identity):
@@ -730,18 +450,6 @@ def _write_contained_receipt(path, raw, recheck):
         _close_temporary_receipt(descriptor, temporary)
 
 
-def _resource_path(value, data, root_resolver):
-    home, path = Path(data['home']), Path(value).absolute()
-    if data['mode'] == 'rehearsal' and not _within(path.resolve(), home):
-        raise ValueError('Rehearsal resource leaves its owned home')
-    # Bulk admission validates these immutable policy roots once up front.
-    roots = resource_roots(data) if root_resolver is None else []
-    resolved = path.resolve()
-    if native_only_path(path, resolved, data):
-        raise ValueError('Resource leaves the deployment policy scope: native-only project')
-    return path, resolved, home, roots
-
-
 def _resource_output_roots(resources, path, resolved, home, data, resolve_root):
     resources.require_output_boundary(path, resolved, data, ROOT, resolve_root)
     policy = _read_policy(data['package_digest'])
@@ -751,17 +459,9 @@ def _resource_output_roots(resources, path, resolved, home, data, resolve_root):
 
 def require_path(value, *, output=False, data=None, _root_resolver=None, _resolved_outputs=None):
     data = context() if data is None else data
-    path, resolved, home, roots = _resource_path(value, data, _root_resolver)
-    resolve_root = Path.resolve if _root_resolver is None else _root_resolver
-    resources = _load_sibling('deployment_resources')
-    if output:
-        roots = _resource_output_roots(resources, path, resolved, home, data, resolve_root)
-    elif resources.exact_read_path(path, home):
-        return path
-    resources.require_contained_resource(path, resolved, roots, resolve_root)
-    if output and _resolved_outputs is not None:
-        _resolved_outputs.setdefault(path, resolved)
-    return path
+    return _load_sibling('deployment_environment').require_path(
+        value, output, data, _root_resolver, _resolved_outputs, _load_sibling('deployment_resources'),
+        resource_roots, native_only_path, _resource_output_roots)
 
 
 def protected_aikido_binary():
@@ -781,63 +481,20 @@ def require_provider_input(value, role, data=None, _aikido_resolver=None):
         value, role, data, physical, resolver, require_path)
 
 
-def _require_rehearsal_environment(home):
-    if any(os.environ.get(name) for name in PROVIDER_KEYS):
-        raise ValueError('Provider credentials are not admitted in rehearsals')
-    names = ('CODEX_HOOK_OTEL', 'CODEX_HOOK_TELEMETRY', 'CODEX_HOOK_OTEL_ENABLED',
-             'CODEX_HOOK_OTEL_ENDPOINT', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_LOGS_ENDPOINT')
-    if any(os.environ.get(name) for name in names):
-        raise ValueError('Telemetry is not admitted in rehearsals')
-    _load_sibling('deployment_resources').require_rehearsal_auth_store(home)
-
-
 def require_environment(data=None):
     data = context() if data is None else data
-    if data['mode'] == 'rehearsal':
-        _require_rehearsal_environment(Path(data['home']))
-    for name in _ENVIRONMENT_PATHS:
-        for value in os.environ.get(name, '').split(os.pathsep):
-            if value:
-                _checked('environment', name, require_path, Path(value).expanduser(), data=data)
+    _load_sibling('deployment_environment').require_environment(data, require_path, _load_sibling('deployment_resources'))
 
 
-def _check_event_output_snapshot(resolved_roots, native_roots, resolved_native_roots, admitted_outputs):
-    if any(path.resolve() != resolved for path, resolved in resolved_roots.items()):
-        raise ValueError('Output resource alias changed during admission')
-    final = _checked('deployment', 'final_context', context)
-    if (native_only_roots(final) != native_roots
-            or any(path.resolve() != resolved or native_only_path(path, resolved, final)
-                   for path, resolved in (admitted_outputs or {}).items())
-            or tuple(path.resolve() for path in native_roots) != resolved_native_roots):
-        raise ValueError('Native-only output boundary changed during admission')
-
-
-def admit_event(event):
+def admit_event(event, *, cwd_scope=None):
     data = _checked('deployment', 'context', context)
     _checked('environment', 'configuration', require_environment, data)
     _checked('deployment', 'policy_roots', resource_roots, data)
     events = _load_sibling('deployment_events')
     operations = events.EventResources(_checked, require_path, require_event_directory)
-    native_roots = native_only_roots(data)
-    resolved_native_roots = tuple(path.resolve() for path in native_roots)
-    admitted_outputs = {} if native_roots else None
-    events.require_event_inputs(event, data, operations)
-    events.require_environment_paths(os.environ, data, operations, _DIAGNOSTIC_FIELDS['environment'],
-                                     _NATIVE_APP_METADATA, admitted_outputs)
-    home, resolved_roots = events.require_output_paths(data, operations, admitted_outputs)
-    _check_event_output_snapshot(resolved_roots, native_roots, resolved_native_roots, admitted_outputs)
-    return home
+    return _load_sibling('deployment_environment').admit_event(
+        event, cwd_scope, data, events, operations, context, native_only_roots, native_only_path)
 
 
 if __name__ == '__main__':
-    try:
-        require_environment()
-        if sys.argv[1:] == ['--state-dir']:
-            print(context()['state_dir'])
-        elif not sys.argv[1:]:
-            print('PASS: deployment source and resource context verified; no authority granted')
-        else:
-            raise ValueError('Unknown context operation')
-    except (KeyError, OSError, TypeError, ValueError) as error:
-        print('Deployment context refused: ' + str(error), file=sys.stderr)
-        raise SystemExit(2) from error
+    _load_sibling('deployment_package').run(require_environment, context)

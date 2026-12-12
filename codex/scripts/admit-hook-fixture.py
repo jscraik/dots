@@ -114,9 +114,11 @@ def require_fixture_telemetry():
         raise ValueError('Only the original unavailable-loopback telemetry probes are admitted')
 
 
-def admit(event):
+def admit(event, *, cwd_scope=None):
     deployed = deployment_module()
     if deployed is not None:
+        if cwd_scope is not None:
+            return deployed.admit_event(event, cwd_scope=cwd_scope)
         return deployed.admit_event(event)
     home = require_fixture_home()
     require_fixture_event(event)
@@ -145,6 +147,8 @@ if __name__ == '__main__':
                 admitted = deployed.require_provider_input(sys.argv[3], sys.argv[2])
             if sys.argv[2] == 'aikido-binary':
                 print(admitted)
+        elif len(sys.argv) == 3 and sys.argv[1] in {'--prompt-cwd', '--pre-tool-cwd', '--stop-cwd'}:
+            admit(json.loads(sys.argv[2]), cwd_scope=sys.argv[1])
         else:
             admit(json.loads(sys.argv[1]))
     except (IndexError, OSError, TypeError, ValueError, RuntimeError) as exc:

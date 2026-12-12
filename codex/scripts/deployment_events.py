@@ -142,24 +142,40 @@ def source_is_trusted(repository, resolved, roots):
     return any(within(repository, root) and within(resolved, root.resolve()) for root in roots)
 
 
-def trusted_runtime_roots(projects, path, home, native_only):
+def desktop_project_record_allows(path, root, projects):
+    """Give exact registrations precedence over the legacy case fallback."""
+    exact = [settings for name, settings in projects.items() if Path(name) == path]
+    if not exact:
+        return True
+    return root == path and all(
+        isinstance(settings, dict) and settings.get('trust_level') == 'trusted'
+        for settings in exact
+    )
+
+
+def trusted_runtime_roots(projects, path, home, native_only, desktop_cwd, exact_grant, trusted_desktop_checkout):
     for name, settings in projects.items():
         if not isinstance(settings, dict) or settings.get('trust_level') != 'trusted':
             continue
-        if native_only and name != str(path):
-            continue
         root = Path(name)
-        if root.is_absolute() and not home.is_relative_to(root) and '..' not in root.parts and within(path, root):
-            yield root
+        if not root.is_absolute() or home.is_relative_to(root) or '..' in root.parts:
+            continue
+        if not native_only:
+            if within(path, root):
+                yield root
+        elif desktop_project_record_allows(path, root, projects):
+            if (desktop_cwd and trusted_desktop_checkout(path, root, home)) or (exact_grant and root == path):
+                yield path
 
 
-def verify_runtime_project(path, home, native_only, read_regular, physical, directory_stat):
+def verify_runtime_project(path, home, native_only, read_regular, physical, directory_stat, desktop_cwd, exact_grant,
+                           trusted_desktop_checkout):
     config_path = home / '.codex/config.toml'
     original = read_regular(config_path)
     projects = tomllib.loads(original.decode()).get('projects', {})
     if not isinstance(projects, dict):
         raise ValueError('Invalid runtime project registry')
-    for root in trusted_runtime_roots(projects, path, home, native_only):
+    for root in trusted_runtime_roots(projects, path, home, native_only, desktop_cwd, exact_grant, trusted_desktop_checkout):
         physical(root)
         watched = {item: directory_stat(item) for item in (path, *path.parents) if within(item, root)}
         if read_regular(config_path) != original or any(
@@ -201,25 +217,35 @@ EVENT_OUTPUT_VARIABLES = {
 }
 
 
-def require_tool_directories(tool_input, data, resources):
+def require_matching_tool_directories(first, second):
+    if not first.samefile(second):
+        raise ValueError('Tool working directories disagree')
+
+
+def require_tool_directories(tool_input, data, resources, desktop_cwd):
     if not isinstance(tool_input, dict):
         return
+    directories = []
     for name in ('cwd', 'workdir'):
         if tool_input.get(name):
-            resources.checked('event', 'tool_input.' + name, resources.directory,
-                              Path(tool_input[name]).expanduser(), data=data)
+            directory = resources.checked('event', 'tool_input.' + name, resources.directory,
+                                          Path(tool_input[name]).expanduser(), data=data, desktop_cwd=desktop_cwd)
+            directories.append(directory)
+    if desktop_cwd and len(directories) == 2:
+        resources.checked('event', 'tool_input.workdir', require_matching_tool_directories, *directories)
 
 
-def require_event_inputs(event, data, resources):
+def require_event_inputs(event, data, resources, cwd_scope):
     if not isinstance(event, dict):
         raise TypeError('Hook event must be an object')
     if event.get('cwd'):
         resources.checked('event', 'cwd', resources.directory,
-                          Path(event['cwd']).expanduser(), data=data, hook_cwd=True)
+                          Path(event['cwd']).expanduser(), data=data, hook_cwd=True,
+                          desktop_cwd=cwd_scope in {'--prompt-cwd', '--pre-tool-cwd', '--stop-cwd'})
     if event.get('transcript_path'):
         resources.checked('event', 'transcript_path', resources.path,
                           Path(event['transcript_path']).expanduser(), data=data)
-    require_tool_directories(event.get('tool_input'), data, resources)
+    require_tool_directories(event.get('tool_input'), data, resources, cwd_scope == '--pre-tool-cwd')
     card = event.get('runtime_card')
     if isinstance(card, dict) and card.get('path'):
         resources.checked('event', 'runtime_card.path', resources.path,

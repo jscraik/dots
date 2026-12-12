@@ -6,7 +6,6 @@ set -euo pipefail
 
 input_json="$(cat)"
 dots_hook_dir="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-python3 -I -S -B "$dots_hook_dir/../scripts/admit-hook-fixture.py" "$input_json" || exit $?
 hook_dir="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 codex_repo_root="$(cd -P "$hook_dir/.." && pwd -P)"
 # shellcheck source=codex/hooks/hook-runtime-lib.sh
@@ -176,6 +175,8 @@ if (( is_numeric_failure == 0 && is_approval_policy_mismatch == 0 )); then
   jq -n '{continue: true}'
   exit 0
 fi
+
+python3 -I -S -B "$dots_hook_dir/../scripts/admit-hook-fixture.py" "$input_json" || exit $?
 
 if [[ "$tool_name" == "Bash" ]]; then
   append_repo_learning_entry "$cwd" "$command_excerpt" "$output_excerpt" "$exit_code" "$output_lc" || true

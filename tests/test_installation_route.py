@@ -3955,6 +3955,22 @@ with installer.renameable_directories(state, staged, target):
                                  '--desktop-review-sha256', proposal['review_sha256']))
         self.assertEqual(config.read_bytes(), selected)
 
+    def legacy_usage_binding(self, source):
+        assembly = source / 'codex/scripts/installation_assembly.py'
+        installer = source / 'codex/scripts/install-codex.py'
+        normalisation = "effective_bindings['value_0007'] = str(usage_root.resolve())"
+        self.assertEqual(assembly.read_text().count(normalisation), 1)
+        before = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in (assembly, installer)}
+        assembly.write_text(assembly.read_text().replace(normalisation, "effective_bindings['value_0007'] = str(usage_root)"))
+        self.assertEqual(installer.read_text().count(before[assembly]), 1)
+        installer.write_text(installer.read_text().replace(before[assembly], hashlib.sha256(assembly.read_bytes()).hexdigest()))
+        manifest = source / 'codex/templates/projection-provenance.json'
+        text = manifest.read_text()
+        for path, digest in before.items():
+            self.assertEqual(text.count(digest), 1)
+            text = text.replace(digest, hashlib.sha256(path.read_bytes()).hexdigest())
+        manifest.write_text(text)
+
     def legacy_reviewed_state(self):
         """Build two real old-policy generations, never copy caller runtime state."""
         self.require_operator_toolchain()
@@ -3967,12 +3983,7 @@ with installer.renameable_directories(state, staged, target):
             shutil.copy2(self.source_root / row['path'], target)
         # Historical generations used literal usage bindings. Do not silently
         # retrofit the new ordinary-prepare alias normalisation into the past.
-        legacy_installer = source / 'codex/scripts/install-codex.py'
-        legacy_text = legacy_installer.read_text()
-        normalisation = "effective_bindings['value_0007'] = str(usage_root.resolve())"
-        self.assertEqual(legacy_text.count(normalisation), 1)
-        legacy_installer.write_text(legacy_text.replace(normalisation,
-            "effective_bindings['value_0007'] = str(usage_root)"))
+        self.legacy_usage_binding(source)
         bundle_path = source / 'codex/templates/policy-bundle.json'
         bundle = json.loads(bundle_path.read_text())
         legacy = json.loads((ROOT / 'tests/fixtures/legacy-root-preferences.json').read_text())
