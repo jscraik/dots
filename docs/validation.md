@@ -49,8 +49,8 @@ assignment digest for comparison across shard logs.
 The separate CircleCI `coverage` job combines Python line data from every
 successful Linux validation shard for the checked-out commit. It fails on
 missing, empty or stale data and checks the exact ratio of executed to
-executable statements against a 90% floor. This also bounds the drop from
-any previous result on the same metric to ten percentage points. The
+executable statements against a 90% floor. The job compares the current
+result with that fixed threshold. It does not read a previous run. The
 `coverage/coverage.json` artifact includes every tracked Python source file in
 `scripts/` and `codex/scripts/`, excluding test directories. The disposable hook
 and helper fixtures explicitly start coverage for Python scripts and nested
@@ -186,8 +186,7 @@ Update only the matching candidate digests in [migration sources](../migration-s
 and the applicable codex/templates provenance files. Preserve original source
 hashes. Run the local checks above, including the staging and readiness tests.
 Restore the previous manifest, lock and provenance as a unit if validation fails.
-Follow [workstation sync](../mise/SYNC.md) or [Codex sync](../codex/SYNC.md)
-only when rollout is authorised.
+For an authorised Codex rollout, follow [Codex sync](../codex/SYNC.md).
 
 ## Python source shape
 
