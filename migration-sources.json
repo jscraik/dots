@@ -5,21 +5,21 @@
       "source": "Brewfile",
       "destination": "Brewfile",
       "source_sha256": "1449ad5d7e0f9f568315840bf5ca2cf35cbaf08dbf8f35fc611a36c44be264d3",
-      "candidate_sha256": "acb169eeeb2f3d084059e1ccd0d794a8f2bff9ee4f7b53dc3a8f3ead87a6df7b",
+      "candidate_sha256": "29a2c9ea18821aee0371f20873d363a1ae3f0e8745c0d90c1d27a0d35e2b2687",
       "transformation": "Install Ghostty with the shared terminal configuration."
     },
     {
       "source": "mise/config.toml",
       "destination": "mise/config.toml",
       "source_sha256": "ed53d871da86c0160a95b17e274643165351809e3c2ecdfff05c4502ca4b4a3d",
-      "candidate_sha256": "ae9e68f7e10e296de0247d8ee640298c0f63179c9628a3789bbc682d986f2641",
+      "candidate_sha256": "198be46f6a3270ca2f9904d0da12c04d1d54ecc30764cead328f1b0bdc6d2dc5",
       "transformation": "Pin reviewed tools and the gh-stack task, exclude standalone Codex and restrict op-beta to native Apple silicon."
     },
     {
       "source": "mise/mise.lock",
       "destination": "mise/mise.lock",
       "source_sha256": "510b9b6d522b3a50a19f9ed05b43738ceb5efa07f7107f59437e735f1795d279",
-      "candidate_sha256": "c70328a143b1f24efe8ffa23770c5e61c26a9c2537b1328e142fb01217ee61bb",
+      "candidate_sha256": "e9f9056949564fe55d52f96de444af7798dd518e90d135a4763d325b19df1a29",
       "transformation": "Upgrade to lock format 5 with reviewed versions and companion npm and Python dependency locks. Exclude the standalone Codex CLI."
     },
     {

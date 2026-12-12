@@ -64,7 +64,9 @@ LOCK_FILES = {
 
 def locked_pair(kind, reference):
     folder = reference["path"]
-    if not re.fullmatch(r"\.mise/locks/[\w-]+/[\w-]+(?:\.[\w-]+)*", folder):
+    if not re.fullmatch(
+        r"\.mise/locks/[\w-]+/[\w-]+(?:\.[\w-]+)*(?:~[0-9a-f]{8})?", folder
+    ):
         raise ValueError("Invalid mise dependency path")
     lock, project = LOCK_FILES[kind]
     source = ROOT / "mise" / folder

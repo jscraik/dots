@@ -1,5 +1,6 @@
 import importlib.util
 import tempfile
+import tomllib
 import unittest
 from contextlib import contextmanager, redirect_stderr
 from io import StringIO
@@ -45,6 +46,7 @@ class StagingTests(unittest.TestCase):
             self.assertEqual((target / 'machine.local').read_text(), 'retain this override')
             self.assertFalse((target / '.codex/auth.json').exists())
             self.assertFalse((target / '.env').exists())
+            self.check_tool_graphs(target / '.config/mise')
             original = MODULE.read_regular
 
             def changed_lock(path):
@@ -53,6 +55,20 @@ class StagingTests(unittest.TestCase):
             with (mock.patch.object(MODULE, 'read_regular', side_effect=changed_lock),
                   self.assertRaisesRegex(ValueError, 'Dependency lock digest mismatch')):
                 MODULE.stage(target)
+
+    def check_tool_graphs(self, mise):
+        tools = tomllib.loads((mise / 'config.toml').read_text())['tools']
+        locks = tomllib.loads((mise / 'mise.lock').read_text())['tools']
+        self.assertEqual(tools['npm:agentation-mcp']['allow_builds'], ['better-sqlite3'])
+        self.assertEqual(tools['pipx:cairosvg']['python'], tools['python'])
+        cairo = mise / locks['pipx:cairosvg'][0]['uv']['path']
+        graph = tomllib.loads((cairo / 'uv.lock').read_text())['package']
+        self.assertEqual([p['version'] for p in graph if p['name'] == 'pillow'], ['13.0.0'])
+        ts = mise / locks['npm:ts-node'][0]['aube']['path']
+        self.assertIn('(typescript@5.9.3)', (ts / 'aube-lock.yaml').read_text())
+        for suffix in ('~bad', '~12345678/..', '~deadbeef~deadbeef'):
+            with self.assertRaisesRegex(ValueError, 'Invalid mise dependency path'):
+                list(MODULE.locked_pair('uv', {'path': '.mise/locks/tool/1.2.3' + suffix}))
 
     def test_existing_machine_override_blocks_without_partial_install(self):
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:

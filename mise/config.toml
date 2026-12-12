@@ -6,13 +6,12 @@ ruby = "3.3.0"
 
 # Package Managers
 pnpm = "10.33.2"
-uv = "0.11.3"
+uv = "0.13.15"
 go = "1.26.4"
 
 # Formatters and Linters
 biome = "2.5.15"
 vale = "3.15.1"
-semgrep = "1.189.0"
 betterleaks = "1.9.0"
 ruff = "0.15.11"
 golangci-lint = "2.12.2"
@@ -80,7 +79,7 @@ starship = "1.26.0"
 "cargo:lychee" = "0.24.2"
 "npm:agent-browser" = "0.26.0"
 "npm:agentation" = "3.0.2"
-"npm:agentation-mcp" = "1.2.0"
+"npm:agentation-mcp" = { version = "1.2.0", allow_builds = ["better-sqlite3"] }
 "npm:ctx7" = "0.4.2"
 "npm:@mermaid-js/mermaid-cli" = "11.12.0"
 "npm:dialkit" = "2.0.2"
@@ -92,7 +91,7 @@ yq = "4.54.1"
 
 # The OpenAI API CLI is Homebrew-managed in Brewfile; the Python SDK no longer
 # provides a console entrypoint. Keep Python tools with CLI entrypoints here.
-"pipx:cairosvg" = "2.9.1"
+"pipx:cairosvg" = { version = "2.9.1", python = "3.14.4" }
 
 # Import-only Python document/OCR/image reading libraries do not belong in pipx
 # because several have no CLI entrypoint. Keep them in the activated mise Python
@@ -117,6 +116,38 @@ macos-arm64 = { url = "https://cache.agilebits.com/dist/1P/op2/pkg/v{{ version }
 
 [settings.ruby]
 compile = false
+
+[tasks.dots-check-tools]
+description = "Check native dependencies and provision Mermaid's pinned headless browser"
+run = '''
+set -eu
+scratch=$(mktemp -d)
+trap 'rm -f "$scratch/chart.mmd" "$scratch/chart.svg" "$scratch/chart.png"; rmdir "$scratch"' EXIT
+ts-node --skip-project --compiler-options '{"module":"CommonJS"}' -e 'const n: number = 42; console.log(n)'
+node - "$(mise which agentation-mcp)" "$(mise which mmdc)" <<'JS'
+const {realpathSync} = require('node:fs')
+const {resolve, dirname} = require('node:path')
+function local(bin, name) {
+  const manifest = resolve(dirname(bin), '..', name, 'package.json')
+  return require('node:module').createRequire(realpathSync(manifest))
+}
+const sqlite = local(process.argv[2], 'agentation-mcp')('better-sqlite3')
+const db = new sqlite(':memory:')
+db.prepare('SELECT 1').get()
+db.close()
+const mermaid = local(process.argv[3], '@mermaid-js/mermaid-cli')
+const manifest = mermaid.resolve('puppeteer/package.json')
+const {bin} = mermaid(manifest)
+const cli = resolve(dirname(manifest), bin.puppeteer || bin)
+require('node:child_process').execFileSync(process.execPath,
+  [cli, 'browsers', 'install', 'chrome-headless-shell'], {stdio: 'inherit'})
+JS
+printf '%s\n' 'graph TD' 'A-->B' > "$scratch/chart.mmd"
+mmdc -i "$scratch/chart.mmd" -o "$scratch/chart.svg"
+test -s "$scratch/chart.svg"
+DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix cairo)/lib:/usr/lib" cairosvg "$scratch/chart.svg" -o "$scratch/chart.png"
+test -s "$scratch/chart.png"
+'''
 
 [tasks.dots-gh-stack]
 description = "Install and verify GitHub's stacked PR extension"

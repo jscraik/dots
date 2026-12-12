@@ -13,6 +13,7 @@ brew "ocrmypdf" # searchable PDF OCR workflow
 brew "unpaper" # scanned page cleanup for OCR
 brew "qpdf" # PDF repair, encryption, inspection
 brew "ghostscript" # PDF/PostScript rasterization backend
+brew "cairo" # native library for the mise-managed CairoSVG CLI
 brew "imagemagick" # image normalization and conversion
 brew "pandoc" # document conversion
 
