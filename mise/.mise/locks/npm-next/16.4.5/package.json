@@ -2,6 +2,6 @@
   "name": "mise-npm-install",
   "private": true,
   "dependencies": {
-    "next": "16.4.0"
+    "next": "16.4.5"
   }
 }

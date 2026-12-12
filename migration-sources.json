@@ -12,14 +12,14 @@
       "source": "mise/config.toml",
       "destination": "mise/config.toml",
       "source_sha256": "ed53d871da86c0160a95b17e274643165351809e3c2ecdfff05c4502ca4b4a3d",
-      "candidate_sha256": "6c85f6fdc73cd853f199ae1dbccda018c0c6f3a3931c70826ce2f941dd13ac26",
+      "candidate_sha256": "ae9e68f7e10e296de0247d8ee640298c0f63179c9628a3789bbc682d986f2641",
       "transformation": "Pin reviewed tools and the gh-stack task, exclude standalone Codex and restrict op-beta to native Apple silicon."
     },
     {
       "source": "mise/mise.lock",
       "destination": "mise/mise.lock",
       "source_sha256": "510b9b6d522b3a50a19f9ed05b43738ceb5efa07f7107f59437e735f1795d279",
-      "candidate_sha256": "6707f92540cb8f9f3f627aaceba44df4a27514032917726c4fda9c48cb1633e8",
+      "candidate_sha256": "c70328a143b1f24efe8ffa23770c5e61c26a9c2537b1328e142fb01217ee61bb",
       "transformation": "Upgrade to lock format 5 with reviewed versions and companion npm and Python dependency locks. Exclude the standalone Codex CLI."
     },
     {

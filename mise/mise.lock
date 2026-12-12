@@ -626,10 +626,10 @@ backend = "npm:markdownlint-cli2"
 specifiers = ["0.22.1"]
 
 [[tools."npm:next"]]
-version = "16.4.0"
-aube = { path = ".mise/locks/npm-next/16.4.0", digest = "sha256:256d8bf7692ab04454581e6032e86f515ab56e2b874709a3c4044db4d9918663" }
+version = "16.4.5"
+aube = { path = ".mise/locks/npm-next/16.4.5", digest = "sha256:7b47f34d8170df7622f51345ee25c757612b047d3702afa52833c779e308e036" }
 backend = "npm:next"
-specifiers = ["16.4.0"]
+specifiers = ["16.4.5"]
 
 [[tools."npm:playwright"]]
 version = "1.63.0"
@@ -638,10 +638,10 @@ backend = "npm:playwright"
 specifiers = ["1.63.0"]
 
 [[tools."npm:portless"]]
-version = "0.15.0"
-aube = { path = ".mise/locks/npm-portless/0.15.0", digest = "sha256:17b00a07b9c31deb3c295c2cef171fb4d3948a6e2b687b473bb0548e4fc1f314" }
+version = "0.15.4"
+aube = { path = ".mise/locks/npm-portless/0.15.4", digest = "sha256:55077b8d132da29292450ccc72cde0736d6d937ed09330e42846a79e5847c652" }
 backend = "npm:portless"
-specifiers = ["0.15.0"]
+specifiers = ["0.15.4"]
 
 [[tools."npm:react-native-cli"]]
 version = "2.0.1"
@@ -656,10 +656,10 @@ backend = "npm:semver"
 specifiers = ["7.7.4"]
 
 [[tools."npm:storybook"]]
-version = "10.6.1"
-aube = { path = ".mise/locks/npm-storybook/10.6.1", digest = "sha256:9a27d56a904ae5a370f1fe23dd7ac64c8464077b0ba9b7df75b475962e0d2e59" }
+version = "10.6.2"
+aube = { path = ".mise/locks/npm-storybook/10.6.2", digest = "sha256:95a2f4fe08634ef835aecc5d6395c201209e3d337d03060f4ff305d4d12b68cd" }
 backend = "npm:storybook"
-specifiers = ["10.6.1"]
+specifiers = ["10.6.2"]
 
 [[tools."npm:ts-node"]]
 version = "10.9.2"
@@ -674,10 +674,10 @@ backend = "npm:typescript"
 specifiers = ["7.0.2"]
 
 [[tools."npm:vite"]]
-version = "8.3.3"
-aube = { path = ".mise/locks/npm-vite/8.3.3", digest = "sha256:708d83e980cc73a88ffee714c37b4ef5f6d45bf065bd7d4470cb4457b1a91742" }
+version = "8.3.7"
+aube = { path = ".mise/locks/npm-vite/8.3.7", digest = "sha256:9be417a111e9ec5278161a6f68fde2c4ea062afef10069bec43a0853cff83da2" }
 backend = "npm:vite"
-specifiers = ["8.3.3"]
+specifiers = ["8.3.7"]
 
 [[tools."npm:vitest"]]
 version = "4.1.5"
@@ -937,10 +937,10 @@ url = "https://github.com/mozilla/sccache/releases/download/v0.18.0/sccache-v0.1
 url_api = "https://api.github.com/repos/mozilla/sccache/releases/assets/563130158"
 
 [[tools.semgrep]]
-version = "1.161.0"
+version = "1.189.0"
 backend = "pipx:semgrep"
-specifiers = ["1.161.0"]
-uv = { path = ".mise/locks/semgrep/1.161.0", digest = "sha256:a43102866aa9c24e5a071c4709c001848d956bd80ce7b8ebcea08a1a8e75dcf3" }
+specifiers = ["1.189.0"]
+uv = { path = ".mise/locks/semgrep/1.189.0", digest = "sha256:463b27c96055138e7edfa1a22eb3d4612dbeae0bf9ca30baf089d0deb741c975" }
 
 [[tools.starship]]
 version = "1.26.0"

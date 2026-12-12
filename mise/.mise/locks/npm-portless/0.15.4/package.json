@@ -2,6 +2,6 @@
   "name": "mise-npm-install",
   "private": true,
   "dependencies": {
-    "storybook": "10.6.1"
+    "portless": "0.15.4"
   }
 }
