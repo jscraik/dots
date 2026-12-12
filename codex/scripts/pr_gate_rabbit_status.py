@@ -1,0 +1,226 @@
+"""PR readiness rabbit status."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+# The entry point supplies the authenticated sibling bindings under isolated Python.
+api: Any = globals()["api"]
+
+_NEXT = object()
+
+
+def _coderabbit_statuses(root: Path, slug: str, head: str) -> list[dict[str, Any]] | None:
+    result = api.run_command(["gh", "api", f"repos/{slug}/commits/{head}/statuses", "--paginate", "--slurp"], root, check=False)
+    if result.returncode:
+        return None
+    try:
+        pages = json.loads(result.stdout)
+        if not isinstance(pages, list) or not pages or any(not isinstance(page, list) for page in pages):
+            return None
+        events = [item for page in pages for item in page]
+        return events if all(isinstance(item, dict) for item in events) else None
+    except ValueError:
+        return None
+
+
+def _coderabbit_native_sources(root: Path, slug: str, head: str, entry: dict[str, Any]) -> tuple[Any, Any]:
+    """Read native check inventory and complete authenticated summary history."""
+    return CoderabbitNativeSourcesContext(root, slug, head, entry).evaluate()
+
+
+class CoderabbitNativeSourcesContext:
+    def __init__(self, root, slug, head, entry):
+        self.root = root
+        self.slug = slug
+        self.head = head
+        self.entry = entry
+
+    def evaluate(self):
+        if (decision := self.fetch_sources()) is not _NEXT:
+            return decision
+        return self.decode_sources()
+
+    def fetch_sources(self):
+        node_id = self.entry.get('node_id')
+        if not isinstance(node_id, str) or not node_id or len(node_id) > 256:
+            return (None, None)
+        self.checks = api.run_command(['gh', 'api', f'repos/{self.slug}/commits/{self.head}/check-runs?filter=all&per_page=100', '--paginate', '--slurp'], self.root, check=False)
+        query = 'query($id:ID!){node(id:$id){... on IssueComment{id databaseId url body createdAt updatedAt lastEditedAt includesCreatedEdit author{login __typename} userContentEdits(first:100){totalCount pageInfo{hasNextPage} nodes{id createdAt updatedAt editedAt editor{login __typename} deletedAt diff}}}}}'
+        self.history = api.run_command(['gh', 'api', 'graphql', '-f', 'query=' + query, '-f', 'id=' + node_id], self.root, check=False)
+        if self.checks.returncode or self.history.returncode:
+            return (None, None)
+        return _NEXT
+
+    def decode_sources(self):
+        try:
+            pages, payload = (json.loads(self.checks.stdout), json.loads(self.history.stdout))
+            if not isinstance(pages, list) or not pages or (not isinstance(payload, dict)) or payload.get('errors') or any((not isinstance(page, dict) or not isinstance(page.get('check_runs'), list) for page in pages)):
+                return (None, None)
+            inventory = [item for page in pages for item in page['check_runs']]
+            if not all((isinstance(item, dict) for item in inventory)):
+                return (None, None)
+            return (inventory, payload['data']['node'])
+        except (ValueError, TypeError, KeyError):
+            return (None, None)
+
+
+def _coderabbit_commit_pulls(root: Path, slug: str, head: str) -> list[dict[str, Any]] | None:
+    result = api.run_command(["gh", "api", f"repos/{slug}/commits/{head}/pulls?per_page=100",
+                          "--hostname", "github.com", "--paginate", "--slurp"], root, check=False)
+    if result.returncode:
+        return None
+    try:
+        pages = json.loads(result.stdout)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(pages, list) or not pages or any(
+        not isinstance(page, list) or any(not isinstance(pull, dict) for pull in page)
+        for page in pages
+    ):
+        return None
+    return [pull for page in pages for pull in page]
+
+
+def _coderabbit_benign_details(context: str) -> bool:
+    """Only empty details or count-matched, literal LGTM comments are inert."""
+    return CoderabbitBenignDetailsContext(context).evaluate()
+
+
+class CoderabbitBenignDetailsContext:
+    def __init__(self, context):
+        self.context = context
+
+    def evaluate(self):
+        if (decision := self.unwrap_details()) is not _NEXT:
+            return decision
+        return self.validate_contents()
+
+    def unwrap_details(self):
+        wrapper = '\\s*<details>\\s*<summary><strong>📜 Recent review details</strong></summary>\\s*<dl>\\s*<dd>\\s*(.*?)\\s*</dd>\\s*</dl>\\s*</details>\\s*'
+        match = re.fullmatch(wrapper, self.context, re.DOTALL)
+        if match is None:
+            return False
+        if not match[1].strip():
+            return True
+        self.additional = re.fullmatch('<details>\\s*<summary><strong>\\s*Additional comments: ([1-9][0-9]*)</strong></summary>\\s*<dl>\\s*<dd>\\s*(.*?)\\s*</dd>\\s*</dl>\\s*</details>', match[1], re.DOTALL)
+        if self.additional is None:
+            return False
+        self.item = re.compile('\\s*<details>\\s*<summary><strong>([^<>\\r\\n]+): 1</strong></summary>\\s*<dl>\\s*<dd>\\s*`([1-9][0-9]*)-([1-9][0-9]*)`: LGTM!\\s*(?:Also applies to: [1-9][0-9]*-[1-9][0-9]*\\s*)?<!-- cr-comment:v1:[0-9a-f]{24} -->\\s*</dd>\\s*</dl>\\s*</details>\\s*')
+        self.contents, self.count = (self.additional[2], 0)
+        return _NEXT
+
+    def validate_contents(self):
+        while self.contents:
+            comment = self.item.match(self.contents)
+            if comment is None or int(comment[2]) > int(comment[3]):
+                return False
+            self.count += 1
+            self.contents = self.contents[comment.end() :]
+        return self.count == int(self.additional[1])
+
+
+def _coderabbit_recent_layout(recent: str, slug: str, head: str, branch: str) -> str | None:
+    """Adapt observed decoration and head-bound configuration, never erase prose."""
+    return CoderabbitRecentLayoutContext(recent, slug, head, branch).evaluate()
+
+
+class CoderabbitRecentLayoutContext:
+    def __init__(self, recent, slug, head, branch):
+        self.recent = recent
+        self.slug = slug
+        self.head = head
+        self.branch = branch
+
+    def evaluate(self):
+        self.normalize_layout()
+        if (decision := self.check_markers()) is not _NEXT:
+            return decision
+        return self.check_source()
+
+    def normalize_layout(self):
+        self.recent = self.recent.replace('<br>', '\n')
+        icons = {'info': 'ℹ️', 'cog': '⚙️', 'git-commit-horizontal': '📥', 'file-plus-corner': '📒', 'review-details': '📜', 'message-square-more': ''}
+        assets = 'https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/'
+        for name, label in icons.items():
+            source = f'<source media="(prefers-color-scheme: dark)" srcset="{assets}{name}-dark.svg">'
+            for size in (12, 16):
+                image = f'<img src="{assets}{name}.svg" width="{size}" height="{size}" align="absmiddle" alt="">'
+                for picture in (f'<picture>{image}</picture>', f'<picture>{source}{image}</picture>'):
+                    self.recent = self.recent.replace(picture, label)
+        verdict = 'No actionable comments were generated in the recent review.'
+        if self.recent.startswith(verdict + '\n'):
+            self.recent = verdict + ' 🎉' + self.recent[len(verdict):]
+
+    def check_markers(self):
+        if self.recent.count("<!-- review_info_content -->") > 1:
+            return None
+        self.recent = self.recent.replace("<!-- review_info_content -->", "")
+        organization = "- **Source mode**: Auto\n- **Repository**: Unavailable\n- **Branch**: Unavailable\n- **File**: No configuration file from this repository applied\n- **Commit**: Unavailable\n- **Layers**: Organization UI; Enforced overrides: Organization"
+        repository_ui = organization.replace(
+            "- **Layers**: Organization UI;", "- **Layers**: Repository UI (base), Organization UI (inherited);"
+        )
+        for self.configuration in (organization, repository_ui):
+            if self.recent.count(self.configuration) == 1 and "- **Configuration used**:" not in self.recent:
+                self.recent = self.recent.replace(self.configuration, "- **Configuration used**: Organization UI")
+        return _NEXT
+
+    def check_source(self):
+        if "- **Source mode**:" in self.recent:
+            if not isinstance(self.branch, str) or not self.branch or any((c in self.branch for c in "\r\n<>[]")):
+                return None
+            self.configuration = f"- **Source mode**: Auto\n- **Repository**: [{self.slug}](<https://github.com/{self.slug}>)\n- **Branch**: [{self.branch}](<https://github.com/{self.slug}/tree/{quote(self.branch, safe='')}>)\n- **File**: [.coderabbit.yaml](<https://github.com/{self.slug}/blob/{self.head}/.coderabbit.yaml>)\n- **Commit**: [{self.head[:7]}](<https://github.com/{self.slug}/commit/{self.head}>)\n- **Layers**: Repository YAML; Enforced overrides: Organization"
+            if self.recent.count(self.configuration) != 1 or "- **Configuration used**:" in self.recent:
+                return None
+            self.recent = self.recent.replace(
+                self.configuration, f"- **Configuration used**: Repository: {self.slug}/.coderabbit.yaml"
+            )
+        return self.recent
+
+
+def _coderabbit_status_layout(body: str) -> str:
+    """Move one exact native status into the legacy metadata layout, without prose loss."""
+    return CoderabbitStatusLayoutContext(body).evaluate()
+
+
+class CoderabbitStatusLayoutContext:
+    def __init__(self, body):
+        self.body = body
+
+    def evaluate(self):
+        if (decision := self.find_review()) is not _NEXT:
+            return decision
+        return self.normalize_review()
+
+    def find_review(self):
+        start, end = ("<!-- recent_review_status_start -->", "<!-- recent_review_status_end -->")
+        self.recent_start, self.recent_end = ("<!-- recent_review_start -->", "<!-- recent_review_end -->")
+        if start not in self.body and end not in self.body:
+            return self.body
+        if any((self.body.count(marker) != 1 for marker in (start, end, self.recent_start, self.recent_end))):
+            return self.body
+        self.match = re.search(re.escape(start) + "\\s*(.*?)\\s*" + re.escape(end), self.body, re.DOTALL)
+        verdict = "No actionable comments were generated in the recent review."
+        if self.match is None or self.match[1] not in (verdict, verdict + " 🎉"):
+            return self.body
+        header = "<!-- coderabbit-ai-generated:v1 --> <!-- This is an auto-generated comment: summarize by coderabbit.ai -->"
+        if " ".join(self.body[: self.match.start()].split()) != header:
+            return self.body
+        return _NEXT
+
+    def normalize_review(self):
+        recent = self.body.split(self.recent_start)[1].split(self.recent_end)[0].strip()
+        if recent.startswith("<h6>\n") and recent.endswith("\n</h6>"):
+            recent = recent[len("<h6>\n") : -len("\n</h6>")].strip()
+        self.body = self.body[: self.match.start()] + self.body[self.match.end() :]
+        return re.sub(
+            re.escape(self.recent_start) + ".*?" + re.escape(self.recent_end),
+            lambda _: self.recent_start + "\n" + self.match[1] + "\n" + recent + "\n" + self.recent_end,
+            self.body,
+            count=1,
+            flags=re.DOTALL,
+        )

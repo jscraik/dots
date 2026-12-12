@@ -819,7 +819,215 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "476b6260c7d424df42ce43ec96b07d276c146c907071d6a88cd5ca1c62d9ed23"
+      "candidate_sha256": "9b8cb036c713da9cf052c9611452ba5fd3f0dbdaf1e0ec17ffd9f4861603e577"
+    },
+    {
+      "path": "codex/scripts/pr_gate_scope.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate scope from the PR readiness entry point."
+      ],
+      "candidate_sha256": "7c089be174a13c00e3b9c29a3bebb5417301e267c76294ad285c771ab47a48f8"
+    },
+    {
+      "path": "codex/scripts/pr_gate_hosted.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate hosted from the PR readiness entry point."
+      ],
+      "candidate_sha256": "ff60c063e06e7cb24ef868a52b689d2ca277f3f9b12d36d72f0b0834ed606ac1"
+    },
+    {
+      "path": "codex/scripts/pr_gate_requirements.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate requirements from the PR readiness entry point."
+      ],
+      "candidate_sha256": "a17a66e833caf6976c92952610bc1f996adb1c5726d44cc91a4bb6de8314313c"
+    },
+    {
+      "path": "codex/scripts/pr_gate_inventory.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate inventory from the PR readiness entry point."
+      ],
+      "candidate_sha256": "0882639634d112e82457cd2cf5dac2d7200ee91a42ba53ed4440db1348e13843"
+    },
+    {
+      "path": "codex/scripts/pr_gate_workflows.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate workflows from the PR readiness entry point."
+      ],
+      "candidate_sha256": "c1afdf77d1782dff212b0d381c1127fc35bc0569709df8a0b234712d21524641"
+    },
+    {
+      "path": "codex/scripts/pr_gate_attempts.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate attempts from the PR readiness entry point."
+      ],
+      "candidate_sha256": "399cb39f4623dfd6dc463f51c3401cdd681c0e4b6e82e7194b2c11a65ab831ea"
+    },
+    {
+      "path": "codex/scripts/pr_gate_checks.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate checks from the PR readiness entry point."
+      ],
+      "candidate_sha256": "481bdf645d9bed2e4a037218230717a8bc57cba3214ce44a845667ac9ac428e0"
+    },
+    {
+      "path": "codex/scripts/pr_gate_review_identity.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate review identity from the PR readiness entry point."
+      ],
+      "candidate_sha256": "efa7c365e78186d5d5c1cd397ef3df9288d1d15c9872a98ab719c1a7a9e61593"
+    },
+    {
+      "path": "codex/scripts/pr_gate_reply.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate reply from the PR readiness entry point."
+      ],
+      "candidate_sha256": "f46ccc1adf5003017dc02a8e1a8627bdefd6ab70661f7df10dd4c949970306a9"
+    },
+    {
+      "path": "codex/scripts/pr_gate_codex_body.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate codex body from the PR readiness entry point."
+      ],
+      "candidate_sha256": "e270cd421a9a0efa1c49b36cf329db8602b89ab89117b775421bb109d258fc43"
+    },
+    {
+      "path": "codex/scripts/pr_gate_codex_receipts.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate codex receipts from the PR readiness entry point."
+      ],
+      "candidate_sha256": "d7e2cebd8c547987f84392135bc8708a0b18d15fdd32b6e66b9f75651a84f3f2"
+    },
+    {
+      "path": "codex/scripts/pr_gate_rabbit_status.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate rabbit status from the PR readiness entry point."
+      ],
+      "candidate_sha256": "2a052d1dd95d8b4d901a24d328014d23f051591f986e2ee2965442478321a0bb"
+    },
+    {
+      "path": "codex/scripts/pr_gate_rabbit_completion.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate rabbit completion from the PR readiness entry point."
+      ],
+      "candidate_sha256": "226b7ea8a55d73ab8ff122496139ab7878941358aad32cda22889f6089ce17cb"
+    },
+    {
+      "path": "codex/scripts/pr_gate_reports.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate reports from the PR readiness entry point."
+      ],
+      "candidate_sha256": "bd83935653d349c29dbdc26683d769079525ab4c2348bae7027a4d43c1709586"
+    },
+    {
+      "path": "codex/scripts/pr_gate_tessl.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate tessl from the PR readiness entry point."
+      ],
+      "candidate_sha256": "1d93617e87da7afe549913b369dda800569f8e0dc8ceefd5cf83fa5738bf42bf"
+    },
+    {
+      "path": "codex/scripts/pr_gate_review_sources.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate review sources from the PR readiness entry point."
+      ],
+      "candidate_sha256": "ec2354057e81305423529f8553250e7fe202bd69bb27c8c406954341e40724f4"
+    },
+    {
+      "path": "codex/scripts/pr_gate_review_comments.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate review comments from the PR readiness entry point."
+      ],
+      "candidate_sha256": "51253748c8efd6dac197f4545986b69d5648d5376c483226418b5071a78907f7"
+    },
+    {
+      "path": "codex/scripts/pr_gate_concerns.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate concerns from the PR readiness entry point."
+      ],
+      "candidate_sha256": "54b1da6cd44bb6d3fe20f92055c3a21828017405f07c622d2fa5d8f7f26ece35"
+    },
+    {
+      "path": "codex/scripts/pr_gate_endorsements.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate endorsements from the PR readiness entry point."
+      ],
+      "candidate_sha256": "1a5a695c5ac0b33097bd0a9601c07bf7c1ca9066455a3ea9fc6cc6237a88e236"
+    },
+    {
+      "path": "codex/scripts/pr_gate_inspection.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate inspection from the PR readiness entry point."
+      ],
+      "candidate_sha256": "4cec5cfd9e0c647e581c8c15afd97a6e652252484c8dc1747c901d0295ad9ba3"
+    },
+    {
+      "path": "codex/scripts/pr_gate_reviews.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate reviews from the PR readiness entry point."
+      ],
+      "candidate_sha256": "196a3761913c2ab8a2229989a78d911d1cdd7de6e1d6cf33cd89830a15ad4a45"
+    },
+    {
+      "path": "codex/scripts/pr_gate_results.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate results from the PR readiness entry point."
+      ],
+      "candidate_sha256": "8a446ac7bdcae237c78ca45fade9e42a4deb4fb6d078008deb8f4c1427731272"
+    },
+    {
+      "path": "codex/scripts/pr_gate_freshness.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate freshness from the PR readiness entry point."
+      ],
+      "candidate_sha256": "3381c20b5864c5bba9062925000a60bc20f68797e7a2e3e922e31e3494599a2a"
+    },
+    {
+      "path": "codex/scripts/pr_gate_receipts.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate receipts from the PR readiness entry point."
+      ],
+      "candidate_sha256": "15b5389cd69ff39cec0620cc21a02acaea9d98d8cafea4e93eaa86bf40af8255"
+    },
+    {
+      "path": "codex/scripts/pr_gate_lifecycle.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate lifecycle from the PR readiness entry point."
+      ],
+      "candidate_sha256": "6bde967b966a0aeb3e157b6cc83e744b295df4166dcfe64c42b4b973ce57a680"
+    },
+    {
+      "path": "codex/scripts/pr_gate_command.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate command from the PR readiness entry point."
+      ],
+      "candidate_sha256": "a8a2b36d47ebef3406847718ba55f2e446f9dd2aa052d0fcbb3cd0ec5774b97a"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
@@ -919,7 +1127,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "0c35600a7ee801cf4541fb6b89df7de4663d0e6214abfb22bd6480d99fc0c312"
+      "candidate_sha256": "0b723ec3cfe3ee55c2f189618bbe52fa3d9873b4e924449bf73e1611d00e1546"
     },
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",
@@ -948,7 +1156,7 @@
         "Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance.",
         "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence."
       ],
-      "candidate_sha256": "e424b4bc3a0f99da745cf1c22931baced1e5b7bacd5e5d9ff13843784597420c"
+      "candidate_sha256": "590824a90d6f5c42f7140e5daa298a0de269319d0a3b31128fb4a68bc95aa060"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",

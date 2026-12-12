@@ -1,0 +1,254 @@
+"""PR readiness checks."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any
+
+# The entry point supplies the authenticated sibling bindings under isolated Python.
+api: Any = globals()["api"]
+
+
+CHECK_COLLECTION_ERRORS = (
+    "required-check policy requires an exact PR base branch and commit",
+    "required-check branch policy inventory unavailable",
+    "required-check ruleset inventory unavailable",
+    "required workflow policy cannot be authenticated by the required-check lane",
+    "required-check evidence requires an exact PR head",
+    "current-head check-run inventory unavailable",
+    "current-head status-context inventory unavailable",
+    "current-head CircleCI status identity inventory unavailable",
+    "current-head CircleCI status identity inventory malformed or unstable",
+    "current-head check inventory has duplicate node identities",
+    "required-check workflow identity inventory unavailable",
+    "required-check workflow identity inventory malformed or unstable",
+    "required-check policy changed during evidence collection",
+)
+
+
+def _blocked_check_collection(pr: dict[str, Any], head_sha: str, error: str | None) -> dict[str, Any]:
+    reason = pr.get("requiredCheckPolicyError")
+    stage = "execution" if isinstance(reason, str) and reason.startswith(
+        ("current-head", "required-check workflow")
+    ) else "policy"
+    # Surface only messages owned by the collector, since provider errors are untrusted.
+    if reason in CHECK_COLLECTION_ERRORS:
+        error = reason
+    elif reason:
+        error = f"authenticated required-check {stage} collection is unavailable"
+    return api.lane("blocked", error or "required-check policy is unavailable",
+                head_sha=head_sha, collection_stage=stage)
+
+
+def _required_context_label(requirement: dict[str, Any]) -> str:
+    context, app_id = requirement["context"], requirement["app_id"]
+    return context if app_id is None else f"{context} (App {app_id})"
+
+
+def _missing_check_requirements(
+    policy: dict[str, Any], evidence: list[dict[str, Any]], head_sha: str, pr_number: Any,
+) -> list[dict[str, Any]]:
+    return [requirement for requirement in policy["required_checks"]
+            if not any(api._check_matches_requirement(item, requirement, head_sha, pr_number)
+                       for item in evidence)]
+
+
+def _absent_required_checks(
+    missing: list[dict[str, Any]], evidence: list[dict[str, Any]], head_sha: str, digest: str,
+) -> dict[str, Any]:
+    statuses = [item.get("context") for item in evidence if item.get("__typename") == "StatusContext"]
+    unsupported = [item["context"] for item in missing if item["app_id"] is not None and item["context"] in statuses]
+    labels = [api._required_context_label(item) for item in missing]
+    if unsupported:
+        return api.lane("blocked", "App-bound commit-status publisher identity cannot be authenticated",
+                    head_sha=head_sha, unsupported_contexts=unsupported, missing=labels)
+    return api.lane("blocked", "required checks are absent: " + ", ".join(labels),
+                head_sha=head_sha, policy_digest=digest, missing=labels)
+
+
+def _required_attempts_outcome(
+    attempts: list[dict[str, Any]], required: list[dict[str, Any]], head_sha: str, pr_number: Any,
+) -> dict[str, Any] | None:
+    if not required:
+        return None
+    eligible = [item for item in attempts if any(
+        api._check_matches_requirement(item, requirement, head_sha, pr_number) for requirement in required
+    )]
+    return api.observed_checks_lane({"statusCheckRollup": eligible}, head_sha, attempt_order=True)
+
+
+def _stronger_check_outcome(observed: dict[str, Any], candidate: dict[str, Any] | None) -> dict[str, Any]:
+    if candidate is not None and (
+        candidate["status"] == "fail" or (candidate["status"] == "blocked" and observed["status"] != "fail")
+    ):
+        return candidate
+    return observed
+
+
+def _combine_check_outcomes(
+    observed: dict[str, Any], inventory: dict[str, Any], required: dict[str, Any] | None,
+    policy: dict[str, Any],
+) -> dict[str, Any]:
+    # A success in any snapshot cannot clear a failure or queued rerun in another.
+    unknown = any(result and result.get("details", {}).get("unknown_checks")
+                  for result in (inventory, observed, required))
+    combined = api._stronger_check_outcome(api._stronger_check_outcome(observed, inventory), required)
+    combined.setdefault("details", {}).update(
+        policy_digest=policy["digest"], required_checks=policy["required_checks"],
+        missing=[], unknown_required=unknown,
+    )
+    return combined
+
+
+def _evaluate_current_check_attempts(
+    pr: dict[str, Any], policy: dict[str, Any], evidence: list[dict[str, Any]],
+    head_sha: str, root: Path | None,
+) -> dict[str, Any]:
+    attempts = api._current_check_attempts(evidence, head_sha, pr.get("number"), pr.get("baseRefOid"))
+    if root is not None and api._documentation_only(root, pr, head_sha):
+        attempts, pr = api._optional_coderabbit_rollup(pr, attempts, policy, head_sha)
+    inventory = api.observed_checks_lane({"statusCheckRollup": attempts}, head_sha, attempt_order=True)
+    required = api._required_attempts_outcome(attempts, policy["required_checks"], head_sha, pr.get("number"))
+    return api._combine_check_outcomes(api.observed_checks_lane(pr, head_sha), inventory, required, policy)
+
+
+def checks_lane(pr: dict[str, Any], head_sha: str, *, root: Path | None = None) -> dict[str, Any]:
+    """Require the provider's complete policy and retain every observed check gate."""
+    policy, error = api._validated_required_check_policy(pr)
+    if pr.get("requiredCheckPolicyError") or error or policy is None:
+        return api._blocked_check_collection(pr, head_sha, error)
+    evidence = pr.get("requiredCheckEvidence")
+    if not isinstance(evidence, list) or any(not isinstance(item, dict) for item in evidence):
+        return api.lane("blocked", "authenticated required-check execution inventory is unavailable",
+                    head_sha=head_sha, policy_digest=policy["digest"])
+    return api._checks_from_execution_inventory(pr, policy, evidence, head_sha, root)
+
+
+def _checks_from_execution_inventory(
+    pr: dict[str, Any], policy: dict[str, Any], evidence: list[dict[str, Any]],
+    head_sha: str, root: Path | None,
+) -> dict[str, Any]:
+    missing = api._missing_check_requirements(policy, evidence, head_sha, pr.get("number"))
+    if missing:
+        return api._absent_required_checks(missing, evidence, head_sha, policy["digest"])
+    if not evidence or any(item.get("head_sha") != head_sha for item in evidence):
+        return api.lane("blocked", "authenticated execution inventory lacks current-head evidence",
+                    head_sha=head_sha, policy_digest=policy["digest"])
+    return api._evaluate_current_check_attempts(pr, policy, evidence, head_sha, root)
+
+
+def _reconciliation_rate_limit_view(pr: dict[str, Any], head_sha: str) -> dict[str, Any]:
+    """Treat one authenticated quota result as pending for thread actions only."""
+    evidence = pr.get("requiredCheckEvidence")
+    rollup = pr.get("statusCheckRollup")
+    if (pr.get("headRefOid") != head_sha or not isinstance(evidence, list)
+            or not isinstance(rollup, list) or any(not isinstance(item, dict) for item in evidence + rollup)):
+        return pr
+    matches = api._reconciliation_rate_limit_matches(pr, head_sha, evidence, rollup)
+    if matches is None:
+        return pr
+    return api._with_rate_limit_pending(pr, evidence, rollup, *matches)
+
+
+def _with_rate_limit_pending(
+    pr: dict[str, Any], evidence: list[dict[str, Any]], rollup: list[dict[str, Any]],
+    limit: dict[str, Any], observed: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        **pr,
+        "requiredCheckEvidence": api._queued_rate_limit(evidence, limit, "queued"),
+        "statusCheckRollup": api._queued_rate_limit(rollup, observed, "QUEUED"),
+    }
+
+
+def _rate_limit_signature(item: dict[str, Any]) -> tuple[Any, ...]:
+    return item.get("__typename"), item.get("name"), item.get("startedAt"), item.get("completedAt")
+
+
+def _is_current_coderabbit_rate_limit(item: dict[str, Any], pr: dict[str, Any], head_sha: str) -> bool:
+    started = api._codex_event_time(item.get("startedAt"))
+    completed = api._codex_event_time(item.get("completedAt"))
+    return (
+        api._rate_limit_signature(item)[:2] == ("CheckRun", "CodeRabbit")
+        and item.get("app") == api.CODERABBIT_CHECK_APP and item.get("head_sha") == head_sha
+        and api._positive_check_id(item.get("coderabbitSuite"))
+        and item.get("coderabbitPullRequest") == pr.get("number")
+        and item.get("coderabbitBase") == pr.get("baseRefOid")
+        and item.get("coderabbitTitle") == "Review rate limited"
+        and api._check_lifecycle(item) == "neutral"
+        and started is not None and completed is not None and started <= completed
+    )
+
+
+def _reconciliation_rate_limit_matches(
+    pr: dict[str, Any], head_sha: str, evidence: list[dict[str, Any]], rollup: list[dict[str, Any]],
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    limits = [item for item in evidence if api._is_current_coderabbit_rate_limit(item, pr, head_sha)]
+    if len(limits) != 1:
+        return None
+    limit = limits[0]
+    # The PR rollup lacks check IDs, so accept only an unambiguous timestamp join.
+    key = api._rate_limit_signature(limit)
+    matching = [item for item in rollup if api._rate_limit_signature(item) == key]
+    if (sum(api._rate_limit_signature(item) == key for item in evidence) != 1
+            or len(matching) != 1 or api._check_lifecycle(matching[0]) != "neutral"):
+        return None
+    return limit, matching[0]
+
+
+def _queued_rate_limit(
+    items: list[dict[str, Any]], selected: dict[str, Any], status: str,
+) -> list[dict[str, Any]]:
+    return [{**item, "status": status, "conclusion": None} if item is selected else item for item in items]
+
+
+def _inspection_check_outcome(pr: dict[str, Any], head_sha: str, checks: dict[str, Any]) -> dict[str, Any]:
+    if pr.get("headRefOid") != head_sha or not re.fullmatch(r"[0-9a-f]{40}", head_sha):
+        return api.lane("blocked", "review inspection requires the current hosted head", head_sha=head_sha)
+    return api.lane("pass", "inspection only; CI outcome is observed, not accepted",
+                head_sha=head_sha, ci_status=checks["status"],
+                ci_evidence=checks["evidence"], ci_details=checks.get("details", {}),
+                acceptance_claims_proven=False)
+
+
+def _reconciliation_rollup_is_known(snapshot: dict[str, Any], head_sha: str) -> bool:
+    rollup = snapshot.get("statusCheckRollup")
+    return (isinstance(rollup, list) and bool(rollup)
+            and all(isinstance(item, dict) for item in rollup)
+            and not api.observed_checks_lane(snapshot, head_sha).get("details", {}).get("unknown_checks"))
+
+
+def _only_pending_checks(result: dict[str, Any]) -> bool:
+    details = result.get("details", {})
+    return (result["status"] == "blocked" and bool(details.get("pending"))
+            and details.get("failures") == [] and not details.get("missing")
+            and not details.get("unknown_required"))
+
+
+def _reconciliation_check_outcome(
+    pr: dict[str, Any], head_sha: str, checks: dict[str, Any], root: Path | None,
+) -> dict[str, Any]:
+    snapshot = api._reconciliation_rate_limit_view(pr, head_sha)
+    eligible = checks if snapshot is pr else api.checks_lane(snapshot, head_sha, root=root)
+    known_states = api._reconciliation_rollup_is_known(snapshot, head_sha)
+    if not api._only_pending_checks(eligible) or not known_states:
+        return checks
+    details = eligible["details"]
+    return api.lane("pass", "review actions only; required CI is still pending",
+                head_sha=head_sha, ci_status=checks["status"],
+                ci_evidence=checks["evidence"], pending=details["pending"],
+                policy_digest=details.get("policy_digest"), missing=[],
+                coderabbit_rate_limited=snapshot is not pr, acceptance_claims_proven=False)
+
+
+def phase_checks_lane(
+    pr: dict[str, Any], head_sha: str, phase: str, *, root: Path | None = None,
+) -> dict[str, Any]:
+    """Inspection observes CI failures; mutation and readiness retain their gates."""
+    checks = api.checks_lane(pr, head_sha, root=root)
+    if phase == "review_inspection":
+        return api._inspection_check_outcome(pr, head_sha, checks)
+    if phase == "review_reconciliation" and checks["status"] == "blocked":
+        return api._reconciliation_check_outcome(pr, head_sha, checks, root)
+    return checks
