@@ -138,16 +138,10 @@ dots_mise="$(brew --prefix)/bin/mise"
 cmp "$dots_preview/.config/mise/mise.lock" "$HOME/.config/mise/mise.lock"
 ```
 
-Run the Brewfile step first for the Cairo library. The tool check runs
-ts-node outside a project, opens SQLite in memory, installs Puppeteer's
-matching headless shell and renders a disposable Mermaid graph to SVG
-and PNG. Only Agentation's locked `better-sqlite3` can run its install
-script. On Apple silicon, use the native Homebrew library path for
-standalone conversions just as on Intel.
-
-```sh
-DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix cairo)/lib:/usr/lib" cairosvg input.svg -o output.png
-```
+The tool check runs ts-node outside a project, opens SQLite in memory,
+installs Puppeteer's matching headless shell and renders a disposable
+Mermaid graph to SVG. Only Agentation's locked `better-sqlite3` can
+run its install script.
 
 If Portless was running during an upgrade, finish active work, stop the old
 proxy and start it again with the updated binary and the same intended
@@ -177,13 +171,12 @@ revision. The locked mise install and Homebrew's `--no-upgrade` do not
 refresh the tracked files. Review changes to `mise/config.toml` and
 `mise/mise.lock` and its `.mise/locks/` directories together. Use mise
 2026.12.6 or a compatible v5 reader. Installing Python dependency locks
-requires uv 0.12.10 or newer. Keep CairoSVG's interpreter aligned with
-the Python pin. To regenerate ts-node's TypeScript 5.9.3 peer independently
+requires uv 0.12.10 or newer. To regenerate ts-node's TypeScript 5.9.3 peer independently
 of the TypeScript 7 CLI, run `mise lock --bump npm:ts-node --minimum-release-age 2025-12-20`
 in the maintenance copy and rerun the tool check.
 
-Local Semgrep is temporarily omitted until its dependencies can be
-updated together. Hosted scanning continues. Leave existing local
+Local Semgrep and CairoSVG are temporarily omitted pending upstream
+dependency fixes. Hosted scanning continues. Leave existing local
 installations intact and avoid running a blanket prune during sync.
 Review changes to package selection in `Brewfile`
 separately from upgrading installed packages. If a dependency fails a

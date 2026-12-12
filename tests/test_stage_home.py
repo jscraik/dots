@@ -60,10 +60,9 @@ class StagingTests(unittest.TestCase):
         tools = tomllib.loads((mise / 'config.toml').read_text())['tools']
         locks = tomllib.loads((mise / 'mise.lock').read_text())['tools']
         self.assertEqual(tools['npm:agentation-mcp']['allow_builds'], ['better-sqlite3'])
-        self.assertEqual(tools['pipx:cairosvg']['python'], tools['python'])
-        cairo = mise / locks['pipx:cairosvg'][0]['uv']['path']
-        graph = tomllib.loads((cairo / 'uv.lock').read_text())['package']
-        self.assertEqual([p['version'] for p in graph if p['name'] == 'pillow'], ['13.0.0'])
+        for deferred in ('pipx:cairosvg', 'semgrep'):
+            self.assertNotIn(deferred, tools)
+            self.assertNotIn(deferred, locks)
         ts = mise / locks['npm:ts-node'][0]['aube']['path']
         self.assertIn('(typescript@5.9.3)', (ts / 'aube-lock.yaml').read_text())
         for suffix in ('~bad', '~12345678/..', '~deadbeef~deadbeef'):

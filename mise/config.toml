@@ -91,7 +91,6 @@ yq = "4.54.1"
 
 # The OpenAI API CLI is Homebrew-managed in Brewfile; the Python SDK no longer
 # provides a console entrypoint. Keep Python tools with CLI entrypoints here.
-"pipx:cairosvg" = { version = "2.9.1", python = "3.14.4" }
 
 # Import-only Python document/OCR/image reading libraries do not belong in pipx
 # because several have no CLI entrypoint. Keep them in the activated mise Python
@@ -122,7 +121,7 @@ description = "Check native dependencies and provision Mermaid's pinned headless
 run = '''
 set -eu
 scratch=$(mktemp -d)
-trap 'rm -f "$scratch/chart.mmd" "$scratch/chart.svg" "$scratch/chart.png"; rmdir "$scratch"' EXIT
+trap 'rm -f "$scratch/chart.mmd" "$scratch/chart.svg"; rmdir "$scratch"' EXIT
 ts-node --skip-project --compiler-options '{"module":"CommonJS"}' -e 'const n: number = 42; console.log(n)'
 node - "$(mise which agentation-mcp)" "$(mise which mmdc)" <<'JS'
 const {realpathSync} = require('node:fs')
@@ -145,8 +144,6 @@ JS
 printf '%s\n' 'graph TD' 'A-->B' > "$scratch/chart.mmd"
 mmdc -i "$scratch/chart.mmd" -o "$scratch/chart.svg"
 test -s "$scratch/chart.svg"
-DYLD_FALLBACK_LIBRARY_PATH="$(brew --prefix cairo)/lib:/usr/lib" cairosvg "$scratch/chart.svg" -o "$scratch/chart.png"
-test -s "$scratch/chart.png"
 '''
 
 [tasks.dots-gh-stack]
