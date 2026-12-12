@@ -40,10 +40,15 @@ When the dry run has no differences, skip the copy and run the component check
 below. Otherwise save existing files and links before installing. Keep the backup path for
 recovery. The list in the backup identifies which paths existed before sync.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:cd5924a670eaaa3a70083406e05b63baa898aca8fca9e1bf8f92f19d3a94bcde -->
+
 ```sh
+dots_backup=$(mktemp -d "$HOME/.dots-workstation-backup.XXXXXXXX")
 (
   set -e
-  dots_backup=$(mktemp -d "$HOME/.dots-workstation-backup.XXXXXXXX")
+  : "${dots_backup:?Backup directory was not created}"
   printf 'Backup: %s\n' "$dots_backup"
   : > "$dots_backup/absent"
   for item in "${dots_files[@]}"; do
@@ -62,17 +67,52 @@ recovery. The list in the backup identifies which paths existed before sync.
 ```
 
 Repeat the dry run to check for outstanding copies. For recovery, inspect
-`tar -tvf "$dots_backup/before.tar"` using the printed directory. Restore
-the affected entries from that archive after checking for newer edits.
-For each path in `absent`, move the new file into the backup directory
-only after comparing it with the staged source. Preserve any later edits or
-unexpected links for manual review. Verify each original path is restored
-and each previously absent path is absent again.
+`tar -tvf "$dots_backup/before.tar"` in the same shell. In a new shell, first
+reassign `dots_backup` to the printed backup directory. Restore the affected
+entries from that archive after checking for newer edits. For each path in
+`absent`, move the new file into the backup directory only after comparing it
+with the staged source. Preserve any later edits or unexpected links for manual
+review. Verify each original path is restored and each previously absent path
+is absent again.
 
-Keep existing shell startup customisations. On a new account, use the staged
-`.zshenv` to load `~/.local/bin/env`. On an existing account, review how
-that file is sourced and preserve the order of any protected tool paths.
+After syncing the terminal component, install the staged `.zshenv` if no
+startup file or link exists. These commands assume `ZDOTDIR` is unset or is
+`$HOME`; otherwise review and use the active zsh startup directory instead.
+
+```sh
+if [ ! -e "$HOME/.zshenv" ] && [ ! -L "$HOME/.zshenv" ]; then
+  cp -p "$dots_preview/.zshenv" "$HOME/.zshenv"
+else
+  printf '%s\n' 'Existing .zshenv: follow the backup and merge steps below.'
+fi
+```
+
+If `.zshenv` already exists, back it up before editing it:
+
+```sh
+dots_zsh_backup=$(mktemp -d "$HOME/.dots-zshenv-backup.XXXXXXXX")
+(
+  set -e
+  : "${dots_zsh_backup:?Backup directory was not created}"
+  tar -cf "$dots_zsh_backup/before.tar" -C "$HOME" .zshenv
+  tar -tvf "$dots_zsh_backup/before.tar"
+)
+```
+
+Proceed only after the archive is created and lists `.zshenv`. For a link,
+review and back up its target too before editing it. Keep existing startup
+customisations and merge the source line from the staged `.zshenv` into the
+active file if it is not already present:
+
+```sh
+[ -r "$HOME/.local/bin/env" ] && . "$HOME/.local/bin/env"
+```
+
+Review the source order and preserve protected tool paths.
+
 Check `brew --prefix` and `command -v mise` in a new native shell.
+
+<!-- /coderabbit-ai-generated:v1 -->
 The native Homebrew prefix is `/usr/local` on Intel and `/opt/homebrew`
 on Apple silicon. Use a native shell and verify `brew --prefix` first.
 
