@@ -195,7 +195,13 @@
         "Add fixed packaged-context admission; retain default disposable admission and original checks.",
         "Retain observed CI classification for the separately authenticated post-merge workflow proof."
       ],
-      "candidate_sha256": "2be6be4e1d5b6e1611acefa7f6c11bdd2af530402655c235e1ef2cc6f4d2955d"
+      "candidate_sha256": "b3461aabe6ff720328b69bfed346394d6c3452722c2886fe84607d5c7f249d63"
+    },
+    {
+      "path": "codex/scripts/pr_post_merge_checks.py",
+      "origin": "extracted from codex/scripts/pr-post-merge-reconciliation.py",
+      "transformations": ["Separate post-merge evidence validation from provider reads and mutations."],
+      "candidate_sha256": "a8c73b1ad56d63e8cffffc9d80ebcbe7066b5bd609973795c9751b6120c1c4b1"
     },
     {
       "path": "codex/scripts/git-metadata-preflight.py",

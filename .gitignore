@@ -315,6 +315,7 @@
 !/codex/scripts/pr_body_snapshot.py
 !/codex/scripts/pr_body_template.py
 !/codex/scripts/pr-post-merge-reconciliation.py
+!/codex/scripts/pr_post_merge_checks.py
 !/codex/scripts/pr-review-request.py
 !/codex/scripts/pr_review_coderabbit.py
 !/codex/scripts/pr_review_codex.py
