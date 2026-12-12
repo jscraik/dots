@@ -4090,10 +4090,14 @@ with installer.renameable_directories(state, staged, target):
         bundle_path = source / 'codex/templates/policy-bundle.json'
         bundle = json.loads(bundle_path.read_text())
         legacy = json.loads((ROOT / 'tests/fixtures/legacy-root-preferences.json').read_text())
-        bundle['config']['model'] = legacy['model']
-        bundle['config']['model_reasoning_effort'] = legacy['model_reasoning_effort']
-        bundle['config']['desktop'].update(legacy['desktop'])
-        bundle['config']['desktop'].pop('autoArchiveAfterDays', None)
+        # Change the shared leaves in their owning file, keeping private slots disjoint.
+        public_path = source / 'codex/config.toml'
+        shared = tomllib.loads(public_path.read_text())
+        shared['model'] = legacy['model']
+        shared['model_reasoning_effort'] = legacy['model_reasoning_effort']
+        shared['desktop'].update(legacy['desktop'])
+        shared['desktop'].pop('autoArchiveAfterDays')
+        public_path.write_text(GEN.toml_document(shared))
         bundle['config']['marketplaces']['openai-primary-runtime']['last_updated'] = '2026-07-04T17:07:48Z'
         for key in ('@local:value_0174', '@local:value_0175', '@local:value_0176', '@local:value_0177'):
             bundle['config']['projects'].pop(key)
