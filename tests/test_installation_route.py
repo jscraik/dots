@@ -1390,6 +1390,7 @@ class InstallationRouteTests(unittest.TestCase):
         scope = installer.module('renderer_test_scope', self.source_root / 'codex/scripts/migration_scope.py')
         canonical = '[plugins."codex-app-tools@openai-bundled"]\nenabled = true\n'
         (self.source_root / 'codex/config.toml').write_text(canonical)
+        (self.source_root / 'codex/config.toml').chmod(0o600)
         plugins = {
             'computer-use@openai-bundled': {'enabled': False, 'settings': {'apps': ['example']}},
             'unified-computer-use@openai-bundled': {'enabled': True, 'settings': {'confirm': True}},

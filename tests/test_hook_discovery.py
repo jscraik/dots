@@ -1,9 +1,11 @@
 """Installed Codex discovery and consent lifecycle, without starting a turn."""
+import errno
 import json
 import os
 import queue
 import re
 import subprocess
+import sys
 import threading
 import time
 import tomllib
@@ -11,6 +13,16 @@ import unittest
 from pathlib import Path
 
 from hook_fixture import HookFixture
+
+
+def serve_empty_environment(pipe, stopped):
+    """Simulate a local FIFO provider when Linux CLI startup opens .env."""
+    while not stopped.wait(0.02):
+        try:
+            os.close(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW))
+        except OSError as error:
+            if error.errno != errno.ENXIO:
+                raise
 
 
 class AppServer:
@@ -94,6 +106,12 @@ class HookDiscoveryTests(unittest.TestCase):
         config = fixture.runtime / 'config.toml'
         pipe = fixture.runtime / '.env'
         os.mkfifo(pipe, 0o600)
+        if sys.platform == 'linux':
+            stopped = threading.Event()
+            writer = threading.Thread(target=serve_empty_environment, args=(pipe, stopped), daemon=True)
+            writer.start()
+            self.addCleanup(writer.join, 2)
+            self.addCleanup(stopped.set)
         initial = ('default_permissions = "work"\n[features]\nhooks = true\n'
                    '[permissions.work]\nextends = ":workspace"\n'
                    '[permissions.work.workspace_roots]\n' + json.dumps(str(fixture.repo)) + ' = true\n'
