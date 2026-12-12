@@ -347,7 +347,7 @@ _reply_statement_in_pinned_runtime = _review_identity_gate._reply_statement_in_p
 _coderabbit_reply_body = _review_identity_gate._coderabbit_reply_body
 _completed_source_verdict = _review_identity_gate._completed_source_verdict
 _source_inspection_disclosure = _review_identity_gate._source_inspection_disclosure
-_reply_gate = _component("pr_gate_reply", "f46ccc1adf5003017dc02a8e1a8627bdefd6ab70661f7df10dd4c949970306a9")
+_reply_gate = _component("pr_gate_reply", "7af6b3692cdb37ffdc8bcea232f49e04ba129f15819c2c9db50131fe2e5c475e")
 _coderabbit_reply_statement = _reply_gate._coderabbit_reply_statement
 _codex_body_gate = _component("pr_gate_codex_body", "e270cd421a9a0efa1c49b36cf329db8602b89ab89117b775421bb109d258fc43")
 _CODEX_ABOUT_GITHUB_FOOTER = _codex_body_gate._CODEX_ABOUT_GITHUB_FOOTER
@@ -480,10 +480,17 @@ _lifecycle_transition = _lifecycle_gate._lifecycle_transition
 _lifecycle_execute = _lifecycle_gate._lifecycle_execute
 _draft_refs_match = _lifecycle_gate._draft_refs_match
 _close_unexpected_draft = _lifecycle_gate._close_unexpected_draft
-_command_gate = _component("pr_gate_command", "a8a2b36d47ebef3406847718ba55f2e446f9dd2aa052d0fcbb3cd0ec5774b97a")
+_command_gate = _component("pr_gate_command", "85d13169e04313e3a56ba40f41a04501cee409f3bac1e972bdcaa008a8a8fe30")
 apply_draft_create = _command_gate.apply_draft_create
 parse_args = _command_gate.parse_args
-main = _command_gate.main
+
+
+def main() -> int:
+    args = parse_args()
+    with _scope.readiness_resources(args.lifecycle or args.phase):
+        return run_readiness(args)
+
+
 require_hosted_repository = _command_gate.require_hosted_repository
 run_readiness = _command_gate.run_readiness
 

@@ -29,4 +29,6 @@ if ! git diff-index --quiet HEAD --; then
     exit 1
 fi
 
+# Every outgoing commit above was checked against this exact HEAD.
+export PRE_COMMIT_TO_REF="$head"
 exec prek run --config prek.toml --stage pre-push --all-files

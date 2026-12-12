@@ -106,6 +106,17 @@ class PythonShapeTests(unittest.TestCase):
         self.assertNotIn(bytes(valid), result.stdout)
         self.assertIn(bytes(invalid), result.stdout)
 
+    def test_project_inventory_has_no_exemptions(self):
+        result = subprocess.run(
+            [sys.executable, "-B", str(VALIDATOR), "--all", "--json"],
+            cwd=VALIDATOR.parents[1], capture_output=True, timeout=120, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["findings"], [])
+        self.assertGreater(report["files_checked"], len(list(VALIDATOR.parent.glob("*.py"))))
+        self.assertFalse((VALIDATOR.parent / "python-shape-baseline.json").exists())
+
     def test_checker_obeys_its_own_limits(self) -> None:
         result = self.run_check(VALIDATOR)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

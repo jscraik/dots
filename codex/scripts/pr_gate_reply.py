@@ -136,7 +136,7 @@ class CoderabbitReplyStatementContext:
             from markdown_it import MarkdownIt
             self.MarkdownIt = MarkdownIt
             package = self.distribution('markdown-it-py')
-            if package.version != '4.2.0' or Path(self.markdown_it.__file__).resolve() != Path(str(package.locate_file('markdown_it/__init__.py'))).resolve():
+            if package.version != '4.3.0' or Path(self.markdown_it.__file__).resolve() != Path(str(package.locate_file('markdown_it/__init__.py'))).resolve():
                 return ''
         except (ImportError, ValueError, OSError):
             return ''

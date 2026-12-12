@@ -140,11 +140,6 @@ class ParseArgsContext:
         return self.parser.parse_args()
 
 
-def main() -> int:
-    args = api.parse_args()
-    with api._scope.readiness_resources(args.lifecycle or args.phase):
-        return api.run_readiness(args)
-
 
 def require_hosted_repository(root, args, repository):
     if (not api._lifecycle_origin_matches(root, repository) or args.remote != api.TRUSTED_REMOTE

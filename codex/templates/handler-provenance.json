@@ -321,6 +321,136 @@
       "candidate_sha256": "3b0e320ce69e7d19e44db321477604b122fbb98b7a7530ce3d48f62776fc5562"
     },
     {
+      "path": "codex/scripts/pr_gate_attempts.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "399cb39f4623dfd6dc463f51c3401cdd681c0e4b6e82e7194b2c11a65ab831ea"
+    },
+    {
+      "path": "codex/scripts/pr_gate_checks.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "481bdf645d9bed2e4a037218230717a8bc57cba3214ce44a845667ac9ac428e0"
+    },
+    {
+      "path": "codex/scripts/pr_gate_codex_body.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "e270cd421a9a0efa1c49b36cf329db8602b89ab89117b775421bb109d258fc43"
+    },
+    {
+      "path": "codex/scripts/pr_gate_codex_receipts.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "d7e2cebd8c547987f84392135bc8708a0b18d15fdd32b6e66b9f75651a84f3f2"
+    },
+    {
+      "path": "codex/scripts/pr_gate_command.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "85d13169e04313e3a56ba40f41a04501cee409f3bac1e972bdcaa008a8a8fe30"
+    },
+    {
+      "path": "codex/scripts/pr_gate_concerns.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "54b1da6cd44bb6d3fe20f92055c3a21828017405f07c622d2fa5d8f7f26ece35"
+    },
+    {
+      "path": "codex/scripts/pr_gate_endorsements.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "1a5a695c5ac0b33097bd0a9601c07bf7c1ca9066455a3ea9fc6cc6237a88e236"
+    },
+    {
+      "path": "codex/scripts/pr_gate_freshness.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "3381c20b5864c5bba9062925000a60bc20f68797e7a2e3e922e31e3494599a2a"
+    },
+    {
+      "path": "codex/scripts/pr_gate_hosted.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "ff60c063e06e7cb24ef868a52b689d2ca277f3f9b12d36d72f0b0834ed606ac1"
+    },
+    {
+      "path": "codex/scripts/pr_gate_inspection.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "4cec5cfd9e0c647e581c8c15afd97a6e652252484c8dc1747c901d0295ad9ba3"
+    },
+    {
+      "path": "codex/scripts/pr_gate_inventory.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "0882639634d112e82457cd2cf5dac2d7200ee91a42ba53ed4440db1348e13843"
+    },
+    {
+      "path": "codex/scripts/pr_gate_lifecycle.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "6bde967b966a0aeb3e157b6cc83e744b295df4166dcfe64c42b4b973ce57a680"
+    },
+    {
+      "path": "codex/scripts/pr_gate_rabbit_completion.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "226b7ea8a55d73ab8ff122496139ab7878941358aad32cda22889f6089ce17cb"
+    },
+    {
+      "path": "codex/scripts/pr_gate_rabbit_status.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "2a052d1dd95d8b4d901a24d328014d23f051591f986e2ee2965442478321a0bb"
+    },
+    {
+      "path": "codex/scripts/pr_gate_receipts.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "15b5389cd69ff39cec0620cc21a02acaea9d98d8cafea4e93eaa86bf40af8255"
+    },
+    {
+      "path": "codex/scripts/pr_gate_reply.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "7af6b3692cdb37ffdc8bcea232f49e04ba129f15819c2c9db50131fe2e5c475e"
+    },
+    {
+      "path": "codex/scripts/pr_gate_reports.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "bd83935653d349c29dbdc26683d769079525ab4c2348bae7027a4d43c1709586"
+    },
+    {
+      "path": "codex/scripts/pr_gate_requirements.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "a17a66e833caf6976c92952610bc1f996adb1c5726d44cc91a4bb6de8314313c"
+    },
+    {
+      "path": "codex/scripts/pr_gate_results.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "8a446ac7bdcae237c78ca45fade9e42a4deb4fb6d078008deb8f4c1427731272"
+    },
+    {
+      "path": "codex/scripts/pr_gate_review_comments.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "51253748c8efd6dac197f4545986b69d5648d5376c483226418b5071a78907f7"
+    },
+    {
+      "path": "codex/scripts/pr_gate_review_identity.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "efa7c365e78186d5d5c1cd397ef3df9288d1d15c9872a98ab719c1a7a9e61593"
+    },
+    {
+      "path": "codex/scripts/pr_gate_review_sources.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "ec2354057e81305423529f8553250e7fe202bd69bb27c8c406954341e40724f4"
+    },
+    {
+      "path": "codex/scripts/pr_gate_reviews.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "196a3761913c2ab8a2229989a78d911d1cdd7de6e1d6cf33cd89830a15ad4a45"
+    },
+    {
+      "path": "codex/scripts/pr_gate_scope.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "7c089be174a13c00e3b9c29a3bebb5417301e267c76294ad285c771ab47a48f8"
+    },
+    {
+      "path": "codex/scripts/pr_gate_tessl.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "1d93617e87da7afe549913b369dda800569f8e0dc8ceefd5cf83fa5738bf42bf"
+    },
+    {
+      "path": "codex/scripts/pr_gate_workflows.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "c1afdf77d1782dff212b0d381c1127fc35bc0569709df8a0b234712d21524641"
+    },
+    {
       "path": "codex/scripts/pr-readiness.py",
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "100014a0b8a7acc35c2a09d890a03413bb9953dae7ccd40807af4cef3e486af7",
@@ -339,7 +469,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "9b8cb036c713da9cf052c9611452ba5fd3f0dbdaf1e0ec17ffd9f4861603e577"
+      "candidate_sha256": "95454ccb0cf069d972ee5ca2279723dccda9faae520903be936be4a4d6e5fcb0"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",
@@ -390,7 +520,7 @@
         "bootstrap requires an explicit confined TMPDIR before selecting cache defaults",
         "Reuse explicitly selected installed Python only after exact pinned import probe; original pinned bootstrap failure remains nonzero"
       ],
-      "candidate_sha256": "b3ca9b132c8e4ef0b056e43b9f59e01fa9d3b7d67953c0272c6a80943ec8fe98"
+      "candidate_sha256": "20b9cdf7a3c5ea855d14c50ccc0edda161a35dfac9d4e186c463f0624cae81c7"
     },
     {
       "path": "codex/scripts/read-runtime-auth-environment.py",

@@ -4,6 +4,8 @@ import argparse
 import os
 import pwd
 import stat
+import tomllib
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,20 +55,20 @@ def read_regular(path):
         os.close(parent)
 
 
-def staging_target(target):
+def disposable_target(target):
     target = Path(os.path.abspath(target))
     temporary_root = Path("/tmp").resolve()
     if target == temporary_root or not target.is_relative_to(temporary_root):
         raise ValueError(
             "Target must be a disposable directory under the system temporary directory"
         )
-    # Resolve only for the exclusion check; actual access never follows symlinks.
-    resolved = target.resolve()
-    require_disposable_resolution(resolved)
+    exclude_live_paths(target)
     return target
 
 
-def require_disposable_resolution(resolved):
+def exclude_live_paths(target):
+    # Resolve only for the exclusion check; actual access never follows symlinks.
+    resolved = target.resolve()
     account_home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
     if (
         resolved.is_relative_to(account_home)
@@ -77,19 +79,53 @@ def require_disposable_resolution(resolved):
         raise ValueError("Live home and source directories are not staging targets")
 
 
-def staging_payloads(preview):
-    payloads = [
-        (relative, read_regular(ROOT / source)) for source, relative in FILES.items()
-    ]
+def locked_versions(rows):
+    """The two-file projection cannot carry mise package-manager sidecars."""
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("Invalid mise lock entries")
+    versions = set()
+    for row in rows:
+        if "aube" in row or "uv" in row:
+            raise ValueError(
+                "The mise lock requires dependency files outside the two-file sync"
+            )
+        if not isinstance(row.get("version"), str):
+            raise ValueError("Invalid mise lock version")
+        versions.add(row["version"])
+    return versions
+
+
+def verify_mise_pair(config_bytes, lock_bytes):
+    """Check the exact bytes about to be staged, before any target writes."""
+    config = tomllib.loads(config_bytes.decode()).get("tools")
+    lock = tomllib.loads(lock_bytes.decode()).get("tools")
+    if not isinstance(config, dict) or not config or not isinstance(lock, dict):
+        raise ValueError("Expected mise tool tables")
+    versions = {name: locked_versions(rows) for name, rows in lock.items()}
+    for name, request in config.items():
+        pin = request.get("version") if isinstance(request, dict) else request
+        if (
+            not isinstance(pin, str)
+            or pin == "latest"
+            or pin not in versions.get(name, ())
+        ):
+            raise ValueError("Missing or inconsistent mise lock pin: " + name)
+
+
+def stage_payloads(preview):
+    """Load every source before starting any writes to the target."""
+    sources = {name: read_regular(ROOT / name) for name in FILES}
+    verify_mise_pair(sources["mise/config.toml"], sources["mise/mise.lock"])
+    payloads = [(relative, sources[name]) for name, relative in FILES.items()]
     if preview is not None:
         if not isinstance(preview, bytes):
             raise ValueError("Preview must be validated bytes")
-        # The experiment must never replace real Codex configuration.
+        # Never project an experimental template over real Codex configuration.
         payloads.append((".dots-preview/codex-config.toml", preview))
     return payloads
 
 
-def check_staging_conflict(target, relative, payload):
+def preflight(target, relative, payload):
     candidate = target / relative
     for parent in [candidate, *candidate.parents]:
         if parent == target:
@@ -102,62 +138,57 @@ def check_staging_conflict(target, relative, payload):
         raise ValueError("Existing different file preserved: " + relative)
 
 
-def open_or_create_directory(parent, component):
+def open_child(fd, component):
+    """Return a directory handle even when another stager created the directory."""
     try:
-        os.mkdir(component, mode=0o700, dir_fd=parent)
+        os.mkdir(component, mode=0o700, dir_fd=fd)
     except FileExistsError:
         pass
-    return os.open(
-        component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent
-    )
+    return os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
 
 
-def open_payload_parent(root_fd, parts):
+@contextmanager
+def output_parent(root_fd, relative):
+    """Keep the selected parent directory open through creation or revalidation."""
+    parts = Path(relative).parts
     fd = os.dup(root_fd)
     try:
-        for component in parts:
-            child = open_or_create_directory(fd, component)
+        for component in parts[:-1]:
+            child = open_child(fd, component)
             os.close(fd)
             fd = child
-        return fd
-    except BaseException:
+        yield fd, parts[-1]
+    finally:
         os.close(fd)
-        raise
 
 
-def publish_payload(parent, name, payload):
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+def write_default(fd, name, payload):
+    """Create a private file exclusively or verify an existing identical copy."""
     try:
-        output = os.open(name, flags, 0o600, dir_fd=parent)
+        output = os.open(
+            name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd
+        )
     except FileExistsError:
-        # Revalidate against the open parent so a replacement cannot escape preflight.
+        # Revalidate the anchored file after preflight, avoiding a replacement race.
         conflict = "Concurrent target conflict preserved"
-        if read_regular_at(parent, name, non_regular_error=conflict) != payload:
+        if read_regular_at(fd, name, non_regular_error=conflict) != payload:
             raise ValueError(conflict)
     else:
         with os.fdopen(output, "wb") as stream:
             stream.write(payload)
 
 
-def write_staging_payload(root_fd, relative, payload):
-    parts = Path(relative).parts
-    parent = open_payload_parent(root_fd, parts[:-1])
-    try:
-        publish_payload(parent, parts[-1], payload)
-    finally:
-        os.close(parent)
-
-
 def stage(target, *, preview=None):
-    target = staging_target(target)
+    """Preflight the entire set. A write failure can leave partial disposable output."""
+    target = disposable_target(target)
     root_fd = open_directory(target)
     try:
-        # Preflight all conflicts before creating any files or directories.
-        payloads = staging_payloads(preview)
+        payloads = stage_payloads(preview)
         for relative, payload in payloads:
-            check_staging_conflict(target, relative, payload)
+            preflight(target, relative, payload)
         for relative, payload in payloads:
-            write_staging_payload(root_fd, relative, payload)
+            with output_parent(root_fd, relative) as (parent, name):
+                write_default(parent, name, payload)
     finally:
         os.close(root_fd)
     return len(payloads)

@@ -11,14 +11,14 @@
       "source": "mise/config.toml",
       "destination": "mise/config.toml",
       "source_sha256": "ed53d871da86c0160a95b17e274643165351809e3c2ecdfff05c4502ca4b4a3d",
-      "candidate_sha256": "350238bfec08dd70d4490d521bfa2d4cfead0fd80db33f76aeb74beb44cacb28",
+      "candidate_sha256": "100c93eed68a2bb0b54c298b896df79ccb13b5cf2910441b17dd7b5f8e51d258",
       "transformation": "Resolve latest versions from copied mise/mise.lock; no network or installation."
     },
     {
       "source": "mise/mise.lock",
       "destination": "mise/mise.lock",
       "source_sha256": "510b9b6d522b3a50a19f9ed05b43738ceb5efa07f7107f59437e735f1795d279",
-      "candidate_sha256": "72d4b9fa0861c248329a7502bea00811b3a7deab99b99ff1bcf12432ead1f5f7",
+      "candidate_sha256": "17e7d9bf7b1a281aece382aad79d7adb88dc97fa204552c2ce00a88049564a98",
       "transformation": "Reconcile npm:@brainwav/diagram to explicit source pin 1.1.0; release confirmed by npm view using task-local cache; no package installed."
     },
     {
@@ -55,7 +55,7 @@
       "source": "requirements/python-document-reading.txt",
       "destination": "requirements/python-document-reading.txt",
       "source_sha256": "d97363d835a8c043d0ff6593b4191587c3f720e219cad59a392c81a54c5d00b9",
-      "candidate_sha256": "791fabf8926245002c81e7c1595e74ad9b180df478351052c928dbf92529a59c"
+      "candidate_sha256": "fd1aa096c470b60fc7b6b8d259aa30c2805d37cb8de732c23df4f0ed8949c555"
     }
   ],
   "excluded": [
