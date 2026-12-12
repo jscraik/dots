@@ -457,7 +457,17 @@
     {
       "path": "codex/hooks/destructive-git-operation.py",
       "origin": "Extracted isolated destructive Git parser from hook-runtime-lib.sh",
-      "candidate_sha256": "f79db1d574bac4b2e90dd501e0c2c0c07715e60d7c78374fb4d1ea14ed4812f5"
+      "candidate_sha256": "4fa58d3315df682b483df3e6e1516502b137dbbcb465bda27e6ac1358ba3cc1b"
+    },
+    {
+      "path": "codex/scripts/git_shell_inspection.py",
+      "origin": "Extracted literal and command parsing from codex/hooks/destructive-git-operation.py",
+      "candidate_sha256": "2e1d258f70bed80bc3d9ff1e960b52654cc73d43e257d74f686373303006f945"
+    },
+    {
+      "path": "codex/scripts/git_shell_options.py",
+      "origin": "Extracted wrapper and option parsing from codex/hooks/destructive-git-operation.py",
+      "candidate_sha256": "86b91498c415d8b1957c9c684d3e6534fb4993f1e7d6400df4bd71b05bb1012b"
     }
   ],
   "external_boundaries": [
