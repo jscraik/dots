@@ -53,12 +53,13 @@ class AppServer:
         except BrokenPipeError as exc:
             self.stderr_thread.join(timeout=1)
             raise RuntimeError('App-server exited: ' + ''.join(self.errors)[-1000:]) from exc
-        deadline = time.monotonic() + 15
+        # A cold app-server start shares the Linux executor with other fixtures.
+        deadline = time.monotonic() + (60 if method == 'initialize' else 15)
         for _ in range(50):
             try:
                 line = self.lines.get(timeout=max(0, deadline - time.monotonic()))
             except queue.Empty as exc:
-                raise RuntimeError('App-server timed out: ' + ''.join(self.errors)[-1000:]) from exc
+                raise RuntimeError(f'App-server timed out during {method}: ' + ''.join(self.errors)[-1000:]) from exc
             if line is None:
                 self.stderr_thread.join(timeout=1)
                 raise RuntimeError('App-server exited: ' + ''.join(self.errors)[-1000:])

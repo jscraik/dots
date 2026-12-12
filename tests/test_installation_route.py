@@ -2945,7 +2945,8 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         prompt = 'git-pr-instructions'
         converged = parsed_canonical | {'desktop': parsed_canonical['desktop'] | {prompt: desktop_instructions[prompt]}}
         next_prompt = {'present': True, 'value': 'New reviewed PR instructions.'}
-        template = json.loads((self.source_root / 'codex/templates/policy-bundle.json').read_text())['config']
+        renderer = installer.module('studio_fixture_policy', self.source_root / 'scripts/generate-codex-policy.py')
+        template = renderer.load_bundle()['config']
         approved = {name: installed[name] for name in ('mcp_servers', 'projects')}
         _, refreshed = installer.selected_machine_policy(GEN.toml_document(converged), template, None,
             (local_policy, converged), approved, desktop_review={'changes': [
