@@ -64,7 +64,7 @@ python3 -m unittest discover -s tests -v
 ruff check --no-cache .
 ruff check --no-cache --preview --select RUF055 .
 python3 -B scripts/check-project-docs.py codex codex/scripts docs scripts tests
-python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py
+python3 -B scripts/check-python-shape.py --project
 python3 scripts/check-source.py
 python3 -B scripts/check-public-guidance.py
 bash -n scripts/resolve-homebrew-bin.sh
