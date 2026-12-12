@@ -229,7 +229,7 @@
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks.",
         "Share a fail-closed classification of PR inspection, creation and lifecycle mutation verbs."
       ],
-      "candidate_sha256": "7d89814dca09a1e66839e7ea50795c808c3977ad90d526f245578e8f4a3ae533"
+      "candidate_sha256": "4275cb6af2f840c9d9c74740c6254ea304b523b940ea55f07d7eb7ed097c56da"
     },
     {
       "path": "codex/scripts/project_metadata.py",
