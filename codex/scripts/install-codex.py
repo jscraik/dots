@@ -4486,6 +4486,11 @@ def dispatch(args):
                     args.source_revision)):
             raise ValueError('Policy updates require explicit bindings, source revision and previous-generation pins')
         return assemble(args, policy_update=True)
+    if args.operation == 'prepare-hooks':
+        transition_inputs = (args.bindings_sha256, args.previous_plan_digest, args.previous_package_digest,
+                             args.previous_expected_config_sha256, args.previous_observed_config_sha256)
+        if not args.previous_marker_sha256:
+            raise ValueError('Hook preparation requires --previous-marker-sha256')
     if any(transition_inputs):
         raise ValueError('Policy transition inputs are valid only for prepare-policy-update')
     if args.usage_directory_repair:

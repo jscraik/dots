@@ -839,9 +839,9 @@ def desktop_source_trusted(repository, projects, home):
     matches = []
     for parent in ('dev', 'Dev'):
         source = home.joinpath(parent, *suffix)
-        if str(source) in projects and trusted_desktop_checkout(repository, source, home):
-            entry = projects[str(source)]
-            matches.append(isinstance(entry, dict) and entry.get('trust_level') == 'trusted')
+        for name, entry in projects.items():
+            if Path(name) == source and trusted_desktop_checkout(repository, source, home):
+                matches.append(isinstance(entry, dict) and entry.get('trust_level') == 'trusted')
     return bool(matches) and all(matches)
 
 
@@ -854,11 +854,21 @@ def require_desktop_worktree_source(repository, worktree, home):
         raise ValueError('Managed worktree source is not a Desktop checkout')
     if not desktop_source_trusted(repository, projects, home):
         raise ValueError('Managed worktree lacks Desktop trust')
-    entry = projects.get(str(worktree), {})
-    if not isinstance(entry, dict) or (str(worktree) in projects and entry.get('trust_level') != 'trusted'):
+    if not desktop_project_record_allows(worktree, worktree, projects):
         raise ValueError('Managed worktree lacks Desktop trust')
     if read_regular(config) != original:
         raise ValueError('Runtime project changed during admission')
+
+
+def desktop_project_record_allows(path, root, projects):
+    """Give exact registrations precedence over the legacy case fallback."""
+    exact = [settings for name, settings in projects.items() if Path(name) == path]
+    if not exact:
+        return True
+    return root == path and all(
+        isinstance(settings, dict) and settings.get('trust_level') == 'trusted'
+        for settings in exact
+    )
 
 
 def require_event_directory(value, *, data, hook_cwd=False, desktop_cwd=False):
@@ -888,7 +898,9 @@ def require_event_directory(value, *, data, hook_cwd=False, desktop_cwd=False):
         if not root.is_absolute() or home.is_relative_to(root) or '..' in root.parts:
             continue
         if native_only:
-            desktop_allowed = (desktop_cwd and (root == path or str(path) not in projects)
+            if not desktop_project_record_allows(path, root, projects):
+                continue
+            desktop_allowed = (desktop_cwd
                                and trusted_desktop_checkout(path, root, home))
             if not (desktop_allowed or exact_grant and root == path):
                 continue
