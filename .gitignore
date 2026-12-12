@@ -389,3 +389,11 @@
 
 !/scripts/normalize-squash-message.py
 !/tests/test_normalize_squash_message.py
+
+# Local PR checks and Python validation inputs
+!/prek.toml
+!/scripts/check-pr-description.py
+!/tests/test_pr_description.py
+!/ruff.toml
+!/requirements/codex-validation-ci.in
+!/scripts/python-shape-baseline.json

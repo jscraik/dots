@@ -1,0 +1,17 @@
+{
+  "check-public-guidance.py": [
+    "607 lines (max 500)"
+  ],
+  "check-source.py": [
+    "129 lines (min 150)"
+  ],
+  "install-codex.py": [
+    "8 lines (min 150)"
+  ],
+  "normalize-squash-message.py": [
+    "71 lines (min 150)"
+  ],
+  "preview-codex.py": [
+    "89 lines (min 150)"
+  ]
+}

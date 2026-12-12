@@ -116,6 +116,36 @@ class PythonShapeTests(unittest.TestCase):
         self.assertNotIn(bytes(valid), result.stdout)
         self.assertIn(bytes(invalid), result.stdout)
 
+    def test_project_baseline_rejects_new_and_retired_findings(self):
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        baseline = scripts / "python-shape-baseline.json"
+        baseline.write_text(json.dumps({"old.py": ["1 lines (min 150)"]}))
+        old = self.write("value = 1", "scripts/old.py")
+
+        def check(code):
+            result = subprocess.run([sys.executable, "-B", str(VALIDATOR), "--project"],
+                                    cwd=self.root, capture_output=True, timeout=15, check=False)
+            self.assertEqual(result.returncode, code, result.stderr + result.stdout)
+            return result.stdout
+
+        check(0)
+        new = self.write("value = 2", "scripts/new.py")
+        self.assertIn(b"new.py", check(1))
+        new.write_text(fixture("value = 2\n"))
+        old.write_text(fixture("value = 1\n"))
+        self.assertIn(b"stale-baseline", check(1))
+        baseline.write_text("{}")
+        check(0)
+        baseline.write_text("invalid")
+        check(2)
+
+    def test_dots_project_inventory(self):
+        result = subprocess.run([sys.executable, "-B", str(VALIDATOR), "--project", "--json"],
+                                cwd=VALIDATOR.parents[1], capture_output=True, timeout=15, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        self.assertEqual(json.loads(result.stdout)["files_checked"], len(list(VALIDATOR.parent.glob("*.py"))))
+
     def test_checker_obeys_its_own_limits(self) -> None:
         result = self.run_check(VALIDATOR)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

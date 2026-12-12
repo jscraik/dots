@@ -475,7 +475,7 @@
       "path": "AGENTS.md",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
-      "candidate_sha256": "b321ea3aad2febcd0919f38f356668bebcdf31c3ae04217bdf7f6d55b1a0facd",
+      "candidate_sha256": "6a56d01da13ae627fa8c3cbf3f58f7fcb7731357057fe40ce0206c734372f8c9",
       "transformation": "State installation authority separately from each machine's verified active or rollback state. Route GitHub clones through checkout verification, local checks and the Codex sync specification."
     },
     {
@@ -496,13 +496,13 @@
       "path": "scripts/generate-codex-controls.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "b9cbcfd56df82e49dc31e1abd4c4987e0e0dd378e7c03a6570d506d210357fad"
+      "candidate_sha256": "b8ac367c094cd72acdfa82dc5ee6a16fb743e973555545233bf720dd9096b49b"
     },
     {
       "path": "scripts/check-public-guidance.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "8dcd005122b1ea28be79783daa124ef9476daa66070c39dc6e6469ca5f6fd368"
+      "candidate_sha256": "e756c06a076b979916551de6c6378168b6e6dd0f16ee32ff5ea80995e5b0aad2"
     },
     {
       "path": "tests/test_public_controls.py",

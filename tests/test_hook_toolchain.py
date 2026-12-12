@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -147,6 +148,35 @@ class HookToolchainTests(unittest.TestCase):
                     with self.subTest(target=target), self.assertRaisesRegex(ValueError, "native platform"):
                         PREPARE.build(target, output)
 
+    def test_runtime_accepts_only_matching_validation_dependencies(self):
+        publisher = self.load_toolchain_module("install-hook-toolchain")
+        with tempfile.TemporaryDirectory(dir=Path("/tmp").resolve()) as directory:
+            root = Path(directory)
+            (root / "bin").mkdir()
+            for name in ("python3", "jq", "gh"):
+                (root / "bin" / name).symlink_to("/usr/bin/true")
+            run = subprocess.run
+
+            def probe(command, **kwargs):
+                if Path(command[0]).name != "python3":
+                    return run(command, **kwargs)
+                self.assertEqual(command[1:4], ["-I", "-B", "-c"])
+                # Keep the real isolated interpreter and simulate an older distribution.
+                script = prelude + command[4]
+                return run([sys.executable, *command[1:4], script, *command[5:]], **kwargs)
+
+            with mock.patch.object(publisher.subprocess, "run", side_effect=probe):
+                prelude = ""
+                publisher.check_runtime(root)
+                prelude = "import importlib.metadata\nimportlib.metadata.version = lambda name: '0.0'\n"
+                with self.assertRaisesRegex(ValueError, "runtime check failed"):
+                    publisher.check_runtime(root)
+                for module, stale in (("markdown_it", "4.2.0"), ("yaml", "6.0.3"), ("pydantic", "2.14.3")):
+                    with self.subTest(module=module):
+                        prelude = f"import {module}\n{module}.__version__ = {stale!r}\n"
+                        with self.assertRaisesRegex(ValueError, "runtime check failed"):
+                            publisher.check_runtime(root)
+
     def test_runtime_probes_cannot_add_cli_state_to_payload(self):
         spec = importlib.util.spec_from_file_location('runtime_probe_installer', ROOT / 'codex/scripts/install-hook-toolchain.py')
         publisher = importlib.util.module_from_spec(spec)
@@ -156,13 +186,16 @@ class HookToolchainTests(unittest.TestCase):
             payload = outer / 'payload'
             (payload / 'bin').mkdir(parents=True)
             receipt = outer / 'probe-homes.txt'
-            script = ('#!/usr/bin/python3\nimport os,pathlib\n'
+            # Use the test interpreter even on Macs where /usr/bin/python3 is a launcher.
+            script = ("#!/bin/sh\n"
+                + f"exec {shlex.quote(sys.executable)} -I -B - <<'PY'\n"
+                + 'import os,pathlib\n'
                 + 'home=pathlib.Path(os.environ["HOME"])\n'
                 + 'assert home == pathlib.Path.cwd() and home != pathlib.Path(' + repr(str(payload)) + ')\n'
                 + 'assert "PYTHONPATH" not in os.environ and "GITHUB_TOKEN" not in os.environ\n'
                 + 'state=pathlib.Path(os.environ["XDG_STATE_HOME"])/"gh"; state.mkdir(parents=True,exist_ok=True)\n'
                 + '(state/"device-id").write_text("fixture")\n'
-                + 'with open(' + repr(str(receipt)) + ',"a") as stream: stream.write(str(home)+"\\n")\n')
+                + 'with open(' + repr(str(receipt)) + ',"a") as stream: stream.write(str(home)+"\\n")\nPY\n')
             for name in ('python3', 'jq', 'gh', 'bun'):
                 path = payload / 'bin' / name
                 path.write_text(script)

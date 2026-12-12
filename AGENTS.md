@@ -28,7 +28,7 @@ not authorise a cutover.
 - Do not push, start hosted CI, install into the live home, change system policy,
   merge or deploy without the corresponding explicit authority.
 - Read [the Codex baseline](codex/AGENTS.md) for Codex work and
-  [CODESTYLE](codex/instructions/CODESTYLE.md) before technical implementation.
+  [CODESTYLE](CODESTYLE.md) before technical implementation.
   Use [migration scope](codex/instructions/migration-scope.md) for installation,
   recovery or inherited Configs guidance.
 - Before validating changes, use the [Dots validation commands](docs/validation.md#local-checks). The Configs
@@ -37,9 +37,10 @@ not authorise a cutover.
 - For installation or recovery work, use the [installation reference](docs/installation.md).
 - PR writing uses the shared structure in
   [codex/instructions/PULL_REQUEST_TEMPLATE.md](codex/instructions/PULL_REQUEST_TEMPLATE.md)
-  as guidance. Dots has no tracked GitHub PR template; do not claim this central
-  file is enforced by GitHub or by a repository-local body helper. Use only
-  commands and receipt routes actually available for the target repository.
+  for the [local description check](CONTRIBUTING.md#prepare-the-pr-before-committing).
+  The configured prek hooks verify the reviewed body before commit and push.
+  This checkout has no tracked GitHub PR template. Check the saved hosted
+  description separately.
   When drafting, reviewing, or repairing a Dependabot or Codex Security PR,
   follow the [provider PR workflow](codex/instructions/agents/16-git-and-release.md#provider-generated-pr-descriptions).
 - Preserve task-local ownership and validation evidence.

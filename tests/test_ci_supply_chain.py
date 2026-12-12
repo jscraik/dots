@@ -1,3 +1,4 @@
+import runpy
 import re
 import tomllib
 import unittest
@@ -32,8 +33,8 @@ class CiSupplyChainTests(unittest.TestCase):
         )
         self.assertNotIn("pip install --disable-pip-version-check -r requirements/codex-validation.txt", config)
 
-    def test_hash_lock_covers_existing_pins_and_ruff(self):
-        lock_lines = (ROOT / "requirements/codex-validation-ci.lock").read_text().splitlines()
+    def locked_packages(self, filename):
+        lock_lines = (ROOT / "requirements" / filename).read_text().splitlines()
         packages = {}
         index = 0
         while index < len(lock_lines):
@@ -57,6 +58,9 @@ class CiSupplyChainTests(unittest.TestCase):
             self.assertTrue(all(re.fullmatch(r"--hash=sha256:[0-9a-f]{64}", item) for item in hashes))
             packages[package.lower().replace("_", "-")] = version
 
+        return packages
+
+    def validation_pins(self):
         direct_pins = {}
         for line in (ROOT / "requirements/codex-validation.txt").read_text().splitlines():
             line = line.strip()
@@ -64,12 +68,40 @@ class CiSupplyChainTests(unittest.TestCase):
                 package, version = line.split("==", 1)
                 direct_pins[package.lower().replace("_", "-")] = version
 
-        self.assertEqual(
-            {name: packages.get(name) for name in direct_pins},
-            direct_pins,
-        )
+        return direct_pins
+
+    def test_installer_and_validation_wrapper_match_requirements(self):
+        pins = self.validation_pins()
+        installer = runpy.run_path(str(ROOT / "codex/scripts/install-hook-toolchain.py"))
+        self.assertEqual(installer["VALIDATION_PINS"], pins)
+        wrapper = (ROOT / "codex/scripts/codex-validation-python-uv.sh").read_text()
+        for package, module in (("pyyaml", "yaml"), ("pydantic", "pydantic"), ("markdown-it-py", "markdown_it")):
+            self.assertIn(f'"{package}=={pins[package]}"', wrapper)
+            self.assertEqual(wrapper.count(f'{module}.__version__ == "{pins[package]}"'), 2)
+        readiness = (ROOT / "codex/scripts/pr-readiness.py").read_text()
+        self.assertIn(f'package.version != "{pins["markdown-it-py"]}"', readiness)
+
+    def test_hash_lock_covers_existing_pins_and_ruff(self):
+        packages = self.locked_packages("codex-validation-ci.lock")
+        hook = self.locked_packages("hook-toolchain.lock")
+        direct_pins = self.validation_pins()
+        self.assertEqual({name: packages.get(name) for name in direct_pins}, direct_pins)
+        self.assertEqual({name: hook.get(name) for name in direct_pins}, direct_pins)
+        ci_inputs = (ROOT / "requirements/codex-validation-ci.in").read_text().splitlines()
+        self.assertIn("-r codex-validation.txt", ci_inputs)
+        for requirement in ci_inputs:
+            if requirement and not requirement.startswith(("#", "-r ")):
+                name, version = requirement.split("==", 1)
+                self.assertEqual(packages.get(name), version)
         ruff_version = tomllib.loads((ROOT / "mise/config.toml").read_text())["tools"]["ruff"]
         self.assertEqual(packages.get("ruff"), ruff_version)
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text())
+        dev = project["dependency-groups"]["dev"]
+        locked = tomllib.loads((ROOT / "uv.lock").read_text())["package"]
+        versions = {row["name"]: row["version"] for row in locked}
+        for name, version in {**direct_pins, "ruff": ruff_version}.items():
+            self.assertIn(f"{name}=={version}", dev)
+            self.assertEqual(versions[name], version)
 
 
 if __name__ == "__main__":
