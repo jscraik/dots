@@ -120,8 +120,13 @@ jobs:
             test "${uv_checksum%%:*}" = sha256
             curl -fsSL "$uv_release" -o "$tool_dir/uv.tar.gz"
             printf '%s  %s\n' "${uv_checksum#sha256:}" "$tool_dir/uv.tar.gz" | sha256sum --check --status
-            tar -xzf "$tool_dir/uv.tar.gz" -C "$tool_dir" uv-x86_64-unknown-linux-musl/uv
-            export PATH="$tool_dir/uv-x86_64-unknown-linux-musl:$PATH"
+            archive="${uv_release##*/}"
+            case "$archive" in
+              uv-x86_64-unknown-linux-gnu.tar.gz|uv-x86_64-unknown-linux-musl.tar.gz) ;;
+              *) echo "Unexpected uv archive name" >&2; exit 1 ;;
+            esac
+            tar -xzf "$tool_dir/uv.tar.gz" -C "$tool_dir" "${archive%.tar.gz}/uv"
+            export PATH="$tool_dir/${archive%.tar.gz}:$PATH"
             export UV_PYTHON=3.12.16 UV_PROJECT_ENVIRONMENT="$tool_dir/venv"
             bash scripts/check-python-baseline.sh tests/test_python_shape.py tests/test_ci_supply_chain.py
       - run:
