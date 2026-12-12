@@ -38,6 +38,8 @@ class MarkdownTest(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         template = (ROOT / TEMPLATE).read_text()
+        self.assertEqual((ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_bytes(),
+                         (ROOT / TEMPLATE).read_bytes())
         module.validate(DRAFT, template)
         module.validate("> ## Evidence\n> Example only\n\n" + DRAFT, template)
         for invalid in ("".join("    " + line for line in DRAFT.splitlines(True)),

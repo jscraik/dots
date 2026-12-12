@@ -39,8 +39,8 @@ not authorise a cutover.
   [codex/instructions/PULL_REQUEST_TEMPLATE.md](codex/instructions/PULL_REQUEST_TEMPLATE.md)
   for the [local description check](CONTRIBUTING.md#prepare-the-pr-before-committing).
   The configured prek hooks verify the reviewed body before commit and push.
-  This checkout has no tracked GitHub PR template. Check the saved hosted
-  description separately.
+  Keep the [GitHub template](.github/PULL_REQUEST_TEMPLATE.md) identical to the
+  shared source. Check the saved hosted description separately.
   When drafting, reviewing, or repairing a Dependabot or Codex Security PR,
   follow the [provider PR workflow](codex/instructions/agents/16-git-and-release.md#provider-generated-pr-descriptions).
 - Preserve task-local ownership and validation evidence.

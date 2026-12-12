@@ -9,7 +9,9 @@ in the same PATH that Git uses. The validator uses the pinned CommonMark parser.
 Use the validation environment in [the local checks](docs/validation.md#local-checks) for both Git hooks. In a new Dots checkout
 with no other hook manager, run `prek install` after reviewing `prek.toml`.
 Keep the description in this worktree's ignored `.tmp/pr-description.md`.
-Start from [the five-section template](codex/instructions/PULL_REQUEST_TEMPLATE.md).
+Start from [the GitHub template](.github/PULL_REQUEST_TEMPLATE.md).
+When updating the [shared source](codex/instructions/PULL_REQUEST_TEMPLATE.md),
+copy it to the GitHub path and run `python3 -m pytest tests/test_pr_description.py`.
 Fill every field, including the summary and reviewer focus, and record
 each check as in ``- Command: `git diff --cached --check` -> pass`` using
 the observed result. Distinguish pending hosted checks from local evidence.
