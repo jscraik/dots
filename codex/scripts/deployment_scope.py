@@ -607,13 +607,7 @@ def create_readiness_project(data):
 
 
 def create_readiness_repository(worktree):
-    data = context()
-    grant = create_readiness_project(data)
-    if not grant or not Path(worktree).is_relative_to(Path(data['home']) / '.codex/worktrees'):
-        return None
-    require_repository_path(worktree, worktree, data=data, create_readiness=True)
-    gitdir = Path(read_regular(Path(worktree) / '.git').decode().strip()[8:])
-    return grant['repository'] if str(gitdir.parent.parent.parent) == grant['path'] else None
+    return readiness_binding(worktree, create_readiness_project, create_readiness=True)
 
 
 def body_repair_project(data):
@@ -625,14 +619,7 @@ def body_repair_project(data):
 
 
 def body_repair_binding(worktree):
-    data = context()
-    grant = body_repair_project(data)
-    root = Path(worktree)
-    if not grant or not root.is_relative_to(Path(data['home']) / '.codex/worktrees'):
-        return None
-    require_repository_path(root, root, data=data, body_repair=True)
-    gitdir = Path(read_regular(root / '.git').decode().splitlines()[0][8:])
-    return grant['repository'] if str(gitdir.parent.parent.parent) == grant['path'] else None
+    return readiness_binding(worktree, body_repair_project, body_repair=True)
 
 
 def hosted_readiness_project(data):
@@ -642,14 +629,70 @@ def hosted_readiness_project(data):
 
 
 def hosted_readiness_binding(worktree):
+    return readiness_binding(worktree, hosted_readiness_project, hosted_readiness=True)
+
+
+def _origin_line(root, *args):
+    result = subprocess.run(['/usr/bin/git', '-C', str(root), *args], timeout=10,
+                            capture_output=True, check=False, text=True)
+    lines = result.stdout.splitlines()
+    if result.returncode or len(lines) != 1:
+        raise ValueError('Readiness requires one origin')
+    return lines[0]
+
+
+def _require_git_checkout(repository, root):
+    overrides = {'GH_HOST', 'GH_REPO', 'GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE',
+                 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+                 'GIT_NAMESPACE', 'GIT_CONFIG', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS'}
+    if overrides.intersection(os.environ):
+        raise ValueError('Readiness requires the checkout without Git overrides')
+    marker = read_regular(root / '.git', 4096).decode().splitlines()
+    gitdir = _origin_line(root, 'rev-parse', '--absolute-git-dir')
+    if (marker != ['gitdir: ' + gitdir] or Path(gitdir).parent.parent != repository / '.git'
+            or _origin_line(root, 'rev-parse', '--show-toplevel') != str(root)
+            or _origin_line(root, 'rev-parse', '--path-format=absolute', '--git-common-dir') != str(repository / '.git')):
+        raise ValueError('Git selected a different checkout')
+
+
+def _github_origin(repository, root):
+    _require_git_checkout(repository, root)
+    config = physical(repository / '.git/config')
+    original = read_regular(config)
+    url = _origin_line(root, 'config', '--file', str(config), '--no-includes', '--get-all', 'remote.origin.url')
+    match = re.fullmatch(r'(?:https://github\.com/|git@github\.com:)([\w.-]+)/([\w.-]+?)(?:\.git)?', url, re.ASCII)
+    if not match or match[2] != repository.name or match[1] in {'.', '..'}:
+        raise ValueError('Readiness requires a matching GitHub repository')
+    if (url != _origin_line(root, 'remote', 'get-url', '--all', 'origin')
+            or url != _origin_line(root, 'remote', 'get-url', '--push', '--all', 'origin')
+            or original != read_regular(config)):
+        raise ValueError('Readiness origin changed or disagrees with the source')
+    return '/'.join(match.groups())
+
+
+def _desktop_binding(repository, root, data):
+    home = Path(data['home'])
+    if (data['mode'] != 'machine' or root.name != repository.name or repository != repository.resolve()
+            or not native_only_path(repository, repository.resolve(), data)):
+        raise ValueError('Readiness requires a trusted Desktop checkout')
+    require_desktop_worktree_source(repository, root, home)
+    return _github_origin(repository, root)
+
+
+def readiness_binding(worktree, select_grant, **operation):
     data = context()
-    grant = hosted_readiness_project(data)
     root = Path(worktree)
-    if not grant or not root.is_relative_to(Path(data['home']) / '.codex/worktrees'):
+    if not root.is_relative_to(Path(data['home']) / '.codex/worktrees'):
         return None
-    require_repository_path(root, root, data=data, hosted_readiness=True)
+    require_repository_path(root, root, data=data, **operation)
     gitdir = Path(read_regular(root / '.git').decode().splitlines()[0][8:])
-    return grant['repository'] if str(gitdir.parent.parent.parent) == grant['path'] else None
+    repository = gitdir.parent.parent.parent
+    grant = select_grant(data)
+    if str(repository) == grant.get('path'):
+        return grant['repository']
+    if native_only_path(repository, repository.resolve(), data):
+        return _desktop_binding(repository, root, data)
+    return None
 
 
 def _require_managed_event_directory(value, *, data, create_readiness=False, body_repair=False,
@@ -700,9 +743,10 @@ def _require_managed_event_directory(value, *, data, create_readiness=False, bod
                    and str(repository) == grant.get('path')
                    and any(_within(repository, root) and _within(resolved_repository, root.resolve())
                            for root in trusted_project_roots(policy) if root != home))
+    project_readiness = create_readiness or body_repair or hosted_readiness
     if not exact_grant and (native_only_path(repository, resolved_repository, data)
             or not any(_within(repository, root) and _within(resolved_repository, root.resolve()) for root in trusted)):
-        if not (desktop_event and data['mode'] == 'machine' and path == worktree
+        if not ((desktop_event or project_readiness) and data['mode'] == 'machine' and path == worktree
                 and repository == resolved_repository and repository.name == worktree.name
                 and native_only_path(repository, resolved_repository, data)):
             raise ValueError('Managed worktree source is not a trusted project')
@@ -724,6 +768,8 @@ def _require_managed_event_directory(value, *, data, create_readiness=False, bod
     backlink = read_regular(gitdir / 'gitdir', 4096).decode().splitlines()
     if common != ['../..'] or backlink != [str(marker_path)]:
         raise ValueError('Managed worktree metadata does not agree')
+    if project_readiness and not exact_grant and native_only_path(repository, resolved_repository, data):
+        _desktop_binding(repository, worktree, data)
     if (read_regular(marker_path, 4096).decode().splitlines() != marker
             or read_regular(gitdir / 'commondir', 4096).decode().splitlines() != common
             or read_regular(gitdir / 'gitdir', 4096).decode().splitlines() != backlink):
@@ -922,6 +968,8 @@ def repository_identity(repository, *, create_readiness=False, body_repair=False
     paths = dict.fromkeys((root, *root.parents, gitdir, *gitdir.parents))
     result = (tuple((str(path), _event_directory_identity(path)) for path in paths),
               marker, read_regular(gitdir / 'commondir'), read_regular(gitdir / 'gitdir'))
+    if create_readiness or body_repair or hosted_readiness:
+        result += (hashlib.sha256(read_regular(gitdir.parent.parent / 'config')).digest(),)
     require_repository_path(root, root, data=data, create_readiness=create_readiness,
                                    body_repair=body_repair, hosted_readiness=hosted_readiness)
     return result
