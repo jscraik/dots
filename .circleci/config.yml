@@ -1,11 +1,15 @@
 version: 2.1
 
-jobs:
-  validate:
-    parallelism: 3
+executors:
+  validation-linux:
     machine:
       image: ubuntu-2204:2026.10.1
     resource_class: medium
+
+jobs:
+  validate:
+    parallelism: &validation_shards 3
+    executor: validation-linux
     steps:
       - checkout
       - run:
@@ -24,6 +28,13 @@ jobs:
           command: |
             python3 -m venv /tmp/dots-validation-venv
             /tmp/dots-validation-venv/bin/python -m pip install --disable-pip-version-check --require-hashes -r requirements/codex-validation-ci.lock
+            /tmp/dots-validation-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r requirements/codex-coverage-ci.lock
+      - run:
+          name: Verify isolated Python fixture coverage
+          command: |
+            if [ "$CIRCLE_NODE_INDEX" = 0 ]; then
+              /tmp/dots-validation-venv/bin/python -B tests/check_fixture_coverage.py
+            fi
       - run:
           name: Check Python style
           command: /tmp/dots-validation-venv/bin/ruff check --no-cache .
@@ -88,7 +99,14 @@ jobs:
             "$DOTS_CODEX_BIN" --version
             export DOTS_REQUIRE_PROTECTED_TOOLCHAIN=1
             /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all /tmp/dots-validation-venv/bin/python -B -c 'from pathlib import Path; rows = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines() if ":" in line); assert all(int(rows[key], 16) == 0 for key in ("CapInh", "CapPrm", "CapEff", "CapAmb")), "Inherited capabilities remain"'
-            /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all /tmp/dots-validation-venv/bin/python -B -m scripts.run_ci_tests "$CIRCLE_NODE_INDEX" "$CIRCLE_NODE_TOTAL"
+            shard_data="$PWD/.tmp/ci-coverage/$CIRCLE_NODE_INDEX"
+            mkdir -p "$shard_data"
+            export COVERAGE_FILE="$shard_data/data"
+            export DOTS_FIXTURE_COVERAGE_FILE="$COVERAGE_FILE"
+            export COVERAGE_RCFILE="$PWD/.coveragerc"
+            /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all /tmp/dots-validation-venv/bin/python -B -m coverage run -m scripts.run_ci_tests "$CIRCLE_NODE_INDEX" "$CIRCLE_NODE_TOTAL"
+            python -B -m coverage combine
+            git rev-parse HEAD > "$shard_data/revision"
       - run:
           name: Verify shared Python development profile
           command: |
@@ -109,6 +127,73 @@ jobs:
       - run:
           name: Check shell syntax
           command: bash -n scripts/resolve-homebrew-bin.sh
+      - persist_to_workspace:
+          root: .tmp
+          paths:
+            - ci-coverage
+
+  coverage:
+    executor: validation-linux
+    steps:
+      - checkout
+      - attach_workspace:
+          at: /tmp/dots-validation-workspace
+      - run:
+          name: Combine exact-SHA coverage and require 90% of Python statements
+          environment:
+            DOTS_COVERAGE_SHARDS: *validation_shards
+          command: |
+            test "$(git rev-parse HEAD)" = "$CIRCLE_SHA1"
+            python3 -m venv /tmp/dots-coverage-venv
+            /tmp/dots-coverage-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r requirements/codex-coverage-ci.lock
+            mkdir -p .tmp/ci-coverage-report
+            /tmp/dots-coverage-venv/bin/python -B - \<<'PY'
+            import json
+            import os
+            from pathlib import Path
+            import subprocess
+
+            from coverage import Coverage, CoverageData
+
+            shards = Path("/tmp/dots-validation-workspace/ci-coverage")
+            expected = {shards / str(i) for i in range(int(os.environ["DOTS_COVERAGE_SHARDS"]))}
+            if set(shards.iterdir()) != expected:
+                raise SystemExit("Expected coverage from exactly one directory per validation shard")
+
+            inputs = []
+            for shard in sorted(expected):
+                if (shard / "revision").read_text().strip() != os.environ["CIRCLE_SHA1"]:
+                    raise SystemExit(f"Coverage shard {shard.name} belongs to a different commit")
+                data_file = shard / "data"
+                data = CoverageData(basename=str(data_file))
+                data.read()
+                if not any(data.lines(file) for file in data.measured_files()):
+                    raise SystemExit(f"Coverage shard {shard.name} has no executed Python statements")
+                inputs.append(str(data_file))
+
+            tracked = subprocess.check_output(
+                ["git", "ls-files", "-z", "--", "scripts/*.py", "codex/scripts/*.py"]
+            )
+            sources = [os.fsdecode(path) for path in tracked.split(b"\0") if path]
+            sources = [path for path in sources if "tests" not in Path(path).parts]
+            if not sources:
+                raise SystemExit("No tracked Python source files to measure")
+
+            coverage = Coverage(config_file=".coveragerc")
+            coverage.combine(inputs, strict=True, keep=True)
+            report = Path(".tmp/ci-coverage-report/coverage.json")
+            coverage.json_report(morfs=sources, outfile=str(report))
+            totals = json.loads(report.read_text())["totals"]
+            executed, statements = totals["covered_lines"], totals["num_statements"]
+            if not statements:
+                raise SystemExit("Coverage report contains no executable statements")
+            print(f"Python line coverage: {executed}/{statements} ({100 * executed / statements:.2f}%)")
+            if 100 * executed < 90 * statements:
+                raise SystemExit("Python line coverage is below 90%")
+            PY
+      - store_artifacts:
+          path: .tmp/ci-coverage-report
+          destination: coverage
 
   secret-scan:
     docker:
@@ -166,6 +251,9 @@ workflows:
     jobs:
       - validate
       - secret-scan
+      - coverage:
+          requires:
+            - validate
   repair-verification:
     jobs:
       - verify-review-repairs:
