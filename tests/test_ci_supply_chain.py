@@ -32,6 +32,11 @@ class CiSupplyChainTests(unittest.TestCase):
             config,
         )
         self.assertNotIn("pip install --disable-pip-version-check -r requirements/codex-validation.txt", config)
+        profile = config.split("name: Verify shared Python development profile", 1)[1]
+        self.assertIn('uv_archive="${uv_release##*/}"', profile)
+        self.assertIn('uv_dir="${uv_archive%.tar.gz}"', profile)
+        self.assertIn('tar -xzf "$tool_dir/uv.tar.gz" -C "$tool_dir" "$uv_dir/uv"', profile)
+        self.assertIn('export PATH="$tool_dir/$uv_dir:$PATH"', profile)
 
     def locked_packages(self, filename):
         lock_lines = (ROOT / "requirements" / filename).read_text().splitlines()
