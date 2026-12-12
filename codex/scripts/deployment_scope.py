@@ -828,8 +828,21 @@ def trusted_desktop_checkout(path, root, home):
         if path == root:
             return True
         if root == registered_workspace / path.relative_to(workspace) and root.exists():
-            return physical(workspace).samefile(physical(registered_workspace))
+            return (physical(workspace).samefile(physical(registered_workspace))
+                    and physical(path).samefile(physical(root)))
     return False
+
+
+def desktop_source_trusted(repository, projects, home):
+    """Only the two literal workspace spellings can share a checkout grant."""
+    suffix = repository.relative_to(home).parts[1:]
+    matches = []
+    for parent in ('dev', 'Dev'):
+        source = home.joinpath(parent, *suffix)
+        if str(source) in projects and trusted_desktop_checkout(repository, source, home):
+            entry = projects[str(source)]
+            matches.append(isinstance(entry, dict) and entry.get('trust_level') == 'trusted')
+    return bool(matches) and all(matches)
 
 
 def require_desktop_worktree_source(repository, worktree, home):
@@ -839,11 +852,11 @@ def require_desktop_worktree_source(repository, worktree, home):
     projects = tomllib.loads(original.decode()).get('projects', {})
     if not isinstance(projects, dict) or not trusted_desktop_checkout(repository, repository, home):
         raise ValueError('Managed worktree source is not a Desktop checkout')
-    for path in (repository, worktree):
-        entry = projects.get(str(path), {})
-        if not isinstance(entry, dict) or ((path == repository or str(path) in projects)
-                                          and entry.get('trust_level') != 'trusted'):
-            raise ValueError('Managed worktree lacks Desktop trust')
+    if not desktop_source_trusted(repository, projects, home):
+        raise ValueError('Managed worktree lacks Desktop trust')
+    entry = projects.get(str(worktree), {})
+    if not isinstance(entry, dict) or (str(worktree) in projects and entry.get('trust_level') != 'trusted'):
+        raise ValueError('Managed worktree lacks Desktop trust')
     if read_regular(config) != original:
         raise ValueError('Runtime project changed during admission')
 

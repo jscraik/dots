@@ -77,6 +77,25 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         legacy.mkdir(parents=True, exist_ok=True)
         self.assertEqual(self.scope.trusted_desktop_checkout(checkout, legacy, self.home),
                          checkout.parent.samefile(legacy.parent))
+        worktree = self.home / '.codex/worktrees/fixture/SkillsBar'
+        require = self.scope.require_desktop_worktree_source
+        for source, registered in ((checkout, legacy), (legacy, checkout)):
+            grant = f'[projects."{registered}"]\ntrust_level = "trusted"\n'
+            self.config.write_text(grant)
+            if source.samefile(registered):
+                require(source, worktree, self.home)
+            else:
+                with self.assertRaises(ValueError):
+                    require(source, worktree, self.home)
+            with mock.patch.object(Path, 'samefile', side_effect=[True, False]):
+                with self.assertRaises(ValueError):
+                    require(source, worktree, self.home)
+            with mock.patch.object(Path, 'samefile', return_value=True):
+                require(source, worktree, self.home)
+                for denied in (source, worktree):
+                    self.config.write_text(grant + f'[projects."{denied}"]\ntrust_level = "untrusted"\n')
+                    with self.assertRaises(ValueError):
+                        require(source, worktree, self.home)
 
     def test_linked_desktop_checkout_requires_trust_and_matching_git_metadata(self):
         source = self.home / 'dev/dots'
