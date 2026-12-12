@@ -7,7 +7,8 @@ Run local checks from the repository root. For installation readback and rollbac
 For the shared Python development profile, use the mise-pinned uv and
 run `bash scripts/check-python-baseline.sh` from the checkout root.
 The wrapper syncs the development environment from `uv.lock`, runs
-both Ruff lint checks, checks formatting and types for all Python under `scripts/`, runs pytest, and audits
+both Ruff lint checks and the full implementation shape check, checks formatting
+and types for Python under `scripts/`, runs pytest, and audits
 the installed environment with pip-audit. It returns a failure if any check
 fails. Arguments select pytest cases for local diagnosis. The default runs
 all cases discovered under `tests/`. The default environment is temporary and
@@ -64,8 +65,9 @@ python3 -m unittest discover -s tests -v
 ruff check --no-cache .
 ruff check --no-cache --preview --select RUF055 .
 python3 -B scripts/check-project-docs.py codex codex/scripts docs scripts tests
-python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py
+python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py codex/scripts/deployment_events.py codex/scripts/deployment_resources.py codex/scripts/deployment_usage.py
 python3 scripts/check-source.py
+python3 -B scripts/check-python-shape.py --all
 python3 -B scripts/check-public-guidance.py
 bash -n scripts/resolve-homebrew-bin.sh
 gitleaks dir --no-banner --redact --log-level error .
@@ -110,11 +112,27 @@ silently switch back to an alias or accept an unselected writable-root change.
 
 ## Python source shape
 
+Run the same full check locally and in CircleCI:
+
+```sh
+python3 -B scripts/check-python-shape.py --all
+```
+
+The check discovers tracked and nonignored Python implementation under
+`scripts/`, `codex/scripts/`, and `codex/hooks/`. Test subdirectories are
+outside the implementation policy. Both shape validators allow short files.
+Review cohesion separately. The limits are 500 physical lines per file,
+15 per function and three levels of control-flow nesting.
+For Python, Ruff C901 enforces the complexity
+cap of 10 in every input mode without accepting inline suppression.
+Use the project's pinned Ruff on PATH or pass its path with `--ruff`. Use `--json` for a complete
+inventory of violations.
+
 For a new or deliberately migrated handwritten implementation file, use the
 explicit Python shape check. From the checkout root, for example:
 
 ```sh
-python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py
+python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py codex/scripts/deployment_events.py codex/scripts/deployment_resources.py codex/scripts/deployment_usage.py
 python3 -B -m unittest discover -s tests -p test_python_shape.py -v
 ```
 
@@ -124,9 +142,7 @@ count and per-file diagnostics. Select only maintained implementation files
 covered by the policy.
 The checker rejects an empty selection and uses the [shared counting rules](../codex/instructions/CODESTYLE.md#baselines).
 The existing unit-test job exercises its positive and negative controls.
-Dots runs the same selected-file command in local validation and CircleCI.
-The hosted selection covers both new validators. Add files to both commands
-when the repository adopts the gate for more implementation paths.
+Use the named paths for a narrow diagnosis while fixing violations.
 
 ## Project documentation
 
@@ -156,7 +172,7 @@ node --test /path/to/dots/tests/test_typescript_shape.mjs
 ```
 
 The first command checks parsed functions, control-flow depth, physical file
-length and the short-module exceptions. It accepts `--json` and NUL-delimited
+length and the 500-line ceiling. Short files have no minimum. It accepts `--json` and NUL-delimited
 paths with `--stdin0`. The compiler and existing lint and type checks still
 own syntax beyond the parser's diagnostics, type relationships, and project
 configuration. The same command can be wired into an adopting project's

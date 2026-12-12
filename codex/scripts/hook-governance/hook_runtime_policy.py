@@ -71,15 +71,7 @@ def owner_rank(owner_layer: str | None) -> int:
 
 
 def _as_int(value: Any) -> int | None:
-    """
-    Coerce a value to an integer when it represents a non-boolean whole number.
-
-    Parameters:
-        value (Any): Input to coerce; boolean values are treated as non-numeric.
-
-    Returns:
-        int | None: The integer value if `value` is an `int` or a string of decimal digits, `None` otherwise.
-    """
+    """Convert a non-boolean integer or decimal digit string."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
@@ -89,80 +81,53 @@ def _as_int(value: Any) -> int | None:
     return None
 
 
-def normalize_action(candidate: dict[str, Any], event_name: str | None = None) -> str:
-    """
-    Normalize a hook result into a single arbitration action.
+def _permission_denies(candidate: dict[str, Any]) -> bool:
+    hook_output = candidate.get("hookSpecificOutput")
+    nested = hook_output.get("permissionDecision") if isinstance(hook_output, dict) else None
+    decision = nested or candidate.get("permissionDecision") or candidate.get("permission_decision")
+    return isinstance(decision, str) and decision.lower() == "deny"
 
-    Parameters:
-        candidate (dict[str, Any]): A hook output or reason candidate containing heterogeneous fields
-            (e.g. `permissionDecision`, `decision`, `action`, `exit_code`, `warning`) to be interpreted.
-        event_name (str | None): Optional event name (e.g. `"PreToolUse"`) which may influence interpretation.
 
-    Returns:
-        str: `'block'` if the candidate indicates a blocking decision, `'allow-with-warning'` if it
-        indicates allowance with a warning, or `'allow'` otherwise.
-    """
+WARN_ACTIONS = {"allow-with-warning", "warning", "warn"}
 
-    hook_out = candidate.get("hookSpecificOutput")
-    if isinstance(hook_out, dict):
-        permission_decision = hook_out.get("permissionDecision")
-    else:
-        permission_decision = None
 
-    if not permission_decision:
-        permission_decision = candidate.get("permissionDecision")
-    if not permission_decision:
-        permission_decision = candidate.get("permission_decision")
-    if isinstance(permission_decision, str) and permission_decision.lower() == "deny":
-        return "block"
-
+def _explicit_action(candidate: dict[str, Any]) -> str | None:
     decision = candidate.get("decision")
-    if isinstance(decision, str):
-        decision_lc = decision.strip().lower()
-        if decision_lc == "block":
-            return "block"
-        if decision_lc in {"allow-with-warning", "warning", "warn"}:
-            return "allow-with-warning"
-
+    value = decision.strip().lower() if isinstance(decision, str) else None
+    if value == "block":
+        return "block"
+    if value in WARN_ACTIONS:
+        return "allow-with-warning"
     action = candidate.get("action")
-    if isinstance(action, str):
-        action_lc = action.strip().lower()
-        if action_lc in {"block", "deny"}:
-            return "block"
-        if action_lc in {"allow-with-warning", "warning", "warn"}:
-            return "allow-with-warning"
-        if action_lc == "allow":
-            return "allow"
+    value = action.strip().lower() if isinstance(action, str) else None
+    if value in {"block", "deny"}:
+        return "block"
+    if value in WARN_ACTIONS:
+        return "allow-with-warning"
+    return "allow" if value == "allow" else None
 
-    exit_code_value = None
-    if candidate.get("exit_code") is not None:
-        exit_code_value = candidate.get("exit_code")
-    elif candidate.get("exitCode") is not None:
-        exit_code_value = candidate.get("exitCode")
-    elif candidate.get("returncode") is not None:
-        exit_code_value = candidate.get("returncode")
-    elif candidate.get("code") is not None:
-        exit_code_value = candidate.get("code")
-    exit_code = _as_int(exit_code_value)
+
+def _exit_code(candidate: dict[str, Any]) -> int | None:
+    for name in ("exit_code", "exitCode", "returncode", "code"):
+        if (value := candidate.get(name)) is not None:
+            return _as_int(value)
+    return None
+
+
+def normalize_action(candidate: dict[str, Any], event_name: str | None = None) -> str:
+    """Apply permission, explicit decision, and exit-status evidence in precedence order."""
+    if _permission_denies(candidate):
+        return "block"
+    if action := _explicit_action(candidate):
+        return action
+    exit_code = _exit_code(candidate)
     if event_name == "PreToolUse" and exit_code == 2:
         return "block"
-
-    warning_like = candidate.get("warning")
-    if isinstance(warning_like, bool) and warning_like:
-        return "allow-with-warning"
-
-    return "allow"
+    return "allow-with-warning" if candidate.get("warning") is True else "allow"
 
 
 def arbitration_sort_key(candidate: dict[str, Any]) -> tuple[Any, ...]:
-    """
-    Produce a deterministic sort key for selecting the winning reason among candidates.
-
-    The returned tuple contains, in order: owner rank, source_path, gate_id, reason and the integer index (defaults used when fields are missing).
-
-    Returns:
-        tuple: Sort key (owner_rank, source_path, gate_id, reason, index).
-    """
+    """Order candidates by owner rank, source, gate, reason, and input position."""
 
     return (
         owner_rank(candidate.get("owner_layer")),
@@ -205,33 +170,19 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def emit_policy_field(payload: dict[str, Any], field: str) -> int:
+    value = payload.get(field) if isinstance(payload, dict) else None
+    if value is None:
+        return 1
+    print(json.dumps(value, sort_keys=True) if isinstance(value, (dict, list)) else value)
+    return 0
+
+
 def main() -> int:
-    """
-    Emit the runtime policy (or an event-specific subset or single field) to standard output.
-
-    If `--event` was supplied, the event-specific policy is emitted; otherwise the full runtime policy is emitted.
-    If `--field` was supplied, only that field's value is emitted and the function returns failure if the field is missing.
-
-    Returns:
-        int: Exit code: `0` on success, `1` when a requested field is not present.
-    """
     args = parse_args()
-    payload: dict[str, Any]
-    if args.event:
-        payload = get_event_policy(args.event)
-    else:
-        payload = RUNTIME_POLICY
-
+    payload = get_event_policy(args.event) if args.event else RUNTIME_POLICY
     if args.field:
-        value = payload.get(args.field) if isinstance(payload, dict) else None
-        if value is None:
-            return 1
-        if isinstance(value, (dict, list)):
-            print(json.dumps(value, sort_keys=True))
-        else:
-            print(value)
-        return 0
-
+        return emit_policy_field(payload, args.field)
     print(json.dumps(payload, sort_keys=True))
     return 0
 

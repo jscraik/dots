@@ -143,40 +143,30 @@ class FactRegistry:
         confidence: float = 1.0,
     ) -> Fact:
         """Register a new fact with provenance."""
-        if observed_at is None:
-            observed_at = self._now
-        if ttl_seconds is None:
-            ttl_seconds = DEFAULT_TTLS.get(source_type, 3600)
-        fact = Fact(
+        fact = self._new_fact(key, value, source_type, source_ref, observed_at, ttl_seconds, derivation, confidence)
+        fact.cache_status = "live" if fact.is_fresh(self._now) else "stale"
+        return self._store(fact)
+
+    def _new_fact(
+        self, key, value, source_type, source_ref, observed_at, ttl_seconds, derivation, confidence
+    ) -> Fact:
+        return Fact(
             key=key,
             value=value,
             source_type=source_type,
             source_ref=source_ref,
-            observed_at=observed_at,
+            observed_at=self._now if observed_at is None else observed_at,
             fetched_at=self._now,
-            ttl_seconds=ttl_seconds,
+            ttl_seconds=DEFAULT_TTLS.get(source_type, 3600) if ttl_seconds is None else ttl_seconds,
             derivation=derivation,
             confidence=confidence,
         )
-        if fact.is_fresh(self._now):
-            fact.cache_status = "live"
-        else:
-            fact.cache_status = "stale"
-        self._facts[key] = fact
+
+    def _store(self, fact: Fact) -> Fact:
+        self._facts[fact.key] = fact
         return fact
 
-    def register_derived(
-        self,
-        key: str,
-        value: Any,
-        derivation: str,
-        depends_on: list[str],
-        ttl_seconds: int | None = None,
-    ) -> Fact:
-        """Register a derived fact that depends on other facts.
-
-        The derived fact is only fresh if all dependencies are fresh.
-        """
+    def _dependency_freshness(self, key: str, depends_on: list[str]) -> tuple[bool, datetime]:
         all_fresh = True
         min_observed = self._now
         for dep_key in depends_on:
@@ -189,23 +179,34 @@ class FactRegistry:
                 self._derivation_log.append(f"Stale dependency: {dep_key} for {key}")
             else:
                 min_observed = min(min_observed, dep.observed_at)
-        if ttl_seconds is None:
-            ttl_seconds = DEFAULT_TTLS.get(SOURCE_DERIVED, 1800)
-        cache_status = "live" if all_fresh else "stale"
-        fact = Fact(
+        return all_fresh, min_observed
+
+    def _derived_fact(self, key, value, derivation, ttl_seconds, all_fresh, observed_at) -> Fact:
+        return Fact(
             key=key,
             value=value,
             source_type=SOURCE_DERIVED,
             source_ref=derivation,
-            observed_at=min_observed if all_fresh else self._now,
+            observed_at=observed_at if all_fresh else self._now,
             fetched_at=self._now,
-            ttl_seconds=ttl_seconds,
+            ttl_seconds=DEFAULT_TTLS.get(SOURCE_DERIVED, 1800) if ttl_seconds is None else ttl_seconds,
             derivation=derivation,
             confidence=1.0 if all_fresh else 0.5,
-            cache_status=cache_status,
+            cache_status="live" if all_fresh else "stale",
         )
-        self._facts[key] = fact
-        return fact
+
+    def register_derived(
+        self,
+        key: str,
+        value: Any,
+        derivation: str,
+        depends_on: list[str],
+        ttl_seconds: int | None = None,
+    ) -> Fact:
+        """Register a derived fact that is fresh only when its dependencies are fresh."""
+        all_fresh, observed_at = self._dependency_freshness(key, depends_on)
+        fact = self._derived_fact(key, value, derivation, ttl_seconds, all_fresh, observed_at)
+        return self._store(fact)
 
     def register_curated(
         self, key: str, value: Any, source_ref: str, notes: str | None = None
@@ -260,43 +261,42 @@ class FactRegistry:
                 violations.append(f"Invariant check failed: {e}")
         return violations
 
-    def snapshot(self, output_dir: Path) -> dict[str, Path]:
-        """Write snapshot files for auditability.
-
-        Returns dict of {purpose: path} for files written.
-        """
-        _fixture_scope().output(output_dir).mkdir(parents=True, exist_ok=True)
-        paths = {}
-
-        def write_export(name: str, payload: object) -> None:
-            path = output_dir / f"{name}.json"
-            _fixture_scope().output(path).write_text(
-                json.dumps(sanitize_export(payload), indent=2), encoding="utf-8"
-            )
-            paths[name] = path
-
-        write_export("facts", {k: f.to_dict() for k, f in self._facts.items()})
-        sources: dict[str, dict[str, Any]] = defaultdict(
-            lambda: {"count": 0, "refs": []}
-        )
+    def _source_summary(self) -> dict[str, dict[str, Any]]:
+        sources: dict[str, dict[str, Any]] = defaultdict(lambda: {"count": 0, "refs": []})
         for fact in self._facts.values():
-            sources[fact.source_type]["count"] += 1
-            if len(sources[fact.source_type]["refs"]) < 10:
-                sources[fact.source_type]["refs"].append(fact.source_ref)
-        write_export("sources", sources)
+            source = sources[fact.source_type]
+            source["count"] += 1
+            if len(source["refs"]) < 10:
+                source["refs"].append(fact.source_ref)
+        return sources
+
+    def _freshness_summary(self) -> dict[str, Any]:
         fresh = self.get_fresh_facts()
         stale = self.get_stale_facts()
-        freshness = {
+        return {
             "total_facts": len(self._facts),
             "fresh_count": len(fresh),
             "stale_count": len(stale),
-            "fresh_keys": list(fresh.keys()),
-            "stale_keys": list(stale.keys()),
+            "fresh_keys": list(fresh),
+            "stale_keys": list(stale),
             "invariant_violations": self.validate_invariants(),
             "derivation_log": self._derivation_log[-20:],
         }
-        write_export("freshness", freshness)
-        return paths
+
+    def _write_snapshot(self, output_dir: Path, name: str, payload: object) -> Path:
+        path = output_dir / f"{name}.json"
+        _fixture_scope().output(path).write_text(
+            json.dumps(sanitize_export(payload), indent=2), encoding="utf-8"
+        )
+        return path
+
+    def snapshot(self, output_dir: Path) -> dict[str, Path]:
+        """Write sources and freshness for the exported facts in audit order."""
+        _fixture_scope().output(output_dir).mkdir(parents=True, exist_ok=True)
+        facts = self._write_snapshot(output_dir, "facts", {k: f.to_dict() for k, f in self._facts.items()})
+        sources = self._write_snapshot(output_dir, "sources", self._source_summary())
+        freshness = self._write_snapshot(output_dir, "freshness", self._freshness_summary())
+        return {"facts": facts, "sources": sources, "freshness": freshness}
 
     def to_dict(self) -> dict[str, Any]:
         """Export full registry as dictionary."""
@@ -314,18 +314,14 @@ def session_count_invariant(registry: FactRegistry) -> list[str]:
     """Invariant: report-window session counts cannot exceed analyzed_sessions."""
     violations = []
     analyzed = registry.get_value("sessions.analyzed_count", 0)
-    exempt_keys = {"sessions.discovered_count"}
     for key, fact in registry._facts.items():
-        if key in exempt_keys:
-            continue
         if (
-            "session" in key.lower()
+            key != "sessions.discovered_count"
+            and "session" in key.lower()
             and isinstance(fact.value, (int, float))
-            and (fact.value > analyzed > 0)
+            and fact.value > analyzed > 0
         ):
-            violations.append(
-                f"Session-labeled count {key}={fact.value} exceeds analyzed_sessions={analyzed}"
-            )
+            violations.append(f"Session-labeled count {key}={fact.value} exceeds analyzed_sessions={analyzed}")
     return violations
 
 
@@ -338,65 +334,57 @@ def no_missing_sources_invariant(registry: FactRegistry) -> list[str]:
     return violations
 
 
+def _derivation_dependencies(fact: Fact) -> list[str]:
+    if fact.source_type != SOURCE_DERIVED or not fact.derivation:
+        return []
+    if "depends_on:" not in fact.derivation:
+        return []
+    return [key.strip() for key in fact.derivation.split("depends_on:")[1].strip().split(",")]
+
+
 def derived_freshness_invariant(registry: FactRegistry) -> list[str]:
     """Invariant: derived facts cannot be fresher than their dependencies."""
     violations = []
     for key, fact in registry._facts.items():
-        if fact.source_type != SOURCE_DERIVED:
-            continue
-        if not fact.derivation:
-            continue
-        if "depends_on:" in fact.derivation:
-            dep_str = fact.derivation.split("depends_on:")[1].strip()
-            dep_keys = [k.strip() for k in dep_str.split(",")]
-            for dep_key in dep_keys:
-                dep = registry._facts.get(dep_key)
-                if dep and dep.observed_at > fact.observed_at:
-                    violations.append(
-                        f"Derived fact {key} is fresher than dependency {dep_key}"
-                    )
+        for dep_key in _derivation_dependencies(fact):
+            dep = registry._facts.get(dep_key)
+            if dep and dep.observed_at > fact.observed_at:
+                violations.append(f"Derived fact {key} is fresher than dependency {dep_key}")
     return violations
 
 
-def count_sessions_with_facts(
-    registry: FactRegistry,
-    sessions: list[Any],
-    counter_func: Callable[[Any], dict[str, int]],
-    base_key: str = "sessions",
-) -> dict[str, Fact]:
-    """Count sessions by categories, producing properly grounded facts.
-
-    Args:
-        registry: The fact registry
-        sessions: List of session data
-        counter_func: Function that takes a session and returns {category: count}
-        base_key: Base key for the facts
-
-    Returns:
-        Dict of category -> Fact
-    """
-    registry.register(
-        key=f"{base_key}.analyzed_count",
-        value=len(sessions),
-        source_type=SOURCE_LIVE_LOCAL,
-        source_ref="sessions/*.jsonl",
-    )
+def _session_totals(sessions: list[Any], counter: Callable[[Any], dict[str, int]]) -> dict[str, int]:
     totals: dict[str, int] = defaultdict(int)
     for session in sessions:
-        counts = counter_func(session)
-        for cat, count in counts.items():
-            totals[cat] += count
-    facts = {}
-    for cat, total in totals.items():
-        safe_key = cat.lower().replace(" ", "_").replace("/", "_")
-        fact = registry.register_derived(
-            key=f"{base_key}.{safe_key}",
-            value=total,
-            derivation=f"count of {cat} across sessions, depends_on: {base_key}.analyzed_count",
-            depends_on=[f"{base_key}.analyzed_count"],
-        )
-        facts[cat] = fact
-    return facts
+        counts = counter(session)
+        for category, count in counts.items():
+            totals[category] += count
+    return totals
+
+
+def _register_category(registry: FactRegistry, base_key: str, category: str, total: int) -> Fact:
+    safe_key = category.lower().replace(" ", "_").replace("/", "_")
+    return registry.register_derived(
+        key=f"{base_key}.{safe_key}",
+        value=total,
+        derivation=f"count of {category} across sessions, depends_on: {base_key}.analyzed_count",
+        depends_on=[f"{base_key}.analyzed_count"],
+    )
+
+
+def count_sessions_with_facts(
+    registry: FactRegistry, sessions: list[Any],
+    counter_func: Callable[[Any], dict[str, int]], base_key: str = "sessions",
+) -> dict[str, Fact]:
+    """Count sessions by category and derive each total from the analyzed sample."""
+    registry.register(
+        key=f"{base_key}.analyzed_count", value=len(sessions),
+        source_type=SOURCE_LIVE_LOCAL, source_ref="sessions/*.jsonl",
+    )
+    return {
+        category: _register_category(registry, base_key, category, total)
+        for category, total in _session_totals(sessions, counter_func).items()
+    }
 
 
 if __name__ == "__main__":

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
+import importlib.util
 import json
 import os
 import re
 import stat
+from functools import cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
@@ -204,10 +205,9 @@ class History(Record):
 
     @model_validator(mode="after")
     def bound_evidence_and_order(self) -> History:
-        """Require ordered unique runs and repository-bound evidence; bind pull references to this PR."""
+        """Bind chronological runs and evidence to their repository and PR."""
         seen = set()
         previous = None
-        prefix = f"/{self.repository.root}/"
         for run in self.runs:
             if run.run_id.root in seen or (
                 previous is not None and run.observed_at <= previous
@@ -217,222 +217,48 @@ class History(Record):
                 )
             seen.add(run.run_id.root)
             previous = run.observed_at
-            for item in (run, *run.findings, *run.responses, *run.rechecks):
-                path = urlsplit(item.evidence_ref.root).path
-                if not path.startswith(prefix):
-                    raise ValueError("evidence belongs to another repository")
-                tail = path[len(prefix) :]
-                if tail.startswith("pull/"):
-                    if tail != f"pull/{self.pr_number.root}":
-                        raise ValueError("evidence belongs to another pull request")
-                elif not re.fullmatch(
-                    "(?:commit/[0-9a-f]{40}|blob/[0-9a-f]{40}/.+|actions/runs/[1-9][0-9]*)",
-                    tail,
-                ):
-                    raise ValueError("unsupported evidence reference")
+            self._check_run_evidence(run)
         return self
 
+    def _check_run_evidence(self, run: ReviewRun) -> None:
+        prefix = f"/{self.repository.root}/"
+        for item in (run, *run.findings, *run.responses, *run.rechecks):
+            path = urlsplit(item.evidence_ref.root).path
+            if not path.startswith(prefix):
+                raise ValueError("evidence belongs to another repository")
+            self._check_evidence_tail(path[len(prefix) :])
 
-def _identity(packet: History, observation: Observation) -> str:
-    """Bind normalized invariants and case-sensitive anchors to one repository PR."""
-    normalized = [
-        observation.anchor.strip(),
-        " ".join(observation.invariant.split()).casefold(),
-    ]
-    value = json.dumps(
-        [packet.repository.root, packet.pr_number.root, *normalized],
-        separators=(",", ":"),
-    )
-    return "finding_" + hashlib.sha256(value.encode()).hexdigest()
-
-
-def _occurrence(status: str, run: ReviewRun) -> dict[str, Any]:
-    """Start an occurrence with independent observation, response and recheck history."""
-    return {
-        "status": status,
-        "observed_heads": [run.head_sha.root],
-        "response": None,
-        "verification": None,
-        "observations": [],
-        "responses": [],
-        "rechecks": [],
-    }
+    def _check_evidence_tail(self, tail: str) -> None:
+        if tail.startswith("pull/"):
+            if tail != f"pull/{self.pr_number.root}":
+                raise ValueError("evidence belongs to another pull request")
+        elif not re.fullmatch(
+            "(?:commit/[0-9a-f]{40}|blob/[0-9a-f]{40}/.+|actions/runs/[1-9][0-9]*)",
+            tail,
+        ):
+            raise ValueError("unsupported evidence reference")
 
 
-def _observe(packet: History, run: ReviewRun, rows: dict, aliases: dict) -> set[str]:
-    """Retain observations, reopen closed findings and reject conflicting aliases."""
-    observed: set[str] = set()
-    for observation in run.findings:
-        key, subject = (_identity(packet, observation), observation.subject.root)
-        if subject in aliases and aliases[subject] != key:
-            raise ValueError(
-                "a finding subject was reused for a different invariant or anchor"
-            )
-        aliases[subject] = key
-        if key not in rows:
-            rows[key] = {
-                "finding_id": key,
-                "subjects": [],
-                "anchor": observation.anchor,
-                "invariant": observation.invariant,
-                "occurrence_history": [_occurrence("open", run)],
-            }
-        row = rows[key]
-        current = row["occurrence_history"][-1]
-        if current["status"] in {"verified_fixed", "refuted"}:
-            current = _occurrence("reopened", run)
-            row["occurrence_history"].append(current)
-        if subject not in row["subjects"]:
-            row["subjects"].append(subject)
-        if run.head_sha.root not in current["observed_heads"]:
-            current["observed_heads"].append(run.head_sha.root)
-        current["observations"].append(
-            {
-                **observation.model_dump(mode="json"),
-                "run_id": run.run_id.root,
-                "head_sha": run.head_sha.root,
-                "reviewer": run.reviewer.root,
-            }
-        )
-        for field in ("path", "line", "lens", "consequence", "confidence", "severity"):
-            row[field] = observation.model_dump(mode="json")[field]
-        row["blocking"] = row.get("blocking", False) or observation.blocking
-        if current["status"] == "unverified":
-            current["status"] = "open"
-        observed.add(key)
-    return observed
-
-
-def _subject_row(subject: Subject, rows: dict, aliases: dict) -> dict:
-    """Resolve a response subject only after its finding has been observed."""
-    if subject.root not in aliases:
-        raise ValueError("response or recheck has no preceding finding")
-    return rows[aliases[subject.root]]
-
-
-def _recheck(
-    packet: History, run: ReviewRun, rows: dict, aliases: dict, observed: set[str]
-) -> None:
-    """Retain responses and accept closure only from matching independent rechecks."""
-    checked: set[str] = set()
-    for response in run.responses:
-        row = _subject_row(response.subject, rows, aliases)
-        current = row["occurrence_history"][-1]
-        if current["status"] in {"verified_fixed", "refuted"}:
-            current["status"] = "unverified"
-            current["verification"] = None
-        current["response"] = {
-            **response.model_dump(mode="json"),
-            "head_sha": run.head_sha.root,
-            "actor": packet.author.root,
-            "run_id": run.run_id.root,
-        }
-        current["responses"].append(current["response"])
-    for check in run.rechecks:
-        row = _subject_row(check.subject, rows, aliases)
-        key = row["finding_id"]
-        if key in checked:
-            raise ValueError("multiple rechecks of one finding in the same run")
-        checked.add(key)
-        current = row["occurrence_history"][-1]
-        current["verification"] = {
-            **check.model_dump(mode="json"),
-            "run_id": run.run_id.root,
-        }
-        current["rechecks"].append(current["verification"])
-        valid = (
-            run.outcome == "completed"
-            and check.checked_head == run.head_sha
-            and (check.reviewer != packet.author)
-            and (run.reviewer != packet.author)
-            and (run.base_sha == packet.base_sha)
-            and (run.policy_revision == packet.policy_revision)
-            and (row["path"] in {path.root for path in run.reviewed_scope})
-        )
-        expected_action = {"verified_fixed": "fix", "refuted": "refute"}.get(
-            check.result
-        )
-        response = current["response"]
-        if check.result in {"verified_fixed", "refuted"}:
-            valid = (
-                valid
-                and key not in observed
-                and (response is not None)
-                and (response["action"] == expected_action)
-                and (response["head_sha"] == run.head_sha.root)
-            )
-        current["status"] = check.result if valid else "unverified"
-        if key in observed:
-            current["status"] = "open"
+@cache
+def _load_replay():
+    path = Path(__file__).resolve().with_name("pr_finding_replay.py")
+    if path.is_symlink():
+        raise ValueError("finding replay source must not be a symlink")
+    if __name__ == "__main__":
+        _fixture_scope().admit_file(str(path))
+    spec = importlib.util.spec_from_file_location("pr_finding_replay", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Finding replay module is unavailable")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.replay_history
 
 
 def reconcile_history(raw: object) -> dict[str, Any]:
-    """Return supplied-evidence diagnostics only, with no live clearance authority."""
+    """Return supplied-evidence diagnostics without granting live clearance."""
     packet = History.model_validate_json(json.dumps(raw, allow_nan=False))
-    rows: dict[str, dict] = {}
-    aliases: dict[str, str] = {}
-    for run in packet.runs:
-        observed = _observe(packet, run, rows, aliases)
-        _recheck(packet, run, rows, aliases, observed)
-    findings = []
-    for row in rows.values():
-        current = row["occurrence_history"][-1]
-        disposition = current["status"]
-        if (
-            disposition in {"verified_fixed", "refuted"}
-            and current["verification"]["checked_head"] != packet.head_sha.root
-        ):
-            disposition = "unverified"
-        findings.append(
-            {
-                **row,
-                "occurrences": len(row["occurrence_history"]),
-                "status": disposition,
-                "response": current["response"],
-                "verification": current["verification"],
-            }
-        )
-    latest = packet.runs[-1]
-    verified = (
-        latest.outcome == "completed"
-        and latest.head_sha == packet.head_sha
-        and (latest.base_sha == packet.base_sha)
-        and (latest.policy_revision == packet.policy_revision)
-        and (
-            {path.root for path in latest.reviewed_scope}
-            == {path.root for path in packet.reviewed_scope}
-        )
-        and (latest.reviewer != packet.author)
-    )
-    status = "no_blocking_findings"
-    if any(
-        row["blocking"] and row["status"] in {"open", "reopened", "still_present"}
-        for row in findings
-    ):
-        status = "blocked"
-    elif not verified or any(
-        row["blocking"] and row["status"] == "unverified" for row in findings
-    ):
-        status = "unverified"
-    return {
-        "service": "pr-finding-history",
-        "schema_version": "review-finding-reconciliation/v1",
-        "evidence_mode": "supplied_offline",
-        "readiness_claimed": False,
-        "repository": packet.repository.root,
-        "pr_number": packet.pr_number.root,
-        "base_sha": packet.base_sha.root,
-        "head_sha": packet.head_sha.root,
-        "policy_revision": packet.policy_revision.root,
-        "review_outcome": latest.outcome,
-        "reviewed_scope": [path.root for path in packet.reviewed_scope],
-        "runs": [
-            run.model_dump(mode="json", exclude={"findings", "responses", "rechecks"})
-            for run in packet.runs
-        ],
-        "reconciliation_status": status,
-        "findings": findings,
-    }
+    replay = _load_replay()
+    return replay(packet)
 
 
 def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -445,35 +271,37 @@ def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def _read_packet(path: Path) -> object:
+    descriptor = _fixture_resource(os).open(
+        path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    )
+    with os.fdopen(descriptor, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("packet must be a regular file")
+        data = stream.read(1048577)
+    if len(data) > 1048576:
+        raise ValueError("packet exceeds 1 MiB")
+    return json.loads(data.decode("utf-8"), object_pairs_hook=_unique_fields)
+
+
+def _invalid_packet() -> dict:
+    return {
+        "service": "pr-finding-history",
+        "status": "invalid",
+        "readiness_claimed": False,
+        "error": "invalid supplied history packet",
+    }
+
+
 def main() -> int:
     """Read one bounded regular JSON file and emit diagnostics without modifying it."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("packet", type=Path)
     args = _fixture_args(parser.parse_args())
     try:
-        descriptor = _fixture_resource(os).open(
-            args.packet, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-        )
-        with os.fdopen(descriptor, "rb") as stream:
-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                raise ValueError("packet must be a regular file")
-            data = stream.read(1048577)
-        if len(data) > 1048576:
-            raise ValueError("packet exceeds 1 MiB")
-        result = reconcile_history(
-            json.loads(data.decode("utf-8"), object_pairs_hook=_unique_fields)
-        )
+        result = reconcile_history(_read_packet(args.packet))
     except (OSError, ValueError, TypeError, RecursionError):
-        print(
-            json.dumps(
-                {
-                    "service": "pr-finding-history",
-                    "status": "invalid",
-                    "readiness_claimed": False,
-                    "error": "invalid supplied history packet",
-                }
-            )
-        )
+        print(json.dumps(_invalid_packet()))
         return 2
     print(json.dumps(result, sort_keys=True))
     return 0

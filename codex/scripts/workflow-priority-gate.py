@@ -51,36 +51,32 @@ class GateItem:
         }
 
 
+def _add_report_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--repo-root", type=Path, default=Path(__file__).resolve().parents[1],
+        help="Codex subtree root. Defaults to this script's codex directory.",
+    )
+    parser.add_argument(
+        "--report", type=Path,
+        help="Explicit workflow improvement report or ledger JSON file.",
+    )
+    parser.add_argument(
+        "--max-items", type=int, default=6,
+        help="Maximum open P0 items to include in the human summary.",
+    )
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Report workflow-improvement P0 gates for session-start hooks.",
     )
+    _add_report_arguments(parser)
     parser.add_argument(
-        "--repo-root",
-        type=Path,
-        default=Path(__file__).resolve().parents[1],
-        help="Codex subtree root. Defaults to this script's codex directory.",
-    )
-    parser.add_argument(
-        "--report",
-        type=Path,
-        default=None,
-        help="Explicit workflow improvement report or ledger JSON file.",
-    )
-    parser.add_argument(
-        "--max-items",
-        type=int,
-        default=6,
-        help="Maximum open P0 items to include in the human summary.",
-    )
-    parser.add_argument(
-        "--json",
-        action="store_true",
+        "--json", action="store_true",
         help="Emit only the machine-readable JSON gate result.",
     )
     parser.add_argument(
-        "--dry-run",
-        action="store_true",
+        "--dry-run", action="store_true",
         help="Alias for the default non-mutating behavior.",
     )
     return parser.parse_args()
@@ -114,51 +110,49 @@ def load_json(path: Path) -> dict[str, Any] | None:
     return None
 
 
-def coerce_item(raw: dict[str, Any], source: str, implied_priority: str | None = None) -> GateItem | None:
+def _open_priority_zero(raw: dict[str, Any], implied_priority: str | None) -> bool:
     priority = str(raw.get("priority") or raw.get("severity") or implied_priority or "").upper()
     status = str(raw.get("status") or raw.get("state") or "open").lower()
-    if priority != "P0" or status in CLOSED_STATUSES:
-        return None
+    return priority == "P0" and status not in CLOSED_STATUSES
 
-    ticket_id = str(raw.get("ticket_id") or raw.get("id") or raw.get("linear_id") or "untracked")
+
+def _gate_item(raw: dict[str, Any], source: str) -> GateItem:
     title = str(raw.get("title") or raw.get("summary") or "Untitled workflow gate")
-    repo = str(raw.get("repo") or raw.get("project") or raw.get("target_repo") or "unknown")
-    proof_required = str(raw.get("proof_required") or raw.get("proof_command") or raw.get("next_check") or "not specified")
-    first_action = str(raw.get("first_action") or raw.get("next_action") or raw.get("tomorrow_first_action") or title)
-
     return GateItem(
-        ticket_id=ticket_id,
+        ticket_id=str(raw.get("ticket_id") or raw.get("id") or raw.get("linear_id") or "untracked"),
         title=title,
         priority="P0",
-        repo=repo,
-        proof_required=proof_required,
-        first_action=first_action,
+        repo=str(raw.get("repo") or raw.get("project") or raw.get("target_repo") or "unknown"),
+        proof_required=str(raw.get("proof_required") or raw.get("proof_command") or raw.get("next_check") or "not specified"),
+        first_action=str(raw.get("first_action") or raw.get("next_action") or raw.get("tomorrow_first_action") or title),
         source=source,
     )
 
 
+def coerce_item(raw: dict[str, Any], source: str, implied_priority: str | None = None) -> GateItem | None:
+    if not _open_priority_zero(raw, implied_priority):
+        return None
+    return _gate_item(raw, source)
+
+
+def _open_items(values: object, source: str, priority: str | None = None) -> list[GateItem]:
+    if not isinstance(values, list):
+        return []
+    return [
+        item
+        for raw in values
+        if isinstance(raw, dict) and (item := coerce_item(raw, source, priority)) is not None
+    ]
+
+
 def items_from_report(data: dict[str, Any], source: str) -> list[GateItem]:
-    raw_items: list[Any] = []
     items: list[GateItem] = []
-    for key in ("p0", "p0_items", "queue", "tickets", "items", "candidates"):
-        value = data.get(key)
-        if isinstance(value, list):
-            raw_items.extend(value)
     priorities = data.get("priorities")
     if isinstance(priorities, dict):
-        for bucket, value in priorities.items():
-            if isinstance(value, list):
-                for raw in value:
-                    if isinstance(raw, dict):
-                        item = coerce_item(raw, source, implied_priority=str(bucket))
-                        if item is not None:
-                            items.append(item)
-
-    for raw in raw_items:
-        if isinstance(raw, dict):
-            item = coerce_item(raw, source)
-            if item is not None:
-                items.append(item)
+        for bucket, values in priorities.items():
+            items.extend(_open_items(values, source, str(bucket)))
+    for key in ("p0", "p0_items", "queue", "tickets", "items", "candidates"):
+        items.extend(_open_items(data.get(key), source))
     return items
 
 
@@ -179,26 +173,30 @@ def find_gate_items(repo_root: Path, explicit_report: Path | None) -> tuple[list
     return bootstrap_items, checked_sources
 
 
+def _claims_boundary(items: list[GateItem], checked_sources: list[str]) -> dict[str, Any]:
+    bootstrapped = items and all(item.source == "bootstrap-linear-queue" for item in items)
+    return {
+        "live_checked": checked_sources,
+        "fallback": "bootstrap-linear-queue" if bootstrapped else None,
+        "does_not_prove": [
+            "Linear issue status was not refreshed by this local hook.",
+            "Hosted PR, CI, review, tracker, and merge-readiness lanes remain separate.",
+        ],
+    }
+
+
 def build_result(items: list[GateItem], checked_sources: list[str], max_items: int) -> dict[str, Any]:
     visible_items = items[: max(max_items, 0)]
-    status = "blocked_by_p0" if items else "pass"
-    first_action = visible_items[0].first_action if visible_items else "No open P0 workflow gate found."
+    first = visible_items[0].first_action if visible_items else "No open P0 workflow gate found."
     return {
         "service": SERVICE,
         "schema_version": "workflow-priority-gate/v1",
-        "gate_status": status,
+        "gate_status": "blocked_by_p0" if items else "pass",
         "checked_sources": checked_sources,
         "p0_count": len(items),
         "p0_items": [item.as_dict() for item in visible_items],
-        "first_action": first_action,
-        "claims_boundary": {
-            "live_checked": checked_sources,
-            "fallback": "bootstrap-linear-queue" if items and all(item.source == "bootstrap-linear-queue" for item in items) else None,
-            "does_not_prove": [
-                "Linear issue status was not refreshed by this local hook.",
-                "Hosted PR, CI, review, tracker, and merge-readiness lanes remain separate.",
-            ],
-        },
+        "first_action": first,
+        "claims_boundary": _claims_boundary(items, checked_sources),
     }
 
 

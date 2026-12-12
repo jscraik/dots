@@ -20,6 +20,7 @@ class PolicyFixture(HookFixture):
         for name in ('scripts/link-configs.sh', 'codex/scripts/admit-policy-fixture.py',
                      'codex/scripts/install-codex.py', 'codex/scripts/deployment_scope.py',
                      'codex/scripts/validate-execpolicy-rules.py',
+                     'codex/scripts/execpolicy_cases.py', 'codex/scripts/execpolicy_static.py',
                      'codex/scripts/desktop_compatibility.py',
                      'codex/scripts/reconcile-config-projection.sh',
                      'codex/scripts/audit-codex-symlinks.sh', 'codex/scripts/check-runtime-config-path.sh'):

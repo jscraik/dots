@@ -266,6 +266,21 @@ class DeploymentTempPrimitiveTests(unittest.TestCase):
                     path, root = Path(value), Path(parent)
                     self.assertEqual(SCOPE._within(path, root), path.is_relative_to(root))
 
+    def test_sibling_loader_rejects_a_symlink_hidden_by_parent_traversal(self):
+        SCOPE._load_sibling.cache_clear()
+        self.addCleanup(SCOPE._load_sibling.cache_clear)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / 'foreign/hooks').mkdir(parents=True)
+            (root / 'expected').mkdir()
+            (root / 'expected/hooks').symlink_to(root / 'foreign/hooks')
+            scope = root / 'expected/hooks/../scripts/deployment_scope.py'
+            with (mock.patch.object(SCOPE, '__file__', str(scope)),
+                  mock.patch.object(SCOPE, 'read_regular') as reader,
+                  self.assertRaisesRegex(ValueError, 'source traverses a symlink')):
+                SCOPE._load_sibling('deployment_resources')
+            reader.assert_not_called()
+
     def test_verified_package_identity_keys_immutable_policy_cache(self):
         SCOPE._read_policy.cache_clear()
         self.addCleanup(SCOPE._read_policy.cache_clear)

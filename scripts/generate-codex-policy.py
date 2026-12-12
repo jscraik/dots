@@ -47,28 +47,36 @@ def read_json(path):
     )
 
 
+def substitute_slot(value, bindings, used):
+    match = TOKEN.fullmatch(value)
+    if not match:
+        return value
+    name = match.group(1)
+    replacement = bindings[name]
+    if not isinstance(replacement, str) or not replacement or "\x00" in replacement:
+        raise ValueError("Invalid local string binding")
+    used.add(name)
+    return replacement
+
+
+def substitute_table(table, bindings, used):
+    result = {}
+    for key, item in table.items():
+        resolved_key = substitute(key, bindings, used)
+        if resolved_key in result:
+            raise ValueError("Local bindings collide in a policy table")
+        result[resolved_key] = substitute(item, bindings, used)
+    return result
+
+
 def substitute(value, bindings, used):
     """Only whole string slots can vary; policy structure and types stay fixed."""
     if isinstance(value, str):
-        match = TOKEN.fullmatch(value)
-        if not match:
-            return value
-        name = match.group(1)
-        replacement = bindings[name]
-        if not isinstance(replacement, str) or not replacement or "\x00" in replacement:
-            raise ValueError("Invalid local string binding")
-        used.add(name)
-        return replacement
+        return substitute_slot(value, bindings, used)
     if isinstance(value, list):
         return [substitute(item, bindings, used) for item in value]
     if isinstance(value, dict):
-        result = {}
-        for key, item in value.items():
-            key = substitute(key, bindings, used)
-            if key in result:
-                raise ValueError("Local bindings collide in a policy table")
-            result[key] = substitute(item, bindings, used)
-        return result
+        return substitute_table(value, bindings, used)
     if type(value) in (bool, int, float):
         return value
     raise ValueError("Unsupported policy value")
@@ -93,15 +101,13 @@ def toml_value(value):
     if isinstance(value, list):
         return "[" + ", ".join(toml_value(item) for item in value) + "]"
     if isinstance(value, dict):
-        return (
-            "{"
-            + ", ".join(
-                json.dumps(key) + " = " + toml_value(item)
-                for key, item in value.items()
-            )
-            + "}"
-        )
+        return toml_inline_table(value)
     raise ValueError("Unsupported TOML value")
+
+
+def toml_inline_table(table):
+    fields = (json.dumps(key) + " = " + toml_value(item) for key, item in table.items())
+    return "{" + ", ".join(fields) + "}"
 
 
 def toml_key(value):
@@ -112,26 +118,24 @@ def toml_key(value):
     )
 
 
+def toml_table_lines(mapping, path):
+    if path:
+        yield "[" + ".".join(toml_key(part) for part in path) + "]"
+    for key, value in mapping.items():
+        if not isinstance(value, dict):
+            yield toml_key(key) + " = " + toml_value(value)
+    yield ""
+    for key, value in mapping.items():
+        if isinstance(value, dict):
+            yield from toml_table_lines(value, (*path, key))
+
+
 def toml_document(data):
     """Use conventional tables required by the existing runtime repair parser."""
-    lines = []
-
-    def table(mapping, path):
-        if path:
-            lines.append("[" + ".".join(toml_key(part) for part in path) + "]")
-        for key, value in mapping.items():
-            if not isinstance(value, dict):
-                lines.append(toml_key(key) + " = " + toml_value(value))
-        lines.append("")
-        for key, value in mapping.items():
-            if isinstance(value, dict):
-                table(value, (*path, key))
-
-    table(data, ())
-    return "\n".join(lines)
+    return "\n".join(toml_table_lines(data, ()))
 
 
-def omit_trusted_projects(config, omitted):
+def require_trusted_project_slots(omitted):
     if not isinstance(omitted, list) or any(
         not isinstance(slot, str) or not TOKEN.fullmatch(f"@local:{slot}")
         for slot in omitted
@@ -141,6 +145,10 @@ def omit_trusted_projects(config, omitted):
         )
     if len(omitted) != len(set(omitted)):
         raise ValueError("Omitted trusted project bindings must be unique")
+
+
+def omit_trusted_projects(config, omitted):
+    require_trusted_project_slots(omitted)
     project_table = config["projects"]
     for slot in omitted:
         token = f"@local:{slot}"
@@ -151,7 +159,7 @@ def omit_trusted_projects(config, omitted):
         del project_table[token]
 
 
-def omit_desktop_device_preferences(config, omitted):
+def require_device_slots(omitted):
     if not isinstance(omitted, list) or any(
         not isinstance(name, str) or name not in DESKTOP_DEVICE_PREFS
         for name in omitted
@@ -159,6 +167,10 @@ def omit_desktop_device_preferences(config, omitted):
         raise ValueError("Omit only the avatar or microphone desktop device preference")
     if len(omitted) != len(set(omitted)):
         raise ValueError("Omitted desktop device preferences must be unique")
+
+
+def omit_desktop_device_preferences(config, omitted):
+    require_device_slots(omitted)
     if not omitted:
         return
     desktop = config["desktop"]
@@ -171,6 +183,55 @@ def omit_desktop_device_preferences(config, omitted):
         del desktop[key]
 
 
+def is_trusted_project_path(path):
+    if not isinstance(path, str) or not path or "\x00" in path:
+        return False
+    physical_spelling = Path(path)
+    return (
+        physical_spelling.anchor == "/"
+        and str(physical_spelling) == path
+        and physical_spelling.parent != physical_spelling
+        and ".." not in physical_spelling.parts
+    )
+
+
+def require_additional_projects(projects):
+    if (
+        not isinstance(projects, list)
+        or not all(is_trusted_project_path(path) for path in projects)
+        or len(projects) != len(set(projects))
+    ):
+        raise ValueError("Additional trusted projects must be unique absolute paths")
+
+
+def read_bundle(omitted, local_defaults):
+    bundle = read_json(ROOT / "codex/templates/policy-bundle.json")
+    if set(bundle) != set(NAMES):
+        raise ValueError("Incomplete policy/profile bundle")
+    omit_trusted_projects(bundle["config"], omitted)
+    omit_desktop_device_preferences(bundle["config"], local_defaults)
+    return bundle
+
+
+def add_trusted_projects(config, projects):
+    for path in projects:
+        if path in config["projects"]:
+            raise ValueError("Additional project duplicates an existing trust binding")
+        config["projects"][path] = {"trust_level": "trusted"}
+
+
+def render_profile(template, bindings, used, projects):
+    data = substitute(template, bindings, used)
+    if not isinstance(data, dict):
+        raise TypeError("Policy must be a table")
+    reject_persisted_hook_trust(data)
+    add_trusted_projects(data, projects)
+    output = toml_document(data)
+    if tomllib.loads(output) != data:
+        raise ValueError("TOML round-trip mismatch")
+    return output
+
+
 def render(bindings_path):
     bindings = read_json(bindings_path)
     if not isinstance(bindings, dict):
@@ -178,44 +239,18 @@ def render(bindings_path):
     projects = bindings.pop("additional_trusted_projects", [])
     omitted = bindings.pop("omitted_trusted_project_bindings", [])
     local_defaults = bindings.pop("omitted_desktop_device_preferences", [])
-    if (
-        not isinstance(projects, list)
-        or any(
-            not isinstance(path, str)
-            or not path
-            or "\x00" in path
-            or Path(path).anchor != "/"
-            or str(Path(path)) != path
-            or Path(path).parent == Path(path)
-            or ".." in Path(path).parts
-            for path in projects
-        )
-        or len(projects) != len(set(projects))
-    ):
-        raise ValueError("Additional trusted projects must be unique absolute paths")
-    bundle = read_json(ROOT / "codex/templates/policy-bundle.json")
-    if set(bundle) != set(NAMES):
-        raise ValueError("Incomplete policy/profile bundle")
-    omit_trusted_projects(bundle["config"], omitted)
-    omit_desktop_device_preferences(bundle["config"], local_defaults)
+    require_additional_projects(projects)
+    bundle = read_bundle(omitted, local_defaults)
+    return render_bundle(bundle, bindings, projects)
+
+
+def render_bundle(bundle, bindings, projects):
     used = set()
     result = {}
     for name in NAMES:
-        data = substitute(bundle[name], bindings, used)
-        if not isinstance(data, dict):
-            raise TypeError("Policy must be a table")
-        reject_persisted_hook_trust(data)
-        if name == "config":
-            for path in projects:
-                if path in data["projects"]:
-                    raise ValueError(
-                        "Additional project duplicates an existing trust binding"
-                    )
-                data["projects"][path] = {"trust_level": "trusted"}
-        output = toml_document(data)
-        if tomllib.loads(output) != data:
-            raise ValueError("TOML round-trip mismatch")
-        result[name] = output
+        result[name] = render_profile(
+            bundle[name], bindings, used, projects if name == "config" else []
+        )
     if used != set(bindings):
         raise ValueError("Unused or unknown local binding")
     return result
