@@ -115,7 +115,7 @@ def run_update(command, args, checkout, tools):
     print(stdout, end='')
 
 
-def gate_command(tools, checkout, phase):
+def gate_command(tools, checkout, phase, base='main'):
     gate = Path(__file__).resolve().with_name('pr-readiness.py')
     command = [str(tools / 'python3'), '-I', '-S', '-B']
     if phase == 'update':
@@ -128,7 +128,7 @@ def gate_command(tools, checkout, phase):
         packages = tools.parent / 'python' / 'lib' / version / 'site-packages'
         command.extend(['-c', loader, str(packages)])
     return [*command, str(gate), '--repo-root', str(checkout), '--phase', phase,
-            '--base', 'main', '--json']
+            '--base', base, '--json']
 
 
 def add_target_arguments(parser):
@@ -146,7 +146,7 @@ def add_target_arguments(parser):
 
 def parse_worker_arguments(parser):
     add_target_arguments(parser)
-    parser.add_argument('--base', choices=('main',))
+    parser.add_argument('--base', default='main')
     modes = parser.add_mutually_exclusive_group(required=True)
     modes.add_argument('--write-receipt', action='store_true')
     modes.add_argument('--check-receipt', action='store_true')
@@ -193,7 +193,9 @@ def main():
         return check_installation_cli(parser)
     args = parse_worker_arguments(parser)
     checkout, tools = admit_worker_arguments(parser, args)
-    command = gate_command(tools, checkout, args.phase)
+    if args.phase == 'update' and args.base != 'main':
+        parser.error('Worker update readiness accepts only main')
+    command = gate_command(tools, checkout, args.phase, args.base)
     if args.phase == 'create':
         return run_create(parser, command, args, tools)
     try:

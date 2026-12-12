@@ -47,6 +47,19 @@ commit and CircleCI job in the file.
 The validation step checks that every assigned case finished and prints the
 assignment digest for comparison across shard logs.
 
+The separate CircleCI `coverage` job combines Python line data from every
+successful Linux validation shard for the checked-out commit. It fails on
+missing, empty or stale data and checks the exact ratio of executed to
+executable statements against a 90% floor. This also bounds the drop from
+any previous result on the same metric to ten percentage points. The
+`coverage/coverage.json` artifact includes every tracked Python source file in
+`scripts/` and `codex/scripts/`, excluding test directories. The disposable hook
+and helper fixtures explicitly start coverage for Python scripts and nested
+unittest runs, retaining interpreter flags such as `-I -S`. A fixture copy counts toward the
+tracked source only when its bytes match before and after execution. Native
+protected-toolchain invocations and other Python command forms still run
+normally. Their lines receive credit when observed by an instrumented execution.
+
 ```sh
 python3 -m unittest discover -s tests -v
 ruff check --no-cache .
@@ -257,6 +270,15 @@ An existing conflicting launcher requires review. Create an owned, ignored
 `.tmp/pr-readiness.v1.json`. The receipt still depends on the real hosted
 branch and PR facts. An out-of-scope checkout, origin, receipt or phase fails
 admission. Repeating an identical installation is safe.
+
+RockitHub's create profile also accepts `--base codex/cloud-…` for a
+publisher-created stack. Populate the matching `refs/remotes/origin/` base
+ref with the exact parent head. Both receipt operations require exactly one
+open, same-repository parent from the installed RockitHub publisher and a
+matching GitHub-verified signature. Use the same `--base` and the matching
+`--expected-base` when checking the receipt. The child scope is measured
+against the verified parent. Other worker repositories and the update profile
+continue to use `main`.
 
 ### Protected update receipts
 
