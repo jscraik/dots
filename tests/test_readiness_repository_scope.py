@@ -45,6 +45,77 @@ class ReadinessRepositoryTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+    def desktop_project(self):
+        self.env = {'HOME': str(self.home), 'PATH': '/usr/bin:/bin', 'GIT_CONFIG_NOSYSTEM': '1'}
+        target = self.root.with_name(self.source.name)
+        self.run_git('worktree', 'move', str(self.root), str(target))
+        self.root = target
+        self.run_git('remote', 'add', 'origin', 'https://github.com/example/source.git')
+        self.config = self.home / '.codex/config.toml'
+        self.trust = f'[projects."{self.source}"]\ntrust_level = "trusted"\n'
+        self.config.write_text(self.trust)
+        for patcher in (mock.patch.dict(os.environ, self.env, clear=True),
+                        mock.patch.object(SCOPE, 'native_only_roots', return_value=(self.source.parent,))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_git(self, *args):
+        subprocess.run(['git', '-C', str(self.source), *args], check=True, env=self.env,
+                       capture_output=True, timeout=15)
+
+    def test_desktop_readiness_is_project_bound(self):
+        self.desktop_project()
+        other = {'path': str(self.home / 'dev/other'), 'repository': 'owner/other'}
+        with mock.patch.object(SCOPE, 'create_readiness_project', return_value=other):
+            self.assertEqual(SCOPE.create_readiness_repository(self.root), 'example/source')
+        self.assertEqual(SCOPE.hosted_readiness_binding(self.root), 'example/source')
+        self.assertEqual(SCOPE.body_repair_binding(self.root), 'example/source')
+        with self.assertRaises(ValueError):
+            SCOPE.repository_read(self.root, self.root / '.tmp/scope.txt')
+        with self.assertRaises(ValueError):
+            SCOPE.require_repository_path(self.root, self.root / '.tmp/r.json', output=True, body_repair=True)
+        with self.assertRaises(ValueError):
+            SCOPE.require_repository_path(self.root, self.source, create_readiness=True)
+
+    def test_desktop_requires_current_explicit_trust(self):
+        self.desktop_project()
+        for config in ('', self.trust.replace('trusted', 'untrusted'),
+                       self.trust.replace(str(self.source), str(self.source.parent)),
+                       self.trust + f'[projects."{self.root}"]\ntrust_level = "untrusted"\n'):
+            self.config.write_text(config)
+            with self.assertRaises(ValueError):
+                SCOPE.create_readiness_repository(self.root)
+
+    def test_desktop_rejects_another_checkout_with_the_same_origin(self):
+        self.desktop_project()
+        other = self.home / 'other'
+        subprocess.run(['git', 'init', '-q', str(other)], check=True, env=self.env, timeout=15)
+        subprocess.run(['git', '-C', str(other), 'remote', 'add', 'origin',
+                        'https://github.com/example/source.git'], check=True, env=self.env, timeout=15)
+        with mock.patch.dict(os.environ, GIT_DIR=str(other / '.git'), GIT_WORK_TREE=str(other)):
+            with self.assertRaisesRegex(ValueError, 'Git overrides'):
+                SCOPE.hosted_readiness_binding(self.root)
+
+    def test_desktop_rejects_origin_drift(self):
+        self.desktop_project()
+        identity = SCOPE.repository_identity(self.root, hosted_readiness=True)
+        self.run_git('remote', 'set-url', 'origin', 'git@github.com:other/source.git')
+        with self.assertRaises(ValueError):
+            SCOPE.require_repository_identity(self.root, identity, hosted_readiness=True)
+        self.run_git('remote', 'set-url', '--push', 'origin', 'https://github.com/example/source.git')
+        with self.assertRaises(ValueError):
+            SCOPE.body_repair_binding(self.root)
+
+    def test_desktop_rejects_ambiguous_or_unrelated_origin(self):
+        self.desktop_project()
+        for url in ('https://example.invalid/owner/source.git', 'https://github.com/owner/other.git'):
+            self.run_git('remote', 'set-url', 'origin', url)
+            with self.assertRaises(ValueError):
+                SCOPE.hosted_readiness_binding(self.root)
+        self.run_git('remote', 'set-url', '--add', 'origin', 'https://github.com/example/source.git')
+        with self.assertRaises(ValueError):
+            SCOPE.create_readiness_repository(self.root)
+
     def test_contained_input_and_atomic_receipt_keep_general_roots_closed(self):
         exclude = self.source / '.git/info/exclude'
         exclude.write_text(exclude.read_text() + '\n/.tmp/pr-readiness.v1.json\n')
