@@ -54,7 +54,7 @@
     {
       "path": "codex/hooks/pre-tool-use-dispatch.sh",
       "prior_candidate_sha256": "410160a1e4cf544151c390af3e2f56548926d42cd13cfa942dd7efd87c75c515",
-      "candidate_sha256": "a21d1ea2336cc0b538bde22543658d7a28cf8fe4b04011031bc6c38c9db6d0b8",
+      "candidate_sha256": "bbbf35d616d54a7474c61432f1aed9307767829cd4bf4553ea0cc741aeb805e6",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.; Deny xargs command construction before protected child routing; retain direct-command behavior. Admit the exact resolver syntax check from a canonical checkout root independently of the installed hook payload; preserve execution, extra-argument and symlink denials. Use the shared PR lifecycle classifier while preserving supported inspection routes.",
       "additional_source": {
         "revision": "283db198d281e239524da23563bd3390fa9910c9",
@@ -213,7 +213,7 @@
     {
       "path": "tests/test_hook_handlers.py",
       "prior_candidate_sha256": "39a7f836a61985d69a4637e64b334d5baff62b12329a88ab493def05934a0d0f",
-      "candidate_sha256": "1d79584d5ce43fd1a0faa27db8cb59c748862673e9a4589bbc7ebe046177aa97",
+      "candidate_sha256": "f376314b2d78fbb73bf3dd0ac8424596d30451aeffcb816495c1b96aa957878b",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Verify fixture Python retains the parent virtual environment. Add automatic SessionStart fsmonitor non-execution and dirty-state regression coverage. Prove exact resolver syntax admission through the actual hook from a separate checkout and preserve execution, extra-argument and symlink denials. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {

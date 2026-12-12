@@ -288,6 +288,16 @@ class HookHandlerTests(unittest.TestCase):
         self.assertNotEqual(output.get('hookSpecificOutput', {}).get('permissionDecision'), 'deny')
 
     def test_documented_syntax_validation_from_separate_checkout(self):
+        script = self.fixture.repo / 'scripts/test-app-codex.sh'
+        script.parent.mkdir(exist_ok=True)
+        script.write_bytes((Path(__file__).resolve().parents[1] / 'scripts/test-app-codex.sh').read_bytes())
+        direct = 'bash scripts/test-app-codex.sh -p test_hook_discovery.py -k test_account_settings_survive_restart_and_reject_stale_updates -v'
+        for command, denied in ((direct, False), ('cd .; ' + direct, True),
+                                (direct + ' -s /tmp', True), ('MISE_AUTO_INSTALL=false ' + direct, True)):
+            with self.subTest(command=command):
+                output = self.output('pre-tool-use-dispatch.sh',
+                    {'cwd': str(self.fixture.repo), 'tool_input': {'command': command, 'cwd': str(self.fixture.repo)}})
+                self.assertEqual(output.get('hookSpecificOutput', {}).get('permissionDecision') == 'deny', denied)
         checkout = self.fixture.home / 'editable-checkout'
         checkout.mkdir()
         subprocess.run(['git', 'init', str(checkout)], env=self.fixture.env,

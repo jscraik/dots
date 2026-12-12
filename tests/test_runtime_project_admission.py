@@ -121,6 +121,13 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
                 check(worktree, data=self.data, desktop_cwd=True)
             self.config.write_text(trust)
             self.assertEqual(check(worktree, data=self.data, desktop_cwd=True), worktree)
+            wrapper = worktree / 'scripts/test-app-codex.sh'
+            wrapper.parent.mkdir()
+            wrapper.write_bytes((Path(__file__).resolve().parents[1] / 'scripts/test-app-codex.sh').read_bytes())
+            wrapper.chmod(0o600)
+            self.assertTrue(self.scope.desktop_test_wrapper(str(worktree), self.data))
+            wrapper.write_text('exit 0')
+            self.assertFalse(self.scope.desktop_test_wrapper(str(worktree), self.data))
             with self.assertRaises(ValueError):
                 check(worktree, data=self.data)
             self.config.write_text(trust + f'[projects."{worktree}"]\ntrust_level = "untrusted"\n')

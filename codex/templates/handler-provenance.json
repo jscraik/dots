@@ -112,7 +112,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Use the shared PR lifecycle classifier while preserving supported inspection routes."
       ],
-      "candidate_sha256": "a21d1ea2336cc0b538bde22543658d7a28cf8fe4b04011031bc6c38c9db6d0b8"
+      "candidate_sha256": "bbbf35d616d54a7474c61432f1aed9307767829cd4bf4553ea0cc741aeb805e6"
     },
     {
       "path": "codex/hooks/pre-tool-use-guard.sh",
@@ -385,7 +385,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New fixed private-package identity and resource adapter; fixture defaults retained.; Add fixed packaged-context admission; retain default disposable admission and original checks. Classify only the two unused native app metadata fields separately in machine mode; retain resource/output and rehearsal checks. Attach fixed stage and field diagnostics to existing admission rejections without changing guards or exception behaviour. Extend only the machine-mode unused metadata set with CODEX_APP_RUNTIME_CLI_PATH and CODEX_MCP_NODE_PATH after names-only native-parent replay; retain direct resource/output checks, strict rehearsals and unknown-name denials. Admit only event working directories of verified managed Git worktrees linked to trusted project roots; retain all other resource and output checks. Reject session stores as event working directories while preserving transcript admission. Resolve machine-mode Aikido only from the versioned protected toolchain while retaining disposable rehearsal providers. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
-      "candidate_sha256": "9b33e33b4a7bef1027a0def99b729688d2070e3f62738b5a284815db135c662f"
+      "candidate_sha256": "d8e567ca4284f926c171d6f454aa33c237c66b02209c65635a39bbcc2ea86357"
     },
     {
       "path": "codex/scripts/aikido-mcp.sh",

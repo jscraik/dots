@@ -248,6 +248,19 @@ kind of workspace you use, including a projectless Desktop thread if that
 is part of your workflow. Record any hook warning at turn completion with
 the thread's working directory and the Desktop build.
 
+For a Desktop test run, open the thread at the trusted Dots checkout or
+its managed worktree root. Run the wrapper as a standalone command.
+
+```sh
+bash scripts/test-app-codex.sh -p test_hook_discovery.py -k test_account_settings_survive_restart_and_reject_stale_updates -v
+```
+
+This tests the bundled service with disposable settings. The installed
+dispatcher checks the reviewed wrapper digest in `deployment_scope.py`.
+If the wrapper changes, review both files and run the admission tests
+before syncing the updated hooks. A successful run still needs the live
+thread probes above.
+
 ## Working-directory errors
 
 `field=cwd` means the hook rejected the working directory in the event

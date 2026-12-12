@@ -860,6 +860,23 @@ def require_desktop_worktree_source(repository, worktree, home):
         raise ValueError('Runtime project changed during admission')
 
 
+def desktop_test_wrapper(cwd, data):
+    """Bind the reviewed Desktop test runner to an admitted Dots checkout."""
+    home, root = Path(data['home']), Path(cwd)
+    if data['mode'] != 'machine' or root.name != 'dots':
+        return False
+    if root.parent.parent == home / '.codex/worktrees':
+        _require_managed_event_directory(root, data=data, desktop_event=True)
+        source = Path(read_regular(root / '.git', 4096).decode().strip()[8:]).parent.parent.parent
+    else:
+        source = root
+    if source not in (home / 'dev/dots', home / 'Dev/dots'):
+        return False
+    require_desktop_worktree_source(source, root, home)
+    raw = read_regular(root / 'scripts/test-app-codex.sh', 16384)
+    return hashlib.sha256(raw).hexdigest() == 'c0613b0bb6ad743018cbbb276dfd5e11f18bdc8507947c85f5d8acfc9bac4a3e'
+
+
 def desktop_project_record_allows(path, root, projects):
     """Give exact registrations precedence over the legacy case fallback."""
     exact = [settings for name, settings in projects.items() if Path(name) == path]
