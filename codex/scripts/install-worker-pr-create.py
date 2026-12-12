@@ -31,6 +31,7 @@ FILES = {
 # The disposable validation wrapper and its fixture admission stay out of this profile.
 UPDATE_FILES = (
     'pr_coderabbit_summary.py',
+    'pr_coderabbit_content.py',
     'pr_review_clearance.py',
     'pr_review_risk.py',
 )

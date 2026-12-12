@@ -381,6 +381,7 @@
 
 # Reconciled reusable pending fixes and synthetic regressions.
 !/codex/scripts/pr_coderabbit_summary.py
+!/codex/scripts/pr_coderabbit_content.py
 !/codex/scripts/tests/fixtures/coderabbit-completed-source-verdict.txt
 !/codex/scripts/tests/fixtures/coderabbit-source-clarification.txt
 !/codex/scripts/tests/fixtures/coderabbit-source-inspection.txt

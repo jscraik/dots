@@ -110,7 +110,7 @@
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "181f49750ca6a6539fc6461be679d43ed3295cc2cef9564b1533975ad4ba2654",
+      "candidate_sha256": "dc61117cd9e66be0de98a4159638e50bd41c99abbb3808cdf3565ff70ba66fd8",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions."
     },
     {

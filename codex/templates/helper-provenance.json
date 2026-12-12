@@ -829,7 +829,13 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "181f49750ca6a6539fc6461be679d43ed3295cc2cef9564b1533975ad4ba2654"
+      "candidate_sha256": "dc61117cd9e66be0de98a4159638e50bd41c99abbb3808cdf3565ff70ba66fd8"
+    },
+    {
+      "path": "codex/scripts/pr_coderabbit_content.py",
+      "origin": "extracted from codex/scripts/pr_coderabbit_summary.py",
+      "transformations": ["Separate structured report parsing from native check and history verification."],
+      "candidate_sha256": "512799d71f6fc49677a59a44ea4966d5c1a5af9a4e51bcf25f9d3f99fd759b4d"
     },
     {
       "path": "codex/scripts/tests/fixtures/coderabbit-completed-source-verdict.txt",
