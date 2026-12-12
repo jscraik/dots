@@ -21,7 +21,8 @@ belong together. Keep the checkout separate from the installed files.
 
 ## Copy and verify
 
-Run in the same shell. Review the dry-run output before the apply block.
+Run in the same shell. Set `component` to `brew`, `mise` or `terminal`.
+Review the dry-run output before the apply block.
 Existing destination parent directories should be physical directories
 owned by your account. Resolve unexpected directory symlinks first.
 
@@ -31,7 +32,12 @@ component=mise
 case "$component" in
   brew) dots_files=(.Brewfile) ;;
   mise) dots_files=(.config/mise/config.toml .config/mise/mise.lock) ;;
-  terminal) dots_files=(.config/ghostty/config .config/zellij/config.kdl .local/bin/env) ;;
+  terminal)
+    dots_files=(.config/ghostty/config .config/zellij/config.kdl .local/bin/env)
+    if [ ! -e "$HOME/.zshenv" ] && [ ! -L "$HOME/.zshenv" ]; then
+      dots_files+=(.zshenv)
+    fi
+    ;;
 esac
 /usr/bin/rsync -nRtci --no-implied-dirs "${dots_files[@]}" "$HOME/"
 ```
@@ -48,6 +54,10 @@ recovery. The list in the backup identifies which paths existed before sync.
   : > "$dots_backup/absent"
   for item in "${dots_files[@]}"; do
     if [ -e "$HOME/$item" ] || [ -L "$HOME/$item" ]; then
+      if [ "$item" = .zshenv ]; then
+        printf 'Startup file appeared since preview. Repeat the dry run.\n' >&2
+        exit 1
+      fi
       printf '%s\n' "$item"
     else
       printf '%s\n' "$item" >> "$dots_backup/absent"
@@ -61,16 +71,24 @@ recovery. The list in the backup identifies which paths existed before sync.
 )
 ```
 
-Repeat the dry run to check for outstanding copies. For recovery, inspect
-`tar -tvf "$dots_backup/before.tar"` using the printed directory. Restore
-the affected entries from that archive after checking for newer edits.
+Repeat the dry run to check for outstanding copies. The backup variable
+expires when the subshell exits. For recovery, paste the full path printed
+after `Backup:` at the prompt and inspect the archive.
+
+```sh
+printf 'Backup directory: '
+IFS= read -r dots_backup
+tar -tvf "$dots_backup/before.tar"
+```
+
+Restore the affected entries from that archive after checking for newer edits.
 For each path in `absent`, move the new file into the backup directory
 only after comparing it with the staged source. Preserve any later edits or
 unexpected links for manual review. Verify each original path is restored
 and each previously absent path is absent again.
 
-Keep existing shell startup customisations. On a new account, use the staged
-`.zshenv` to load `~/.local/bin/env`. On an existing account, review how
+The terminal step installs and verifies the staged `.zshenv` when no file or
+link exists. It loads `~/.local/bin/env`. On an existing account, review how
 that file is sourced and preserve the order of any protected tool paths.
 Check `brew --prefix` and `command -v mise` in a new native shell.
 The native Homebrew prefix is `/usr/local` on Intel and `/opt/homebrew`
