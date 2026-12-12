@@ -69,6 +69,11 @@ def selected_changes(previous, candidate):
         for name in before.keys() | after.keys()
         if before.get(name) != after.get(name)
     }
+    validate_changed_paths(changed, after)
+    return [after[name] for name in sorted(changed & SOURCE_PATHS)]
+
+
+def validate_changed_paths(changed, after):
     for name in sorted(changed):
         if name not in after or (
             name not in SOURCE_PATHS
@@ -78,7 +83,6 @@ def selected_changes(previous, candidate):
             raise ValueError(
                 "Hook release includes an unrelated source change: " + name
             )
-    return [after[name] for name in sorted(changed & SOURCE_PATHS)]
 
 
 def verified_source(revision, home):
@@ -88,22 +92,21 @@ def verified_source(revision, home):
         "GIT_CONFIG_NOSYSTEM": "1",
         "GIT_NO_REPLACE_OBJECTS": "1",
     }
-    result = subprocess.run(
-        [
-            INSTALLER.system_executable("git"),
-            "--no-replace-objects",
-            "verify-commit",
-            revision,
-        ],
+    if signature_status(revision, env):
+        raise ValueError("Hook release requires a verified signed source commit")
+    return source
+
+
+def signature_status(revision, env):
+    git = INSTALLER.system_executable("git")
+    return subprocess.run(
+        [git, "--no-replace-objects", "verify-commit", revision],
         cwd=ROOT,
         env=env,
         capture_output=True,
         check=False,
         timeout=20,
-    )
-    if result.returncode:
-        raise ValueError("Hook release requires a verified signed source commit")
-    return source
+    ).returncode
 
 
 def release_source(state, source):
@@ -115,6 +118,11 @@ def release_source(state, source):
     INSTALLER.git_output(
         ROOT, "merge-base", "--is-ancestor", prior["revision"], source["revision"]
     )
+    verify_prior_tree(prior)
+    return selected_changes(prior, source)
+
+
+def verify_prior_tree(prior):
     entries = INSTALLER.git_output(
         ROOT, "ls-tree", "-rz", "--full-tree", prior["revision"], text=False
     )
@@ -124,10 +132,9 @@ def release_source(state, source):
     )
     if sorted(filter(None, entries.split(b"\0"))) != expected:
         raise ValueError("Predecessor origin differs from its Git tree")
-    return selected_changes(prior, source)
 
 
-def active_predecessor(home):
+def active_predecessor(home, pin):
     raw = SCOPE.read_regular(home / ".codex" / REFERENCE)
     reference = json.loads(raw, object_pairs_hook=SCOPE.unique)
     if set(reference) != {"schema_version", "state_dir"} or raw != reference_bytes(
@@ -135,7 +142,7 @@ def active_predecessor(home):
     ):
         raise ValueError("Invalid active policy reference")
     state = SCOPE.physical(Path(reference["state_dir"]))
-    marker = INSTALLER.sealed_state(state, home)
+    marker = INSTALLER.sealed_state(state, home, marker_digest=pin)
     SCOPE.validate_inventory(
         marker, INSTALLER.read_json(state / "payload/codex/projection-map.json")
     )
@@ -161,6 +168,14 @@ def verify_policy_files(previous, current, changes, source, state):
         current[key] != previous[key] for key in previous.keys() - mutable
     ):
         raise ValueError("Hook release changed the sealed policy scope")
+    expected = expected_inventory(previous, changes, source, state)
+    if file_rows(current["files"]) != expected:
+        raise ValueError(
+            "Hook release differs from the signed changes and unchanged policy"
+        )
+
+
+def expected_inventory(previous, changes, source, state):
     expected = file_rows(previous["files"])
     for row in changes:
         name = row["path"]
@@ -171,14 +186,10 @@ def verify_policy_files(previous, current, changes, source, state):
         }
     for name, raw in metadata(state, source).items():
         expected[name] = {"path": name, "sha256": digest(raw), "mode": 0o400}
-    if file_rows(current["files"]) != expected:
-        raise ValueError(
-            "Hook release differs from the signed changes and unchanged policy"
-        )
+    return expected
 
 
-def materialize(state, prior, marker, source, changes):
-    payload = state / "payload"
+def package_files(state, prior, marker, source, changes):
     files = {
         row["path"]: (raw, published_mode(row))
         for row, raw in zip(changes, INSTALLER.source_blobs(ROOT, changes), strict=True)
@@ -190,6 +201,12 @@ def materialize(state, prior, marker, source, changes):
             if digest(raw) != row["sha256"]:
                 raise ValueError("Previously sealed dependency changed: " + row["path"])
             files[row["path"]] = raw, row["mode"]
+    return files
+
+
+def materialize(state, prior, marker, source, changes):
+    payload = state / "payload"
+    files = package_files(state, prior, marker, source, changes)
     for name, (raw, mode) in files.items():
         target = payload / name
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -200,6 +217,11 @@ def materialize(state, prior, marker, source, changes):
         "package_digest": SCOPE.identity(rows),
         "state_dir": str(state),
     }
+    seal_payload(payload, successor)
+    return successor
+
+
+def seal_payload(payload, successor):
     INSTALLER.write(
         payload / "codex/.deployment.json",
         json.dumps(successor, indent=2).encode(),
@@ -210,7 +232,6 @@ def materialize(state, prior, marker, source, changes):
     ):
         directory.chmod(0o500)
     payload.chmod(0o500)
-    return successor
 
 
 def snapshot(path):
@@ -240,19 +261,47 @@ def verify_registration(home, prior, successor):
         raise ValueError("Hook registration differs from the sealed policy")
 
 
-def prepare(home, state, revision):
-    source = verified_source(revision, home)
-    prior, marker = active_predecessor(home)
-    changes = release_source(prior, source)
+def initial_config_backup(prior, marker):
+    record = marker["before"]["config.toml"]
+    if record["kind"] != "file":
+        return None
+    try:
+        content = SCOPE.read_regular(prior / "backups/config.toml")
+    except FileNotFoundError as error:
+        raise ValueError("Predecessor configuration backup is missing") from error
+    if len(content) != record["size"] or digest(content) != record["sha256"]:
+        raise ValueError("Predecessor configuration backup changed")
+    return content
+
+
+def retain_config_backup(state, content):
+    if content is None:
+        return
+    backups = state / "backups"
+    backups.mkdir(mode=0o700)
+    INSTALLER.write(backups / "config.toml", content, 0o400)
+    INSTALLER.sync_installation_directory(backups)
+
+
+def snapshot_hook_targets(home, prior):
     before = {name: snapshot(home / ".codex" / name) for name in TARGETS}
     verify_targets(before, prior)
     verify_registration(home, prior, prior)
+    return before
+
+
+def prepare_hook_package(home, state, prior, marker, source, changes, backup):
     state.mkdir(mode=0o700)
+    retain_config_backup(state, backup)
     successor = materialize(state, prior, marker, source, changes)
     sealed = INSTALLER.sealed_state(
         state, home, package_digest=successor["package_digest"]
     )
     verify_policy_files(marker, sealed, changes, source, state)
+    return sealed
+
+
+def prepare_hook_staging(state, before):
     staging = state / STAGING
     staging.mkdir(mode=0o700)
     for name, relative in TARGETS.items():
@@ -262,15 +311,10 @@ def prepare(home, state, revision):
         before[name]["identity"][0] != after[name]["identity"][0] for name in TARGETS
     ):
         raise ValueError("Hook publication requires the same filesystem as the runtime")
-    plan = {
-        "home": str(home),
-        "revision": revision,
-        "previous": str(prior),
-        "previous_package": marker["package_digest"],
-        "package": sealed["package_digest"],
-        "before": before,
-        "after": after,
-    }
+    return after
+
+
+def save_hook_plan(state, source, plan):
     INSTALLER.save(state / "origin.json", source)
     INSTALLER.save(state / INSTALLER.HOOK_RELEASE_PLAN, plan)
     INSTALLER.sync_installation_directory(state)
@@ -280,28 +324,87 @@ def prepare(home, state, revision):
     }
 
 
-def load_release(home, state, plan_digest):
+def reviewed_marker(pin):
+    if not isinstance(pin, str) or len(pin) != 64 or set(pin) - set("0123456789abcdef"):
+        raise ValueError("A reviewed predecessor marker SHA-256 is required")
+    return pin
+
+
+def validate_transition(marker):
+    if "codex/.policy-transition.json" in file_rows(marker["files"]):
+        raise ValueError(
+            "For a policy transition, roll back active hook releases before a full update"
+        )
+
+
+def prepare(home, state, revision, pin):
+    source = verified_source(revision, home)
+    prior, marker = active_predecessor(home, reviewed_marker(pin))
+    validate_transition(marker)
+    backup = initial_config_backup(prior, marker)
+    changes = release_source(prior, source)
+    before = snapshot_hook_targets(home, prior)
+    sealed = prepare_hook_package(home, state, prior, marker, source, changes, backup)
+    after = prepare_hook_staging(state, before)
+    plan = dict(home=str(home), revision=revision, previous=str(prior))
+    plan.update(previous_marker=pin, previous_package=marker["package_digest"])
+    plan.update(package=sealed["package_digest"], before=before, after=after)
+    return save_hook_plan(state, source, plan)
+
+
+def read_hook_plan(state, plan_digest):
     raw = SCOPE.read_regular(state / INSTALLER.HOOK_RELEASE_PLAN)
     if digest(raw) != plan_digest:
         raise ValueError("Hook release plan digest mismatch")
-    plan = json.loads(raw, object_pairs_hook=SCOPE.unique)
+    return json.loads(raw, object_pairs_hook=SCOPE.unique)
+
+
+def verified_release_source(home, state, plan):
     source = verified_source(plan["revision"], home)
     if (
         plan["home"] != str(home)
         or INSTALLER.read_json(state / "origin.json") != source
     ):
         raise ValueError("Hook release differs from the reviewed source or host")
-    prior = SCOPE.physical(Path(plan["previous"]))
-    old = INSTALLER.sealed_state(prior, home, package_digest=plan["previous_package"])
-    new = INSTALLER.sealed_state(state, home, package_digest=plan["package"])
-    verify_policy_files(old, new, release_source(prior, source), source, state)
+    return source
+
+
+def verify_release_targets(home, state, plan, prior):
     verify_targets(plan["before"], prior)
     verify_targets(plan["after"], state)
     verify_registration(home, prior, state)
+
+
+def verify_release_toolchain(state):
     if INSTALLER.hook_toolchain_snapshot() != INSTALLER.read_json(
         state / "payload/codex/scripts/.hook-toolchain.json"
     ):
         raise ValueError("Protected hook toolchain changed after preparation")
+
+
+def predecessor_seal(home, prior, plan, operation):
+    # Older digest-pinned plans must still be able to restore their original targets.
+    pin = plan.get("previous_marker")
+    if operation != "rollback" or "previous_marker" in plan:
+        reviewed_marker(pin)
+    return INSTALLER.sealed_state(
+        prior, home, package_digest=plan["previous_package"], marker_digest=pin
+    )
+
+
+def load_release(home, state, plan_digest, *, operation="check"):
+    if operation not in {"apply", "check", "rollback"}:
+        raise ValueError("Invalid hook release operation")
+    plan = read_hook_plan(state, plan_digest)
+    source = verified_release_source(home, state, plan)
+    prior = SCOPE.physical(Path(plan["previous"]))
+    old = predecessor_seal(home, prior, plan, operation)
+    new = INSTALLER.sealed_state(state, home, package_digest=plan["package"])
+    if operation != "rollback":
+        initial_config_backup(state, new)
+    verify_policy_files(old, new, release_source(prior, source), source, state)
+    verify_release_targets(home, state, plan, prior)
+    verify_release_toolchain(state)
     return plan
 
 
@@ -324,6 +427,14 @@ def publish(home, state, plan, action, exchange):
             raise ValueError("Hook release is not fully active")
         return {"status": "applied", "source_revision": plan["revision"]}
     forward = action == "apply"
+    exchange_targets(runtime, staging, state, plan, forward, exchange)
+    return {
+        "status": "applied" if forward else "rolled_back",
+        "source_revision": plan["revision"],
+    }
+
+
+def exchange_targets(runtime, staging, state, plan, forward, exchange):
     for name in TARGETS if forward else reversed(TARGETS):
         if orientation(runtime, staging, plan, name) == forward:
             continue
@@ -333,15 +444,9 @@ def publish(home, state, plan, action, exchange):
         INSTALLER.sync_installation_directory(staging)
         if orientation(runtime, staging, plan, name) != forward:
             raise ValueError("Hook publication did not match the reviewed generation")
-    return {
-        "status": "applied" if forward else "rolled_back",
-        "source_revision": plan["revision"],
-    }
 
 
-def dispatch(args):
-    home = SCOPE.target_home(Path(os.environ["HOME"]), "machine")
-    state = SCOPE.physical(args.state_dir)
+def validate_state_location(home, state):
     if (
         state == home
         or not state.is_relative_to(home)
@@ -352,18 +457,34 @@ def dispatch(args):
         raise ValueError(
             "Hook release requires private state outside Codex and the checkout"
         )
+
+
+def prepare_from_args(home, state, args):
+    if not args.source_revision or args.bindings or args.plan_digest:
+        raise ValueError(
+            "Hook preparation requires a signed revision and predecessor marker"
+        )
+    return prepare(home, state, args.source_revision, args.previous_marker_sha256)
+
+
+def dispatch(args):
+    if args.operation == "prepare-hooks":
+        reviewed_marker(args.previous_marker_sha256)
+    home = SCOPE.target_home(Path(os.environ["HOME"]), "machine")
+    state = SCOPE.physical(args.state_dir)
+    validate_state_location(home, state)
     with INSTALLER.installation_lock(home, existing_only=True):
         if args.operation == "prepare-hooks":
-            if not args.source_revision or args.bindings or args.plan_digest:
-                raise ValueError(
-                    "Hook preparation requires only a fresh state and a signed source revision"
-                )
-            return prepare(home, state, args.source_revision)
-        if not args.plan_digest:
-            raise ValueError("An exact hook release plan digest is required")
-        plan = load_release(home, state, args.plan_digest)
-        helper = INSTALLER.module(
-            "hook_release_exchange",
-            state / "payload/codex/scripts/repair-runtime-config-drift.py",
-        )
-        return publish(home, state, plan, args.operation, helper._exchange_paths)
+            return prepare_from_args(home, state, args)
+        return publish_reviewed(home, state, args)
+
+
+def publish_reviewed(home, state, args):
+    if not args.plan_digest:
+        raise ValueError("An exact hook release plan digest is required")
+    plan = load_release(home, state, args.plan_digest, operation=args.operation)
+    helper = INSTALLER.module(
+        "hook_release_exchange",
+        state / "payload/codex/scripts/repair-runtime-config-drift.py",
+    )
+    return publish(home, state, plan, args.operation, helper._exchange_paths)
