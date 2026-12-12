@@ -1,7 +1,9 @@
 """Accepted helper resources assembled exclusively inside the owned test HOME."""
 
+import importlib.util
 import json
 import os
+import py_compile
 import shutil
 import subprocess
 import sys
@@ -246,9 +248,22 @@ class HelperFixture(PolicyFixture):
             raise RuntimeError(f"Fixture discovery failed: {catalog.stderr}")
         return json.loads(catalog.stdout), env
 
+    def compile_review_sources(self):
+        """Share bytecode only inside this fixture, never parser results."""
+        for name in ("pr-readiness.py", "migration_scope.py"):
+            source = self.codex / "scripts" / name
+            filename = os.path.basename(importlib.util.cache_from_source(str(source)))
+            cache = source.parent / "__pycache__" / filename
+            py_compile.compile(
+                str(source), cfile=str(cache), doraise=True,
+                invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH,
+            )
+
     def parallel_accepted_tests(self, pattern, timeout):
         """Run both balanced groups under one deadline, including discovery."""
         deadline = monotonic() + timeout
+        if pattern == "test_pr_readiness.py":
+            self.compile_review_sources()
         cases, env = self.discover_accepted_cases(pattern, deadline)
         with ThreadPoolExecutor(max_workers=2) as workers:
             jobs = [

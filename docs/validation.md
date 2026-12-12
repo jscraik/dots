@@ -79,6 +79,13 @@ runner balances cases using a separate local coverage profile in
 on the nested cases with fixture coverage enabled. Retain individual weights
 for cases over two seconds and use the remaining cases' mean for the rest.
 Each subprocess must finish its assigned cases in discovery order.
+Within the same deadline, the review fixture compiles its disposable copies of
+`pr-readiness.py` and `migration_scope.py` once using checked source hashes.
+Each reply matrix starts a fresh isolated parser through the pinned launcher.
+Requests share no verdict cache and each exchange has one 30-second deadline.
+For each disclosure mode the first empty and nonempty responses are checked
+against the one-shot launcher. Transport and failure tests use that launcher
+directly. The bytecode disappears when the fixture is removed.
 
 ```sh
 python3 -m unittest discover -s tests -v
