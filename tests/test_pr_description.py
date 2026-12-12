@@ -1,4 +1,5 @@
 """Exercise Dots commit and push checks in disposable Git repositories."""
+import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -31,13 +32,26 @@ Check stale drafts after staging.
 """
 
 
-class DescriptionTest(unittest.TestCase):
-    def test_github_template_matches_the_local_check(self):
-        source = (ROOT / TEMPLATE).read_text()
-        link = "agents/16-git-and-release.md#provider-generated-pr-descriptions"
-        self.assertEqual(source.replace(link, "../codex/instructions/" + link),
-                         (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text())
+class MarkdownTest(unittest.TestCase):
+    def test_structure(self):
+        spec = importlib.util.spec_from_file_location("description", ROOT / CHECK)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        template = (ROOT / TEMPLATE).read_text()
+        self.assertEqual((ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_bytes(),
+                         (ROOT / TEMPLATE).read_bytes())
+        module.validate(DRAFT, template)
+        module.validate("> ## Evidence\n> Example only\n\n" + DRAFT, template)
+        for invalid in ("".join("    " + line for line in DRAFT.splitlines(True)),
+                        DRAFT.replace("## Evidence", "### Evidence"),
+                        DRAFT.replace("- Command:", "> - Command:"),
+                        DRAFT.replace("## Summary", "## Summary\n## Summary"),
+                        DRAFT.replace("Tested the CLI.", "<!-- blank -->")):
+            with self.subTest(body=invalid), self.assertRaises(ValueError):
+                module.validate(invalid, template)
 
+
+class DescriptionTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -82,9 +96,30 @@ class DescriptionTest(unittest.TestCase):
             self.body.write_text(body)
             self.call(sys.executable, CHECK, "review", ok=False)
 
+    def assert_reordered_draft_rejected(self):
+        summary, impact = DRAFT.split("## Impact and risk", 1)
+        self.body.write_text("## Impact and risk" + impact + summary)
+        self.assertIn("section order", self.call(sys.executable, CHECK, "review", ok=False))
+
+    def test_markdown_structure(self):
+        self.assert_reordered_draft_rejected()
+        for body in ("".join("    " + line for line in DRAFT.splitlines(True)),
+                     "".join("> " + line for line in DRAFT.splitlines(True)),
+                     DRAFT.replace("## Evidence", "### Evidence"),
+                     DRAFT.replace("## Reviewer focus", "## Reviewer focus\n## Extra"),
+                     DRAFT.replace("## Readiness", "## Evidence\n## Readiness"),
+                     DRAFT.replace("Tested the CLI.", "<!-- empty -->"),
+                     DRAFT.replace("- **Behaviour:**", "    - **Behaviour:**")):
+            with self.subTest(body=body):
+                self.body.write_text(body)
+                self.call(sys.executable, CHECK, "review", ok=False)
+        self.body.write_text("> ## Evidence\n> Example only\n\n" + DRAFT)
+        self.call(sys.executable, CHECK, "review")
+
     def test_review(self):
         self.body.write_text(DRAFT)
         self.call(sys.executable, CHECK, "commit", ok=False)
+        (self.root / TEMPLATE).write_text("## Evidence\n## Extra\n")
         self.call(sys.executable, CHECK, "review")
         self.call(sys.executable, CHECK, "commit")
         self.body.write_text(DRAFT + "Additional evidence\n")
@@ -93,6 +128,9 @@ class DescriptionTest(unittest.TestCase):
         (self.root / "example").write_text("change")
         self.call("git", "add", "example")
         self.call(sys.executable, CHECK, "commit", ok=False)
+        self.call("git", "add", TEMPLATE)
+        shutil.copyfile(ROOT / TEMPLATE, self.root / TEMPLATE)
+        self.assertIn("Complete the Extra section", self.call(sys.executable, CHECK, "review", ok=False))
 
     def test_symlink(self):
         self.body.symlink_to(ROOT / TEMPLATE)
@@ -124,4 +162,6 @@ class DescriptionTest(unittest.TestCase):
         self.assertIn("PR description blocked", self.call("git", "push", remote, "HEAD", ok=False))
         self.assertEqual(self.call("git", "ls-remote", remote), "")
         self.body.write_text(DRAFT)
+        (self.root / TEMPLATE).write_text("## Evidence\n## Extra\n")
+        self.call("git", "add", TEMPLATE)
         self.call("git", "push", remote, "HEAD")

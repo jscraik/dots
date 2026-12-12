@@ -28,17 +28,19 @@ not authorise a cutover.
 - Do not push, start hosted CI, install into the live home, change system policy,
   merge or deploy without the corresponding explicit authority.
 - Read [the Codex baseline](codex/AGENTS.md) for Codex work and
-  [CODESTYLE](codex/instructions/CODESTYLE.md) before technical implementation.
+  [CODESTYLE](CODESTYLE.md) before technical implementation.
   Use [migration scope](codex/instructions/migration-scope.md) for installation,
   recovery or inherited Configs guidance.
 - Before validating changes, use the [Dots validation commands](docs/validation.md#local-checks). The Configs
   aggregate commands retained in the library remain Configs requirements;
   dots tests do not replace them. Missing dependencies block only that lane.
 - For installation or recovery work, use the [installation reference](docs/installation.md).
-- For PR writing, use the tracked
-  [GitHub PR template](.github/PULL_REQUEST_TEMPLATE.md). Keep it aligned
-  with the shared five-section template in `codex/instructions/`. Use only
-  commands and receipt routes actually available for the target repository.
+- PR writing uses the shared structure in
+  [codex/instructions/PULL_REQUEST_TEMPLATE.md](codex/instructions/PULL_REQUEST_TEMPLATE.md)
+  for the [local description check](CONTRIBUTING.md#prepare-the-pr-before-committing).
+  The configured prek hooks verify the reviewed body before commit and push.
+  Keep the [GitHub template](.github/PULL_REQUEST_TEMPLATE.md) identical to the
+  shared source. Check the saved hosted description separately.
   When drafting, reviewing, or repairing a Dependabot or Codex Security PR,
   follow the [provider PR workflow](codex/instructions/agents/16-git-and-release.md#provider-generated-pr-descriptions).
 - Preserve task-local ownership and validation evidence.

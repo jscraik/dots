@@ -10,11 +10,18 @@ import subprocess
 import sys
 import tempfile
 
+try:
+    from markdown_it import MarkdownIt
+except ImportError as error:
+    raise SystemExit(
+        "PR description blocked. Use the Python environment in docs/validation.md."
+    ) from error
+
 
 ROOT = Path(__file__).resolve().parents[1]
-BODY = ROOT / ".tmp/pr-description.md"
+BODY = ROOT / Path(".tmp/pr-description.md")
 STAMP = BODY.with_suffix(".sha256")
-TEMPLATE = ROOT / "codex/instructions/PULL_REQUEST_TEMPLATE.md"
+TEMPLATE = Path("codex/instructions/PULL_REQUEST_TEMPLATE.md")
 COMMAND = re.compile(
     r"^- Command: `([^`]+)` -> (pass|fail|blocked|not run)(?: \((.+)\))?$"
 )
@@ -23,10 +30,11 @@ EMPTY = re.compile(
 )
 
 
-def git(*args):
-    return subprocess.check_output(
-        ["git", *args], cwd=ROOT, text=True, timeout=20
-    ).strip()
+def git(*args, strip=True):
+    output = subprocess.check_output(
+        ["git", *args], cwd=ROOT, encoding="utf-8", timeout=20
+    )
+    return output.strip() if strip else output
 
 
 def local_text(path):
@@ -36,28 +44,49 @@ def local_text(path):
     return path.read_text(encoding="utf-8")
 
 
-def visible(text):
-    fence = ""
-    for line in re.sub(r"<!--.*?(?:-->|\Z)", "", text, flags=re.S).splitlines():
-        marker = line.strip()[:3]
-        if marker in {"```", "~~~"}:
-            if not fence or marker == fence:
-                fence = "" if fence else marker
-        elif not fence and line.strip():
-            yield line.strip()
+def visible_inline(token):
+    """Keep source spelling for command examples, excluding HTML comments."""
+    text = token.content
+    for child in token.children or ():
+        if child.type == "html_inline" and child.content.startswith("<!--"):
+            text = text.replace(child.content, "", 1)
+    return " ".join(text.splitlines()).strip()
+
+
+def direct_bullet(parent, item):
+    return (
+        parent.type == "paragraph_open"
+        and parent.level == 2
+        and item.type == "list_item_open"
+        and item.markup == "-"
+    )
+
+
+def blocks(text):
+    """Only root headings, paragraphs and direct bullet items provide evidence."""
+    tokens = MarkdownIt("commonmark").parse(text)
+    for index, token in enumerate(tokens):
+        if token.type != "inline":
+            continue
+        parent = tokens[index - 1]
+        if parent.type == "heading_open" and parent.level == 0 and parent.tag == "h2":
+            yield True, visible_inline(token)
+        elif parent.type == "paragraph_open" and parent.level == 0:
+            yield False, visible_inline(token)
+        elif direct_bullet(parent, tokens[index - 2]):
+            yield False, "- " + visible_inline(token)
 
 
 def sections(text):
     result = {}
     lines = []
-    for line in visible(text):
-        if line.startswith("## "):
-            name = line[3:].strip()
-            if name in result:
-                raise ValueError(f"Duplicate heading {name}")
-            lines = result[name] = []
-        else:
-            lines.append(line)
+    for heading, value in blocks(text):
+        if heading:
+            if value in result:
+                raise ValueError(f"Duplicate heading {value}")
+            lines = result[value] = []
+        elif value:
+            lines.append(value)
     return result
 
 
@@ -89,9 +118,17 @@ def evidence(lines):
             )
 
 
-def validate(body):
+def required_sections(template):
+    required = sections(template)
+    if "Evidence" not in required:
+        raise ValueError("Template requires an Evidence heading")
+    return required
+
+
+def validate(body, template):
     actual = sections(body)
-    for name, source in sections(TEMPLATE.read_text(encoding="utf-8")).items():
+    required = required_sections(template)
+    for name, source in required.items():
         lines = actual.get(name, [])
         if not lines or EMPTY.fullmatch(" ".join(lines)):
             raise ValueError(f"Complete the {name} section")
@@ -99,6 +136,8 @@ def validate(body):
         for label in fields(source):
             if EMPTY.fullmatch(supplied.get(label, "").strip()):
                 raise ValueError(f"Complete {name} / {label}")
+    if [name for name in actual if name in required] != list(required):
+        raise ValueError("Follow the template section order")
     evidence(actual["Evidence"])
 
 
@@ -127,9 +166,7 @@ def read_description():
         raise ValueError("Create .tmp as a real directory in this worktree")
     if git("ls-files", "--", str(BODY), str(STAMP)):
         raise ValueError("Keep the description and its review digest untracked")
-    body = local_text(BODY)
-    validate(body)
-    return body
+    return local_text(BODY)
 
 
 def review_digest(branch, tree, body):
@@ -138,9 +175,10 @@ def review_digest(branch, tree, body):
 
 
 def check(stage):
-    body = read_description()
     branch = git("symbolic-ref", "--short", "HEAD")
     tree = candidate(stage)
+    body = read_description()
+    validate(body, git("show", f"{tree}:{TEMPLATE}", strip=False))
     digest = review_digest(branch, tree, body)
     if stage == "review":
         record(digest)

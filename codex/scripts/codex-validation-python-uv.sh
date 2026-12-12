@@ -15,18 +15,18 @@ import tomllib
 import yaml
 import pydantic
 import markdown_it
-assert yaml.__version__ == "6.0.3"
-assert pydantic.__version__ == "2.13.4"
-assert markdown_it.__version__ == "4.2.0"
+assert yaml.__version__ == "6.0.4"
+assert pydantic.__version__ == "2.14.4"
+assert markdown_it.__version__ == "4.3.0"
 PY
 then
   exec "${CODEX_VALIDATION_PYTHON}" -B "$@"
 fi
 
 uv_python="${CODEX_VALIDATION_UV_PYTHON:-3.12}"
-pyyaml_package="pyyaml==6.0.3"
-pydantic_package="pydantic==2.13.4"
-markdown_package="markdown-it-py==4.2.0"
+pyyaml_package="pyyaml==6.0.4"
+pydantic_package="pydantic==2.14.4"
+markdown_package="markdown-it-py==4.3.0"
 
 if bootstrap_stderr="$(uv run --python "${uv_python}" --with "${pyyaml_package}" --with "${pydantic_package}" --with "${markdown_package}" python - 2>&1 >/dev/null <<'PY'
 try:
@@ -36,8 +36,9 @@ except ModuleNotFoundError:
 import yaml
 import pydantic
 import markdown_it
-assert pydantic.__version__ == "2.13.4"
-assert markdown_it.__version__ == "4.2.0"
+assert yaml.__version__ == "6.0.4"
+assert pydantic.__version__ == "2.14.4"
+assert markdown_it.__version__ == "4.3.0"
 PY
 )"; then
   exec uv run --python "${uv_python}" --with "${pyyaml_package}" --with "${pydantic_package}" --with "${markdown_package}" python "$@"
