@@ -1,0 +1,22 @@
+default_install_hook_types = ["pre-commit", "pre-push"]
+
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "pr-description-commit"
+name = "Check reviewed PR description before commit"
+entry = "python3 -I -B scripts/check-pr-description.py commit"
+language = "system"
+stages = ["pre-commit"]
+pass_filenames = false
+always_run = true
+
+[[repos.hooks]]
+id = "pr-description-push"
+name = "Check reviewed PR description before push"
+entry = "python3 -I -B scripts/check-pr-description.py push"
+language = "system"
+stages = ["pre-push"]
+pass_filenames = false
+always_run = true

@@ -35,12 +35,16 @@ def normalize(message: str) -> str:
     return body + separator + CODEX_TRAILER + "\n"
 
 
-def main() -> int:
+def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--check", action="store_true", help="verify the message without rewriting it"
     )
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
     message = sys.stdin.read()
     try:
         normalized = normalize(message)
@@ -50,6 +54,10 @@ def main() -> int:
     if not args.check:
         sys.stdout.write(normalized)
         return 0
+    return check_message(message, normalized)
+
+
+def check_message(message: str, normalized: str) -> int:
     if message.rstrip("\n") == normalized.rstrip("\n"):
         return 0
     print(

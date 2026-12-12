@@ -299,7 +299,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "a3b5207865a7d5c89debe61b03fd6bbbe00377d0afc32443c35d5f9041d4817d"
+      "candidate_sha256": "180da9575ccc3ce5c827f909af78f64f9344f77cf1fdd30b1cc75085ae3da325"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",
@@ -350,7 +350,7 @@
         "bootstrap requires an explicit confined TMPDIR before selecting cache defaults",
         "Reuse explicitly selected installed Python only after exact pinned import probe; original pinned bootstrap failure remains nonzero"
       ],
-      "candidate_sha256": "b3ca9b132c8e4ef0b056e43b9f59e01fa9d3b7d67953c0272c6a80943ec8fe98"
+      "candidate_sha256": "20b9cdf7a3c5ea855d14c50ccc0edda161a35dfac9d4e186c463f0624cae81c7"
     },
     {
       "path": "codex/scripts/read-runtime-auth-environment.py",
