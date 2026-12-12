@@ -37,16 +37,16 @@ class MarkdownTest(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("description", ROOT / CHECK)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        module.TEMPLATE = ROOT / TEMPLATE
-        module.validate(DRAFT)
-        module.validate("> ## Evidence\n> Example only\n\n" + DRAFT)
+        template = (ROOT / TEMPLATE).read_text()
+        module.validate(DRAFT, template)
+        module.validate("> ## Evidence\n> Example only\n\n" + DRAFT, template)
         for invalid in ("".join("    " + line for line in DRAFT.splitlines(True)),
                         DRAFT.replace("## Evidence", "### Evidence"),
                         DRAFT.replace("- Command:", "> - Command:"),
                         DRAFT.replace("## Summary", "## Summary\n## Summary"),
                         DRAFT.replace("Tested the CLI.", "<!-- blank -->")):
             with self.subTest(body=invalid), self.assertRaises(ValueError):
-                module.validate(invalid)
+                module.validate(invalid, template)
 
 
 class DescriptionTest(unittest.TestCase):
@@ -104,6 +104,7 @@ class DescriptionTest(unittest.TestCase):
     def test_review(self):
         self.body.write_text(DRAFT)
         self.call(sys.executable, CHECK, "commit", ok=False)
+        (self.root / TEMPLATE).write_text("## Evidence\n## Extra\n")
         self.call(sys.executable, CHECK, "review")
         self.call(sys.executable, CHECK, "commit")
         self.body.write_text(DRAFT + "Additional evidence\n")
@@ -112,6 +113,9 @@ class DescriptionTest(unittest.TestCase):
         (self.root / "example").write_text("change")
         self.call("git", "add", "example")
         self.call(sys.executable, CHECK, "commit", ok=False)
+        self.call("git", "add", TEMPLATE)
+        shutil.copyfile(ROOT / TEMPLATE, self.root / TEMPLATE)
+        self.assertIn("Complete the Extra section", self.call(sys.executable, CHECK, "review", ok=False))
 
     def test_symlink(self):
         self.body.symlink_to(ROOT / TEMPLATE)
@@ -143,4 +147,6 @@ class DescriptionTest(unittest.TestCase):
         self.assertIn("PR description blocked", self.call("git", "push", remote, "HEAD", ok=False))
         self.assertEqual(self.call("git", "ls-remote", remote), "")
         self.body.write_text(DRAFT)
+        (self.root / TEMPLATE).write_text("## Evidence\n## Extra\n")
+        self.call("git", "add", TEMPLATE)
         self.call("git", "push", remote, "HEAD")

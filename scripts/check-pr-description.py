@@ -29,8 +29,9 @@ EMPTY = re.compile(
 )
 
 
-def git(*args):
-    return subprocess.check_output(["git", *args], text=True, timeout=20).strip()
+def git(*args, strip=True):
+    output = subprocess.check_output(["git", *args], encoding="utf-8", timeout=20)
+    return output.strip() if strip else output
 
 
 def local_text(path):
@@ -114,9 +115,9 @@ def evidence(lines):
             )
 
 
-def validate(body):
+def validate(body, template):
     actual = sections(body)
-    required = sections(TEMPLATE.read_text(encoding="utf-8"))
+    required = sections(template)
     if "Evidence" not in required:
         raise ValueError("Template requires an Evidence heading")
     for name, source in required.items():
@@ -155,9 +156,7 @@ def read_description():
         raise ValueError("Create .tmp as a real directory in this worktree")
     if git("ls-files", "--", str(BODY), str(STAMP)):
         raise ValueError("Keep the description and its review digest untracked")
-    body = local_text(BODY)
-    validate(body)
-    return body
+    return local_text(BODY)
 
 
 def review_digest(branch, tree, body):
@@ -166,9 +165,10 @@ def review_digest(branch, tree, body):
 
 
 def check(stage):
-    body = read_description()
     branch = git("symbolic-ref", "--short", "HEAD")
     tree = candidate(stage)
+    body = read_description()
+    validate(body, git("show", f"{tree}:{TEMPLATE}", strip=False))
     digest = review_digest(branch, tree, body)
     if stage == "review":
         record(digest)
