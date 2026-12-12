@@ -123,6 +123,8 @@
 !/scripts/check-project-docs.py
 !/scripts/check-pr-description.py
 !/prek.toml
+!/.github/
+!/.github/PULL_REQUEST_TEMPLATE.md
 !/scripts/README.md
 !/scripts/AGENTS.md
 !/scripts/resolve-homebrew-bin.sh

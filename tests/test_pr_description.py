@@ -32,6 +32,9 @@ Check stale drafts after staging.
 
 
 class DescriptionTest(unittest.TestCase):
+    def test_github_template_matches_the_local_check(self):
+        self.assertEqual((ROOT / TEMPLATE).read_bytes(), (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_bytes())
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

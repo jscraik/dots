@@ -472,7 +472,7 @@
       "path": "AGENTS.md",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
-      "candidate_sha256": "b321ea3aad2febcd0919f38f356668bebcdf31c3ae04217bdf7f6d55b1a0facd",
+      "candidate_sha256": "3a60c3a9e4362310a647ca117a1007a65f4eab14d687420fb05862e32a756bab",
       "transformation": "State installation authority separately from each machine's verified active or rollback state. Route GitHub clones through checkout verification, local checks and the Codex sync specification."
     },
     {

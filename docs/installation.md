@@ -520,7 +520,17 @@ that exact existing child keeps its helper access. Native-only exclusions
 still apply through aliases. Preparation refuses a parent update that would
 change helper access through an existing project alias.
 
-To allow create readiness for one existing native-only Git checkout, set
+For Desktop projects, use a managed linked worktree whose directory name
+matches the source repository. Trust the exact source in Desktop. An
+explicitly distrusted worktree stays blocked. The source and worktree must
+agree on one GitHub origin for fetch and push. Keep scope, draft and receipt
+files inside the worktree. Review the project and intended operation locally
+before publication. A user request to publish, the applicable receipt or
+body preflight, and verification of the hosted head are still required.
+General helper reads, lifecycle close and reopen gain no new access.
+
+Existing sealed operation grants remain valid. For a legacy installation
+that requires an explicit create binding for a native-only Git checkout, set
 `create_readiness_project` to an object with `path` (the canonical absolute
 checkout path) and `repository` (the exact GitHub `OWNER/REPO`) in the same
 reviewed proof. Use an empty `additional_projects` list for a create-only
