@@ -13,11 +13,13 @@ brew "ocrmypdf" # searchable PDF OCR workflow
 brew "unpaper" # scanned page cleanup for OCR
 brew "qpdf" # PDF repair, encryption, inspection
 brew "ghostscript" # PDF/PostScript rasterization backend
+brew "cairo" # native library for the mise-managed CairoSVG CLI
 brew "imagemagick" # image normalization and conversion
 brew "pandoc" # document conversion
 
 # Network and infrastructure CLIs.
 brew "mise" # bootstrap runtime/tool manager
+cask "ghostty" # terminal configured by terminal/ghostty/
 brew "mole" # SSH tunnel manager
 brew "doctl" # DigitalOcean CLI
 brew "infisical" # Infisical secrets CLI

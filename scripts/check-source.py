@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import runpy
 import tomllib
 from pathlib import Path
 
@@ -103,13 +104,31 @@ if reconciled.exists():
 for config_name, lock_name in [("mise/config.toml", "mise/mise.lock")]:
     config = tomllib.loads((root / config_name).read_text())
     lock = tomllib.loads((root / lock_name).read_text())
+    stage = runpy.run_path(str(root / "scripts/stage-home.py"))
+    try:
+        dependencies = dict(stage["mise_dependencies"]((root / lock_name).read_bytes()))
+    except (ValueError, OSError, KeyError) as error:
+        raise SystemExit(f"Invalid mise dependency: {error}") from error
+    if not dependencies:
+        raise SystemExit("Missing mise dependency files")
     for name, value in config["tools"].items():
         version = value["version"] if isinstance(value, dict) else value
-        if version == "latest" or not any(
-            item["version"] == version or item["version"].startswith(version + ".")
+        pins = [
+            item
             for item in lock["tools"].get(name, [])
-        ):
+            if item["version"] == version or item["version"].startswith(version + ".")
+        ]
+        if version == "latest" or not pins:
             raise SystemExit("Missing or inconsistent lock pin: " + name)
+        if name == "node":
+            for platform in ("macos-arm64", "macos-x64"):
+                artifact = pins[0].get("platforms." + platform, {})
+                if not artifact.get("url") or not artifact.get(
+                    "checksum", ""
+                ).startswith("sha256:"):
+                    raise SystemExit(
+                        "Missing locked Node download or checksum for " + platform
+                    )
 for path in root.rglob("*"):
     if ".git" in path.parts or "__pycache__" in path.parts:
         continue

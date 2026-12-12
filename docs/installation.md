@@ -384,13 +384,36 @@ release verifies the existing policy seal and publishes only the hook tree,
 its helper tree and the package reference. The app, catalogs, native hook
 registrations and live config stay under their existing owners.
 
+Keep the checkout clean and restore the sealed toolchain selection before retrying.
+For stacked releases, retain each signed checkout and its state directory,
+plan digest and any device recovery receipt. Check the active layer and
+roll back newest first, checking each predecessor before continuing to the
+full installation. If preparation fails, reapply oldest first and check
+each layer. Do not discard receipts while any layer depends on them.
+
 Keep the predecessor and the hook release state. If publication is interrupted,
 rerun `apply` or `rollback` with the same digest from the Terminal. A mixed
-generation fails closed. Keep the checkout clean at the signed release revision.
-If the protected toolchain selection changes, restore the selection sealed by
-the release before retrying `apply`, `check` or `rollback`. Before a full managed
-update, run the reviewed hook release's `rollback` through the same installer to
-restore the original full installation reference.
+generation fails closed. Before a full managed update, run the reviewed hook
+release's `rollback` through the same installer to restore the original full
+installation reference.
+
+If macOS assigns a new filesystem device number, run `check` with the
+original plan digest and `--record-device-recovery`. Use
+`--release-source CHECKOUT` if you verify the exact signed historical source
+from another registered worktree. Recording also works after a partial
+exchange. Each live and staged pair must match one reviewed orientation,
+including contents, inodes and modes. The receipt records the common change
+in device number in a separate file addressed by its SHA-256 digest.
+
+Recording this receipt permits recovery of a legacy release for rollback.
+It does not establish that the release can pass a check or be reapplied.
+Use the original `--plan-digest` and the returned
+`--device-recovery-sha256` for rollback. A legacy plan without a reviewed
+predecessor marker can only roll back. Keep the verified predecessor active
+and prepare a new reviewed update if necessary. For a current plan with
+the reviewed marker and intact backups, use both digests for `check` once
+fully active or `apply` to finish an interrupted update. Exchanges require the
+verified target identities. The original receipt remains available for audit.
 
 ### Instruction-only updates
 
@@ -519,7 +542,17 @@ that exact existing child keeps its helper access. Native-only exclusions
 still apply through aliases. Preparation refuses a parent update that would
 change helper access through an existing project alias.
 
-To allow create readiness for one existing native-only Git checkout, set
+For Desktop projects, use a managed linked worktree whose directory name
+matches the source repository. Trust the exact source in Desktop. An
+explicitly distrusted worktree stays blocked. The source and worktree must
+agree on one GitHub origin for fetch and push. Keep scope, draft and receipt
+files inside the worktree. Review the project and intended operation locally
+before publication. A user request to publish, the applicable receipt or
+body preflight, and verification of the hosted head are still required.
+General helper reads, lifecycle close and reopen gain no new access.
+
+Existing sealed operation grants remain valid. For a legacy installation
+that requires an explicit create binding for a native-only Git checkout, set
 `create_readiness_project` to an object with `path` (the canonical absolute
 checkout path) and `repository` (the exact GitHub `OWNER/REPO`) in the same
 reviewed proof. Use an empty `additional_projects` list for a create-only

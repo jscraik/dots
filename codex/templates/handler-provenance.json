@@ -31,7 +31,7 @@
         "fixture scope and event admission before handler actions",
         "Use exact command bytes with the shared token-level destructive Git classifier for approval denials."
       ],
-      "candidate_sha256": "9b94d098ddd1bb8ac5afd0d1f3982d1b828478379541da42ed5bd0371abef9e7"
+      "candidate_sha256": "a1d1610f077b6fdd01c78de27d4bdfe9c0349c25bb90ab28165b76c2fadceb4f"
     },
     {
       "path": "codex/hooks/post-compact-recorder.sh",
@@ -112,7 +112,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Use the shared PR lifecycle classifier while preserving supported inspection routes."
       ],
-      "candidate_sha256": "a21d1ea2336cc0b538bde22543658d7a28cf8fe4b04011031bc6c38c9db6d0b8"
+      "candidate_sha256": "bbbf35d616d54a7474c61432f1aed9307767829cd4bf4553ea0cc741aeb805e6"
     },
     {
       "path": "codex/hooks/pre-tool-use-guard.sh",
@@ -169,7 +169,7 @@
         "fixture scope and event admission before handler actions",
         "fixed root-owned hook dependency path and absolute Bash launch"
       ],
-      "candidate_sha256": "f32149e6c16fe7a3f92975ceef55c03443be8ee2da4f7c94761b62b02f530658"
+      "candidate_sha256": "25b8286d52438fa10a82cf612e88950d72c2695b80d02d9f1c20dc7806ee5817"
     },
     {
       "path": "codex/hooks/user-prompt-submit.sh",
@@ -385,7 +385,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New fixed private-package identity and resource adapter; fixture defaults retained.; Add fixed packaged-context admission; retain default disposable admission and original checks. Classify only the two unused native app metadata fields separately in machine mode; retain resource/output and rehearsal checks. Attach fixed stage and field diagnostics to existing admission rejections without changing guards or exception behaviour. Extend only the machine-mode unused metadata set with CODEX_APP_RUNTIME_CLI_PATH and CODEX_MCP_NODE_PATH after names-only native-parent replay; retain direct resource/output checks, strict rehearsals and unknown-name denials. Admit only event working directories of verified managed Git worktrees linked to trusted project roots; retain all other resource and output checks. Reject session stores as event working directories while preserving transcript admission. Resolve machine-mode Aikido only from the versioned protected toolchain while retaining disposable rehearsal providers. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
-      "candidate_sha256": "242c44223e9d96ed3a2c1a3c02c9bd3beea10bb30ee8421d2bfe061bdcb0b70c"
+      "candidate_sha256": "5fca9741163fd79af863e781bb59676e9ee812d016d43284b1e17b9cabaf0431"
     },
     {
       "path": "codex/scripts/aikido-mcp.sh",

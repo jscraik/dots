@@ -16,6 +16,12 @@ from urllib.parse import unquote, urlsplit
 from markdown_it import MarkdownIt
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+class MissingPermissionMapping(ValueError):
+    """The reviewed split policy cannot be reconstructed."""
+
+
 REVISION = "cfd2e591c1e9439363955ffa93b6f396afc7a4ad"
 MARKDOWN = MarkdownIt("commonmark")
 
@@ -130,6 +136,8 @@ def reviewed_instructions(root: Path, installer) -> tuple[dict[str, bytes], dict
     if not installer.git_object_id(commit):
         raise ValueError("Invalid source commit")
     config_name = "codex/templates/policy-bundle.json"
+    shared_name = "codex/config.toml"
+    slots_name = "codex/templates/policy-provenance.json"
     map_name = "codex/templates/projection-map.json"
     inventory = installer.git_output(
         root,
@@ -141,6 +149,8 @@ def reviewed_instructions(root: Path, installer) -> tuple[dict[str, bytes], dict
         "codex/AGENTS.md",
         "codex/instructions",
         config_name,
+        shared_name,
+        slots_name,
         map_name,
         text=False,
     )
@@ -172,12 +182,27 @@ def reviewed_instructions(root: Path, installer) -> tuple[dict[str, bytes], dict
     bundle = json.loads(
         contents.pop(config_name), object_pairs_hook=renderer.unique_object
     )
+    provenance_bytes = contents.pop(slots_name, None)
     if (
         not isinstance(bundle, dict)
         or set(bundle) != set(renderer.NAMES)
         or any(not isinstance(profile, dict) for profile in bundle.values())
     ):
         raise ValueError("Incomplete reviewed policy/profile bundle")
+    if shared_name in contents:
+        import tomllib
+
+        if provenance_bytes is None:
+            raise MissingPermissionMapping(
+                "Reviewed shared config is missing its permission path mapping"
+            )
+        provenance = json.loads(
+            provenance_bytes, object_pairs_hook=renderer.unique_object
+        )
+        shared = tomllib.loads(contents.pop(shared_name).decode())
+        bundle["config"] = renderer.config_template(
+            shared, bundle["config"], provenance["permission_path_slots"]
+        )
     projection = installer.installation_projection(
         json.loads(contents.pop(map_name), object_pairs_hook=renderer.unique_object)
     )
@@ -473,6 +498,8 @@ if __name__ == "__main__":
             failures = check_runtime_instructions(
                 ROOT, args.runtime_home.expanduser(), errors=failures
             )
+        except MissingPermissionMapping as error:
+            failures.append(str(error))
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             failures.append(
                 "Cannot verify installed instructions from the selected Codex directory"

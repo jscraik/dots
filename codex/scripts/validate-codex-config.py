@@ -845,7 +845,9 @@ def validate_compact_prompt_file_content(path: Path, content: str) -> list[str]:
 def validate_prompt_customization(config: dict[str, object]) -> list[str]:
     """Validate root prompt customization fields used by Codex CLI and app sessions."""
     errors: list[str] = []
-    if config.get('project_doc_fallback_filenames') != ['AGENT.md', 'CONTRIBUTING.md']:
+    if config.get('project_doc_fallback_filenames') != [
+        'AGENT.md', 'CONTRIBUTING.md', 'CODESTYLE.md', 'ARCHITECTURE.md', 'ALGORITHM.md',
+    ]:
         errors.append('project_doc_fallback_filenames must contain the canonical fallback names in order')
     developer_instructions = config.get('developer_instructions')
     if developer_instructions is None:

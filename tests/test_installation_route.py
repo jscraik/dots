@@ -1,6 +1,7 @@
 """Rehearse the real installation entrypoint without live or provider state."""
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import pwd
@@ -21,6 +22,108 @@ from test_governance_port import ROOT, GEN, IDENTITY
 
 class DesktopProposalPublicationTests(unittest.TestCase):
     """Publication component checks do not need an installed toolchain."""
+
+    def test_studio_shared_reconciliation_uses_only_selected_defaults(self):
+        installer = self.installer
+        compat = installer.module('studio_shared_fixture', ROOT / 'codex/scripts/desktop_compatibility.py')
+        expected = {'review_model': 'review-default', 'project_doc_fallback_filenames': ['OLD.md']}
+        signed = {'review_model': 'review-default', 'project_doc_fallback_filenames': ['NEW.md']}
+        live = signed | {'review_model': 'session-model', 'model': 'session-model'}
+        installer.reconcile_studio_shared(expected, live, signed, compat)
+        self.assertEqual(live, expected | {'model': 'session-model'})
+        with self.assertRaisesRegex(ValueError, 'review model'):
+            installer.reconcile_studio_shared(expected, live | {'review_model': 'unapproved'}, signed, compat)
+        with self.assertRaisesRegex(ValueError, 'project fallback'):
+            installer.reconcile_studio_shared(
+                expected, live | {'project_doc_fallback_filenames': ['UNREVIEWED.md']}, signed, compat)
+
+    def test_studio_projection_rejects_unsigned_catalog_changes(self):
+        manifest = '.agents/plugins/marketplace.json'
+        executable = 'plugins/visualize/bin/run.sh'
+        visualize = 'plugins/visualize/.codex-plugin/plugin.json'
+        signed, cache = (self.root / name for name in ('signed', 'cache'))
+        keep, omit = {'name': 'visualize'}, {'name': 'deep-research'}
+        for root, plugins in ((signed, [keep, omit]), (cache, [keep])):
+            for name in (manifest, executable, visualize):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / manifest).write_text(json.dumps({'plugins': plugins}))
+            (root / executable).write_text('echo fixture\n')
+            (root / visualize).write_text(json.dumps({'name': 'visualize'} |
+                ({'bundledContentVariant': 'live-disabled'} if root == cache else {})))
+        (signed / 'plugins/deep-research').mkdir()
+        (signed / 'plugins/deep-research/README.md').write_text('fixture')
+        self.installer.verify_bundled_projection(signed, cache)
+        (cache / manifest).write_text(json.dumps({'plugins': []}))
+        with self.assertRaisesRegex(ValueError, 'omits an unreviewed'):
+            self.installer.verify_bundled_projection(signed, cache)
+        (cache / manifest).write_text(json.dumps({'plugins': [keep]}))
+        for entry in ('empty-directory', 'codex/.deployment.json'):
+            with self.subTest(entry=entry):
+                extra = cache / entry
+                extra.parent.mkdir(parents=True, exist_ok=True)
+                if extra.suffix:
+                    extra.write_text('{}')
+                else:
+                    extra.mkdir()
+                with self.assertRaisesRegex(ValueError, 'files or modes'):
+                    self.installer.verify_bundled_projection(signed, cache)
+                shutil.rmtree(cache / entry.split('/')[0])
+        (cache / executable).write_text('echo unsigned change\n')
+        with self.assertRaisesRegex(ValueError, 'files or modes'):
+            self.installer.verify_bundled_projection(signed, cache)
+        (cache / manifest).write_text(json.dumps({'plugins': [keep, {'name': 'unreviewed'}]}))
+        with self.assertRaisesRegex(ValueError, 'plugin declarations'):
+            self.installer.verify_bundled_projection(signed, cache)
+
+    def test_studio_project_spelling_keeps_existing_helper_admission(self):
+        physical = self.root
+        old, alias = str(self.root / 'Studio'), str(self.root / 'studio')
+        independent = str(self.root / 'separate')
+        projects = {old: {'trust_level': 'trusted'}}
+        review = {'studio': {'reconcile_shared_defaults': True}, 'additional_projects': [alias, independent]}
+        with mock.patch.object(self.installer.SCOPE, 'physical', return_value=physical):
+            self.assertEqual(self.installer.newly_admitted_projects(review, projects), [independent])
+            projects[old]['trust_level'] = 'untrusted'
+            self.assertEqual(self.installer.newly_admitted_projects(review, projects), [alias, independent])
+
+    def test_native_staged_config_requires_semantic_agreement(self):
+        portable = self.root / self.installer.PACKAGED_PUBLIC_CONFIG
+        portable.parent.mkdir(parents=True)
+        portable.touch()
+        staged = self.root / 'prepared-desktop-config.toml'
+        staged.write_text('# Written by Desktop\n[features]\nhooks = true\n')
+        reviewed = '[features]\nhooks=true\n'
+        with (mock.patch.object(self.installer, 'ROOT', self.root),
+              mock.patch.object(self.installer.SCOPE, 'context', return_value={'mode': 'machine'})):
+            self.assertEqual(self.installer.prepared_desktop_text(self.root, reviewed), staged.read_text())
+            with self.assertRaisesRegex(ValueError, 'disagrees with reviewed policy'):
+                self.installer.prepared_desktop_text(self.root, reviewed.replace('true', 'false'))
+
+    def test_native_staging_uses_only_reviewed_preference_changes(self):
+        installer = self.installer
+        compat = installer.module('fixture_desktop_staging', ROOT / 'codex/scripts/desktop_compatibility.py')
+        public = b'model_verbosity="medium"\nmodel_reasoning_summary="auto"\n[desktop]\ngit-pr-instructions="shared"\nother="protected"\n'
+        merged = 'model_reasoning_summary="none"\n[desktop]\ngit-pr-instructions="reviewed"\nother="changed"\n'
+        review = {'changes': [{'path': ['desktop', 'git-pr-instructions']}]}
+        with (mock.patch.object(installer, 'effective_previous_review', return_value=review),
+              mock.patch.object(installer, 'policy_transition', return_value=None)):
+            expected = installer.allowed_staging_policy(public, merged, compat)
+        self.assertNotIn('model_verbosity', expected)
+        self.assertEqual(expected['model_reasoning_summary'], 'none')
+        self.assertEqual(expected['desktop'], {'git-pr-instructions': 'reviewed', 'other': 'protected'})
+        with self.assertRaisesRegex(ValueError, 'changes a shared setting'):
+            GEN.account_edits(public, merged, self.root, {}, reviewed_public=expected)
+
+    def test_machine_prepare_prints_local_approval_notice_and_keeps_json(self):
+        for mode in ('machine', 'rehearsal'):
+            argv = ['install-codex.py', 'prepare', '--state-dir', str(self.root), '--mode', mode]
+            with (self.subTest(mode=mode), mock.patch.object(sys, 'argv', argv),
+                  mock.patch.object(self.installer, 'dispatch', return_value={'status': 'prepared'}),
+                  mock.patch.object(sys, 'stdout', new_callable=io.StringIO) as output,
+                  mock.patch.object(sys, 'stderr', new_callable=io.StringIO) as notice):
+                self.assertEqual(self.installer.main(), 0)
+                self.assertEqual(json.loads(output.getvalue()), {'status': 'prepared'})
+                self.assertEqual('complete any local approvals' in notice.getvalue(), mode == 'machine')
 
     def test_reviewed_aikido_migration_replaces_only_the_command(self):
         home = self.root
@@ -312,13 +415,16 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         }
         proof = {'hooks_state': state, 'notify': ['/fixture/SkyComputerUseClient', 'turn-ended']}
         installed = GEN.toml_document({'hooks': {'state': state}})
-        for observed, expected in ((installed, state), ('', None), ('[hooks.state]\n', {})):
+        subset = dict(list(state.items())[:1])
+        partial = GEN.toml_document({'hooks': {'state': subset}})
+        for observed, expected in ((installed, state), ('', None), ('[hooks.state]\n', {}),
+                                   (partial, subset)):
             with self.subTest(expected=expected):
                 self.assertEqual(self.installer.reviewed_retirement_state(
                     proof, {'installed': installed, 'observed': observed}, compat),
                     {'hooks_state': expected, 'notify': proof['notify']})
         changed = installed.replace('enabled = false', 'enabled = true')
-        with self.assertRaisesRegex(ValueError, 'can only be carried unchanged or fully revoked'):
+        with self.assertRaisesRegex(ValueError, 'cannot add or change existing approvals'):
             self.installer.reviewed_retirement_state(proof, {'installed': installed, 'observed': changed}, compat)
         with self.assertRaisesRegex(ValueError, 'does not start from the pinned retirement consent'):
             self.installer.reviewed_retirement_state(proof, {'installed': changed, 'observed': ''}, compat)
@@ -474,19 +580,20 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                 self.installer.preserve_existing_helper_projects({}, {str(alias): trusted}, [str(parent)])
 
     def test_reviewed_instruction_delta_requires_canonical_fallbacks(self):
-        template = 'codex/templates/policy-bundle.json'
+        template = 'codex/config.toml'
         key = 'project_doc_fallback_filenames'
-        canonical = ['AGENT.md', 'CONTRIBUTING.md']
-        for prior, reviewed in (
-            (canonical, ['AGENT.md']),
-            (canonical, ['CONTRIBUTING.md']),
-            (canonical, canonical[::-1]),
-            (canonical, [*canonical, 'ARCHITECTURE.md']),
-            (['AGENT.md'], ['AGENT.md']),
-        ):
-            before = json.dumps({'config': {key: prior, 'project_doc_max_bytes': 1024}})
-            after = json.dumps({'config': {key: reviewed, 'project_doc_max_bytes': 2048}})
-            with (self.subTest(prior=prior, reviewed=reviewed),
+        canonical = ['AGENT.md', 'CONTRIBUTING.md', 'CODESTYLE.md', 'ARCHITECTURE.md', 'ALGORITHM.md']
+        before = key + ' = ' + json.dumps(canonical[:2])
+        after = key + ' = ' + json.dumps(canonical)
+        with mock.patch.object(self.installer, 'git_output', side_effect=[template + '\0', before, after]):
+            self.assertTrue(self.installer.instruction_delta(ROOT, 'before', 'after'))
+        unrelated = after + '\napproval_policy = "never"'
+        with (mock.patch.object(self.installer, 'git_output', side_effect=[template + '\0', before, unrelated]),
+              self.assertRaisesRegex(ValueError, 'outside canonical instructions')):
+            self.installer.instruction_delta(ROOT, 'before', 'after')
+        for reviewed in (canonical[:2], canonical[:-1], canonical[::-1], [*canonical, 'README.md']):
+            after = key + ' = ' + json.dumps(reviewed)
+            with (self.subTest(reviewed=reviewed),
                   mock.patch.object(self.installer, 'git_output', side_effect=[template + '\0', before, after]),
                   self.assertRaisesRegex(ValueError, 'fallback names must preserve canonical order and membership')):
                 self.installer.instruction_delta(ROOT, 'before', 'after')
@@ -526,7 +633,22 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                                 raise OSError('exchange error')
                 self.assertTrue((state / 'rename-modes.json').exists())
                 self.assertEqual(directory.stat().st_mode & 0o700, 0o500)
+                journal = state / 'rename-modes.json'
+                data = json.loads(journal.read_text())
+                data['entries'][0]['device'] += 100
+                journal.write_text(json.dumps(data))
+                with self.assertRaisesRegex(ValueError, 'device changed'):
+                    self.installer.recover_rename_permissions(state, directory.parent)
+                data['state_identity'][0] += 100
+                journal.write_text(json.dumps(data))
+                directory.chmod(0o600)
+                with self.assertRaisesRegex(ValueError, 'recovery target changed'):
+                    self.installer.recover_rename_permissions(state, directory.parent)
+                self.assertEqual(directory.stat().st_mode & 0o777, 0o600)
+                self.assertTrue(journal.exists())
+                directory.chmod(0o700)
                 self.installer.recover_rename_permissions(state, directory.parent)
+                self.assertEqual(directory.stat().st_mode & 0o777, 0o500)
                 self.assertFalse((state / 'rename-modes.json').exists())
 
     def test_inherited_installation_lock_preserves_parent_ownership(self):
@@ -1268,6 +1390,7 @@ class InstallationRouteTests(unittest.TestCase):
         scope = installer.module('renderer_test_scope', self.source_root / 'codex/scripts/migration_scope.py')
         canonical = '[plugins."codex-app-tools@openai-bundled"]\nenabled = true\n'
         (self.source_root / 'codex/config.toml').write_text(canonical)
+        (self.source_root / 'codex/config.toml').chmod(0o600)
         plugins = {
             'computer-use@openai-bundled': {'enabled': False, 'settings': {'apps': ['example']}},
             'unified-computer-use@openai-bundled': {'enabled': True, 'settings': {'confirm': True}},
@@ -2828,7 +2951,8 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         prompt = 'git-pr-instructions'
         converged = parsed_canonical | {'desktop': parsed_canonical['desktop'] | {prompt: desktop_instructions[prompt]}}
         next_prompt = {'present': True, 'value': 'New reviewed PR instructions.'}
-        template = json.loads((self.source_root / 'codex/templates/policy-bundle.json').read_text())['config']
+        renderer = installer.module('studio_fixture_policy', self.source_root / 'scripts/generate-codex-policy.py')
+        template = renderer.load_bundle()['config']
         approved = {name: installed[name] for name in ('mcp_servers', 'projects')}
         _, refreshed = installer.selected_machine_policy(GEN.toml_document(converged), template, None,
             (local_policy, converged), approved, desktop_review={'changes': [
@@ -3973,10 +4097,14 @@ with installer.renameable_directories(state, staged, target):
         bundle_path = source / 'codex/templates/policy-bundle.json'
         bundle = json.loads(bundle_path.read_text())
         legacy = json.loads((ROOT / 'tests/fixtures/legacy-root-preferences.json').read_text())
-        bundle['config']['model'] = legacy['model']
-        bundle['config']['model_reasoning_effort'] = legacy['model_reasoning_effort']
-        bundle['config']['desktop'].update(legacy['desktop'])
-        bundle['config']['desktop'].pop('autoArchiveAfterDays', None)
+        # Change the shared leaves in their owning file, keeping private slots disjoint.
+        public_path = source / 'codex/config.toml'
+        shared = tomllib.loads(public_path.read_text())
+        shared['model'] = legacy['model']
+        shared['model_reasoning_effort'] = legacy['model_reasoning_effort']
+        shared['desktop'].update(legacy['desktop'])
+        shared['desktop'].pop('autoArchiveAfterDays')
+        public_path.write_text(GEN.toml_document(shared))
         bundle['config']['marketplaces']['openai-primary-runtime']['last_updated'] = '2026-07-04T17:07:48Z'
         for key in ('@local:value_0174', '@local:value_0175', '@local:value_0176', '@local:value_0177'):
             bundle['config']['projects'].pop(key)

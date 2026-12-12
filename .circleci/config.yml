@@ -66,8 +66,8 @@ jobs:
                 tar -xOzf "$archive" "ripgrep-${version}-x86_64-unknown-linux-musl/rg" > /tmp/dots-ci-tools/rg
               fi
             done
-            codex_version="$(python3 -c 'import tomllib; print(tomllib.load(open("mise/config.toml","rb"))["tools"]["npm:@openai/codex"])')"
-            test "$codex_version" = 0.153.4
+            # Linux compatibility fixture only. Keep the version with its two checksums.
+            codex_version=0.153.4
             codex_archive=/tmp/dots-ci-downloads/codex.tar.gz
             curl -fsSL "https://github.com/openai/codex/releases/download/rust-v${codex_version}/codex-x86_64-unknown-linux-musl.tar.gz?${download_query}" -o "$codex_archive"
             printf '%s  %s\n' f479424eca092484dc40d87ae28c44f4cc40234a60045d6131e493800d814a30 "$codex_archive" | sha256sum --check --status

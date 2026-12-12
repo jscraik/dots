@@ -23,7 +23,8 @@ State the supported recovery action and whether rollback was tested. -->
 - **Behaviour:** <!-- Give before and after evidence from the actual entry point.
 Label source analysis and supplied results; never invent a failing before run. -->
 - **Validation:** <!-- Give exact commands, outcomes, tested revision and evidence
-references. Distinguish local checks from hosted CI. -->
+references. Distinguish local checks from hosted CI. State whether Behaviour
+covers that revision and identify any different revision used there. -->
 - **Limitations:** <!-- State skipped, blocked, untested and uncertain paths. -->
 
 ## Reviewer focus

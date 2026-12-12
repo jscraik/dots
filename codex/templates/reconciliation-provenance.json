@@ -36,13 +36,13 @@
     {
       "path": "README.md",
       "prior_candidate_sha256": "ced157af36e675f8d6c890a5b04a70805e0835432efc957efc85c92f1e98ab01",
-      "candidate_sha256": "f5f362c634144e32e7f43e162b44a3b2170ad958c6486307891efb712e660641",
+      "candidate_sha256": "9b8359ccffcb22ac90e3872923f0e96caef1850cbbd62a86d1962798ecc1adfc",
       "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks.; Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.; Document the native distinction between on-disk hook consent and loaded-thread acceptance, verified by a disposable native regression without a model turn. Document the two additional exact native app metadata names; preserve the existing installation and permission boundaries. Document app-bundled CLI validation and isolated pinned dependency setup. Require an exact reviewed source commit and document clean-checkout, immutable-tree packaging and private provenance receipts. Document complete discovered test-case CircleCI partitioning plus repeated diagnostic checks across three dated medium Linux VMs with protected pinned Python bootstrap, retained security checks and the separate hosted-timing acceptance requirement. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Document the version receipt and protected inventory required before machine-mode Aikido activation. Front-load the public scope and a complete macOS/Linux disposable-home staging example; retain the source identity, conflict refusal, no-install boundary and separate machine admission requirements."
     },
     {
       "path": "codex/hooks/README.md",
       "prior_candidate_sha256": "70d11c516963bd86c8e082f0fda7101cabdcf55e424d26f2b7954fb958abd3aa",
-      "candidate_sha256": "e871be29736ea1c98bf06af87ea99eb4db74bad6bf6f1834b74c7ff0be74884e",
+      "candidate_sha256": "72255d1f8d8c87b38a7ed240e3c7d91a41824d26e1ae15f2c92b956ffb956b0d",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {
@@ -54,7 +54,7 @@
     {
       "path": "codex/hooks/pre-tool-use-dispatch.sh",
       "prior_candidate_sha256": "410160a1e4cf544151c390af3e2f56548926d42cd13cfa942dd7efd87c75c515",
-      "candidate_sha256": "a21d1ea2336cc0b538bde22543658d7a28cf8fe4b04011031bc6c38c9db6d0b8",
+      "candidate_sha256": "bbbf35d616d54a7474c61432f1aed9307767829cd4bf4553ea0cc741aeb805e6",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.; Deny xargs command construction before protected child routing; retain direct-command behavior. Admit the exact resolver syntax check from a canonical checkout root independently of the installed hook payload; preserve execution, extra-argument and symlink denials. Use the shared PR lifecycle classifier while preserving supported inspection routes.",
       "additional_source": {
         "revision": "283db198d281e239524da23563bd3390fa9910c9",
@@ -197,13 +197,13 @@
     {
       "path": "codex/scripts/validate-codex-config.py",
       "prior_candidate_sha256": "e9cdebab1d97447c1ac3ff1dce5894c7c13ccf095c2a1cc8e44716c103768e61",
-      "candidate_sha256": "8f31786a3218bfa649d71e9f93b4e8126ae1549374887f52f93e9bc2181f1c27",
+      "candidate_sha256": "1698c91240326e6fc2dba50ea7a1a8e306989a78cb0a9889b6e41df084527334",
       "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks.; Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks."
     },
     {
       "path": "scripts/check-source.py",
       "prior_candidate_sha256": "d2d73789fc5d3efdc30ce71ca0160e7bdbe10c3bcce3089413456f4de41b31a2",
-      "candidate_sha256": "c93a2767b758de11720cefe901ad99c59146541517edc7145fcabcd5af57c01d"
+      "candidate_sha256": "fb667e9e9270c5df743c792c979e7b9337c5aab00c2b04a67df8841dba32fa47"
     },
     {
       "path": "tests/test_helper_dependencies.py",
@@ -213,7 +213,7 @@
     {
       "path": "tests/test_hook_handlers.py",
       "prior_candidate_sha256": "39a7f836a61985d69a4637e64b334d5baff62b12329a88ab493def05934a0d0f",
-      "candidate_sha256": "8f13402757421789d5c379848266baf79cdce34e69a9d7948a76b0d54e34c0be",
+      "candidate_sha256": "f376314b2d78fbb73bf3dd0ac8424596d30451aeffcb816495c1b96aa957878b",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Verify fixture Python retains the parent virtual environment. Add automatic SessionStart fsmonitor non-execution and dirty-state regression coverage. Prove exact resolver syntax admission through the actual hook from a separate checkout and preserve execution, extra-argument and symlink denials. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {

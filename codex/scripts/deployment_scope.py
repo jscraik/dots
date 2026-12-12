@@ -7,12 +7,14 @@ import importlib.util
 import json
 import os
 import pwd
+import re
 import stat
 import subprocess
 import sys
 import tomllib
 import secrets
 import unicodedata
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -605,13 +607,7 @@ def create_readiness_project(data):
 
 
 def create_readiness_repository(worktree):
-    data = context()
-    grant = create_readiness_project(data)
-    if not grant or not Path(worktree).is_relative_to(Path(data['home']) / '.codex/worktrees'):
-        return None
-    require_repository_path(worktree, worktree, data=data, create_readiness=True)
-    gitdir = Path(read_regular(Path(worktree) / '.git').decode().strip()[8:])
-    return grant['repository'] if str(gitdir.parent.parent.parent) == grant['path'] else None
+    return readiness_binding(worktree, create_readiness_project, create_readiness=True)
 
 
 def body_repair_project(data):
@@ -623,14 +619,7 @@ def body_repair_project(data):
 
 
 def body_repair_binding(worktree):
-    data = context()
-    grant = body_repair_project(data)
-    root = Path(worktree)
-    if not grant or not root.is_relative_to(Path(data['home']) / '.codex/worktrees'):
-        return None
-    require_repository_path(root, root, data=data, body_repair=True)
-    gitdir = Path(read_regular(root / '.git').decode().splitlines()[0][8:])
-    return grant['repository'] if str(gitdir.parent.parent.parent) == grant['path'] else None
+    return readiness_binding(worktree, body_repair_project, body_repair=True)
 
 
 def hosted_readiness_project(data):
@@ -640,18 +629,74 @@ def hosted_readiness_project(data):
 
 
 def hosted_readiness_binding(worktree):
+    return readiness_binding(worktree, hosted_readiness_project, hosted_readiness=True)
+
+
+def _origin_line(root, *args):
+    result = subprocess.run(['/usr/bin/git', '-C', str(root), *args], timeout=10,
+                            capture_output=True, check=False, text=True)
+    lines = result.stdout.splitlines()
+    if result.returncode or len(lines) != 1:
+        raise ValueError('Readiness requires one origin')
+    return lines[0]
+
+
+def _require_git_checkout(repository, root):
+    overrides = {'GH_HOST', 'GH_REPO', 'GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE',
+                 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+                 'GIT_NAMESPACE', 'GIT_CONFIG', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_PARAMETERS'}
+    if overrides.intersection(os.environ):
+        raise ValueError('Readiness requires the checkout without Git overrides')
+    marker = read_regular(root / '.git', 4096).decode().splitlines()
+    gitdir = _origin_line(root, 'rev-parse', '--absolute-git-dir')
+    if (marker != ['gitdir: ' + gitdir] or Path(gitdir).parent.parent != repository / '.git'
+            or _origin_line(root, 'rev-parse', '--show-toplevel') != str(root)
+            or _origin_line(root, 'rev-parse', '--path-format=absolute', '--git-common-dir') != str(repository / '.git')):
+        raise ValueError('Git selected a different checkout')
+
+
+def _github_origin(repository, root):
+    _require_git_checkout(repository, root)
+    config = physical(repository / '.git/config')
+    original = read_regular(config)
+    url = _origin_line(root, 'config', '--file', str(config), '--no-includes', '--get-all', 'remote.origin.url')
+    match = re.fullmatch(r'(?:https://github\.com/|git@github\.com:)([\w.-]+)/([\w.-]+?)(?:\.git)?', url, re.ASCII)
+    if not match or match[2] != repository.name or match[1] in {'.', '..'}:
+        raise ValueError('Readiness requires a matching GitHub repository')
+    if (url != _origin_line(root, 'remote', 'get-url', '--all', 'origin')
+            or url != _origin_line(root, 'remote', 'get-url', '--push', '--all', 'origin')
+            or original != read_regular(config)):
+        raise ValueError('Readiness origin changed or disagrees with the source')
+    return '/'.join(match.groups())
+
+
+def _desktop_binding(repository, root, data):
+    home = Path(data['home'])
+    if (data['mode'] != 'machine' or root.name != repository.name or repository != repository.resolve()
+            or not native_only_path(repository, repository.resolve(), data)):
+        raise ValueError('Readiness requires a trusted Desktop checkout')
+    require_desktop_worktree_source(repository, root, home)
+    return _github_origin(repository, root)
+
+
+def readiness_binding(worktree, select_grant, **operation):
     data = context()
-    grant = hosted_readiness_project(data)
     root = Path(worktree)
-    if not grant or not root.is_relative_to(Path(data['home']) / '.codex/worktrees'):
+    if not root.is_relative_to(Path(data['home']) / '.codex/worktrees'):
         return None
-    require_repository_path(root, root, data=data, hosted_readiness=True)
+    require_repository_path(root, root, data=data, **operation)
     gitdir = Path(read_regular(root / '.git').decode().splitlines()[0][8:])
-    return grant['repository'] if str(gitdir.parent.parent.parent) == grant['path'] else None
+    repository = gitdir.parent.parent.parent
+    grant = select_grant(data)
+    if str(repository) == grant.get('path'):
+        return grant['repository']
+    if native_only_path(repository, repository.resolve(), data):
+        return _desktop_binding(repository, root, data)
+    return None
 
 
 def _require_managed_event_directory(value, *, data, create_readiness=False, body_repair=False,
-                                     hosted_readiness=False):
+                                     hosted_readiness=False, desktop_event=False):
     """Admit a managed Git worktree only as an event working directory."""
     home = Path(data['home'])
     path = Path(value).absolute()
@@ -698,9 +743,14 @@ def _require_managed_event_directory(value, *, data, create_readiness=False, bod
                    and str(repository) == grant.get('path')
                    and any(_within(repository, root) and _within(resolved_repository, root.resolve())
                            for root in trusted_project_roots(policy) if root != home))
+    project_readiness = create_readiness or body_repair or hosted_readiness
     if not exact_grant and (native_only_path(repository, resolved_repository, data)
             or not any(_within(repository, root) and _within(resolved_repository, root.resolve()) for root in trusted)):
-        raise ValueError('Managed worktree source is not a trusted project')
+        if not ((desktop_event or project_readiness) and data['mode'] == 'machine' and path == worktree
+                and repository == resolved_repository and repository.name == worktree.name
+                and native_only_path(repository, resolved_repository, data)):
+            raise ValueError('Managed worktree source is not a trusted project')
+        require_desktop_worktree_source(repository, worktree, home)
     source_ancestors = []
     current = repository
     while current != home and _within(current, home):
@@ -718,6 +768,8 @@ def _require_managed_event_directory(value, *, data, create_readiness=False, bod
     backlink = read_regular(gitdir / 'gitdir', 4096).decode().splitlines()
     if common != ['../..'] or backlink != [str(marker_path)]:
         raise ValueError('Managed worktree metadata does not agree')
+    if project_readiness and not exact_grant and native_only_path(repository, resolved_repository, data):
+        _desktop_binding(repository, worktree, data)
     if (read_regular(marker_path, 4096).decode().splitlines() != marker
             or read_regular(gitdir / 'commondir', 4096).decode().splitlines() != common
             or read_regular(gitdir / 'gitdir', 4096).decode().splitlines() != backlink):
@@ -751,6 +803,25 @@ def trusted_project_event_stat(path):
     return info
 
 
+def require_stop_event_directory(path, data):
+    """Admit an owned macOS projectless workspace as Stop metadata only."""
+    root = Path(data['home']) / 'Documents/Codex'
+    parts = path.relative_to(root).parts if path.is_relative_to(root) else ()
+    if (data['mode'] != 'machine' or sys.platform != 'darwin' or len(parts) != 2
+            or '..' in parts or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', parts[0])):
+        return require_event_directory(path, data=data, hook_cwd=True, desktop_cwd=True)
+    try:
+        date.fromisoformat(parts[0])
+    except ValueError:
+        return require_event_directory(path, data=data, hook_cwd=True, desktop_cwd=True)
+    require_workspace_event_path(path, data)
+    directories = (root, path.parent, path)
+    watched = {directory: trusted_project_event_stat(directory) for directory in directories}
+    if any(trusted_project_event_stat(directory) != info for directory, info in watched.items()):
+        raise ValueError('Desktop Stop directory changed during admission')
+    return path
+
+
 def trusted_desktop_checkout(path, root, home):
     """Match an explicit checkout record across the historical Dev spelling."""
     dev, legacy_dev = home / 'dev', home / 'Dev'
@@ -760,8 +831,53 @@ def trusted_desktop_checkout(path, root, home):
         if path == root:
             return True
         if root == registered_workspace / path.relative_to(workspace) and root.exists():
-            return physical(workspace).samefile(physical(registered_workspace))
+            return (physical(workspace).samefile(physical(registered_workspace))
+                    and physical(path).samefile(physical(root)))
     return False
+
+
+def desktop_source_trusted(repository, projects, home):
+    """Only the two literal workspace spellings can share a checkout grant."""
+    suffix = repository.relative_to(home).parts[1:]
+    matches = []
+    for parent in ('dev', 'Dev'):
+        source = home.joinpath(parent, *suffix)
+        for name, entry in projects.items():
+            if Path(name) == source and trusted_desktop_checkout(repository, source, home):
+                matches.append(isinstance(entry, dict) and entry.get('trust_level') == 'trusted')
+    return bool(matches) and all(matches)
+
+
+def require_desktop_worktree_source(repository, worktree, home):
+    """Require explicit Desktop trust for the physical source of a linked checkout."""
+    config = home / '.codex/config.toml'
+    original = read_regular(config)
+    projects = tomllib.loads(original.decode()).get('projects', {})
+    if not isinstance(projects, dict) or not trusted_desktop_checkout(repository, repository, home):
+        raise ValueError('Managed worktree source is not a Desktop checkout')
+    if not desktop_source_trusted(repository, projects, home):
+        raise ValueError('Managed worktree lacks Desktop trust')
+    if not desktop_project_record_allows(worktree, worktree, projects):
+        raise ValueError('Managed worktree lacks Desktop trust')
+    if read_regular(config) != original:
+        raise ValueError('Runtime project changed during admission')
+
+
+def desktop_test_wrapper(cwd, data):
+    """Bind the reviewed Desktop test runner to an admitted Dots checkout."""
+    home, root = Path(data['home']), Path(cwd)
+    if data['mode'] != 'machine' or root.name != 'dots':
+        return False
+    if root.parent.parent == home / '.codex/worktrees':
+        _require_managed_event_directory(root, data=data, desktop_event=True)
+        source = Path(read_regular(root / '.git', 4096).decode().strip()[8:]).parent.parent.parent
+    else:
+        source = root
+    if source not in (home / 'dev/dots', home / 'Dev/dots'):
+        return False
+    require_desktop_worktree_source(source, root, home)
+    raw = read_regular(root / 'scripts/test-app-codex.sh', 16384)
+    return hashlib.sha256(raw).hexdigest() == 'c0613b0bb6ad743018cbbb276dfd5e11f18bdc8507947c85f5d8acfc9bac4a3e'
 
 
 def desktop_project_record_allows(path, root, projects):
@@ -778,7 +894,7 @@ def desktop_project_record_allows(path, root, projects):
 def require_event_directory(value, *, data, hook_cwd=False, desktop_cwd=False):
     """Recognise Desktop trust for event directories without granting output access."""
     try:
-        return _require_managed_event_directory(value, data=data)
+        return _require_managed_event_directory(value, data=data, desktop_event=desktop_cwd)
     except ValueError:
         if data['mode'] != 'machine':
             raise
@@ -897,6 +1013,8 @@ def repository_identity(repository, *, create_readiness=False, body_repair=False
     paths = dict.fromkeys((root, *root.parents, gitdir, *gitdir.parents))
     result = (tuple((str(path), _event_directory_identity(path)) for path in paths),
               marker, read_regular(gitdir / 'commondir'), read_regular(gitdir / 'gitdir'))
+    if create_readiness or body_repair or hosted_readiness:
+        result += (hashlib.sha256(read_regular(gitdir.parent.parent / 'config')).digest(),)
     require_repository_path(root, root, data=data, create_readiness=create_readiness,
                                    body_repair=body_repair, hosted_readiness=hosted_readiness)
     return result
@@ -1124,9 +1242,12 @@ def admit_event(event, *, cwd_scope=None):
     if not isinstance(event, dict):
         raise TypeError('Hook event must be an object')
     if event.get('cwd'):
-        _checked('event', 'cwd', require_event_directory,
-                 Path(event['cwd']).expanduser(), data=data, hook_cwd=True,
-                 desktop_cwd=cwd_scope in {'--prompt-cwd', '--pre-tool-cwd', '--stop-cwd'})
+        cwd = Path(event['cwd']).expanduser()
+        if cwd_scope == '--stop-cwd' and event.get('hook_event_name') == 'Stop':
+            _checked('event', 'cwd', require_stop_event_directory, cwd, data)
+        else:
+            _checked('event', 'cwd', require_event_directory, cwd, data=data, hook_cwd=True,
+                     desktop_cwd=cwd_scope in {'--prompt-cwd', '--pre-tool-cwd', '--stop-cwd'})
     if event.get('transcript_path'):
         _checked('event', 'transcript_path', require_path,
                  Path(event['transcript_path']).expanduser(), data=data)

@@ -178,8 +178,9 @@ def delta(installed: str, observed: str, *, hook_source: str | None = None) -> l
     old, new = get(before, path), get(after, path)
     omitted_revocation = (not new['present'] and old['present']
                           and type(old['value']) is dict)
+    partial_revocation = consent_removals(old.get('value'), new.get('value'))
     if (hook_source is not None and not equal(old, new)
-            and (omitted_revocation or new['present']
+            and (omitted_revocation or partial_revocation or new['present']
                  and (not old['present'] or old['value'] == {} or new['value'] == {}
                       or consent_additions(old['value'], new['value'])))):
         selected = new.get('value', {})
@@ -189,7 +190,8 @@ def delta(installed: str, observed: str, *, hook_source: str | None = None) -> l
             selected = {key: value for key, value in selected.items()
                 if key not in old['value'] or type(key) is str
                 and key.rsplit(':', 3)[0] in {hook_source, 'user:' + hook_source}}
-        validate_native_consent(selected, hook_source)
+        if not partial_revocation:
+            validate_native_consent(selected, hook_source)
         changes.append({'path': list(path), 'before': old, 'after': new})
         put(reduced, path, old)
     else:
@@ -228,6 +230,22 @@ def consent_additions(before: object, after: object) -> bool:
             and all(equal(value, after[key]) for key, value in before.items()))
 
 
+def consent_removals(before: object, after: object) -> bool:
+    """Recognise revocations without granting or changing any existing consent."""
+    if type(before) is not dict or type(after) is not dict or not after or not after.keys() < before.keys():
+        return False
+    for identity, retained in after.items():
+        prior = before[identity]
+        if type(prior) is not dict or type(retained) is not dict:
+            return False
+        if not equal({'enabled': True} | prior, {'enabled': True} | retained):
+            return False
+    enabled = {key.removeprefix('user:') for key, row in after.items()
+               if row.get('enabled', True) is True}
+    return not any(type(before[key]) is dict and before[key].get('enabled') is False
+                   and key.removeprefix('user:') in enabled for key in before.keys() - after.keys())
+
+
 def validate_native_consent(states: object, hook_source: str) -> None:
     """Restrict an explicit review to this installation's native user hooks."""
     source = Path(hook_source)
@@ -256,6 +274,8 @@ def validate_desktop_change(path: tuple, new: dict) -> None:
     if not new['present']:
         return
     value = new['value']
+    if path == ('desktop', 'worktree-upstream-refresh-mode') and value != 'best-effort':
+        raise ValueError('Unsupported reviewed Desktop worktree refresh mode')
     if path in {('model',), ('model_reasoning_effort',)} and (type(value) is not str or not value.strip()
             or len(value) > 256 or any(ord(char) < 32 for char in value)):
         raise ValueError('Selected model or reasoning effort must be a bounded nonempty identifier')
@@ -464,10 +484,11 @@ def reviewed_rollback(original: str, installed: str, changes: list, *, baseline_
         if path[:2] != ('hooks', 'state'):
             continue
         if path == ('hooks', 'state'):
-            if row['after'] in ({'present': False}, {'present': True, 'value': {}}):
+            if (row['after'] in ({'present': False}, {'present': True, 'value': {}})
+                    or consent_removals(row['before'].get('value'), row['after'].get('value'))):
                 if (not equal(get(before, path), get(current, path))
                         or not equal(get(current, path), row['before'])):
-                    raise ValueError('Complete revocation needs an unchanged trusted rollback baseline')
+                    raise ValueError('Revocation needs an unchanged trusted rollback baseline')
                 continue
             original_state, installed_state = get(before, path), get(current, path)
             if (original_state['present'] and installed_state['present']

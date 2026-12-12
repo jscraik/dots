@@ -174,7 +174,11 @@ local checks and CI after its scope is established.
 
 ## Native Codex CLI checks
 
-Run the repository’s Desktop test wrapper with the installed CLI. Native runtime evidence is separate from the Linux validation job.
+Run the Desktop test wrapper with the app's bundled executable on macOS.
+The Linux job pins its compatibility executable alongside its checksums in
+`.circleci/config.yml`. It does not depend on a workstation mise entry.
+Run `python3 -B -m unittest discover -s tests -p test_hook_release.py`
+for disposable release and recovery checks. Verify the app separately.
 
 ```sh
 bash scripts/test-app-codex.sh

@@ -5,21 +5,22 @@
       "source": "Brewfile",
       "destination": "Brewfile",
       "source_sha256": "1449ad5d7e0f9f568315840bf5ca2cf35cbaf08dbf8f35fc611a36c44be264d3",
-      "candidate_sha256": "1449ad5d7e0f9f568315840bf5ca2cf35cbaf08dbf8f35fc611a36c44be264d3"
+      "candidate_sha256": "29a2c9ea18821aee0371f20873d363a1ae3f0e8745c0d90c1d27a0d35e2b2687",
+      "transformation": "Install Ghostty with the shared terminal configuration."
     },
     {
       "source": "mise/config.toml",
       "destination": "mise/config.toml",
       "source_sha256": "ed53d871da86c0160a95b17e274643165351809e3c2ecdfff05c4502ca4b4a3d",
-      "candidate_sha256": "350238bfec08dd70d4490d521bfa2d4cfead0fd80db33f76aeb74beb44cacb28",
-      "transformation": "Resolve latest versions from copied mise/mise.lock; no network or installation."
+      "candidate_sha256": "198be46f6a3270ca2f9904d0da12c04d1d54ecc30764cead328f1b0bdc6d2dc5",
+      "transformation": "Pin reviewed tools and the gh-stack task, exclude standalone Codex and restrict op-beta to native Apple silicon."
     },
     {
       "source": "mise/mise.lock",
       "destination": "mise/mise.lock",
       "source_sha256": "510b9b6d522b3a50a19f9ed05b43738ceb5efa07f7107f59437e735f1795d279",
-      "candidate_sha256": "72d4b9fa0861c248329a7502bea00811b3a7deab99b99ff1bcf12432ead1f5f7",
-      "transformation": "Reconcile npm:@brainwav/diagram to explicit source pin 1.1.0; release confirmed by npm view using task-local cache; no package installed."
+      "candidate_sha256": "e9f9056949564fe55d52f96de444af7798dd518e90d135a4763d325b19df1a29",
+      "transformation": "Upgrade to lock format 5 with reviewed versions and companion npm and Python dependency locks. Exclude the standalone Codex CLI."
     },
     {
       "source": "terminal/ghostty/config.ghostty",
@@ -37,7 +38,8 @@
       "source": "terminal/shell/env",
       "destination": "terminal/shell/env",
       "source_sha256": "88dfe2a132c202fc64248217e676743ee8c856fede385a17415d70c489e08dea",
-      "candidate_sha256": "88dfe2a132c202fc64248217e676743ee8c856fede385a17415d70c489e08dea"
+      "candidate_sha256": "2f061eae23fed30b4c15c56d9899f2f44a9a473dc957dab2c947f8fbec9da4e7",
+      "transformation": "Select the native Homebrew executable on Intel and Apple silicon."
     },
     {
       "source": "terminal/shell/zshenv",

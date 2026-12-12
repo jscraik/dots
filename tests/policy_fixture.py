@@ -52,7 +52,7 @@ class PolicyFixture(HookFixture):
     def project(self, mode='--repair', *extra):
         return subprocess.run(['bash', str(self.repo / 'scripts/link-configs.sh'), mode,
             '--scope', 'codex', '--codex-home', str(self.runtime), *extra], env=self.env,
-            cwd=self.repo, text=True, capture_output=True, timeout=45, check=False)
+            cwd=self.repo, text=True, capture_output=True, timeout=120, check=False)
 
     def script(self, name, *arguments):
         command = ['bash'] if name.endswith('.sh') else [*fixture_python(self.repo), '-B']

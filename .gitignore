@@ -8,6 +8,7 @@
 !/uv.lock
 !/scripts/check-python-baseline.sh
 !/README.md
+!/ALGORITHM.md
 !/MIGRATION.md
 !/ARCHITECTURE.md
 !/GLOSSARY.md
@@ -19,6 +20,9 @@
 !/docs/installation.md
 !/docs/validation.md
 !/docs/README.md
+!/docs/desktop-update.drawio
+!/docs/desktop-update-flow.svg
+!/docs/desktop-update-states.svg
 !/docs/AGENTS.md
 !/docs/policy-reference.md
 !/Brewfile
@@ -111,6 +115,15 @@
 !/mise/
 !/mise/config.toml
 !/mise/mise.lock
+!/mise/.mise/
+!/mise/.mise/locks/
+!/mise/.mise/locks/*/
+!/mise/.mise/locks/*/*/
+!/mise/.mise/locks/*/*/package.json
+!/mise/.mise/locks/*/*/aube-lock.yaml
+!/mise/.mise/locks/*/*/pyproject.toml
+!/mise/.mise/locks/*/*/uv.lock
+!/mise/SYNC.md
 !/requirements/
 !/requirements/python-document-reading.txt
 !/requirements/codex-validation.txt
@@ -125,6 +138,10 @@
 !/scripts/run_ci_tests.py
 !/scripts/check-typescript-shape.mjs
 !/scripts/check-project-docs.py
+!/scripts/check-pr-description.py
+!/prek.toml
+!/.github/
+!/.github/PULL_REQUEST_TEMPLATE.md
 !/scripts/README.md
 !/scripts/AGENTS.md
 !/scripts/resolve-homebrew-bin.sh
@@ -145,6 +162,7 @@
 !/tests/test_python_shape.py
 !/tests/test_typescript_shape.mjs
 !/tests/test_project_docs.py
+!/tests/test_pr_description.py
 !/tests/README.md
 !/tests/AGENTS.md
 !/tests/test_codex_preview.py
@@ -169,6 +187,7 @@
 
 !/AGENTS.md
 !/codex/AGENTS.md
+!/codex/config.toml
 !/codex/instructions/1Password.md
 !/codex/instructions/CODESTYLE.md
 !/codex/instructions/project-baselines.md
@@ -391,3 +410,4 @@
 
 !/scripts/normalize-squash-message.py
 !/tests/test_normalize_squash_message.py
+!/scripts/desktop-account-settings.py

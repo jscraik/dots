@@ -1,10 +1,16 @@
 #!/bin/sh
 # Shared shell environment for login, interactive, and non-interactive shells.
 
-case ":${PATH:-}:" in
-  *:"/opt/homebrew/bin":*) ;;
-  *) export PATH="/opt/homebrew/bin${PATH:+:$PATH}" ;;
+case "$(/usr/bin/uname -sm)" in
+  'Darwin arm64') dots_brew_bin=/opt/homebrew/bin ;;
+  'Darwin x86_64') dots_brew_bin=/usr/local/bin ;;
+  *) dots_brew_bin= ;;
 esac
+if [ -n "$dots_brew_bin" ] && [ -x "$dots_brew_bin/brew" ] &&
+   [ "$(command -v brew)" != "$dots_brew_bin/brew" ]; then
+  export PATH="$dots_brew_bin${PATH:+:$PATH}"
+fi
+unset dots_brew_bin
 
 case ":${PATH:-}:" in
   *:"$HOME/.local/bin":*) ;;

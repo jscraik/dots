@@ -475,15 +475,15 @@
       "path": "AGENTS.md",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
-      "candidate_sha256": "b321ea3aad2febcd0919f38f356668bebcdf31c3ae04217bdf7f6d55b1a0facd",
+      "candidate_sha256": "3a60c3a9e4362310a647ca117a1007a65f4eab14d687420fb05862e32a756bab",
       "transformation": "State installation authority separately from each machine's verified active or rollback state. Route GitHub clones through checkout verification, local checks and the Codex sync specification."
     },
     {
       "path": "codex/SYNC.md",
       "origin": "local Dots specification",
       "decision": "Route provision and update work through the existing installer while preserving machine-local configuration and consent.",
-      "candidate_sha256": "c4e6d5825f0fbc328fc6c9edb838ca366962d62a792d5c6aaec3ab0b63b3a36c",
-      "transformation": "Document native ChatGPT Desktop installation and verification, reviewed release selection, target preparation, managed copies, readback and recovery. Identify the 1Password CLI executable required for Aikido's credential file."
+      "candidate_sha256": "19637d8b915b525efd5d1132c690d708ef0a014fd271530790d6bbe84a227692",
+      "transformation": "Describe the Desktop setup and fresh-thread hook check. Route workstation copies and installer recovery to their owning guides."
     },
     {
       "path": "codex/instructions/migration-scope.md",
@@ -502,13 +502,13 @@
       "path": "scripts/check-public-guidance.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "8dcd005122b1ea28be79783daa124ef9476daa66070c39dc6e6469ca5f6fd368"
+      "candidate_sha256": "445f60f7601ce7cb1afe4a4dd693b097cf85aee38ac43e1938e2eb9514b8e3c5"
     },
     {
       "path": "tests/test_public_controls.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "35e5a9a862854b6ba3d047dfa37d66f7fabbcd32232e09d9ac73f0a08a43afc3",
+      "candidate_sha256": "f7db4d045bb76392e871fba724f22c040c56bb4bd5502e91d9596d0d7d65bc94",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {
@@ -528,7 +528,7 @@
       "path": "codex/instructions/PULL_REQUEST_TEMPLATE.md",
       "origin": "tracked Dots pull request guidance",
       "decision": "Keep the shared PR guidance in the public instruction inventory",
-      "candidate_sha256": "af0748131ab7053315312c72179d8d5c46c50c5503689c03cde49b7d09294272"
+      "candidate_sha256": "e4d3e8c6c2922700e70777fda0d50328af4572a404781a1125473151faec6073"
     }
   ]
 }

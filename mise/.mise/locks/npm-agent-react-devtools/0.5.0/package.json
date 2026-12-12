@@ -1,0 +1,7 @@
+{
+  "name": "mise-npm-install",
+  "private": true,
+  "dependencies": {
+    "agent-react-devtools": "0.5.0"
+  }
+}
