@@ -28,6 +28,21 @@ class StagingTests(unittest.TestCase):
                 MODULE.stage(target)
             self.assertEqual(list(target.iterdir()), [])
 
+    def test_incomplete_mise_pair_leaves_target_untouched(self):
+        config = b'[tools]\nruff = "0.17.7"\n'
+        stale = b'[[tools.ruff]]\nversion = "0.15.11"\n'
+        missing = (b'lockfile_version = 5\n[[tools.ruff]]\nversion = "0.17.7"\n'
+                   b'aube = {path = ".mise/locks/example", digest = "sha256:example"}\n')
+        missing_uv = missing.replace(b'aube =', b'uv =')
+        for lock, reason in ((stale, "lock pin"), (missing, "dependency files"), (missing_uv, "dependency files")):
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
+                target = Path(directory)
+                values = {'config.toml': config, 'mise.lock': lock}
+                with (mock.patch.object(MODULE, 'read_regular', side_effect=lambda p: values.get(p.name, b'')),
+                      self.assertRaisesRegex(ValueError, reason)):
+                    MODULE.stage(target)
+                self.assertEqual(list(target.iterdir()), [])
+
     def test_stages_defaults_without_auth_and_is_idempotent(self):
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
             target = Path(directory)

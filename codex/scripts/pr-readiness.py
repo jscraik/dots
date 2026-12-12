@@ -1955,7 +1955,7 @@ def _coderabbit_reply_statement(body: str, *, allow_runtime: bool = True, disclo
         import markdown_it
         from markdown_it import MarkdownIt
         package = distribution("markdown-it-py")
-        if (package.version != "4.2.0"
+        if (package.version != "4.3.0"
             or Path(markdown_it.__file__).resolve() != Path(str(package.locate_file("markdown_it/__init__.py"))).resolve()):
             return ""
     except (ImportError, ValueError, OSError):
@@ -3490,6 +3490,17 @@ def _should_replace_timestamped_candidate(
     return not previous_is_blocked
 
 
+def relevant_bot_review(review: dict[str, Any], login: str, head_sha: str) -> bool:
+    """A blocker without a commit still counts unless its text identifies another head."""
+    body = _review_body(review)
+    review_sha = _review_sha(review)
+    is_current_head = review_sha == head_sha
+    is_blocked = _bot_review_has_blocked_response(body, login=login)
+    is_bound_to_other_head = _body_has_other_head(body, head_sha)
+    is_unbound_blocker = is_blocked and not review_sha and not is_bound_to_other_head
+    return is_current_head or is_unbound_blocker
+
+
 def current_head_bot_reviews(reviews: list[Any], head_sha: str) -> dict[str, dict[str, Any]]:
     """Return the latest relevant review response for each required bot."""
     latest: dict[str, dict[str, Any]] = {}
@@ -3497,15 +3508,7 @@ def current_head_bot_reviews(reviews: list[Any], head_sha: str) -> dict[str, dic
         if not isinstance(review, dict):
             continue
         login = _review_login(review)
-        if login not in BOT_REVIEWERS:
-            continue
-        body = _review_body(review)
-        review_sha = _review_sha(review)
-        is_current_head = review_sha == head_sha
-        is_blocked = _bot_review_has_blocked_response(body, login=login)
-        is_bound_to_other_head = _body_has_other_head(body, head_sha)
-        is_unbound_blocker = is_blocked and not review_sha and not is_bound_to_other_head
-        if not (is_current_head or is_unbound_blocker):
+        if login not in BOT_REVIEWERS or not relevant_bot_review(review, login, head_sha):
             continue
         previous = latest.get(login)
         review_timestamp = _review_timestamp(review)

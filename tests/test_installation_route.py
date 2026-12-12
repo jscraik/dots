@@ -101,6 +101,65 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.installer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.installer)
 
+    def test_first_install_requires_unchanged_absence_for_recovery(self):
+        plan = {'before': {'config.toml': {'kind': 'absent'}}}
+        verify = self.installer.verify_config_recovery
+        self.assertEqual(verify(self.root, plan, {}), ({'kind': 'absent'}, {'kind': 'absent'}))
+        (self.root / 'config.toml').write_text('changed = true')
+        with self.assertRaisesRegex(ValueError, 'no staged generation'):
+            verify(self.root, plan, {})
+
+    def test_repeated_apply_verifies_state_before_sync(self):
+        installer = self.installer
+        plan = {'home': str(self.root), 'before': {}, 'expected': {}}
+        events = []
+        with (mock.patch.multiple(installer, ROOT=self.root, load_plan=mock.Mock(return_value=plan),
+              verify_hook_toolchain=mock.Mock(), installation_lock=mock.MagicMock(),
+              recover_rename_permissions=mock.Mock(), recover_copied_publication=mock.Mock(),
+              load_result=mock.Mock(return_value={'status': 'applied'}),
+              check=lambda *_: events.append('check') or 'verified',
+              sync_installation_directory=lambda *_: events.append('sync'))):
+            self.assertEqual(installer.apply(self.root, 'digest'), 'verified')
+        self.assertEqual(events, ['check', 'sync'])
+
+    def publication(self):
+        installer = self.installer
+        plan = {'before': {'config.toml': {'kind': 'absent'}}}
+        with mock.patch.multiple(installer, module=mock.DEFAULT, managed_copy_rows=mock.DEFAULT,
+                                 admit_copies=mock.DEFAULT, verify_hook_recovery=mock.DEFAULT):
+            return installer.InstallationPublication(self.root, self.root, plan, {})
+
+    def test_publication_records_success_only_after_readback(self):
+        publication = self.publication()
+        receipt = self.root / 'result.json'
+        observed = {'config.toml': {'kind': 'file'}}
+
+        def publish(fd):
+            self.assertEqual(fd, 12)
+            self.assertEqual(json.loads(receipt.read_bytes()), {'status': 'applying', 'after': {}})
+            return observed
+
+        with mock.patch.object(publication, 'publish', side_effect=publish):
+            result = publication.execute(12, 'digest')
+        self.assertEqual(result['status'], 'applied')
+        self.assertEqual(json.loads(receipt.read_bytes()), {'status': 'applied', 'after': observed})
+
+    def test_publication_retains_staged_identity_on_failure(self):
+        publication = self.publication()
+        slot = self.root / 'recovery'
+
+        def fail(fd):
+            publication.record_exchange_slot(slot, (3, 7))
+            raise ValueError('fixture interruption')
+
+        with (mock.patch.object(publication, 'publish', side_effect=fail),
+              self.assertRaisesRegex(ValueError, 'fixture interruption') as caught):
+            publication.execute(12, 'digest')
+        self.assertIn(str(slot), str(caught.exception))
+        self.assertEqual(json.loads((self.root / 'result.json').read_bytes()), {
+            'status': 'failed', 'after': {}, 'retained_generation_path': str(slot),
+            'staged_config_identity': [3, 7]})
+
     def test_formatting_review_pin_retains_exact_legacy_inventory_only(self):
         installer = self.installer
         prior_files = [{'path': 'tests/test_legacy.py', 'mode': 0o644, 'sha256': 'a' * 64}]
