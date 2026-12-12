@@ -28,20 +28,7 @@ def unique(pairs):
     return value
 
 
-def aikido_provider(root):
-    """Validate the reviewed Aikido launcher and its version receipt."""
-    executable = root / "bin/aikido-mcp"
-    receipt = root / "providers/aikido-mcp.json"
-    if not executable.exists() and not receipt.exists():
-        return None
-    for path in (executable, receipt):
-        info = path.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise ValueError("Aikido provider files must be unshared regular files")
-    if not os.access(executable, os.X_OK):
-        raise ValueError("Aikido provider launcher must be executable")
-    if receipt.stat().st_size > 4096:
-        raise ValueError("Aikido provider receipt is too large")
+def provider_digest(receipt):
     record = json.loads(receipt.read_text(), object_pairs_hook=unique)
     expected = {"schema_version", "package", "version", "executable_sha256"}
     digest = record.get("executable_sha256") if isinstance(record, dict) else None
@@ -52,17 +39,34 @@ def aikido_provider(root):
             or not isinstance(digest, str) or len(digest) != 64
             or any(character not in "0123456789abcdef" for character in digest)):
         raise ValueError("Aikido provider receipt is invalid or has the wrong version")
-    if hashlib.sha256(executable.read_bytes()).hexdigest() != digest:
+    return digest
+
+
+def validate_provider_files(executable, receipt):
+    for path in (executable, receipt):
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Aikido provider files must be unshared regular files")
+    if not os.access(executable, os.X_OK):
+        raise ValueError("Aikido provider launcher must be executable")
+    if receipt.stat().st_size > 4096:
+        raise ValueError("Aikido provider receipt is too large")
+
+
+def aikido_provider(root):
+    """Validate the reviewed Aikido launcher and its version receipt."""
+    executable = root / "bin/aikido-mcp"
+    receipt = root / "providers/aikido-mcp.json"
+    if not executable.exists() and not receipt.exists():
+        return None
+    validate_provider_files(executable, receipt)
+    expected = provider_digest(receipt)
+    if hashlib.sha256(executable.read_bytes()).hexdigest() != expected:
         raise ValueError("Aikido provider launcher differs from its receipt")
     return executable
 
 
-def check_runtime(root):
-    """Prove the provisioned payload works before changing the selection."""
-    for name in ("python3", "jq", "gh"):
-        path = root / "bin" / name
-        if not path.is_file() or not os.access(path, os.X_OK):
-            raise ValueError("Toolchain executable is missing: " + name)
+def runtime_commands(root):
     commands = (
         [str(root / "bin/python3"), "-I", "-B", "-c",
          "import sys,tomllib,ssl,yaml,pydantic,markdown_it; assert sys.version_info >= (3, 11)"],
@@ -73,20 +77,33 @@ def check_runtime(root):
         if not (root / 'bin/bun').is_file() or not os.access(root / 'bin/bun', os.X_OK):
             raise ValueError('Optional Bun provider must be executable')
         commands += ([str(root / 'bin/bun'), '--version'],)
+    return commands
+
+
+def probe_runtime(home, commands):
+    environment = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "PYTHONNOUSERSITE": "1",
+        "PYTHONDONTWRITEBYTECODE": "1", "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / '.config'), "XDG_DATA_HOME": str(home / '.local/share'),
+        "XDG_CACHE_HOME": str(home / '.cache'), "XDG_STATE_HOME": str(home / '.local/state'),
+        "GH_CONFIG_DIR": str(home / '.config/gh'), "TMPDIR": str(home / 'tmp')}
+    (home / 'tmp').mkdir()
+    for command in commands:
+        result = subprocess.run(command, env=environment, cwd=home, capture_output=True,
+                                text=True, timeout=30, check=False)
+        if result.returncode:
+            raise ValueError("Protected toolchain runtime check failed: " + command[0])
+
+
+def check_runtime(root):
+    """Prove the provisioned payload works before changing the selection."""
+    for name in ("python3", "jq", "gh"):
+        path = root / "bin" / name
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise ValueError("Toolchain executable is missing: " + name)
+    commands = runtime_commands(root)
     aikido_provider(root)
     with tempfile.TemporaryDirectory(prefix='dots-hook-runtime-check-', dir=Path('/tmp').resolve()) as temporary:
-        home = Path(temporary).resolve()
-        environment = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "PYTHONNOUSERSITE": "1",
-            "PYTHONDONTWRITEBYTECODE": "1", "HOME": str(home),
-            "XDG_CONFIG_HOME": str(home / '.config'), "XDG_DATA_HOME": str(home / '.local/share'),
-            "XDG_CACHE_HOME": str(home / '.cache'), "XDG_STATE_HOME": str(home / '.local/state'),
-            "GH_CONFIG_DIR": str(home / '.config/gh'), "TMPDIR": str(home / 'tmp')}
-        (home / 'tmp').mkdir()
-        for command in commands:
-            result = subprocess.run(command, env=environment, cwd=home, capture_output=True,
-                                    text=True, timeout=30, check=False)
-            if result.returncode:
-                raise ValueError("Protected toolchain runtime check failed: " + command[0])
+        probe_runtime(Path(temporary).resolve(), commands)
 
 
 def regular_digest(path):
@@ -139,7 +156,7 @@ def ensure_prefix():
             raise ValueError("Toolchain prefix is not protected")
 
 
-def install(source, expected, select=False):
+def reviewed_inventory(source, expected):
     if os.geteuid() != 0:
         raise ValueError("Protected toolchain installation requires an explicit admin invocation")
     if not sys.flags.isolated or not sys.flags.no_site:
@@ -150,42 +167,63 @@ def install(source, expected, select=False):
     records = inventory(source)
     if digest(records) != expected:
         raise ValueError("Source differs from the reviewed toolchain snapshot")
+    return records
+
+
+def verify_existing(destination, records):
+    if not stat.S_ISDIR(destination.lstat().st_mode):
+        raise ValueError("Existing version must be a physical directory")
+    for path in (destination, *destination.rglob("*")):
+        info = path.lstat()
+        if info.st_uid != 0 or (not stat.S_ISLNK(info.st_mode) and info.st_mode & 0o022):
+            raise ValueError("Existing version is not protected")
+    if inventory(destination) != records:
+        raise ValueError("Existing version differs from the reviewed snapshot")
+
+
+def protect_payload(staged, records):
+    for path in sorted(staged.rglob("*"), reverse=True):
+        if path.is_symlink():
+            os.lchown(path, 0, 0)
+        else:
+            os.chown(path, 0, 0)
+            mode = 0o755 if path.is_dir() or records[path.relative_to(staged).as_posix()].get("executable") else 0o644
+            path.chmod(mode)
+    staged.chmod(0o755)
+
+
+def publish_payload(source, destination, records):
+    with tempfile.TemporaryDirectory(prefix=".prepare-", dir=PREFIX) as temporary:
+        staged = Path(temporary) / "payload"
+        shutil.copytree(source, staged, symlinks=True)
+        if inventory(staged) != records:
+            raise ValueError("Toolchain changed during copy")
+        protect_payload(staged, records)
+        os.rename(staged, destination)
+
+
+def select_version(destination):
+    current = PREFIX / "current"
+    if current.exists() or current.is_symlink():
+        info = current.lstat()
+        if not stat.S_ISLNK(info.st_mode) or info.st_uid != 0:
+            raise ValueError("Existing selection is not an admin-owned link")
+    with tempfile.TemporaryDirectory(prefix=".select-", dir=PREFIX) as temporary:
+        link = Path(temporary) / "current"
+        link.symlink_to(destination.name)
+        os.replace(link, current)
+
+
+def install(source, expected, select=False):
+    records = reviewed_inventory(source, expected)
     destination = PREFIX / expected
     if destination.exists() or destination.is_symlink():
-        if not stat.S_ISDIR(destination.lstat().st_mode):
-            raise ValueError("Existing version must be a physical directory")
-        for path in (destination, *destination.rglob("*")):
-            info = path.lstat()
-            if info.st_uid != 0 or (not stat.S_ISLNK(info.st_mode) and info.st_mode & 0o022):
-                raise ValueError("Existing version is not protected")
-        if inventory(destination) != records:
-            raise ValueError("Existing version differs from the reviewed snapshot")
+        verify_existing(destination, records)
     else:
-        with tempfile.TemporaryDirectory(prefix=".prepare-", dir=PREFIX) as temporary:
-            staged = Path(temporary) / "payload"
-            shutil.copytree(source, staged, symlinks=True)
-            if inventory(staged) != records:
-                raise ValueError("Toolchain changed during copy")
-            for path in sorted(staged.rglob("*"), reverse=True):
-                if path.is_symlink():
-                    os.lchown(path, 0, 0)
-                else:
-                    os.chown(path, 0, 0)
-                    mode = 0o755 if path.is_dir() or records[path.relative_to(staged).as_posix()].get("executable") else 0o644
-                    path.chmod(mode)
-            staged.chmod(0o755)
-            os.rename(staged, destination)
+        publish_payload(source, destination, records)
     check_runtime(destination)
     if select:
-        current = PREFIX / "current"
-        if current.exists() or current.is_symlink():
-            info = current.lstat()
-            if not stat.S_ISLNK(info.st_mode) or info.st_uid != 0:
-                raise ValueError("Existing selection is not an admin-owned link")
-        with tempfile.TemporaryDirectory(prefix=".select-", dir=PREFIX) as temporary:
-            link = Path(temporary) / "current"
-            link.symlink_to(destination.name)
-            os.replace(link, current)
+        select_version(destination)
     return destination
 
 
