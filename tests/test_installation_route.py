@@ -948,7 +948,8 @@ class DesktopProposalPublicationTests(unittest.TestCase):
     def load_disposable_publisher(self, script):
         source = self.root / 'scripts'
         source.mkdir(exist_ok=True)
-        for name in {script, 'migration_scope.py', 'desktop_compatibility.py'}:
+        helpers_to_copy = (p.name for p in (ROOT / 'codex/scripts').glob('runtime_repair_*.py'))
+        for name in {script, 'migration_scope.py', 'desktop_compatibility.py', *helpers_to_copy}:
             shutil.copyfile(ROOT / 'codex/scripts' / name, source / name)
         scope = self.installer.module('fixture_publication_scope', source / 'migration_scope.py')
         disposable = str(self.root.resolve())

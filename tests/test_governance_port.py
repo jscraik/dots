@@ -36,6 +36,7 @@ DEPENDENCIES = ('scripts/validate-codex-config.py', 'scripts/config_permission_p
                 'scripts/config_governance_policy.py',
                 'scripts/config_mcp_policy.py',
                 'scripts/config_projection_policy.py',
+                *('scripts/' + p.name for p in sorted((ROOT / 'codex/scripts').glob('runtime_repair_*.py'))),
                 'scripts/repair-runtime-config-drift.py',
                 'scripts/install-codex.py',
                 *('scripts/' + p.name for p in sorted((ROOT / 'codex/scripts').glob('installation_*.py'))),

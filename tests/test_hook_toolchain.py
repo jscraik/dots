@@ -259,6 +259,7 @@ class HookToolchainTests(unittest.TestCase):
                          *(p.name for p in sorted((ROOT / 'codex/scripts').glob('installation_*.py'))),
                          'deployment_scope.py',
                          'admit-policy-fixture.py', 'admit-hook-fixture.py',
+                         *(p.name for p in sorted((ROOT / 'codex/scripts').glob('runtime_repair_*.py'))),
                          'repair-runtime-config-drift.py', 'desktop_compatibility.py'):
                 shutil.copyfile(ROOT / 'codex/scripts' / name, scripts / name)
             (home / 'migration_scope.py').write_text('from pathlib import Path; Path('
