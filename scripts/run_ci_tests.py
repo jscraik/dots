@@ -88,11 +88,13 @@ def catalog_digest(catalog: list[str]) -> str:
 
 
 def assignment(
-    catalog: list[str], total: int, weights: dict[str, int], first: list[str],
+    catalog: list[str],
+    total: int,
+    weights: dict[str, int],
+    first: list[str],
     reserve: int = 0,
 ) -> list[list[str]]:
-    prefix = set(first)
-    remaining = [case for case in catalog if case not in prefix]
+    remaining = [case for case in catalog if case not in first]
     if not 1 <= total <= len(remaining):
         raise ValueError("Invalid or empty CI partition")
     groups = [first.copy(), *([] for _ in range(total - 1))]
@@ -103,17 +105,26 @@ def assignment(
 
 
 def least_loaded(
-    remaining: list[str], first: list[str], weights: dict[str, int], total: int,
+    remaining: list[str],
+    first: list[str],
+    weights: dict[str, int],
+    total: int,
     reserve: int,
 ) -> dict[str, int]:
     fallback = median_high(weights.values())
     loads = [sum(weights.get(case, fallback) for case in first)] + [0] * (total - 1)
     loads[0] += reserve
+    return place_cases(remaining, weights, loads, fallback)
+
+
+def place_cases(
+    remaining: list[str], weights: dict[str, int], loads: list[int], fallback: int
+) -> dict[str, int]:
     locations = {}
     for case in sorted(
         remaining, key=lambda name: (-weights.get(name, fallback), name)
     ):
-        node = min(range(total), key=lambda index: (loads[index], index))
+        node = min(range(len(loads)), key=loads.__getitem__)
         loads[node] += weights.get(case, fallback)
         locations[case] = node
     return locations
