@@ -19,7 +19,7 @@ class PythonShapeTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
+        self.root = Path(directory.name).resolve()
 
     def write(self, source: str, name: str = "module.py") -> Path:
         file = self.root / name
@@ -42,7 +42,7 @@ class PythonShapeTests(unittest.TestCase):
             self.assertEqual(result.stdout, b"")
 
     def test_file_size_boundaries(self) -> None:
-        for length, result in ((149, b"149 lines"), (150, b""), (500, b""), (501, b"501 lines")):
+        for length, result in ((1, b""), (149, b""), (150, b""), (500, b""), (501, b"501 lines")):
             with self.subTest(length=length):
                 self.assert_outcome(fixture("def run(): return 1\n", length), result)
 
@@ -75,32 +75,22 @@ class PythonShapeTests(unittest.TestCase):
         )
         self.assert_outcome(fixture(source), b"")
 
-    def test_narrow_small_file_exception(self) -> None:
-        self.assert_outcome('"""Package marker."""\n', b"", "__init__.py")
-        self.assert_outcome('from .domain import Item\n__all__ = ["Item"]\n', b"")
-        self.assert_outcome("from .domain import Item as Item\n", b"")
-        self.assert_outcome("from .domain import Item\n", b"min 150")
-        self.assert_outcome("from .domain import Item as Item\nregister(Item)\n", b"min 150")
-        self.assert_outcome('from .domain import Item\n__all__ = ["Missing"]\n', b"min 150")
-        self.assert_outcome('from .domain import *\n__all__ = ["Item"]\n', b"min 150")
-        self.assert_outcome('from .domain import Item\nregister(Item)\n__all__ = ["Item"]\n', b"min 150")
-        self.assert_outcome("run = object()\n", b"min 150", "__init__.py")
+    def test_short_files_still_enforce_lambda_size(self) -> None:
+        self.assert_outcome("value = lambda: 1\n", b"")
+        self.assert_outcome("value = lambda: (\n" + "\n" * 14 + "1)\n", b"function-size")
 
-    def test_annotated_exports_require_inert_literals_and_resolved_names(self) -> None:
-        imports = "from .domain import Item\n"
-        self.assert_outcome(imports + '__all__: list[str] = ["Item"]\n', b"")
-        self.assert_outcome(imports + '__all__: list[str] = ["Missing"]\n', b"min 150")
-        self.assert_outcome(imports + '__all__: list[str] = [str(Item)]\n', b"min 150")
-        self.assert_outcome(imports + '__all__: register() = ["Item"]\n', b"min 150")
+    def test_complexity_boundary_on_explicit_and_nul_paths(self) -> None:
+        header = "def choose(value):  # noqa: C901\n"
+        branches = [f"    if value == {i}: return {i}\n" for i in range(10)]
+        self.assert_outcome(header + "".join(branches[:-1]), b"")
+        path = self.write(header + "".join(branches))
+        for result in (self.run_check(path), self.run_check("--stdin0", stdin=bytes(path) + b"\0")):
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertIn(b"C901", result.stdout)
 
-    def test_annotated_exports_reject_dynamic_or_shadowed_type_names(self) -> None:
-        imports = "from .domain import Item\n"
-        self.assert_outcome(imports + '__all__: tuple[str, ...] = ("Item",)\n', b"")
-        self.assert_outcome(imports + '__all__: "list[str]" = ["Item"]\n', b"")
-        self.assert_outcome(imports + '__all__: Item[str] = ["Item"]\n', b"min 150")
-        self.assert_outcome(imports + '__all__: Item.dynamic = ["Item"]\n', b"min 150")
-        self.assert_outcome(imports + 'from .types import Alias as list\n__all__: list[str] = ["Item"]\n', b"min 150")
-        self.assert_outcome(imports + 'from .types import *\n__all__: list[str] = ["Item"]\n', b"min 150")
+    def test_missing_ruff_blocks_validation(self) -> None:
+        result = self.run_check("--ruff", self.root / "missing", self.write("value = 1\n"))
+        self.assertEqual(result.returncode, 2)
 
     def test_invalid_source_and_empty_selection_fail(self) -> None:
         self.assert_outcome("def \n", b"could not read or parse")
@@ -109,7 +99,7 @@ class PythonShapeTests(unittest.TestCase):
 
     def test_nul_paths_include_spaces(self) -> None:
         valid = self.write(fixture("def run(): return 1\n"), "with spaces.py")
-        invalid = self.write("data = None\n")
+        invalid = self.write("data =\n")
         paths = bytes(valid) + b"\0" + bytes(invalid) + b"\0"
         result = self.run_check("--stdin0", stdin=paths)
         self.assertEqual(result.returncode, 1)
@@ -122,13 +112,13 @@ class PythonShapeTests(unittest.TestCase):
 
     def test_structured_result_identifies_checked_files_and_rule(self) -> None:
         good = self.write(fixture("def run(): return 1\n"), "good.py")
-        bad = self.write("value = 1\n", "bad.py")
+        bad = self.write(fixture("value = 1\n", 501), "bad.py")
         result = self.run_check("--json", good, bad, good)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(json.loads(result.stdout), {
             "schema_version": 1, "files_checked": 2,
             "findings": [{
                 "path": str(bad), "line": 1, "rule": "file-size",
-                "message": "1 lines (min 150)",
+                "message": "501 lines (max 500)",
             }],
         })

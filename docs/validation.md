@@ -66,8 +66,8 @@ ruff check --no-cache .
 ruff check --no-cache --preview --select RUF055 .
 python3 -B scripts/check-project-docs.py codex codex/scripts docs scripts tests
 python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py codex/scripts/deployment_events.py codex/scripts/deployment_resources.py codex/scripts/deployment_usage.py
-ruff check --no-cache --select C901 --config 'lint.mccabe.max-complexity=10' scripts/check-python-shape.py scripts/check-project-docs.py codex/scripts/deployment_events.py codex/scripts/deployment_resources.py codex/scripts/deployment_usage.py
 python3 scripts/check-source.py
+python3 -B scripts/check-python-shape.py --all
 python3 -B scripts/check-public-guidance.py
 bash -n scripts/resolve-homebrew-bin.sh
 gitleaks dir --no-banner --redact --log-level error .
@@ -120,9 +120,12 @@ python3 -B scripts/check-python-shape.py --all
 
 The check discovers tracked and nonignored Python implementation under
 `scripts/`, `codex/scripts/`, and `codex/hooks/`. Test subdirectories are
-outside the implementation policy. All discovered files must meet the
-shared size, function and nesting limits. Ruff C901 enforces the complexity
-cap of 10 without accepting inline suppression. Use `--json` for a complete
+outside the implementation policy. Both shape validators allow short files.
+Review cohesion separately. The limits are 500 physical lines per file,
+15 per function and three levels of control-flow nesting.
+For Python, Ruff C901 enforces the complexity
+cap of 10 in every input mode without accepting inline suppression.
+Use the project's pinned Ruff on PATH or pass its path with `--ruff`. Use `--json` for a complete
 inventory of violations.
 
 For a new or deliberately migrated handwritten implementation file, use the
@@ -130,7 +133,6 @@ explicit Python shape check. From the checkout root, for example:
 
 ```sh
 python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py codex/scripts/deployment_events.py codex/scripts/deployment_resources.py codex/scripts/deployment_usage.py
-ruff check --no-cache --select C901 --config 'lint.mccabe.max-complexity=10' scripts/check-python-shape.py scripts/check-project-docs.py codex/scripts/deployment_events.py codex/scripts/deployment_resources.py codex/scripts/deployment_usage.py
 python3 -B -m unittest discover -s tests -p test_python_shape.py -v
 ```
 
@@ -170,7 +172,7 @@ node --test /path/to/dots/tests/test_typescript_shape.mjs
 ```
 
 The first command checks parsed functions, control-flow depth, physical file
-length and the short-module exceptions. It accepts `--json` and NUL-delimited
+length and the 500-line ceiling. Short files have no minimum. It accepts `--json` and NUL-delimited
 paths with `--stdin0`. The compiler and existing lint and type checks still
 own syntax beyond the parser's diagnostics, type relationships, and project
 configuration. The same command can be wired into an adopting project's
