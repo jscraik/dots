@@ -7,12 +7,12 @@ dependencies = []
 [dependency-groups]
 dev = [
     "jsonschema==4.26.0",
-    "markdown-it-py==4.2.0",
+    "markdown-it-py==4.3.0",
     "pip-audit",
-    "pydantic==2.13.4",
+    "pydantic==2.14.4",
     "pytest",
-    "pyyaml==6.0.3",
-    "ruff==0.15.11",
+    "pyyaml==6.0.4",
+    "ruff==0.17.7",
     "ty",
 ]
 

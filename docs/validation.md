@@ -18,7 +18,7 @@ also require the disposable toolchain described below.
 
 Use Python 3.12 or newer in an existing validation environment containing the
 pins in `requirements/codex-validation.txt`. The instruction-pointer checker
-uses the already-declared `markdown-it-py==4.2.0`. For the full test suite, use
+uses the already-declared `markdown-it-py==4.3.0`. For the full test suite, use
 [the CI validation lock](../requirements/codex-validation-ci.lock), which also
 pins the validator used for readiness receipt schema parity. The schema
 validator is a test dependency.
@@ -49,8 +49,8 @@ assignment digest for comparison across shard logs.
 The separate CircleCI `coverage` job combines Python line data from every
 successful Linux validation shard for the checked-out commit. It fails on
 missing, empty or stale data and checks the exact ratio of executed to
-executable statements against a 90% floor. This also bounds the drop from
-any previous result on the same metric to ten percentage points. The
+executable statements against a 90% floor. The job compares the current
+result with that fixed threshold. It does not read a previous run. The
 `coverage/coverage.json` artifact includes every tracked Python source file in
 `scripts/` and `codex/scripts/`, excluding test directories. The disposable hook
 and helper fixtures explicitly start coverage for Python scripts and nested
@@ -118,25 +118,94 @@ both preview and payload. A transition from a physically bound installation
 must select the reviewed physical binding with its exact pin; it cannot
 silently switch back to an alias or accept an unselected writable-root change.
 
-## Python source shape
+## Updating dependencies
 
-For a new or deliberately migrated handwritten implementation file, use the
-explicit Python shape check. From the checkout root, for example:
+Update the development pins in [pyproject.toml](../pyproject.toml) with the validation requirements. Regenerate uv.lock with `uv lock` and verify with `uv lock --check`.
+
+Review available updates weekly and before a workstation refresh. Treat a
+published fix that affects a deployed component as a separate review. Keep
+major runtime changes separate from routine patch and minor updates. Record the
+old and proposed pins, supported hosts, test results and rollback revision.
+
+| Dependency | Source of truth | What travels together |
+| --- | --- | --- |
+| Workstation executables | [mise config](../mise/config.toml) | Update the exact request and regenerate [mise.lock](../mise/mise.lock) using mise lock for the selected tools. Compare provider, version, platform URLs and checksums. Preserve Intel coverage and verify the fd artifact for each platform. |
+| Homebrew formulae and casks | [Brewfile](../Brewfile) | Review changes to the package list or taps. Check Ruby syntax locally. Verify installed versions on each Mac during a separately authorised sync. |
+| Document and OCR libraries | [Document pins](../requirements/python-document-reading.txt) | Resolve all pins together against the mise Python version for each Mac architecture. Check imports and a representative document before rollout. |
+| Shared Python validation | [Direct requirements](../requirements/codex-validation.txt) | Regenerate both hash locks. Align the [validation wrapper](../codex/scripts/codex-validation-python-uv.sh), [installer pins](../codex/scripts/install-hook-toolchain.py), readiness parser and worker tests. |
+| Linux validation | [CI inputs](../requirements/codex-validation-ci.in) | Keep Ruff aligned with mise. Pin jsonschema here and test the hash-locked Linux environment. |
+| Protected hook runtime | [Artifact manifest](../codex/templates/hook-toolchain-lock.json) | Review Python, jq and gh artifacts on all supported platforms. Version the payload when its Python lock changes. Test the disposable toolchain before a separate installation decision. |
+| Packaged provider | [Aikido shrinkwrap](../codex/templates/aikido-mcp-shrinkwrap.json) | Review the provider version, dependency closure and matching installer and receipt checks together. |
+
+Before selecting a protected payload, the installer compares the imported
+PyYAML, Pydantic and markdown-it-py versions and their distribution metadata
+with its reviewed pins. For example, an older markdown-it-py 4.2.0 payload
+can import successfully but cannot satisfy the 4.3.0 parser contract.
+A mismatch stops selection. The inventory-only `--inspect` command and an
+already selected runtime do not run this check. Keep the previous source and
+its matching payload together for rollback.
+
+Run these checks in the pinned validation environment after changing any pin.
+The first compares both hash locks, the wrapper and the installer with the
+requirements. The second exercises matched and stale versions in a disposable
+runtime. Also run the installed-worker fixture before deployment.
 
 ```sh
-python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py
+python3 -B -m unittest discover -s tests -p test_ci_supply_chain.py
+python3 -B -m unittest discover -s tests -p test_hook_toolchain.py -k runtime_accepts_only_matching
+python3 -B -m unittest discover -s tests -p test_worker_readiness.py -k installed_update_gate_checks_formal_coderabbit_reviews
+```
+
+Rebuild the Python locks from the checkout root using the reviewed uv version.
+Review unexpected transitive changes before accepting either file.
+
+```sh
+uv pip compile --generate-hashes --universal --python-version 3.12 --only-binary :all: --no-annotate --no-header requirements/codex-validation.txt -o requirements/hook-toolchain.lock
+uv pip compile --generate-hashes --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --only-binary :all: --no-annotate --no-header requirements/codex-validation-ci.in -o requirements/codex-validation-ci.lock
+python3 -B -m unittest discover -s tests -p test_ci_supply_chain.py
+```
+
+The staging command copies only mise/config.toml and mise/mise.lock.
+Before writing any defaults it checks that every requested tool has an
+exact matching version and rejects lock entries with external aube or uv files.
+Keep the last reviewed two-file pair until a separate change covers those
+files in source control, staging, sync and rollback. Run
+`python3 -B -m unittest discover -s tests -p test_stage_home.py` to check
+that a mismatched pair leaves the disposable target untouched.
+
+For document processing, compare both wheel resolutions. These commands target
+Apple silicon and Intel Sequoia. Match the Python minor version to the selected
+mise pin. They leave installed packages unchanged.
+
+```sh
+uv pip compile --python-version 3.14 --only-binary :all: --python-platform aarch64-apple-darwin requirements/python-document-reading.txt
+MACOSX_DEPLOYMENT_TARGET=15.0 uv pip compile --python-version 3.14 --only-binary :all: --python-platform x86_64-apple-darwin requirements/python-document-reading.txt
+```
+
+Update only the matching candidate digests in [migration sources](../migration-sources.json)
+and the applicable codex/templates provenance files. Preserve original source
+hashes. Run the local checks above, including the staging and readiness tests.
+Restore the previous manifest, lock and provenance as a unit if validation fails.
+For an authorised Codex rollout, follow [Codex sync](../codex/SYNC.md).
+
+## Python source shape
+
+Run the same structural check as CircleCI from the repository root.
+
+```sh
+python3 -B scripts/check-python-shape.py --project
 python3 -B -m unittest discover -s tests -p test_python_shape.py -v
 ```
 
-Pass the applicable `.py` paths explicitly or supply NUL-delimited paths with
-`--stdin0`. Add `--json` for a versioned result containing the checked file
-count and per-file diagnostics. Select only maintained implementation files
-covered by the policy.
-The checker rejects an empty selection and uses the [shared counting rules](../codex/instructions/CODESTYLE.md#baselines).
-The existing unit-test job exercises its positive and negative controls.
-Dots runs the same selected-file command in local validation and CircleCI.
-The hosted selection covers both new validators. Add files to both commands
-when the repository adopts the gate for more implementation paths.
+Project mode inventories scripts/*.py and compares findings with the
+[reviewed baseline](../scripts/python-shape-baseline.json). Run
+`python3 -B scripts/check-python-shape.py scripts/*.py` to see all existing
+findings. Remove the matching baseline entry when correcting a finding.
+Do not refresh the baseline automatically. A moved line alone is harmless.
+
+For a focused scan pass explicit Python paths or NUL-delimited paths with
+`--stdin0`. Use `--json` for the file count and diagnostics. Empty selections
+fail. See [Dots standards](../CODESTYLE.md) for counting and scope.
 
 ## Project documentation
 
@@ -181,6 +250,12 @@ bash scripts/test-app-codex.sh
 ```
 
 ## Pull request guidance
+
+Run the [description review](../CONTRIBUTING.md#prepare-the-pr-before-committing)
+with the same validation environment on PATH for both Git hooks. Use top-level
+section headings and direct bullet items. Quoted examples and code blocks
+do not satisfy required fields.
+
 
 For pull requests that use the shared format, start with the
 [five-section template](../codex/instructions/PULL_REQUEST_TEMPLATE.md). Apply the

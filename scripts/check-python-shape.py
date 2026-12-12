@@ -1,6 +1,7 @@
 """Check size and block nesting for explicitly selected Python source files."""
 
 import argparse
+from collections import Counter
 import ast
 from collections.abc import Iterator
 import json
@@ -163,29 +164,34 @@ def files_from_stdin() -> list[Path]:
     ]
 
 
+def project_files() -> list[Path]:
+    return sorted(Path("scripts").glob("*.py"))
+
+
 def argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--stdin0",
-        action="store_true",
-        help="read NUL-separated Python paths from stdin",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--project", action="store_true", help="check the script baseline"
     )
-    parser.add_argument(
-        "--json", action="store_true", help="print a structured validation result"
-    )
+    mode.add_argument("--stdin0", action="store_true", help="read NUL-separated paths")
+    parser.add_argument("--json", action="store_true", help="emit JSON")
     parser.add_argument("files", type=Path, nargs="*")
     return parser
 
 
-def parse_options() -> tuple[list[Path], bool]:
+def parse_options() -> argparse.Namespace:
     parser = argument_parser()
     options = parser.parse_args()
-    if options.stdin0 and options.files:
-        parser.error("choose explicit paths or --stdin0")
-    files = files_from_stdin() if options.stdin0 else options.files
-    if not files:
+    if (options.stdin0 or options.project) and options.files:
+        parser.error("choose explicit paths, --project or --stdin0")
+    paths = files_from_stdin() if options.stdin0 else options.files
+    if options.project:
+        paths = project_files()
+    if not paths:
         parser.error("provide at least one Python file")
-    return list(dict.fromkeys(files)), options.json
+    options.files = list(dict.fromkeys(paths))
+    return options
 
 
 def records(paths: list[Path]) -> Iterator[dict[str, str | int]]:
@@ -206,16 +212,50 @@ def print_findings(findings: list[dict[str, str | int]]) -> None:
         print(f"{path}:{finding['line']}: {finding['rule']}: {finding['message']}")
 
 
+def baseline_counts() -> Counter:
+    path = Path("scripts/python-shape-baseline.json")
+    rows = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(rows, dict) or not all(
+        isinstance(values, list) for values in rows.values()
+    ):
+        raise ValueError("expected a mapping of filenames to diagnostic lists")
+    if not all(isinstance(item, str) for values in rows.values() for item in values):
+        raise ValueError("expected string diagnostics")
+    return Counter(
+        (str(path.parent / name), message)
+        for name, values in rows.items()
+        for message in values
+    )
+
+
+def regressions(findings):
+    remaining = baseline_counts()
+    for finding in findings:
+        key = (finding["path"], finding["message"])
+        if finding["rule"] == "input" or not remaining[key]:
+            yield finding
+        else:
+            remaining[key] -= 1
+    for path, message in remaining.elements():
+        yield {"path": path, "line": 1, "rule": "stale-baseline", "message": message}
+
+
+def print_report(count, findings):
+    report = {"schema_version": 1, "files_checked": count, "findings": findings}
+    print(json.dumps(report))
+
+
 def main() -> int:
-    paths, json_output = parse_options()
-    findings = list(records(paths))
-    if json_output:
-        report = {
-            "schema_version": 1,
-            "files_checked": len(paths),
-            "findings": findings,
-        }
-        print(json.dumps(report))
+    options = parse_options()
+    findings = list(records(options.files))
+    try:
+        if options.project:
+            findings = list(regressions(findings))
+    except (OSError, ValueError) as error:
+        print(f"Cannot read project baseline: {error}", file=sys.stderr)
+        return 2
+    if options.json:
+        print_report(len(options.files), findings)
     else:
         print_findings(findings)
     return int(bool(findings))

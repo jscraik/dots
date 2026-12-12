@@ -57,37 +57,72 @@ def aikido_provider(root):
     return executable
 
 
-def check_runtime(root):
-    """Prove the provisioned payload works before changing the selection."""
-    for name in ("python3", "jq", "gh"):
-        path = root / "bin" / name
-        if not path.is_file() or not os.access(path, os.X_OK):
-            raise ValueError("Toolchain executable is missing: " + name)
-    commands = (
-        [str(root / "bin/python3"), "-I", "-B", "-c",
-         "import sys,tomllib,ssl,yaml,pydantic,markdown_it; assert sys.version_info >= (3, 11)"],
+# This installer can run independently of the requirements directory.
+# The CI supply-chain test checks this snapshot against codex-validation.txt.
+VALIDATION_PINS = {"pyyaml": "6.0.4", "pydantic": "2.14.4", "markdown-it-py": "4.3.0"}
+PYTHON_PROBE = """
+import json
+import ssl
+import sys
+import tomllib
+from importlib.metadata import version
+
+import markdown_it
+import pydantic
+import yaml
+
+expected = json.loads(sys.argv[1])
+loaded = {"pyyaml": yaml.__version__, "pydantic": pydantic.__version__, "markdown-it-py": markdown_it.__version__}
+if sys.version_info < (3, 11) or loaded != expected or any(version(name) != pin for name, pin in expected.items()):
+    raise SystemExit(1)
+"""
+
+
+def require_executable(path):
+    if path.is_file() and os.access(path, os.X_OK):
+        return
+    if path.name == "bun":
+        raise ValueError("Optional Bun provider must be executable")
+    raise ValueError("Toolchain executable is missing: " + path.name)
+
+
+def runtime_commands(root):
+    commands = [
+        [str(root / "bin/python3"), "-I", "-B", "-c", PYTHON_PROBE, json.dumps(VALIDATION_PINS)],
         [str(root / "bin/jq"), "--version"],
         [str(root / "bin/gh"), "--version"],
-    )
-    if (root / 'bin/bun').exists() or (root / 'bin/bun').is_symlink():
-        if not (root / 'bin/bun').is_file() or not os.access(root / 'bin/bun', os.X_OK):
-            raise ValueError('Optional Bun provider must be executable')
-        commands += ([str(root / 'bin/bun'), '--version'],)
+    ]
+    bun = root / "bin/bun"
+    if bun.exists() or bun.is_symlink():
+        commands.append([str(bun), "--version"])
+    for command in commands:
+        require_executable(Path(command[0]))
+    return commands
+
+
+def runtime_environment(home):
+    (home / "tmp").mkdir()
+    return {
+        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "PYTHONNOUSERSITE": "1",
+        "PYTHONDONTWRITEBYTECODE": "1", "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / '.config'), "XDG_DATA_HOME": str(home / '.local/share'),
+        "XDG_CACHE_HOME": str(home / '.cache'), "XDG_STATE_HOME": str(home / '.local/state'),
+        "GH_CONFIG_DIR": str(home / '.config/gh'), "TMPDIR": str(home / 'tmp'),
+    }
+
+
+def check_runtime(root):
+    """Prove the provisioned payload works before changing the selection."""
+    commands = runtime_commands(root)
     aikido_provider(root)
     with tempfile.TemporaryDirectory(prefix='dots-hook-runtime-check-', dir=Path('/tmp').resolve()) as temporary:
         home = Path(temporary).resolve()
-        environment = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "PYTHONNOUSERSITE": "1",
-            "PYTHONDONTWRITEBYTECODE": "1", "HOME": str(home),
-            "XDG_CONFIG_HOME": str(home / '.config'), "XDG_DATA_HOME": str(home / '.local/share'),
-            "XDG_CACHE_HOME": str(home / '.cache'), "XDG_STATE_HOME": str(home / '.local/state'),
-            "GH_CONFIG_DIR": str(home / '.config/gh'), "TMPDIR": str(home / 'tmp')}
-        (home / 'tmp').mkdir()
+        environment = runtime_environment(home)
         for command in commands:
             result = subprocess.run(command, env=environment, cwd=home, capture_output=True,
                                     text=True, timeout=30, check=False)
             if result.returncode:
                 raise ValueError("Protected toolchain runtime check failed: " + command[0])
-
 
 def regular_digest(path):
     digest = hashlib.sha256()

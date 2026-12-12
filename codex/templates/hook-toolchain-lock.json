@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "20261118-v1",
+  "version": "20261212-v1",
   "platforms": {
     "darwin-arm64": {
       "python": {

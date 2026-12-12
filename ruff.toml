@@ -1,0 +1,5 @@
+# Match the original Dots gate across Ruff releases. CircleCI checks RUF055 separately.
+target-version = "py312"
+
+[lint]
+select = ["E4", "E7", "E9", "F"]
