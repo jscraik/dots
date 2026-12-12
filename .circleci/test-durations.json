@@ -1,5 +1,5 @@
 {
-  "catalog_sha256": "508e8b82a51208c5ca7112e12c8521c65ab7508916bf443928b49f876c970c3f",
+  "catalog_sha256": "b1e2e11ef1bd38168791723f7ac839f8b11fcfa6edbfdb251f9f0260010d76d5",
   "circleci_job": 1133,
   "milliseconds": {
     "test_body_managed_input.ManagedBodyInputTests.test_installed_body_template_and_identity_in_managed_worktree": 30014,

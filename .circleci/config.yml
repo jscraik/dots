@@ -13,6 +13,11 @@ jobs:
     steps:
       - checkout
       - run:
+          name: Protect checked-out Codex fixture inputs
+          command: |
+            # The test umask cannot change modes that copy2 preserves from checkout.
+            find codex -type f -links 1 -exec chmod go-w {} +
+      - run:
           name: Provision protected hook toolchain in the disposable VM
           command: |
             /usr/bin/python3 -I codex/scripts/prepare-hook-toolchain.py --platform linux-amd64 --output /tmp/dots-hook-toolchain

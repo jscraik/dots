@@ -220,9 +220,50 @@ def desktop_check_environment(state, digest):
 
 
 
+INSTALLATION_EXPORTS = frozenset({
+    'BRAID_STORE_PREFIX', 'COPY_DIRECTORIES', 'FIRST_ADOPTION', 'FORMATTING_REVIEW_BASELINE',
+    'FORMATTING_REVIEW_INVENTORY_DIGESTS', 'HELPER_ADOPTION', 'HOOK_RELEASE_PLAN', 'INSTRUCTION_PROMPTS',
+    'LOCAL_DESKTOP_PATHS', 'LOCAL_DESKTOP_PLUGINS', 'LOCAL_PACKAGE_BINDINGS', 'MACHINE_POLICY',
+    'NATIVE_BUNDLED_CATALOG', 'ROOT', 'SCOPE', 'SIGNED_BUNDLED_CATALOG', 'STUDIO_CATALOGS',
+    'STUDIO_DESKTOP_PATHS', 'STUDIO_INSTRUCTION_PATHS', 'STUDIO_NODE_ENV', 'THEME_PATHS',
+    'TRANSITION_PRESERVED_PATHS', 'add_reviewed_native_projects', 'adoption_rule_sources', 'apply',
+    'assemble', 'build_policy_transition', 'check', 'check_copy', 'checked_helper_overlay',
+    'child_environment', 'clean_environment', 'completed_copy_journal', 'copy_identity', 'copy_journal',
+    'copy_resource', 'describe', 'desktop_check_environment', 'effective_previous_review',
+    'file_generation', 'finish_prepare', 'first_adoption_desktop', 'first_adoption_payload',
+    'git_object_id', 'git_output', 'hook_toolchain_snapshot', 'installation_lock',
+    'installation_projection', 'installed_machine_policy', 'instruction_delta', 'load_desktop_result',
+    'load_plan', 'load_previous_review', 'load_result', 'machine_desktop_review',
+    'managed_adoption_predecessor', 'managed_adoption_rules', 'managed_copy_rows', 'manifest_identities',
+    'module', 'native_project_overlap', 'normalize_retired_studio', 'normalized_desktop_update',
+    'packaged_braid', 'packaged_previous_review', 'packaged_source_files', 'policy_transition',
+    'prepare_desktop_review', 'prepare_formatting_review', 'prepare_instruction_update',
+    'preserve_existing_helper_projects', 'preserve_hook_disables', 'previous_desktop_descriptor',
+    'projector', 'protected_python_command', 'public_files', 'publish_copy', 'publish_desktop_review',
+    'read_json', 'rebase_reviewed_hook_keys', 'record_copied_publication', 'recover_copied_publication',
+    'recover_rename_permissions', 'relocate_package_bindings', 'rename_absent', 'renameable_directories',
+    'repair_usage_directory', 'restore', 'restore_module', 'restore_selected', 'retire_created_target',
+    'retired_studio_rows', 'retirement_state_value', 'reviewed_desktop', 'reviewed_project_config',
+    'reviewed_retirement_state', 'same', 'save', 'seal_copy_directory', 'sealed_state',
+    'selected_machine_policy', 'semantic', 'source_blobs', 'source_candidate',
+    'studio_baseline_preferences', 'studio_reviewed_hook_toggles', 'sync_installation_directory',
+    'sync_prepared_state', 'system_executable', 'update_desktop_text', 'validate_adoption_rule_inventory',
+    'validate_aikido_migration', 'validate_first_adoption_launcher', 'validate_hook_event_directory',
+    'validate_policy_transition', 'validate_recovery_metadata', 'validate_rollback_predecessor',
+    'verified_public_payload', 'verify_aikido_toolchain', 'verify_config_recovery',
+    'verify_copy_generation', 'verify_hook_recovery', 'verify_hook_toolchain',
+    'verify_instruction_policy', 'verify_instruction_prompts', 'verify_machine_predecessor',
+    'verify_managed_adoption_config', 'verify_managed_backup', 'verify_parked_copies',
+    'verify_preserved_aikido', 'verify_previous', 'verify_reviewed_config_slot',
+    'verify_studio_bundled_catalog', 'write',
+})
+
+
 class InstallationAPI:
     # Historical package inspections rebind ROOT on their own installer instance.
     def __getattr__(self, name):
+        if name not in INSTALLATION_EXPORTS:
+            raise AttributeError(name)
         try:
             return globals()[name]
         except KeyError as error:

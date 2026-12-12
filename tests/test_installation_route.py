@@ -22,6 +22,15 @@ from test_governance_port import ROOT, GEN, IDENTITY
 class DesktopProposalPublicationTests(unittest.TestCase):
     """Publication component checks do not need an installed toolchain."""
 
+    def test_installation_api_exposes_only_declared_capabilities(self):
+        api = self.installer.InstallationAPI()
+        self.assertIs(api.ROOT, self.installer.ROOT)
+        with mock.patch.object(self.installer, 'ROOT', self.root):
+            self.assertIs(api.ROOT, self.root)
+        for name in ('os', 'subprocess', 'component', '_storage', 'INSTALLATION_EXPORTS', 'unknown'):
+            with self.subTest(name=name), self.assertRaises(AttributeError):
+                getattr(api, name)
+
     def test_reviewed_aikido_migration_replaces_only_the_command(self):
         home = self.root
         command = str(home / 'dev/configs/codex/scripts/aikido-mcp.sh')
@@ -122,39 +131,34 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             self.assertEqual(installer.apply(self.root, 'digest'), 'verified')
         self.assertEqual(events, ['check', 'sync'])
 
-    def publication(self):
-        installer = self.installer
+    def apply_publication(self, publish):
+        publication = self.installer._publication
         plan = {'before': {'config.toml': {'kind': 'absent'}}}
-        with mock.patch.multiple(installer, module=mock.DEFAULT, managed_copy_rows=mock.DEFAULT,
-                                 admit_copies=mock.DEFAULT, verify_hook_recovery=mock.DEFAULT):
-            return installer.InstallationPublication(self.root, self.root, plan, {})
+        with (mock.patch.object(publication, 'publication_inputs', return_value=(None, {}, None)),
+              mock.patch.object(publication, 'publish_installation', side_effect=publish)):
+            return publication.apply_prepared(self.root, self.root, plan, {}, 12)
 
     def test_publication_records_success_only_after_readback(self):
-        publication = self.publication()
         receipt = self.root / 'result.json'
         observed = {'config.toml': {'kind': 'file'}}
 
-        def publish(fd):
+        def publish(exchange, runtime, plan, fd, *inputs):
             self.assertEqual(fd, 12)
             self.assertEqual(json.loads(receipt.read_bytes()), {'status': 'applying', 'after': {}})
             return observed
 
-        with mock.patch.object(publication, 'publish', side_effect=publish):
-            result = publication.execute(12, 'digest')
-        self.assertEqual(result['status'], 'applied')
+        self.assertIsNone(self.apply_publication(publish))
         self.assertEqual(json.loads(receipt.read_bytes()), {'status': 'applied', 'after': observed})
 
     def test_publication_retains_staged_identity_on_failure(self):
-        publication = self.publication()
         slot = self.root / 'recovery'
 
-        def fail(fd):
-            publication.record_exchange_slot(slot, (3, 7))
+        def fail(exchange, *inputs):
+            exchange.record_slot(slot, (3, 7))
             raise ValueError('fixture interruption')
 
-        with (mock.patch.object(publication, 'publish', side_effect=fail),
-              self.assertRaisesRegex(ValueError, 'fixture interruption') as caught):
-            publication.execute(12, 'digest')
+        with self.assertRaisesRegex(ValueError, 'fixture interruption') as caught:
+            self.apply_publication(fail)
         self.assertIn(str(slot), str(caught.exception))
         self.assertEqual(json.loads((self.root / 'result.json').read_bytes()), {
             'status': 'failed', 'after': {}, 'retained_generation_path': str(slot),
@@ -904,11 +908,12 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             installer.publish_copy(state, row, expected[target.name], before[target.name], repair)
         after = {name: installer.describe(runtime / name) for name in before}
         result = {'status': 'applied', 'after': after}
-        with mock.patch.multiple(installer, load_plan=mock.Mock(return_value=plan),
+        with (mock.patch.object(installer._publication, 'verify_hook_recovery'),
+              mock.patch.multiple(installer, load_plan=mock.Mock(return_value=plan),
                 load_result=mock.Mock(return_value=result), verify_hook_toolchain=mock.DEFAULT,
                 reviewed_desktop=mock.Mock(return_value=None), projector=mock.DEFAULT,
-                verify_hook_recovery=mock.DEFAULT, module=mock.DEFAULT,
-                managed_copy_rows=mock.Mock(return_value=(target.name, unchanged.name))):
+                module=mock.DEFAULT,
+                managed_copy_rows=mock.Mock(return_value=(target.name, unchanged.name)))):
             self.assertEqual(installer.check(state, 'digest')['status'], 'applied')
             installer.completed_copy_journal(state, target.name).unlink()
             with self.assertRaisesRegex(ValueError, r'Missing managed copy journal: .*AGENTS\.md'):
