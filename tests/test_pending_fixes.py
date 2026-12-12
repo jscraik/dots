@@ -2,8 +2,21 @@
 import json
 import re
 import unittest
+from unittest.mock import patch
 
-from helper_fixture import HelperFixture
+from helper_fixture import HelperFixture, fixture_batches
+
+
+class FixtureBatchTests(unittest.TestCase):
+    def test_slow_cases_are_split_without_losing_or_reordering_cases(self):
+        cases = ["slow", "new", "slower", "quick"]
+        weights = {"slow": 1000, "slower": 1050, "quick": 10}
+        with patch("helper_fixture.NESTED_MILLISECONDS", weights):
+            self.assertEqual(fixture_batches(cases), [["slower", "quick"], ["slow", "new"]])
+            self.assertEqual(fixture_batches(["new"]), [["new"]])
+            for invalid in ([], ["slow", "slow"]):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    fixture_batches(invalid)
 
 
 class PendingFixTests(unittest.TestCase):

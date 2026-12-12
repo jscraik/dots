@@ -73,8 +73,12 @@ without earning credit for the tracked source. Explicit relative path rules
 keep `scripts/install-codex.py` and `codex/scripts/install-codex.py` separate
 when combining worker data and generating the report.
 The nested hook and readiness regression suites discover the complete case
-list, then run two subprocesses under the original shared deadline. Each
-subprocess must finish its assigned cases in order.
+list, then run two subprocesses under the original shared deadline. The
+runner balances cases using a separate local coverage profile in
+`tests/helper_fixture.py`. To refresh it, use unittest's `--durations 0`
+on the nested cases with fixture coverage enabled. Retain individual weights
+for cases over two seconds and use the remaining cases' mean for the rest.
+Each subprocess must finish its assigned cases in discovery order.
 
 ```sh
 python3 -m unittest discover -s tests -v
@@ -115,6 +119,16 @@ directory and its descendants, rejects aliases and unsafe directory modes, and
 retains the installed managed-worktree checks. Runtime trust does not add
 helper-output or environment-resource roots. Rehearsals retain sealed-policy
 containment; session and credential stores remain protected.
+
+Both prompt-submit hooks can also accept the exact working directory of a
+Desktop-trusted checkout under `~/dev` when the installed policy classifies it
+as native-only. The registration must name the checkout itself. A parent trust
+entry does not admit its native-only children. The historical `~/Dev` spelling
+is accepted when both spellings refer to the same directory. The two PreToolUse
+hooks use the same rule for the event directory and for explicit tool working
+directories. Each supplied directory is checked independently. Command and
+edit-path checks run after directory admission, and the rule does not grant
+access to transcripts, helper resources or outputs.
 
 Ordinary installation preparation records a private effective binding for the physical usage-data
 directory, so the sandbox writable-root list contains its resolved target.

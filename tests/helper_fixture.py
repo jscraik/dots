@@ -13,6 +13,51 @@ from coverage_fixture import fixture_python
 from policy_fixture import ROOT, PolicyFixture
 
 
+# Local coverage profile on d8e3ff6. Only cases over two seconds need individual
+# weights. The other 297 cases averaged 61 ms. These are scheduling hints only.
+NESTED_MILLISECONDS = {
+    "test_pr_readiness.PrReadinessTests.test_coderabbit_reply_wrapper_preserves_review_boundaries": 85417,
+    "test_pr_readiness.PrReadinessTests.test_completed_source_verdict_does_not_turn_failed_review_into_clearance": 37840,
+    "test_pending_hook_findings.HookFindingRegressionTests.test_hostile_same_worktree_scripts_remain_inert_in_every_permission_mode": 24791,
+    "test_pr_readiness.PrReadinessTests.test_coderabbit_fixed_learning_appendix_is_decoration": 24186,
+    "test_pr_readiness.PrReadinessTests.test_plain_coderabbit_mention_is_decoration_in_complete_reply": 17121,
+    "test_pending_hook_findings.HookFindingRegressionTests.test_ambiguous_commit_targets_do_not_run_tests": 14394,
+    "test_pending_hook_findings.HookFindingRegressionTests.test_quoted_and_negated_prompt_examples_are_not_blocked": 13971,
+    "test_pr_readiness.PrReadinessTests.test_coderabbit_inspection_disclosure_is_not_arbitrary_verdict_prose": 13552,
+    "test_pending_hook_findings.HookFindingRegressionTests.test_commit_is_denied_without_executing_repository_tests": 12235,
+    "test_pending_hook_findings.HookFindingRegressionTests.test_cross_worktree_targets_never_execute_validation": 11988,
+    "test_pr_readiness.PrReadinessTests.test_source_inspection_reports_retain_complete_envelopes_and_provenance": 11904,
+    "test_pending_hook_findings.HookFindingRegressionTests.test_tool_working_directory_cannot_expand_active_worktree": 8912,
+    "test_pending_hook_findings.HookFindingRegressionTests.test_missing_active_directory_cannot_use_tool_directory_as_authority": 6091,
+    "test_pr_readiness.PrReadinessTests.test_coderabbit_reply_requires_analysis_evidence": 5244,
+    "test_pending_hook_findings.HookFindingRegressionTests.test_post_tool_feedback_classifies_stderr_without_persisting_raw_output": 5178,
+    "test_pending_hook_findings.HookFindingRegressionTests.test_git_metadata_keeps_writable_git_and_mise_config_inert": 4978,
+    "test_pr_readiness.PrReadinessTests.test_coderabbit_learning_disclosure_is_context_not_clearance": 4973,
+    "test_pending_hook_findings.HookFindingRegressionTests.test_lifeos_uses_same_prompt_boundary": 4948,
+    "test_pr_readiness.PrReadinessTests.test_coderabbit_metadata_verification_disclosure_requires_complete_layout": 4619,
+    "test_pr_readiness.PrReadinessTests.test_valid_provider_controls_isolate_each_clearance_rejection": 4556,
+    "test_pr_readiness.PrReadinessTests.test_tool_trace_fences_do_not_hide_unknown_review_content": 4436,
+    "test_pr_readiness.PrReadinessTests.test_coderabbit_command_trace_rejects_additional_blank_lines": 4343,
+    "test_pr_readiness.PrReadinessTests.test_native_bot_clearance_formats_are_identity_and_head_bound": 3655,
+    "test_pr_readiness.PrReadinessTests.test_parser_timeout_stops_descendant_work": 3041,
+    "test_pending_hook_findings.HookFindingRegressionTests.test_same_worktree_symlink_components_are_rejected_before_git": 2522,
+}
+
+
+def fixture_batches(cases):
+    from scripts.run_ci_tests import place_cases, verify_assignment
+
+    if not cases:
+        raise ValueError("Empty fixture catalogue")
+    loads = [0] * min(2, len(cases))
+    locations = place_cases(cases, NESTED_MILLISECONDS, loads, fallback=61)
+    groups = [[] for _ in loads]
+    for case in cases:
+        groups[locations[case]].append(case)
+    verify_assignment(cases, groups)
+    return groups
+
+
 class HelperFixture(PolicyFixture):
     def __init__(self, testcase):
         super().__init__(testcase)
@@ -188,9 +233,7 @@ class HelperFixture(PolicyFixture):
             check=False,
         )
 
-    def parallel_accepted_tests(self, pattern, timeout):
-        """Run independent fixture cases on two cores under the original deadline."""
-        deadline = monotonic() + timeout
+    def discover_accepted_cases(self, pattern, deadline):
         directory = self.codex / "scripts/tests"
         pythonpath = os.pathsep.join((str(directory), str(self.repo), self.env["PYTHONPATH"]))
         env = self.env | {"PYTHONPATH": pythonpath}
@@ -201,11 +244,16 @@ class HelperFixture(PolicyFixture):
         )
         if catalog.returncode:
             raise RuntimeError(f"Fixture discovery failed: {catalog.stderr}")
-        cases = json.loads(catalog.stdout)
+        return json.loads(catalog.stdout), env
+
+    def parallel_accepted_tests(self, pattern, timeout):
+        """Run both balanced groups under one deadline, including discovery."""
+        deadline = monotonic() + timeout
+        cases, env = self.discover_accepted_cases(pattern, deadline)
         with ThreadPoolExecutor(max_workers=2) as workers:
             jobs = [
                 workers.submit(self.run_accepted_cases, batch, env, deadline)
-                for batch in (cases[::2], cases[1::2]) if batch
+                for batch in fixture_batches(cases)
             ]
             return [job.result() for job in jobs]
 
