@@ -751,7 +751,31 @@ def trusted_project_event_stat(path):
     return info
 
 
-def require_event_directory(value, *, data, hook_cwd=False):
+def trusted_desktop_checkout(path, root, home):
+    """Match an explicit checkout record across the historical Dev spelling."""
+    dev, legacy_dev = home / 'dev', home / 'Dev'
+    for workspace, registered_workspace in ((dev, legacy_dev), (legacy_dev, dev)):
+        if path == workspace or not _within(path, workspace):
+            continue
+        if path == root:
+            return True
+        if root == registered_workspace / path.relative_to(workspace) and root.exists():
+            return physical(workspace).samefile(physical(registered_workspace))
+    return False
+
+
+def desktop_project_record_allows(path, root, projects):
+    """Give exact registrations precedence over the legacy case fallback."""
+    exact = [settings for name, settings in projects.items() if Path(name) == path]
+    if not exact:
+        return True
+    return root == path and all(
+        isinstance(settings, dict) and settings.get('trust_level') == 'trusted'
+        for settings in exact
+    )
+
+
+def require_event_directory(value, *, data, hook_cwd=False, desktop_cwd=False):
     """Recognise Desktop trust for event directories without granting output access."""
     try:
         return _require_managed_event_directory(value, data=data)
@@ -762,7 +786,8 @@ def require_event_directory(value, *, data, hook_cwd=False):
     requested = Path(value).absolute()
     path = physical(requested)
     native_only = native_only_path(requested, path, data)
-    if native_only and not (hook_cwd and str(requested) == str(path) == hook_event_directory(data)):
+    exact_grant = native_only and hook_cwd and str(path) == hook_event_directory(data)
+    if native_only and not (desktop_cwd or exact_grant):
         raise ValueError('Native-only project is not a helper event directory')
     require_workspace_event_path(path, data)
     config_path = home / '.codex/config.toml'
@@ -773,11 +798,17 @@ def require_event_directory(value, *, data, hook_cwd=False):
     for name, settings in projects.items():
         if not isinstance(settings, dict) or settings.get('trust_level') != 'trusted':
             continue
-        if native_only and name != str(path):
-            continue
         root = Path(name)
         if not root.is_absolute() or home.is_relative_to(root) or '..' in root.parts:
             continue
+        if native_only:
+            if not desktop_project_record_allows(path, root, projects):
+                continue
+            desktop_allowed = (desktop_cwd
+                               and trusted_desktop_checkout(path, root, home))
+            if not (desktop_allowed or exact_grant and root == path):
+                continue
+            root = path
         if not _within(path, root):
             continue
         physical(root)
@@ -1071,7 +1102,12 @@ def require_environment(data=None):
                 _checked('environment', name, require_path, Path(value).expanduser(), data=data)
 
 
-def admit_event(event):
+def require_matching_tool_directories(first, second):
+    if not first.samefile(second):
+        raise ValueError('Tool working directories disagree')
+
+
+def admit_event(event, *, cwd_scope=None):
     """Check deployed event resources without walking session or auth stores."""
     data = _checked('deployment', 'context', context)
     _checked('environment', 'configuration', require_environment, data)
@@ -1089,16 +1125,22 @@ def admit_event(event):
         raise TypeError('Hook event must be an object')
     if event.get('cwd'):
         _checked('event', 'cwd', require_event_directory,
-                 Path(event['cwd']).expanduser(), data=data, hook_cwd=True)
+                 Path(event['cwd']).expanduser(), data=data, hook_cwd=True,
+                 desktop_cwd=cwd_scope in {'--prompt-cwd', '--pre-tool-cwd', '--stop-cwd'})
     if event.get('transcript_path'):
         _checked('event', 'transcript_path', require_path,
                  Path(event['transcript_path']).expanduser(), data=data)
     tool_input = event.get('tool_input')
     if isinstance(tool_input, dict):
+        directories = []
         for name in ('cwd', 'workdir'):
             if tool_input.get(name):
-                _checked('event', 'tool_input.' + name, require_event_directory,
-                         Path(tool_input[name]).expanduser(), data=data)
+                directory = _checked('event', 'tool_input.' + name, require_event_directory,
+                                     Path(tool_input[name]).expanduser(), data=data,
+                                     desktop_cwd=cwd_scope == '--pre-tool-cwd')
+                directories.append(directory)
+        if cwd_scope == '--pre-tool-cwd' and len(directories) == 2:
+            _checked('event', 'tool_input.workdir', require_matching_tool_directories, *directories)
     card = event.get('runtime_card')
     if isinstance(card, dict) and card.get('path'):
         _checked('event', 'runtime_card.path', require_path,

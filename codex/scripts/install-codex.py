@@ -21,6 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 COPY_DIRECTORIES = frozenset({'hooks', 'scripts', 'instructions', 'schemas', 'model-catalogs', 'rules'})
+HOOK_RELEASE_PLAN = 'hook-plan.json'
 SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
 SYSTEM_EXECUTABLES = {'bash': Path('/bin/bash'), 'git': Path('/usr/bin/git')}
 
@@ -1877,6 +1878,8 @@ def verify_previous(home, descriptor=None, *, project_review=None, include_confi
         review, plan, result = load_previous_review(descriptor, home)
     if previous == home or not previous.is_relative_to(home) or previous.is_relative_to(home / '.codex'):
         raise ValueError('Previous installation state leaves its private boundary')
+    if os.path.lexists(previous / HOOK_RELEASE_PLAN):
+        raise ValueError('Roll back the active hook release with its plan digest before a full installation update')
     if project_review is not None:
         plan, result, reviewed_config, _, _ = reviewed_project_config(home, previous, reference_bytes, project_review)
     elif not descriptor:
@@ -4348,10 +4351,21 @@ def dispatch(args):
                     args.source_revision)):
             raise ValueError('Policy updates require explicit bindings, source revision and previous-generation pins')
         return assemble(args, policy_update=True)
+    if args.operation == 'prepare-hooks':
+        transition_inputs = (args.bindings_sha256, args.previous_plan_digest, args.previous_package_digest,
+                             args.previous_expected_config_sha256, args.previous_observed_config_sha256)
+        if not args.previous_marker_sha256:
+            raise ValueError('Hook preparation requires --previous-marker-sha256')
     if any(transition_inputs):
         raise ValueError('Policy transition inputs are valid only for prepare-policy-update')
     if args.usage_directory_repair:
         raise ValueError('Usage repair proof is valid only for prepare-policy-update')
+    if (args.operation == 'prepare-hooks' or args.operation in {'apply', 'check', 'rollback'}
+            and os.path.lexists(state / HOOK_RELEASE_PLAN)):
+        if (ROOT / 'codex/.deployment.json').exists() or args.desktop_review_sha256:
+            raise ValueError('Hook releases require the reviewed source entrypoint')
+        release = module('hook_release', ROOT / 'scripts/install-codex-hooks.py')
+        return release.dispatch(args)
     if args.operation == 'prepare-instruction-update':
         if ((ROOT / 'codex/.deployment.json').exists()
                 or not all((args.home, args.mode, args.bindings, args.source_revision))):
@@ -4428,6 +4442,7 @@ def main():
     parser.add_argument('operation', choices=('prepare', 'apply', 'check', 'rollback', 'check-copy', 'check-projector-lock',
                                             'prepare-desktop-review', 'prepare-formatting-review',
                                             'prepare-presentation-review', 'prepare-policy-update', 'prepare-instruction-update',
+                                            'prepare-hooks',
                                             'repair-usage-directory', 'restore-usage-directory'))
     parser.add_argument('--state-dir', type=Path, required=True)
     parser.add_argument('--home', type=Path)
