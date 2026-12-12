@@ -1,4 +1,4 @@
-"""Check implementation size, nesting and, in full mode, Ruff complexity."""
+"""Check implementation size, nesting and Ruff complexity."""
 
 import argparse
 import ast
@@ -10,7 +10,6 @@ import subprocess
 import sys
 import tokenize
 
-MIN_FILE_LINES = 150
 MAX_FILE_LINES = 500
 MAX_FUNCTION_LINES = 15
 MAX_BLOCK_DEPTH = 3
@@ -29,7 +28,7 @@ COMPLEXITY_ARGS = (
     "json",
     "--",
 )
-FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 SCOPES = (*FUNCTIONS, ast.ClassDef)
 BLOCKS = (
     ast.If,
@@ -70,92 +69,19 @@ def function_findings(tree: ast.Module) -> Iterator[str]:
         if not isinstance(node, FUNCTIONS):
             continue
         length = (node.end_lineno or node.lineno) - node.lineno + 1
-        depth = max(block_depth(stmt) for stmt in node.body)
+        body = (node.body,) if isinstance(node, ast.Lambda) else node.body
+        name = "<lambda>" if isinstance(node, ast.Lambda) else node.name
+        depth = max(block_depth(stmt) for stmt in body)
         if length > MAX_FUNCTION_LINES:
-            yield f"{node.lineno}: function-size: {node.name} has {length} lines (max {MAX_FUNCTION_LINES})"
+            yield f"{node.lineno}: function-size: {name} has {length} lines (max {MAX_FUNCTION_LINES})"
         if depth > MAX_BLOCK_DEPTH:
-            yield f"{node.lineno}: function-depth: {node.name} has depth {depth} (max {MAX_BLOCK_DEPTH})"
+            yield f"{node.lineno}: function-depth: {name} has depth {depth} (max {MAX_BLOCK_DEPTH})"
 
 
-def is_inert_export_annotation(annotation: ast.expr, imported: set[str]) -> bool:
-    # Attribute access and subscripting imported objects can execute Python code.
-    match annotation:
-        case ast.Constant(value=str()):
-            return True
-        case ast.Subscript(value=ast.Name(id="list"), slice=ast.Name(id="str")):
-            return imported.isdisjoint({"list", "str", "*"})
-        case ast.Subscript(
-            value=ast.Name(id="tuple"),
-            slice=ast.Tuple(elts=[ast.Name(id="str"), ast.Constant(value=end)]),
-        ):
-            return end is Ellipsis and imported.isdisjoint({"tuple", "str", "*"})
-    return False
-
-
-def export_value(node: ast.stmt, imported: set[str]) -> ast.expr | None:
-    if isinstance(node, ast.Assign) and len(node.targets) == 1:
-        target = node.targets[0]
-    elif isinstance(node, ast.AnnAssign) and node.simple:
-        if not is_inert_export_annotation(node.annotation, imported):
-            return None
-        target = node.target
-    else:
-        return None
-    return (
-        node.value if isinstance(target, ast.Name) and target.id == "__all__" else None
-    )
-
-
-def declared_exports(node: ast.stmt, imported: set[str]) -> set[str]:
-    value = export_value(node, imported)
-    if not isinstance(value, (ast.List, ast.Tuple)):
-        return set()
-    names = {
-        item.value
-        for item in value.elts
-        if isinstance(item, ast.Constant)
-        and isinstance(item.value, str)
-        and item.value.isidentifier()
-    }
-    return names if len(names) == len(value.elts) else set()
-
-
-def imported_names(nodes: list[ast.stmt]) -> set[str]:
-    return {
-        alias.asname or alias.name.partition(".")[0]
-        for node in nodes
-        if isinstance(node, (ast.Import, ast.ImportFrom))
-        for alias in node.names
-    }
-
-
-def is_small_module(path: Path, tree: ast.Module) -> bool:
-    body = tree.body[1:] if ast.get_docstring(tree) is not None else tree.body
-    if not body:
-        return path.name == "__init__.py"
-    imported = imported_names(body[:-1])
-    names = declared_exports(body[-1], imported)
-    imports = body[:-1] if names else body
-    statements = [s for s in imports if isinstance(s, (ast.Import, ast.ImportFrom))]
-    if not statements or len(statements) != len(imports):
-        return False
-    return names <= imported if names else explicitly_exports(statements)
-
-
-def explicitly_exports(statements: list[ast.Import | ast.ImportFrom]) -> bool:
-    return all(
-        alias.name == alias.asname and alias.name.isidentifier()
-        for stmt in statements
-        for alias in stmt.names
-    )
-
-
-def file_findings(path: Path, text: str, tree: ast.Module) -> Iterator[str]:
+def file_findings(text: str, tree: ast.Module) -> Iterator[str]:
     length = text.count("\n") + int(bool(text) and not text.endswith("\n"))
     if length > MAX_FILE_LINES:
         yield f"1: file-size: {length} lines (max {MAX_FILE_LINES})"
-    if length < MIN_FILE_LINES and not is_small_module(path, tree):
-        yield f"1: file-size: {length} lines (min {MIN_FILE_LINES})"
     yield from function_findings(tree)
 
 
@@ -165,7 +91,7 @@ def check_file(path: Path) -> list[str]:
     try:
         with tokenize.open(path) as stream:
             text = stream.read()
-        return list(file_findings(path, text, ast.parse(text)))
+        return list(file_findings(text, ast.parse(text)))
     except (OSError, UnicodeError, SyntaxError, RecursionError):
         # Report the failing path without echoing source that may contain private data.
         return ["1: input: could not read or parse Python source"]
@@ -216,11 +142,17 @@ def complexity_diagnostics(paths: list[Path], ruff: str) -> list[dict]:
     )
     if result.returncode not in (0, 1):
         raise ValueError("Ruff complexity check could not run")
-    return json.loads(result.stdout)
+    diagnostics = json.loads(result.stdout)
+    failed = result.returncode == 1
+    if not isinstance(diagnostics, list) or bool(diagnostics) != failed:
+        raise ValueError("Ruff result disagrees with its exit status")
+    return diagnostics
 
 
 def complexity_record(item: dict) -> dict[str, str | int]:
-    path = Path(item["filename"]).absolute().relative_to(Path.cwd())
+    path = Path(item["filename"]).absolute()
+    if path.is_relative_to(Path.cwd()):
+        path = path.relative_to(Path.cwd())
     return {
         "path": str(path),
         "line": item["location"]["row"],
@@ -267,7 +199,7 @@ def argument_parser() -> argparse.ArgumentParser:
         "--all", action="store_true", help="check every implementation file"
     )
     parser.add_argument(
-        "--ruff", default="ruff", help="Ruff executable used with --all"
+        "--ruff", default="ruff", help="Ruff executable for all input modes"
     )
     parser.add_argument("files", type=Path, nargs="*")
     return parser
@@ -310,10 +242,8 @@ def main() -> int:
     options = parser.parse_args()
     try:
         paths = selected_paths(options, parser)
-        findings = list(
-            all_records(paths, options.ruff) if options.all else records(paths)
-        )
-    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        findings = list(all_records(paths, options.ruff))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
         print(f"Python source check could not complete: {error}", file=sys.stderr)
         return 2
     return report(paths, findings, options.json)
