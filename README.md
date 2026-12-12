@@ -19,7 +19,7 @@ python3 -B scripts/stage-home.py --target-home "$dots_preview_dir"
 Expected result:
 
 ```text
-Staged 8 defaults; no packages installed and no secrets loaded.
+Staged 68 defaults; no packages installed and no secrets loaded.
 ```
 
 Run `printf '%s\n' "$dots_preview_dir"` to find the preview directory, then

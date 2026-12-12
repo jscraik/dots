@@ -12,15 +12,15 @@
       "source": "mise/config.toml",
       "destination": "mise/config.toml",
       "source_sha256": "ed53d871da86c0160a95b17e274643165351809e3c2ecdfff05c4502ca4b4a3d",
-      "candidate_sha256": "ad04b0f383e8f1e01750bd5c622c3a72140fc17d1d530dc23237629beb883efe",
-      "transformation": "Pin reviewed tool versions, exclude the standalone Codex CLI and restrict the optional op-beta artifact to native Apple silicon."
+      "candidate_sha256": "6c85f6fdc73cd853f199ae1dbccda018c0c6f3a3931c70826ce2f941dd13ac26",
+      "transformation": "Pin reviewed tools and the gh-stack task, exclude standalone Codex and restrict op-beta to native Apple silicon."
     },
     {
       "source": "mise/mise.lock",
       "destination": "mise/mise.lock",
       "source_sha256": "510b9b6d522b3a50a19f9ed05b43738ceb5efa07f7107f59437e735f1795d279",
-      "candidate_sha256": "c06c2de7d80fe3f67f43ef4917b33a56f4b7ec021dc4c8b267b86fff44cfa0f5",
-      "transformation": "Retain reviewed platform checksums, reconcile npm:@brainwav/diagram to 1.1.0 and remove the standalone Codex CLI resolution."
+      "candidate_sha256": "6707f92540cb8f9f3f627aaceba44df4a27514032917726c4fda9c48cb1633e8",
+      "transformation": "Upgrade to lock format 5 with reviewed versions and companion npm and Python dependency locks. Exclude the standalone Codex CLI."
     },
     {
       "source": "terminal/ghostty/config.ghostty",

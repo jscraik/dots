@@ -115,6 +115,14 @@
 !/mise/
 !/mise/config.toml
 !/mise/mise.lock
+!/mise/.mise/
+!/mise/.mise/locks/
+!/mise/.mise/locks/*/
+!/mise/.mise/locks/*/*/
+!/mise/.mise/locks/*/*/package.json
+!/mise/.mise/locks/*/*/aube-lock.yaml
+!/mise/.mise/locks/*/*/pyproject.toml
+!/mise/.mise/locks/*/*/uv.lock
 !/mise/SYNC.md
 !/requirements/
 !/requirements/python-document-reading.txt

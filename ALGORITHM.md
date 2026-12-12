@@ -149,7 +149,7 @@ never flow back into the Git source automatically.
 | Selected component | Source and operation | Evidence on the target Mac |
 | --- | --- | --- |
 | Homebrew | Copy the shared [Brewfile](Brewfile), check native Homebrew, install missing declarations and recheck. | The installed file matches Dots and Bundle reports its inventory satisfied. Compare versions the development environment depends on. A required version mismatch leaves parity unverified even if Bundle passes. |
-| mise | Copy the [manifest](mise/config.toml) and [lockfile](mise/mise.lock) together. Install the applicable locked tools. | The selected tools resolve at the expected versions. Report any local override that changes the effective version. |
+| mise | Copy the [manifest](mise/config.toml), [v5 lockfile](mise/mise.lock) and its [dependency files](mise/.mise/locks/) together. Install the locked tools and run the `dots-gh-stack` task. | Check tool pins, dependency digests and `gh stack --help`. Report local overrides. |
 | Terminals | Compare the [terminal files](terminal) with their destinations, preserve local startup settings and copy the selected files. | File contents match and a fresh shell or terminal loads the intended configuration. |
 | Codex | Stage the canonical TOML verbatim, prepare reviewed account settings and install the full [Codex folder inventory](codex/SYNC.md#what-each-mac-gets) from the same revision. Obtain required native consent on the target. | Verify the staged TOML against Git, then compare the installed file and all six managed folder trees with the prepared plan. Read back effective permissions in Desktop and run both probes in a fresh thread. |
 

@@ -32,13 +32,27 @@ class StagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
             target = Path(directory)
             (target / 'machine.local').write_text('retain this override')
-            self.assertEqual(MODULE.stage(target), len(MODULE.FILES))
+            graph = list((MODULE.ROOT / 'mise/.mise/locks').glob('*/*/*'))
+            self.assertTrue(graph)
+            count = len(MODULE.FILES) + len(graph)
+            self.assertEqual(MODULE.stage(target), count)
+            for path in graph:
+                staged = target / '.config' / path.relative_to(MODULE.ROOT)
+                self.assertEqual(staged.read_bytes(), path.read_bytes())
             snapshot = {p.relative_to(target): p.read_bytes() for p in target.rglob('*') if p.is_file()}
-            self.assertEqual(MODULE.stage(target), len(MODULE.FILES))
+            self.assertEqual(MODULE.stage(target), count)
             self.assertEqual(snapshot, {p.relative_to(target): p.read_bytes() for p in target.rglob('*') if p.is_file()})
             self.assertEqual((target / 'machine.local').read_text(), 'retain this override')
             self.assertFalse((target / '.codex/auth.json').exists())
             self.assertFalse((target / '.env').exists())
+            original = MODULE.read_regular
+
+            def changed_lock(path):
+                return b'changed' if path.name == 'aube-lock.yaml' else original(path)
+
+            with (mock.patch.object(MODULE, 'read_regular', side_effect=changed_lock),
+                  self.assertRaisesRegex(ValueError, 'Dependency lock digest mismatch')):
+                MODULE.stage(target)
 
     def test_existing_machine_override_blocks_without_partial_install(self):
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
@@ -91,7 +105,7 @@ class StagingTests(unittest.TestCase):
             self.assertFalse((target / '.config/mise/mise.lock').exists())
             first_inode = first.stat().st_ino
             partial.unlink()
-            self.assertEqual(MODULE.stage(target), len(MODULE.FILES))
+            self.assertGreater(MODULE.stage(target), len(MODULE.FILES))
             self.assertEqual(partial.read_bytes(), payload)
             self.assertEqual(first.stat().st_ino, first_inode)
 

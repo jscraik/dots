@@ -118,6 +118,21 @@ macos-arm64 = { url = "https://cache.agilebits.com/dist/1P/op2/pkg/v{{ version }
 [settings.ruby]
 compile = false
 
+[tasks.dots-gh-stack]
+description = "Install and verify GitHub's stacked PR extension"
+run = '''
+set -eu
+version=v0.3.0
+extensions=$(gh extension list)
+if ! printf '%s\n' "$extensions" | awk '$1=="gh" && $2=="stack" {found=1} END {exit !found}'; then
+  gh extension install github/gh-stack --pin "$version"
+fi
+gh extension list | awk -v version="$version" '
+  $1=="gh" && $2=="stack" && $3=="github/gh-stack" && $4==version {print; found=1}
+  END {if (!found) {print "Check gh extension list for a source or version conflict" > "/dev/stderr"; exit 1}}'
+gh stack --help >/dev/null
+'''
+
 # Security / RE tools are Homebrew-managed in the repo-root Brewfile when they
 # are available through brew or cask.
 # IDA Pro - manual download from Hex-Rays (paid)

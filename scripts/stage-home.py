@@ -1,9 +1,12 @@
 """Stage reviewed defaults in a disposable home; never modify the live home."""
 
 import argparse
+import hashlib
 import os
 import pwd
+import re
 import stat
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +56,35 @@ def read_regular(path):
         os.close(parent)
 
 
+LOCK_FILES = {
+    "aube": ("aube-lock.yaml", "package.json"),
+    "uv": ("uv.lock", "pyproject.toml"),
+}
+
+
+def locked_pair(kind, reference):
+    folder = reference["path"]
+    if not re.fullmatch(r"\.mise/locks/[\w-]+/[\w-]+(?:\.[\w-]+)*", folder):
+        raise ValueError("Invalid mise dependency path")
+    lock, project = LOCK_FILES[kind]
+    source = ROOT / "mise" / folder
+    payload = read_regular(source / lock)
+    if "sha256:" + hashlib.sha256(payload).hexdigest() != reference["digest"]:
+        raise ValueError("Dependency lock digest mismatch: " + folder)
+    yield f".config/mise/{folder}/{lock}", payload
+    yield f".config/mise/{folder}/{project}", read_regular(source / project)
+
+
+def mise_dependencies(raw):
+    lock = tomllib.loads(raw.decode())
+    if lock.get("lockfile_version") != 5:
+        raise ValueError("Expected mise lockfile version 5")
+    rows = (row for group in lock["tools"].values() for row in group)
+    for row in rows:
+        for kind in LOCK_FILES.keys() & row.keys():
+            yield from locked_pair(kind, row[kind])
+
+
 def stage(target, *, preview=None):
     target = Path(os.path.abspath(target))
     temporary_root = Path("/tmp").resolve()
@@ -77,6 +109,7 @@ def stage(target, *, preview=None):
             (relative, read_regular(ROOT / source))
             for source, relative in FILES.items()
         ]
+        payloads.extend(mise_dependencies(dict(payloads)[".config/mise/mise.lock"]))
         if preview is not None:
             if not isinstance(preview, bytes):
                 raise ValueError("Preview must be validated bytes")

@@ -17,7 +17,9 @@ python3 -B scripts/stage-home.py --target-home "$dots_preview"
 
 Continue when those workstation inputs match the reviewed commit. Review the files below and any
 target-local overrides in `~/.config/mise/conf.d/`. The manifest and lockfile
-belong together. Keep the checkout separate from the installed files.
+belong together with the referenced `mise/.mise/locks/` dependency files.
+Start with a fresh preview so it contains only the reviewed files.
+Keep the checkout separate from the installed files.
 
 ## Copy and verify
 
@@ -31,7 +33,10 @@ cd "$dots_preview"
 component=mise
 case "$component" in
   brew) dots_files=(.Brewfile) ;;
-  mise) dots_files=(.config/mise/config.toml .config/mise/mise.lock) ;;
+  mise)
+    dots_files=(.config/mise/config.toml .config/mise/mise.lock)
+    dots_files+=(.config/mise/.mise/locks/*/*/*)
+    ;;
   terminal)
     dots_files=(.config/ghostty/config .config/zellij/config.kdl .local/bin/env)
     if [ ! -e "$HOME/.zshenv" ] && [ ! -L "$HOME/.zshenv" ]; then
@@ -109,6 +114,8 @@ brew bundle check --file="$HOME/.Brewfile" --no-upgrade
 project toolchain cannot select the versions. Review any trust prompt for the
 installed manifest. The optional 1Password beta tool is selected on Apple
 silicon. Each Mac keeps its own 1Password integration and credential pipe.
+If GitHub CLI asks you to sign in, use `gh auth login` on that Mac and rerun
+the extension task. Never copy the sign-in state between machines.
 
 ```sh
 dots_mise="$(brew --prefix)/bin/mise"
@@ -116,8 +123,15 @@ dots_mise="$(brew --prefix)/bin/mise"
 "$dots_mise" -C "$HOME" ls --current --missing
 "$dots_mise" -C "$HOME" current node
 "$dots_mise" -C "$HOME" exec -- node --version
+"$dots_mise" -C "$HOME" run dots-gh-stack
 cmp "$dots_preview/.config/mise/mise.lock" "$HOME/.config/mise/mise.lock"
 ```
+
+The task uses mise's GitHub CLI to install `github/gh-stack` at the reviewed
+release if missing. It checks the source, version and `gh stack --help`.
+If a different extension or version owns `stack`, review `gh extension list`
+before replacing it. Keep its pin in the task because GitHub CLI manages
+extensions separately from the mise tool lock.
 
 Expect an empty missing-tool list and the same Node version as the reviewed
 manifest. A missing platform artifact, a different effective version, or a
@@ -130,6 +144,17 @@ inactive `codex` shim on PATH. For each obsolete version, save the directory
 reported by `mise where npm:@openai/codex@VERSION` in the private rollback
 backup, run `mise uninstall npm:@openai/codex@VERSION`, then `mise reshim`.
 Check the installed list again. Launch Codex from ChatGPT Desktop.
+
+**Updates.** Repeat this guide on each Mac after reviewing a new Dots
+revision. The locked mise install and Homebrew's `--no-upgrade` do not
+refresh the tracked files. Review changes to `mise/config.toml` and
+`mise/mise.lock` and its `.mise/locks/` directories together. Use mise
+2026.12.6 or a compatible v5 reader. Generating Python dependency locks
+requires uv 0.12.10 or newer. The upgrade used uv 0.13.15 only for generation.
+Review changes to package selection in `Brewfile`
+separately from upgrading installed packages. If a dependency fails a
+publisher trust check, keep the last verified pins and investigate the
+release before changing them.
 
 **Terminals.** Open a new Ghostty window and run `zellij --version`, then
 start Zellij and try the configured unlock binding (`Ctrl g`). Run
