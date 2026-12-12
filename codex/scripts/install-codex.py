@@ -4592,7 +4592,7 @@ def main():
     parser.add_argument('--release-source', type=Path,
                         help='Clean checkout of the signed active hook release for check or recovery')
     parser.add_argument('--record-device-recovery', action='store_true',
-                        help='Verify an active hook release and record a changed filesystem device number')
+                        help='Verify active or partially exchanged hook targets and record a device change')
     parser.add_argument('--device-recovery-sha256',
                         help='Use the exact recorded device recovery for this hook release')
     parser.add_argument('--plan-digest')

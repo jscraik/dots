@@ -23,6 +23,11 @@ Keep the checkout separate from the installed files.
 
 ## Copy and verify
 
+Before copying mise files, run `"$(brew --prefix)/bin/mise" --version`
+and `"$(brew --prefix)/bin/mise" install --help`. Use the tested 2026.12.6
+release or a compatible v5 reader with `--locked`. If the current version
+is older, upgrade mise with `brew upgrade mise` and check again first.
+
 Run in the same shell. Set `component` to `brew`, `mise` or `terminal`.
 Review the dry-run output before the apply block.
 Existing destination parent directories should be physical directories
@@ -131,6 +136,11 @@ dots_mise="$(brew --prefix)/bin/mise"
 "$dots_mise" -C "$HOME" run dots-gh-stack
 cmp "$dots_preview/.config/mise/mise.lock" "$HOME/.config/mise/mise.lock"
 ```
+
+If Portless was running during an upgrade, finish active work, stop the old
+proxy and start it again with the updated binary and the same intended
+settings. Verify the running listener is local unless you explicitly selected
+LAN access. Checking the new CLI version alone misses an older running proxy.
 
 The task uses mise's GitHub CLI to install `github/gh-stack` at the reviewed
 release if missing. It checks the source, version and `gh stack --help`.

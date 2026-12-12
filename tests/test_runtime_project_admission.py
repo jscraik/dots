@@ -175,6 +175,10 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         link.symlink_to(workspace, target_is_directory=True)
         invalid_date = workspace.parent.with_name('2026-99-99') / workspace.name
         invalid_date.mkdir(parents=True)
+        with (mock.patch.object(self.scope.sys, 'platform', 'darwin'),
+              mock.patch.object(self.scope, 'require_event_directory', return_value=invalid_date) as normal):
+            self.assertEqual(self.scope.require_stop_event_directory(invalid_date, self.data), invalid_date)
+            normal.assert_called_once_with(invalid_date, data=self.data, hook_cwd=True, desktop_cwd=True)
         workspace.chmod(0o770)
         with (mock.patch.object(self.scope.sys, 'platform', 'darwin'),
               mock.patch.object(self.scope, 'require_path', side_effect=ValueError('outside'))):

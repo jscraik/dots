@@ -180,6 +180,7 @@ verify_registration = Mock()
         for flags, expected in ((['--record-device-recovery'], 'recorded'), ([], 'blocked')):
             result = subprocess.run(command + flags, cwd=root, env={'HOME': str(self.home), 'PATH': os.environ['PATH']},
                                     capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0 if flags else 1, result.stderr + result.stdout)
             self.assertEqual(json.loads(result.stdout)['status'], expected, result.stdout)
 
     def test_retry_syncs_already_exchanged_directories(self):

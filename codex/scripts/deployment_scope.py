@@ -810,7 +810,10 @@ def require_stop_event_directory(path, data):
     if (data['mode'] != 'machine' or sys.platform != 'darwin' or len(parts) != 2
             or '..' in parts or not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', parts[0])):
         return require_event_directory(path, data=data, hook_cwd=True, desktop_cwd=True)
-    date.fromisoformat(parts[0])
+    try:
+        date.fromisoformat(parts[0])
+    except ValueError:
+        return require_event_directory(path, data=data, hook_cwd=True, desktop_cwd=True)
     require_workspace_event_path(path, data)
     directories = (root, path.parent, path)
     watched = {directory: trusted_project_event_stat(directory) for directory in directories}
