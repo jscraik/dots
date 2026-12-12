@@ -99,7 +99,10 @@ git diff --name-status "$previous_revision" HEAD -- codex/config.toml codex/temp
    before adding `--reviewed-project-trust "$review_file"`. Studio used
    that route to retain the exact Desktop-managed `node_repl` registration,
    private grants, project trust and existing consent. If the active receipt
-   identifies a hook-only release, follow the
+   identifies stacked hook releases, retain every signed checkout, state directory
+   and plan digest. Check and roll back each release newest first until the
+   full installation is active. Restore oldest first if the update fails.
+   If the active pointer identifies a hook-only release, follow the
    [hook release rollback procedure](../docs/installation.md#hook-only-updates)
    to recover the verified full predecessor before preparing. If preparation
    fails after that rollback, restore the hook release using the same receipts.

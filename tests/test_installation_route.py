@@ -580,15 +580,19 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                 self.installer.preserve_existing_helper_projects({}, {str(alias): trusted}, [str(parent)])
 
     def test_reviewed_instruction_delta_requires_canonical_fallbacks(self):
-        template = 'codex/templates/policy-bundle.json'
+        template = 'codex/config.toml'
         key = 'project_doc_fallback_filenames'
         canonical = ['AGENT.md', 'CONTRIBUTING.md', 'CODESTYLE.md', 'ARCHITECTURE.md', 'ALGORITHM.md']
-        before = json.dumps({'config': {key: canonical[:2]}})
-        after = json.dumps({'config': {key: canonical}})
+        before = key + ' = ' + json.dumps(canonical[:2])
+        after = key + ' = ' + json.dumps(canonical)
         with mock.patch.object(self.installer, 'git_output', side_effect=[template + '\0', before, after]):
             self.assertTrue(self.installer.instruction_delta(ROOT, 'before', 'after'))
+        unrelated = after + '\napproval_policy = "never"'
+        with (mock.patch.object(self.installer, 'git_output', side_effect=[template + '\0', before, unrelated]),
+              self.assertRaisesRegex(ValueError, 'outside canonical instructions')):
+            self.installer.instruction_delta(ROOT, 'before', 'after')
         for reviewed in (canonical[:2], canonical[:-1], canonical[::-1], [*canonical, 'README.md']):
-            after = json.dumps({'config': {key: reviewed}})
+            after = key + ' = ' + json.dumps(reviewed)
             with (self.subTest(reviewed=reviewed),
                   mock.patch.object(self.installer, 'git_output', side_effect=[template + '\0', before, after]),
                   self.assertRaisesRegex(ValueError, 'fallback names must preserve canonical order and membership')):

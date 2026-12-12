@@ -1,8 +1,12 @@
 """Exercise bounded hook publication and recovery on a disposable runtime."""
 
+import hashlib
 import importlib.util
+import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -121,15 +125,64 @@ class HookReleaseTests(unittest.TestCase):
             self.assertEqual(result['status'], status)
             self.assertEqual(self.release.snapshot(config), before)
 
-    def test_device_recovery_requires_a_fully_active_release_and_one_device_change(self):
+    def test_check_cli_preserves_runtime_on_wrong_digest(self):
+        self.stage()
+        self.release.publish(self.home, self.state, self.plan, 'apply', self.exchange)
+        root = self.home / 'source'
+        shutil.copytree(self.release.ROOT / 'codex/scripts', root / 'codex/scripts')
+        (root / 'scripts').mkdir()
+        for name in ('install-codex.py', 'install-codex-hooks.py'):
+            shutil.copyfile(self.release.ROOT / 'scripts' / name, root / 'scripts' / name)
+        # Substitute machine identity and sealed-package dependencies only in this disposable copy.
+        with (root / 'scripts/install-codex-hooks.py').open('a') as fixture:
+            fixture.write("""
+from unittest.mock import Mock
+SCOPE.target_home = lambda home, mode: home
+verified_source = Mock(return_value={})
+INSTALLER.read_json = Mock(return_value={})
+INSTALLER.sealed_state = Mock(return_value={})
+INSTALLER.hook_toolchain_snapshot = Mock(return_value={})
+INSTALLER.module = Mock()
+release_source = Mock()
+verify_policy_files = Mock()
+verify_targets = Mock()
+verify_registration = Mock()
+""")
+        raw = json.dumps(self.plan | dict(home=str(self.home), previous=str(self.home),
+                                         previous_package='old', package='new')).encode()
+        (self.state / 'hook-plan.json').write_bytes(raw)
+        for digest, code in ((hashlib.sha256(raw).hexdigest(), 0), ('0' * 64, 1)):
+            result = subprocess.run([sys.executable, '-B', 'scripts/install-codex.py', 'check',
+                                     '--state-dir', str(self.state), '--plan-digest', digest],
+                                    cwd=root, env={'HOME': str(self.home), 'PATH': os.environ['PATH']},
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, code, result.stderr + result.stdout)
+            output = json.loads(result.stdout)
+            self.assertEqual(output['status'], 'blocked' if code else 'applied')
+            if code:
+                self.assertIn('Hook release plan digest mismatch', output['reason'])
+            for name in self.release.TARGETS:
+                self.assertEqual(self.release.snapshot(self.runtime / name), self.plan['after'][name])
+
+    def test_retry_syncs_already_exchanged_directories(self):
+        self.stage()
+        sync = self.release.INSTALLER
+        with (mock.patch.object(sync, 'renameable_directories'),
+              mock.patch.object(sync, 'sync_installation_directory', side_effect=OSError('sync failed'))):
+            with self.assertRaisesRegex(OSError, 'sync failed'):
+                self.release.publish(self.home, self.state, self.plan, 'apply', self.exchange)
+        self.assertEqual((self.runtime / 'hooks/fixture').read_text(), 'new')
+        with mock.patch.object(sync, 'sync_installation_directory') as retry:
+            self.release.publish(self.home, self.state, self.plan, 'apply', self.exchange)
+        self.assertEqual(retry.call_args_list[:2], [mock.call(self.runtime), mock.call(self.staging)])
+
+    def test_device_recovery_requires_one_device_change(self):
         self.stage()
         old = self.plan['before']['hooks']['identity'][0]
         stale = self.release.rebind_plan(self.plan, old, old + 100)
-        with self.assertRaisesRegex(ValueError, 'changed outside the release'):
-            self.release.record_device_recovery(self.home, self.state, stale, 'original')
         self.release.publish(self.home, self.state, self.plan, 'apply', self.exchange)
         stale['before']['scripts']['identity'][0] += 1
-        with self.assertRaisesRegex(ValueError, 'do not share one filesystem'):
+        with self.assertRaisesRegex(ValueError, 'inconsistent device identity'):
             self.release.record_device_recovery(self.home, self.state, stale, 'original')
         self.assertEqual(list(self.state.glob('hook-device-recovery-*.json')), [])
 
@@ -150,5 +203,9 @@ class HookReleaseTests(unittest.TestCase):
             self.release.publish(self.home, self.state, self.plan, 'apply', interrupt)
         self.assertEqual((self.runtime / 'hooks/fixture').read_text(), 'new')
         self.assertEqual((self.runtime / self.release.REFERENCE).read_text(), 'old')
-        self.assertEqual(self.release.publish(self.home, self.state, self.plan, 'rollback', self.exchange)['status'], 'rolled_back')
+        device = self.plan['before']['hooks']['identity'][0]
+        stale = self.release.rebind_plan(self.plan, device, device + 100)
+        receipt = self.release.record_device_recovery(self.home, self.state, stale, 'original')
+        recovered = self.release.load_device_recovery(self.state, stale, 'original', receipt['device_recovery_sha256'])
+        self.assertEqual(self.release.publish(self.home, self.state, recovered, 'rollback', self.exchange)['status'], 'rolled_back')
         self.assertEqual((self.runtime / 'hooks/fixture').read_text(), 'old')

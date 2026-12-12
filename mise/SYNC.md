@@ -27,7 +27,7 @@ owned by your account. Resolve unexpected directory symlinks first.
 
 ```sh
 cd "$dots_preview"
-component=mise  # choose brew, mise or terminal
+component=mise
 case "$component" in
   brew) dots_files=(.Brewfile) ;;
   mise) dots_files=(.config/mise/config.toml .config/mise/mise.lock) ;;
@@ -45,10 +45,13 @@ recovery. The list in the backup identifies which paths existed before sync.
   set -e
   dots_backup=$(mktemp -d "$HOME/.dots-workstation-backup.XXXXXXXX")
   printf 'Backup: %s\n' "$dots_backup"
+  : > "$dots_backup/absent"
   for item in "${dots_files[@]}"; do
     if [ -e "$HOME/$item" ] || [ -L "$HOME/$item" ]; then
       printf '%s\n' "$item"
     fi
+    else
+      printf '%s\n' "$item" >> "$dots_backup/absent"
   done > "$dots_backup/existing"
   tar -cf "$dots_backup/before.tar" -C "$HOME" -T "$dots_backup/existing"
   /usr/bin/rsync -Rtci --no-implied-dirs "${dots_files[@]}" "$HOME/"
@@ -61,6 +64,10 @@ recovery. The list in the backup identifies which paths existed before sync.
 Repeat the dry run to check for outstanding copies. For recovery, inspect
 `tar -tvf "$dots_backup/before.tar"` using the printed directory. Restore
 the affected entries from that archive after checking for newer edits.
+For each path in `absent`, move the new file into the backup directory
+only after comparing it with the staged source. Preserve any later edits or
+unexpected links for manual review. Verify each original path is restored
+and each previously absent path is absent again.
 
 Keep existing shell startup customisations. On a new account, use the staged
 `.zshenv` to load `~/.local/bin/env`. On an existing account, review how

@@ -33,7 +33,10 @@ Check stale drafts after staging.
 
 class DescriptionTest(unittest.TestCase):
     def test_github_template_matches_the_local_check(self):
-        self.assertEqual((ROOT / TEMPLATE).read_bytes(), (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_bytes())
+        source = (ROOT / TEMPLATE).read_text()
+        link = "agents/16-git-and-release.md#provider-generated-pr-descriptions"
+        self.assertEqual(source.replace(link, "../codex/instructions/" + link),
+                         (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text())
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -55,8 +58,15 @@ class DescriptionTest(unittest.TestCase):
         self.body.parent.mkdir()
         self.call("git", "add", CHECK, TEMPLATE, "prek.toml")
 
-    def call(self, *args, ok=True):
-        result = subprocess.run(args, cwd=self.root, env=self.env, text=True,
+    def test_push_from_subdirectory(self):
+        self.body.write_text(DRAFT)
+        self.call(sys.executable, self.root / CHECK, "review", cwd=self.body.parent)
+        self.call("git", "commit", "-m", "test: record candidate")
+        self.env["PRE_COMMIT_TO_REF"] = self.call("git", "rev-parse", "HEAD").strip()
+        self.call(sys.executable, self.root / CHECK, "push", cwd=self.body.parent)
+
+    def call(self, *args, ok=True, cwd=None):
+        result = subprocess.run(args, cwd=cwd or self.root, env=self.env, text=True,
                                 capture_output=True, timeout=30, check=False)
         self.assertEqual(result.returncode == 0, ok, result.stderr + result.stdout)
         return result.stdout if ok else result.stdout + result.stderr

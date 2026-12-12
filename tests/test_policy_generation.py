@@ -97,10 +97,13 @@ class PolicyGenerationTests(unittest.TestCase):
             GEN.config_template({'features': {'hooks': True}}, {'features': {'hooks': False}}, {})
 
     def test_reject_ambiguous_or_unreferenced_account_paths(self):
-        for slots in ({'~/../other': '@local:value_0004'},
-                      {'~/one': '@local:value_0004', '~/two': '@local:value_0004'},
-                      {'~/unused': '@local:value_0004'}):
-            with self.subTest(slots=slots), self.assertRaises(ValueError):
+        cases = [
+            ({'~/../other': '@local:value_0004'}, 'Invalid account-relative'),
+            ({'~/one': '@local:value_0004', '~/two': '@local:value_0004'}, 'Duplicate account-relative'),
+            ({'~/unused': '@local:value_0004'}, 'no shared permission path'),
+        ]
+        for slots, reason in cases:
+            with self.subTest(slots=slots), self.assertRaisesRegex(ValueError, reason):
                 GEN.config_template({}, {}, slots)
 
     def test_additional_trust_rejects_ambiguous_or_policy_shaped_inputs(self):
@@ -210,6 +213,18 @@ class PolicyGenerationTests(unittest.TestCase):
         })
         with self.assertRaises(ValueError):
             self.render()
+
+    def test_cli_rejects_missing_binding_without_exposing_input(self):
+        self.bindings.pop(next(iter(self.bindings)))
+        self.path.write_text(json.dumps(self.bindings))
+        before = self.path.read_bytes()
+        result = subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/generate-codex-policy.py'),
+                                 '--bindings', str(self.path)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, '')
+        self.assertEqual(result.stderr, 'Policy generation refused; inspect inputs locally.\n')
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 
     def test_cli_no_values_or_runtime_writes(self):
         self.render()

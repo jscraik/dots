@@ -22,6 +22,15 @@ Keep these files at the root of each project:
 | `CONTRIBUTING.md` | Setup, affected checks, contribution scope and the project's delivery process |
 | `SECURITY.md` | Red Team and Technical Writer for supported security boundaries and private reporting |
 | `GLOSSARY.md` | Glossary for terms with project-specific meanings |
+| `CODESTYLE.md` | Improve Agent Native and Improve Codebase Architecture for project-specific coding rules, module boundaries and verified validation commands |
+| `LICENSE` | Use the official [Apache License 2.0 text](https://www.apache.org/licenses/LICENSE-2.0.txt) for newly licensed project-owned work. Preserve existing license terms and required third-party notices. |
+
+Base `CODESTYLE.md` on the [shared rules](../CODESTYLE.md#baselines) and
+applicable languages. Use Improve Agent Native to check that contributors and
+agents can find and run the project's actual checks. Use Improve Codebase
+Architecture to identify the module boundaries and dependency rules the code
+needs to preserve. Keep project-specific guidance in the root file. Link to
+the shared rules and the project's root `ARCHITECTURE.md` for details.
 
 Put `README.md` and `AGENTS.md` in maintained project subfolders. Use the README
 to explain the folder's purpose and the scoped AGENTS file for local commands,

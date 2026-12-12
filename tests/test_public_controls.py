@@ -52,14 +52,15 @@ class PublicControlsTests(unittest.TestCase):
     def test_all_accepted_native_cases_and_exact_managed_identities(self):
         result = self.controls(binary=os.environ["DOTS_CODEX_BIN"])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Validated 94 execpolicy cases", result.stdout)
+        self.assertIn("Validated 97 execpolicy cases", result.stdout)
         self.assertIn("2 MCP identities", result.stdout)
         self.fixture.assert_preserved(self)
 
     def test_missing_cli_never_reports_native_success(self):
         result = self.controls(binary=str(self.fixture.home / "no-such-codex"))
         self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn("Validated 94", result.stdout)
+        self.assertIn("execpolicy CLI-backed cases: capability probe unavailable", result.stderr)
+        self.assertNotIn("execpolicy cases plus", result.stdout)
 
     def test_managed_constraint_or_identity_drift_blocks_before_projection(self):
         fixture = self.fixture
@@ -287,6 +288,24 @@ class PublicGuidanceTests(unittest.TestCase):
             any(row.get("deferred_context_pointers") for row in provenance["files"])
         )
 
+    def check_missing_permission_mapping(self, home, runtime):
+        source = home / "source"
+        env = {"HOME": str(home), "PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1"}
+
+        def git(*args):
+            subprocess.run(["git", *args], cwd=home, env=env, capture_output=True, check=True, timeout=30)
+
+        git("clone", "--local", "--no-hardlinks", str(ROOT), str(source))
+        checker = "scripts/check-public-guidance.py"
+        shutil.copyfile(ROOT / checker, source / checker)
+        git("-C", str(source), "rm", "codex/templates/policy-provenance.json")
+        git("-C", str(source), "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+            "commit", "-m", "test: omit permission mapping")
+        result = subprocess.run([sys.executable, "-B", str(source / "scripts/check-public-guidance.py"),
+                                 "--runtime-home", str(runtime)], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("missing its permission path mapping", result.stdout)
+
     def test_runtime_instruction_comparison_checks_layout_and_desktop_prompts(self):
         with tempfile.TemporaryDirectory(dir=Path("/tmp").resolve()) as location:
             home = Path(location)
@@ -419,6 +438,8 @@ class PublicGuidanceTests(unittest.TestCase):
             result = cli()
             self.assertEqual(result.returncode, 0)
             self.assertIn("PASS: managed instruction file contents", result.stdout)
+            if public_source:
+                self.check_missing_permission_mapping(home, runtime)
             docs = runtime / "docs.config.toml"
             (runtime / "config.toml").unlink()
             result = cli()

@@ -48,14 +48,14 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New thin entrypoint to the repository-owned installation procedure.",
-      "candidate_sha256": "00ad185d9cf508a55221b028386d088a305f6de6af132550b2ededcb90ddd983"
+      "candidate_sha256": "c85ed90283dc797deb56df622b642705ab984130cef10896b64223a642432e08"
     },
     {
       "path": "codex/scripts/install-codex.py",
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New local prepare/apply/check/rollback procedure reusing existing validators and publishers.; Add fixed packaged-context admission; retain default disposable admission and original checks. Apply inode-journalled temporary rename modes on Linux as well as macOS. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Qualify atomic absent-file repair publication, exact published Desktop proposal names, and installation locking across proposal inspection and config publication; verify inherited descriptors against the fixed lock inode without releasing parent ownership.",
-      "candidate_sha256": "a29bd3d20e48a76bf462a1b58363366dac8ab505af2b74efcddf318b8cc6bc75"
+      "candidate_sha256": "9edd04b9eb5db184ae9762e74620a204a26b4e1bebc683231848615c69ba6294"
     }
   ],
   "fixture_kind": "full-policy-v1",

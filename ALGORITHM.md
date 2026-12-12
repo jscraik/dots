@@ -194,7 +194,7 @@ later step can rely on the tools installed by the earlier one.
 5. **ChatGPT Desktop.** Install the signed native app and the native
    protected hook tools. Check the six managed folders and effective
    permissions. Open the chosen checkout in Desktop. Show the local
-   approvals below and verify both shell outcomes in a fresh thread.
+   approvals below and verify both shell outcomes in a fresh thread. Confirm that Stop completes without a cwd error.
    Check the required plugin and MCP registrations in that same Desktop
    environment. A catalog at a different path previously loaded fewer
    registrations even though the package check passed.
@@ -217,15 +217,13 @@ The first copy contains zero private checkout approvals and zero trusted hook
 hashes. A new Desktop build with the same Dots revision follows the update
 flowchart below. Its version alone never requires an install or a consent reset.
 
-Studio's private installation backups contained hook approvals while their
-prepared root TOMLs omitted them. A raw copy of a prepared root can therefore
-discard approvals even when `features.hooks` stays true. The current live
-TOML records 14 trusted hashes with no explicit `enabled` field. Check
-Desktop's loaded state and both shell probes before diagnosing missing
-consent. The receipts do not identify the writer of the earlier loss.
+A prepared TOML can omit local approvals even when hooks are enabled.
+Compare consent before and after publication. In a fresh projectless chat,
+confirm Stop completes without a working-directory error. In a project chat,
+check that direct Git status succeeds and the indirect control is denied.
 
-On Studio, preserve the private session-storage grant and private MCP service
-registration and domain grant. Verify them in the effective Desktop policy
+Preserve local storage grants, private service registrations and domain
+permissions. Verify them in the effective Desktop policy
 before and after an update. The 1Password beta environment endpoint is a
 FIFO. Verify its type with a metadata check and preserve its deny rules.
 Only inventory managed regular files for backup. Reading, hashing, copying
@@ -336,20 +334,17 @@ can pass verification again. Both figures share an [editable Draw.io source](doc
 
 ## Implementation gaps and verification
 
-Studio installed the workstation files from the signed local Dots revision
-`661d1e7ee7b33b567704b592a7c0faee49a3ce60`. All six regular files matched
-on a repeat run. Homebrew Bundle passed. Native mise selected all 68 locked
-tools and ran Node 25.9.0. Ghostty 1.4.0 launched zsh and Zellij 0.45.1
-accepted its configuration. The Intel installation and interactive terminal
-keybindings still need a target check.
+On each target, repeat the copy and compare all managed files. Verify
+Homebrew Bundle, the locked mise tools and interactive terminal shortcuts
+in a native shell. Keep machine-specific evidence outside Git.
 
 The Desktop test in [hook discovery](tests/test_hook_discovery.py) checks
 that local grants survive a restart together with the existing workspace
 root, denied domain and credential deny. It checks that a concurrent settings
 change rejects the stale write and preserves the newer file. A separate test
 checks native hook consent through approval, modification and revocation.
-Studio's existing installation passed both shell probes on Desktop build
-36969. This proves that build with its installed hooks.
+Record the Desktop build and Dots revision locally after both shell probes
+and the projectless Stop check pass.
 
 The candidate [shared Desktop configuration](codex/config.toml) contains
 portable settings and the deny for the account's 1Password FIFO. The

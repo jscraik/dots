@@ -91,6 +91,24 @@ CASES = [
         "expected_decision": None,
     },
     {
+        "name": "canonical rules leave head approval-governed",
+        "rules": [CANONICAL_RULES_SENTINEL],
+        "cmd": ["head", "example.txt"],
+        "expected_decision": None,
+    },
+    {
+        "name": "canonical rules leave tail approval-governed",
+        "rules": [CANONICAL_RULES_SENTINEL],
+        "cmd": ["tail", "example.txt"],
+        "expected_decision": None,
+    },
+    {
+        "name": "canonical rules leave jq approval-governed",
+        "rules": [CANONICAL_RULES_SENTINEL],
+        "cmd": ["jq", ".", "example.json"],
+        "expected_decision": None,
+    },
+    {
         "name": "canonical rules allow aggregate check",
         "rules": [CANONICAL_RULES_SENTINEL],
         "cmd": ["pnpm", "check"],

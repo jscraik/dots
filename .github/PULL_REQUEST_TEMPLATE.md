@@ -2,7 +2,7 @@
 Keep repository-specific attestations and executable requirements in the
 repository's own template and instructions. This file does not authorize a PR.
 For Dependabot or Codex Security PRs, follow the provider workflow in
-agents/16-git-and-release.md#provider-generated-pr-descriptions before drafting or
+../codex/instructions/agents/16-git-and-release.md#provider-generated-pr-descriptions before drafting or
 repairing the description. Preserve the provider's text and add the missing
 evidence inline where the active repository permits it. -->
 
@@ -23,7 +23,8 @@ State the supported recovery action and whether rollback was tested. -->
 - **Behaviour:** <!-- Give before and after evidence from the actual entry point.
 Label source analysis and supplied results; never invent a failing before run. -->
 - **Validation:** <!-- Give exact commands, outcomes, tested revision and evidence
-references. Distinguish local checks from hosted CI. -->
+references. Distinguish local checks from hosted CI. State whether Behaviour
+covers that revision and identify any different revision used there. -->
 - **Limitations:** <!-- State skipped, blocked, untested and uncertain paths. -->
 
 ## Reviewer focus

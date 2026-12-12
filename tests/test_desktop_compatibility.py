@@ -79,7 +79,8 @@ class DesktopCompatibilityTests(unittest.TestCase):
         self.assertEqual(adapter.reviewed_rollback(before, before, changes), after)
         with self.assertRaises(ValueError):
             adapter.delta(before, after.replace('a' * 64, 'c' * 64), hook_source=source)
-        disabled = before.replace('enabled = true', 'enabled = false')
+        disabled = adapter.overlay(before, [{'path': [*path, one, 'enabled'],
+                                             'after': {'present': True, 'value': False}}])
         with self.assertRaises(ValueError):
             adapter.delta(disabled, after, hook_source=source)
         disabled_alias = adapter.overlay(before, [{'path': path + ['user:' + one],

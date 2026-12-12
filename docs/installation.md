@@ -373,6 +373,12 @@ release verifies the existing policy seal and publishes only the hook tree,
 its helper tree and the package reference. The app, catalogs, native hook
 registrations and live config stay under their existing owners.
 
+For stacked releases, retain each signed checkout and its state directory,
+plan digest and any device recovery receipt. Check the active layer and
+roll back newest first, checking each predecessor before continuing to the
+full installation. If preparation fails, reapply oldest first and check
+each layer. Do not discard receipts while any layer depends on them.
+
 Keep the predecessor and the hook release state. If publication is interrupted,
 rerun `apply` or `rollback` with the same digest from the Terminal. A mixed
 generation fails closed. Before a full managed update, run the reviewed hook

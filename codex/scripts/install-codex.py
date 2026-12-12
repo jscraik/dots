@@ -4237,28 +4237,27 @@ def instruction_delta(root, old, new):
     """Admit only guidance changes across the entire installed-to-reviewed delta."""
     changed = set(git_output(root, 'diff', '--name-only', '-z', '--no-renames', old, new,
                              '--').split('\0')) - {''}
-    template = 'codex/templates/policy-bundle.json'
+    template = 'codex/config.toml'
     documents = {path for path in changed
                  if path == 'codex/AGENTS.md' or path.startswith('codex/instructions/') and path.endswith('.md')}
     if changed - documents - GUIDANCE_METADATA - {template}:
         raise ValueError('Reviewed revision also changes files outside canonical instructions')
     prompts_changed = False
     if template in changed:
-        before, after = (json.loads(git_output(root, 'show', revision + ':' + template),
-                                    object_pairs_hook=SCOPE.unique) for revision in (old, new))
-        if after['config'].get('project_doc_fallback_filenames') != [
+        before, after = (tomllib.loads(git_output(root, 'show', revision + ':' + template)) for revision in (old, new))
+        if after.get('project_doc_fallback_filenames') != [
             'AGENT.md', 'CONTRIBUTING.md', 'CODESTYLE.md', 'ARCHITECTURE.md', 'ALGORITHM.md',
         ]:
             raise ValueError('Reviewed instruction fallback names must preserve canonical order and membership')
         compat = module('instruction_prompt_delta', root / 'codex/scripts/desktop_compatibility.py')
         for path in INSTRUCTION_PROMPTS:
-            prior = compat.get(before['config'], path)
-            current = compat.get(after['config'], path)
+            prior = compat.get(before, path)
+            current = compat.get(after, path)
             if not compat.equal(prior, current):
                 if not prior['present'] or not current['present'] or type(prior['value']) is not type(current['value']):
                     raise ValueError('Reviewed instruction prompt changed its type or shape')
                 prompts_changed = True
-                compat.put(after['config'], path, prior)
+                compat.put(after, path, prior)
         if not compat.equal(before, after):
             raise ValueError('Reviewed revision also changes configuration outside canonical instructions')
     return bool(documents or prompts_changed)

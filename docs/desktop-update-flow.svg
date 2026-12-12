@@ -25,11 +25,11 @@
   <text x="218" y="272" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">and paths match?</text>
   <rect x="58" y="351" width="320" height="60" rx="4" fill="#edf3fa" stroke="#476684" stroke-width="2" />
   <text x="218" y="376" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">Open a fresh thread and</text>
-  <text x="218" y="398" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">run both shell probes</text>
+  <text x="218" y="398" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">check Stop and shell</text>
   <path d="M218 430 l200 60 -200 60 -200 -60 Z" fill="#fff3cc" stroke="#8a6a23" stroke-width="2" />
-  <text x="218" y="474" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">Allowed command succeeds</text>
-  <text x="218" y="496" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">and negative control gets</text>
-  <text x="218" y="518" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">hook denial?</text>
+  <text x="218" y="474" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">Direct succeeds,</text>
+  <text x="218" y="496" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">indirect denied and</text>
+  <text x="218" y="518" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">Stop succeeds?</text>
   <rect x="58" y="577" width="320" height="52" rx="18" fill="#d9f4e7" stroke="#24765c" stroke-width="2" />
   <text x="218" y="609" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#182935">Record verified build and revision</text>
   <rect x="431" y="327" width="310" height="100" rx="18" fill="#fff0e9" stroke="#984f36" stroke-width="2" />

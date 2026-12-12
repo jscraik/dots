@@ -1,4 +1,4 @@
-# Automation-specific allowlist for unattended Codex runs.
+# Global rules for commands used by automation workflows.
 # Keep this file narrow: reviewed cross-root reads and safe automation support
 # commands only. One-off approvals must not become permanent rules.
 

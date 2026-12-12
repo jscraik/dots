@@ -1,4 +1,5 @@
 """Render the complete reviewed policy bundle without installing or executing it."""
+
 import argparse
 import json
 import math
@@ -8,16 +9,26 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = spec_from_file_location('dots_stage', ROOT / 'scripts/stage-home.py')
+SPEC = spec_from_file_location("dots_stage", ROOT / "scripts/stage-home.py")
+if SPEC is None or SPEC.loader is None:
+    raise ImportError("Cannot load the staging helper")
 STAGE = module_from_spec(SPEC)
 SPEC.loader.exec_module(STAGE)
-NAMES = ('config', 'docs', 'oss-local', 'oss-local-code', 'oss-local-fallback',
-         'oss-security', 'oss-cloud', 'oss-inspect')
-TOKEN = re.compile(r'^@local:([a-z0-9_-]+)$')
+NAMES = (
+    "config",
+    "docs",
+    "oss-local",
+    "oss-local-code",
+    "oss-local-fallback",
+    "oss-security",
+    "oss-cloud",
+    "oss-inspect",
+)
+TOKEN = re.compile(r"^@local:([a-z0-9_-]+)$")
 
 DESKTOP_DEVICE_PREFS = {
-    'avatar': ('@local:value_0130', '@local:value_0131'),
-    'microphone': ('@local:value_0132', '@local:value_0133'),
+    "avatar": ("@local:value_0130", "@local:value_0131"),
+    "microphone": ("@local:value_0132", "@local:value_0133"),
 }
 
 
@@ -25,14 +36,15 @@ def unique_object(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError('Duplicate JSON key')
+            raise ValueError("Duplicate JSON key")
         result[key] = value
     return result
 
 
 def read_json(path):
-    return json.loads(STAGE.read_regular(Path(path).absolute()),
-                      object_pairs_hook=unique_object)
+    return json.loads(
+        STAGE.read_regular(Path(path).absolute()), object_pairs_hook=unique_object
+    )
 
 
 def substitute(value, bindings, used):
@@ -43,8 +55,8 @@ def substitute(value, bindings, used):
             return value
         name = match.group(1)
         replacement = bindings[name]
-        if not isinstance(replacement, str) or not replacement or '\x00' in replacement:
-            raise ValueError('Invalid local string binding')
+        if not isinstance(replacement, str) or not replacement or "\x00" in replacement:
+            raise ValueError("Invalid local string binding")
         used.add(name)
         return replacement
     if isinstance(value, list):
@@ -54,40 +66,50 @@ def substitute(value, bindings, used):
         for key, item in value.items():
             key = substitute(key, bindings, used)
             if key in result:
-                raise ValueError('Local bindings collide in a policy table')
+                raise ValueError("Local bindings collide in a policy table")
             result[key] = substitute(item, bindings, used)
         return result
     if type(value) in (bool, int, float):
         return value
-    raise ValueError('Unsupported policy value')
+    raise ValueError("Unsupported policy value")
 
 
 def reject_persisted_hook_trust(data: dict) -> None:
     """Hook trust must come from native discovery and an explicit consent event."""
-    hooks = data.get('hooks')
-    if isinstance(hooks, dict) and 'state' in hooks:
-        raise ValueError('Generated policy cannot carry persisted hook trust state')
+    hooks = data.get("hooks")
+    if isinstance(hooks, dict) and "state" in hooks:
+        raise ValueError("Generated policy cannot carry persisted hook trust state")
 
 
 def toml_value(value):
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     if type(value) is bool:
-        return 'true' if value else 'false'
+        return "true" if value else "false"
     if type(value) is int:
         return str(value)
     if type(value) is float and math.isfinite(value):
         return repr(value)
     if isinstance(value, list):
-        return '[' + ', '.join(toml_value(item) for item in value) + ']'
+        return "[" + ", ".join(toml_value(item) for item in value) + "]"
     if isinstance(value, dict):
-        return '{' + ', '.join(json.dumps(key) + ' = ' + toml_value(item)
-                              for key, item in value.items()) + '}'
-    raise ValueError('Unsupported TOML value')
+        return (
+            "{"
+            + ", ".join(
+                json.dumps(key) + " = " + toml_value(item)
+                for key, item in value.items()
+            )
+            + "}"
+        )
+    raise ValueError("Unsupported TOML value")
 
 
 def toml_key(value):
-    return value if re.fullmatch(r'[A-Za-z0-9_-]+', value) else json.dumps(value, ensure_ascii=False)
+    return (
+        value
+        if re.fullmatch(r"[A-Za-z0-9_-]+", value)
+        else json.dumps(value, ensure_ascii=False)
+    )
 
 
 def toml_document(data):
@@ -96,46 +118,56 @@ def toml_document(data):
 
     def table(mapping, path):
         if path:
-            lines.append('[' + '.'.join(toml_key(part) for part in path) + ']')
+            lines.append("[" + ".".join(toml_key(part) for part in path) + "]")
         for key, value in mapping.items():
             if not isinstance(value, dict):
-                lines.append(toml_key(key) + ' = ' + toml_value(value))
-        lines.append('')
+                lines.append(toml_key(key) + " = " + toml_value(value))
+        lines.append("")
         for key, value in mapping.items():
             if isinstance(value, dict):
                 table(value, (*path, key))
 
     table(data, ())
-    return '\n'.join(lines)
+    return "\n".join(lines)
 
 
 def omit_trusted_projects(config, omitted):
     if not isinstance(omitted, list) or any(
-            not isinstance(slot, str) or not TOKEN.fullmatch(f'@local:{slot}') for slot in omitted):
-        raise ValueError('Omitted trusted project bindings must be a list of slot names')
+        not isinstance(slot, str) or not TOKEN.fullmatch(f"@local:{slot}")
+        for slot in omitted
+    ):
+        raise ValueError(
+            "Omitted trusted project bindings must be a list of slot names"
+        )
     if len(omitted) != len(set(omitted)):
-        raise ValueError('Omitted trusted project bindings must be unique')
-    project_table = config['projects']
+        raise ValueError("Omitted trusted project bindings must be unique")
+    project_table = config["projects"]
     for slot in omitted:
-        token = f'@local:{slot}'
-        if project_table.get(token) != {'trust_level': 'trusted'}:
-            raise ValueError('Omitted binding must select a template trusted-project entry')
+        token = f"@local:{slot}"
+        if project_table.get(token) != {"trust_level": "trusted"}:
+            raise ValueError(
+                "Omitted binding must select a template trusted-project entry"
+            )
         del project_table[token]
 
 
 def omit_desktop_device_preferences(config, omitted):
     if not isinstance(omitted, list) or any(
-            not isinstance(name, str) or name not in DESKTOP_DEVICE_PREFS for name in omitted):
-        raise ValueError('Omit only the avatar or microphone desktop device preference')
+        not isinstance(name, str) or name not in DESKTOP_DEVICE_PREFS
+        for name in omitted
+    ):
+        raise ValueError("Omit only the avatar or microphone desktop device preference")
     if len(omitted) != len(set(omitted)):
-        raise ValueError('Omitted desktop device preferences must be unique')
+        raise ValueError("Omitted desktop device preferences must be unique")
     if not omitted:
         return
-    desktop = config['desktop']
+    desktop = config["desktop"]
     for name in omitted:
         key, value = DESKTOP_DEVICE_PREFS[name]
         if desktop.get(key) != value:
-            raise ValueError('Desktop device preference no longer matches the policy template')
+            raise ValueError(
+                "Desktop device preference no longer matches the policy template"
+            )
         del desktop[key]
 
 
@@ -148,45 +180,61 @@ def join_policy(shared, private):
         elif isinstance(value, dict) and isinstance(result[key], dict):
             result[key] = join_policy(result[key], value)
         else:
-            raise ValueError('Local policy collides with a shared setting')
+            raise ValueError("Local policy collides with a shared setting")
     return result
 
 
 def config_template(shared, private, slots):
     reject_persisted_hook_trust(shared)
-    if 'projects' in shared or '@local:' in toml_document(shared):
-        raise ValueError('Shared config cannot include account bindings or project trust')
+    if "projects" in shared or "@local:" in toml_document(shared):
+        raise ValueError(
+            "Shared config cannot include account bindings or project trust"
+        )
     if not isinstance(slots, dict) or any(
-            not isinstance(path, str) or not path.startswith('~/') or str(Path(path)) != path
-            or '..' in Path(path).parts or not isinstance(token, str)
-            or not re.fullmatch(r'@local:value_[0-9]{4}', token) for path, token in slots.items()):
-        raise ValueError('Invalid account-relative permission path binding')
+        not isinstance(path, str)
+        or not path.startswith("~/")
+        or str(Path(path)) != path
+        or ".." in Path(path).parts
+        or not isinstance(token, str)
+        or not re.fullmatch(r"@local:value_[0-9]{4}", token)
+        for path, token in slots.items()
+    ):
+        raise ValueError("Invalid account-relative permission path binding")
     if len(set(slots.values())) != len(slots):
-        raise ValueError('Duplicate account-relative permission binding')
+        raise ValueError("Duplicate account-relative permission binding")
     used = set()
-    for profile in shared.get('permissions', {}).values():
-        for name in ('workspace_roots', 'filesystem'):
+    for profile in shared.get("permissions", {}).values():
+        for name in ("workspace_roots", "filesystem"):
             if name in profile:
                 used.update(slots.keys() & profile[name].keys())
-                profile[name] = {slots.get(path, path): value for path, value in profile[name].items()}
+                profile[name] = {
+                    slots.get(path, path): value
+                    for path, value in profile[name].items()
+                }
     if used != slots.keys():
-        raise ValueError('Account-relative binding has no shared permission path')
+        raise ValueError("Account-relative binding has no shared permission path")
     return join_policy(shared, private)
 
 
 def load_bundle(*, public_path=None):
-    bundle = read_json(ROOT / 'codex/templates/policy-bundle.json')
-    source = public_path or ROOT / 'codex/config.toml'
+    bundle = read_json(ROOT / "codex/templates/policy-bundle.json")
+    source = public_path or ROOT / "codex/config.toml"
     shared = tomllib.loads(STAGE.read_regular(source).decode())
-    slots = read_json(ROOT / 'codex/templates/policy-provenance.json')['permission_path_slots']
-    bundle['config'] = config_template(shared, bundle['config'], slots)
+    slots = read_json(ROOT / "codex/templates/policy-provenance.json")[
+        "permission_path_slots"
+    ]
+    bundle["config"] = config_template(shared, bundle["config"], slots)
     return bundle
 
 
 def private_additions(shared, effective):
     """Return only the new native settings after a byte-for-byte public install."""
-    if not isinstance(shared, dict) or not isinstance(effective, dict) or shared.keys() - effective.keys():
-        raise ValueError('Effective configuration removes a shared setting')
+    if (
+        not isinstance(shared, dict)
+        or not isinstance(effective, dict)
+        or shared.keys() - effective.keys()
+    ):
+        raise ValueError("Effective configuration removes a shared setting")
     additions = {}
     for key, value in effective.items():
         if key not in shared:
@@ -195,97 +243,132 @@ def private_additions(shared, effective):
             nested = private_additions(shared[key], value)
             if nested:
                 additions[key] = nested
-        elif json.dumps(shared[key], sort_keys=True) != json.dumps(value, sort_keys=True):
-            raise ValueError('Effective configuration changes a shared setting')
+        elif json.dumps(shared[key], sort_keys=True) != json.dumps(
+            value, sort_keys=True
+        ):
+            raise ValueError("Effective configuration changes a shared setting")
     return additions
 
 
-def account_edits(public_bytes, effective_text, home, slots, *, absolute_paths=False,
-                  reviewed_public=None):
+def account_edits(
+    public_bytes,
+    effective_text,
+    home,
+    slots,
+    *,
+    absolute_paths=False,
+    reviewed_public=None,
+):
     """Build upserts from the reviewed policy, preserving native account path spelling."""
     public = tomllib.loads(public_bytes.decode())
     effective = tomllib.loads(effective_text)
-    for profile in effective.get('permissions', {}).values():
-        for section in ('workspace_roots', 'filesystem'):
+    for profile in effective.get("permissions", {}).values():
+        for section in ("workspace_roots", "filesystem"):
             table = profile.get(section, {})
             for portable in slots:
                 absolute = str(home / portable[2:])
                 if absolute in table:
                     if portable in table:
-                        raise ValueError('Duplicate portable permission path in effective configuration')
+                        raise ValueError(
+                            "Duplicate portable permission path in effective configuration"
+                        )
                     table[portable] = table.pop(absolute)
     private_additions(public if reviewed_public is None else reviewed_public, effective)
     if absolute_paths:
         # The admitted runtime validator uses resolved permission paths.
         # The comparison above proves the spelling change preserves scope.
         effective = tomllib.loads(effective_text)
-    changes = {key for key in public.keys() | effective.keys()
-               if json.dumps(public.get(key), sort_keys=True)
-               != json.dumps(effective.get(key), sort_keys=True)}
-    if any(not re.fullmatch(r'[A-Za-z0-9_-]+', key) for key in changes):
-        raise ValueError('Invalid top-level native setting path')
+    changes = {
+        key
+        for key in public.keys() | effective.keys()
+        if json.dumps(public.get(key), sort_keys=True)
+        != json.dumps(effective.get(key), sort_keys=True)
+    }
+    if any(not re.fullmatch(r"[A-Za-z0-9_-]+", key) for key in changes):
+        raise ValueError("Invalid top-level native setting path")
     # Native upsert merges at the selected table. Supply its verified full value
     # so a nested shared sibling cannot be dropped by the native merge.
-    return [{'keyPath': key, 'value': effective.get(key), 'mergeStrategy': 'replace'}
-            for key in sorted(changes)], effective
+    return [
+        {"keyPath": key, "value": effective.get(key), "mergeStrategy": "replace"}
+        for key in sorted(changes)
+    ], effective
 
 
 def render(bindings_path, *, public_path=None, target_home=None):
     bindings = read_json(bindings_path)
     if not isinstance(bindings, dict):
-        raise TypeError('Bindings must be an object')
-    projects = bindings.pop('additional_trusted_projects', [])
-    omitted = bindings.pop('omitted_trusted_project_bindings', [])
-    local_defaults = bindings.pop('omitted_desktop_device_preferences', [])
-    if (not isinstance(projects, list) or any(not isinstance(path, str) or not path
-            or '\x00' in path or Path(path).anchor != '/'
-            or str(Path(path)) != path or Path(path).parent == Path(path)
-            or '..' in Path(path).parts for path in projects)
-            or len(projects) != len(set(projects))):
-        raise ValueError('Additional trusted projects must be unique absolute paths')
+        raise TypeError("Bindings must be an object")
+    projects = bindings.pop("additional_trusted_projects", [])
+    omitted = bindings.pop("omitted_trusted_project_bindings", [])
+    local_defaults = bindings.pop("omitted_desktop_device_preferences", [])
+    if (
+        not isinstance(projects, list)
+        or any(
+            not isinstance(path, str)
+            or not path
+            or "\x00" in path
+            or Path(path).anchor != "/"
+            or str(Path(path)) != path
+            or Path(path).parent == Path(path)
+            or ".." in Path(path).parts
+            for path in projects
+        )
+        or len(projects) != len(set(projects))
+    ):
+        raise ValueError("Additional trusted projects must be unique absolute paths")
     bundle = load_bundle(public_path=public_path)
     if target_home is not None:
-        slots = read_json(ROOT / 'codex/templates/policy-provenance.json')['permission_path_slots']
+        slots = read_json(ROOT / "codex/templates/policy-provenance.json")[
+            "permission_path_slots"
+        ]
         for path, token in slots.items():
-            if bindings.get(token.removeprefix('@local:')) != str(target_home / path.removeprefix('~/')):
-                raise ValueError('Private binding differs from the account-relative permission path')
+            if bindings.get(token.removeprefix("@local:")) != str(
+                target_home / path.removeprefix("~/")
+            ):
+                raise ValueError(
+                    "Private binding differs from the account-relative permission path"
+                )
     if set(bundle) != set(NAMES):
-        raise ValueError('Incomplete policy/profile bundle')
-    omit_trusted_projects(bundle['config'], omitted)
-    omit_desktop_device_preferences(bundle['config'], local_defaults)
+        raise ValueError("Incomplete policy/profile bundle")
+    omit_trusted_projects(bundle["config"], omitted)
+    omit_desktop_device_preferences(bundle["config"], local_defaults)
     used = set()
     result = {}
     for name in NAMES:
         data = substitute(bundle[name], bindings, used)
         if not isinstance(data, dict):
-            raise TypeError('Policy must be a table')
+            raise TypeError("Policy must be a table")
         reject_persisted_hook_trust(data)
-        if name == 'config':
+        if name == "config":
             for path in projects:
-                if path in data['projects']:
-                    raise ValueError('Additional project duplicates an existing trust binding')
-                data['projects'][path] = {'trust_level': 'trusted'}
+                if path in data["projects"]:
+                    raise ValueError(
+                        "Additional project duplicates an existing trust binding"
+                    )
+                data["projects"][path] = {"trust_level": "trusted"}
         output = toml_document(data)
         if tomllib.loads(output) != data:
-            raise ValueError('TOML round-trip mismatch')
+            raise ValueError("TOML round-trip mismatch")
         result[name] = output
     if used != set(bindings):
-        raise ValueError('Unused or unknown local binding')
+        raise ValueError("Unused or unknown local binding")
     return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--bindings', required=True, type=Path)
+    parser.add_argument("--bindings", required=True, type=Path)
     args = parser.parse_args()
     try:
         # Keep output private. This command emits no configuration values and
         # deliberately has no live install or arbitrary output-directory mode.
         result = render(args.bindings)
     except (ValueError, TypeError, KeyError, OSError, UnicodeError):
-        parser.exit(1, 'Policy generation refused; inspect inputs locally.\n')
-    print(f'PASS: generated and TOML-round-tripped {len(result)} policies; no files installed')
+        parser.exit(1, "Policy generation refused; inspect inputs locally.\n")
+    print(
+        f"PASS: generated and TOML-round-tripped {len(result)} policies; no files installed"
+    )
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

@@ -4,6 +4,18 @@ Run local checks from the repository root. For installation readback and rollbac
 
 ## Local checks
 
+For the shared Python development profile, use the mise-pinned uv and
+run `bash scripts/check-python-baseline.sh` from the checkout root.
+The wrapper syncs the development environment from `uv.lock`, runs
+both Ruff lint checks, checks formatting and types for all Python under `scripts/`, runs pytest, and audits
+the installed environment with pip-audit. It returns a failure if any check
+fails. Arguments select pytest cases for local diagnosis. The default runs
+all cases discovered under `tests/`. The default environment is temporary and
+outside the checkout. Set `UV_PROJECT_ENVIRONMENT` to an external directory
+to reuse it. Required CircleCI validation runs the profile on shard zero with
+pytest smoke cases. The full Linux suite retains its existing unittest shards. The protected Linux operator tests
+also require the disposable toolchain described below.
+
 Use Python 3.12 or newer in an existing validation environment containing the
 pins in `requirements/codex-validation.txt`. The instruction-pointer checker
 uses the already-declared `markdown-it-py==4.2.0`. For the full test suite, use
@@ -20,6 +32,32 @@ prerequisite fails that lane instead of producing skipped operator coverage.
 CI runs the native sandbox canary and the three diagnostic regressions first on
 shard 0. It distributes the rest of the suite across all three shards. Each shard
 stops at its first failure to preserve the traceback.
+
+Print the Linux unittest catalog and three shard assignments from the checkout
+root with `python3 -B -m scripts.run_ci_tests 0 3 --plan`. CircleCI checks
+the ordered catalog digest in `.circleci/test-durations.json` on every shard.
+When changing test discovery, inspect the proposed catalog and update that
+digest in the same change. New case IDs use the median recorded duration until
+a full main run supplies measurements for them. The initial weights are the
+frozen sample from the timing-only PR #92, CircleCI job 1133. The first full
+main run with per-case timings, job 1151, served as an independent comparison.
+For later refreshes, use a successful, complete main run and record its
+commit and CircleCI job in the file.
+The validation step checks that every assigned case finished and prints the
+assignment digest for comparison across shard logs.
+
+The separate CircleCI `coverage` job combines Python line data from every
+successful Linux validation shard for the checked-out commit. It fails on
+missing, empty or stale data and checks the exact ratio of executed to
+executable statements against a 90% floor. This also bounds the drop from
+any previous result on the same metric to ten percentage points. The
+`coverage/coverage.json` artifact includes every tracked Python source file in
+`scripts/` and `codex/scripts/`, excluding test directories. The disposable hook
+and helper fixtures explicitly start coverage for Python scripts and nested
+unittest runs, retaining interpreter flags such as `-I -S`. A fixture copy counts toward the
+tracked source only when its bytes match before and after execution. Native
+protected-toolchain invocations and other Python command forms still run
+normally. Their lines receive credit when observed by an instrumented execution.
 
 ```sh
 python3 -m unittest discover -s tests -v
@@ -104,10 +142,10 @@ when the repository adopts the gate for more implementation paths.
 
 From the root of the project being checked, run
 `python3 -B scripts/check-project-docs.py codex codex/scripts docs scripts tests` in Dots.
-The command checks
-the six root documents and `README.md` and `AGENTS.md` in each supplied
-directory. From another project use the path to this validator and that
-project's owned directory list.
+The command checks the [required root documents](../codex/instructions/codestyle/04-docs-config-and-release.md#minimum-repository-documentation),
+including `CODESTYLE.md` and `LICENSE`, and checks `README.md` and `AGENTS.md` in each supplied
+directory. From another project, use the path to this validator and that
+project's maintained directory list.
 
 Use `--tracked` to inventory directories containing tracked paths. Provide
 `--exclude <directory>` for documented out-of-scope trees, such as
@@ -136,7 +174,11 @@ local checks and CI after its scope is established.
 
 ## Native Codex CLI checks
 
-Run the repository’s Desktop test wrapper with the installed CLI. Native runtime evidence is separate from the Linux validation job.
+Run the Desktop test wrapper with the app's bundled executable on macOS.
+The Linux job pins its compatibility executable alongside its checksums in
+`.circleci/config.yml`. It does not depend on a workstation mise entry.
+Run `python3 -B -m unittest discover -s tests -p test_hook_release.py`
+for disposable release and recovery checks. Verify the app separately.
 
 ```sh
 bash scripts/test-app-codex.sh
@@ -228,6 +270,15 @@ An existing conflicting launcher requires review. Create an owned, ignored
 `.tmp/pr-readiness.v1.json`. The receipt still depends on the real hosted
 branch and PR facts. An out-of-scope checkout, origin, receipt or phase fails
 admission. Repeating an identical installation is safe.
+
+RockitHub's create profile also accepts `--base codex/cloud-…` for a
+publisher-created stack. Populate the matching `refs/remotes/origin/` base
+ref with the exact parent head. Both receipt operations require exactly one
+open, same-repository parent from the installed RockitHub publisher and a
+matching GitHub-verified signature. Use the same `--base` and the matching
+`--expected-base` when checking the receipt. The child scope is measured
+against the verified parent. Other worker repositories and the update profile
+continue to use `main`.
 
 ### Protected update receipts
 

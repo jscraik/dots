@@ -9,24 +9,41 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location('dots_hook_installer', ROOT / 'codex/scripts/install-codex.py')
+SPEC = importlib.util.spec_from_file_location(
+    "dots_hook_installer", ROOT / "codex/scripts/install-codex.py"
+)
+if SPEC is None or SPEC.loader is None:
+    raise ImportError("Cannot load the Dots installer")
 INSTALLER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(INSTALLER)
 SCOPE = INSTALLER.SCOPE
-REFERENCE = '.dots-package.json'
-TARGETS = {'hooks': 'codex/hooks', 'scripts': 'codex/scripts', REFERENCE: 'codex/.runtime-source.json'}
-STAGING = '.copy-hook-release'
+REFERENCE = ".dots-package.json"
+TARGETS = {
+    "hooks": "codex/hooks",
+    "scripts": "codex/scripts",
+    REFERENCE: "codex/.runtime-source.json",
+}
+STAGING = ".copy-hook-release"
 SOURCE_PATHS = {
-    '.gitignore',
-    'codex/hooks/lifeos-codex.sh', 'codex/hooks/pre-tool-use-dispatch.sh',
-    'codex/hooks/pre-tool-use-guard.sh', 'codex/hooks/user-prompt-submit.sh',
-    'codex/hooks/post-tool-use-review.sh', 'codex/hooks/stop-guard.sh',
-    'codex/hooks/permission-request-guard.sh', 'codex/hooks/subagent-stop.sh',
-    'codex/hooks/pre-commit-tests.sh', 'codex/templates/reconciliation-provenance.json',
-    'codex/scripts/admit-hook-fixture.py', 'codex/scripts/deployment_scope.py',
-    'codex/scripts/install-codex.py', 'codex/templates/projection-provenance.json',
-    'codex/templates/handler-provenance.json', 'docs/validation.md',
-    'docs/installation.md', 'scripts/install-codex-hooks.py',
+    ".gitignore",
+    "codex/hooks/lifeos-codex.sh",
+    "codex/hooks/pre-tool-use-dispatch.sh",
+    "codex/hooks/pre-tool-use-guard.sh",
+    "codex/hooks/user-prompt-submit.sh",
+    "codex/hooks/post-tool-use-review.sh",
+    "codex/hooks/stop-guard.sh",
+    "codex/hooks/permission-request-guard.sh",
+    "codex/hooks/subagent-stop.sh",
+    "codex/hooks/pre-commit-tests.sh",
+    "codex/templates/reconciliation-provenance.json",
+    "codex/scripts/admit-hook-fixture.py",
+    "codex/scripts/deployment_scope.py",
+    "codex/scripts/install-codex.py",
+    "codex/templates/projection-provenance.json",
+    "codex/templates/handler-provenance.json",
+    "docs/validation.md",
+    "docs/installation.md",
+    "scripts/install-codex-hooks.py",
 }
 
 
@@ -35,112 +52,176 @@ def digest(raw):
 
 
 def reference_bytes(state):
-    return json.dumps({'schema_version': 1, 'state_dir': str(state)}, sort_keys=True).encode()
+    return json.dumps(
+        {"schema_version": 1, "state_dir": str(state)}, sort_keys=True
+    ).encode()
 
 
 def file_rows(rows):
-    return {row['path']: row for row in rows}
+    return {row["path"]: row for row in rows}
 
 
 def selected_changes(previous, candidate):
-    before, after = (file_rows(item['files']) for item in (previous, candidate))
-    changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
+    before, after = (file_rows(item["files"]) for item in (previous, candidate))
+    changed = {
+        name
+        for name in before.keys() | after.keys()
+        if before.get(name) != after.get(name)
+    }
     for name in sorted(changed):
-        if name not in after or (name not in SOURCE_PATHS and not name.startswith('tests/')):
-            raise ValueError('Hook release includes an unrelated source change: ' + name)
+        if name not in after or (
+            name not in SOURCE_PATHS and not name.startswith("tests/")
+        ):
+            raise ValueError(
+                "Hook release includes an unrelated source change: " + name
+            )
     return [after[name] for name in sorted(changed & SOURCE_PATHS)]
 
 
 def verified_source(revision, home, source_root=None):
     root = ROOT if source_root is None else registered_worktree(source_root)
     source = INSTALLER.source_candidate(root, revision)
-    env = INSTALLER.child_environment() | {'HOME': str(home), 'GIT_CONFIG_NOSYSTEM': '1',
-                                           'GIT_NO_REPLACE_OBJECTS': '1'}
-    result = subprocess.run([INSTALLER.system_executable('git'), '--no-replace-objects', 'verify-commit', revision],
-                            cwd=ROOT, env=env, capture_output=True, check=False, timeout=20)
+    env = INSTALLER.child_environment() | {
+        "HOME": str(home),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_NO_REPLACE_OBJECTS": "1",
+    }
+    result = subprocess.run(
+        [
+            INSTALLER.system_executable("git"),
+            "--no-replace-objects",
+            "verify-commit",
+            revision,
+        ],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        check=False,
+        timeout=20,
+    )
     if result.returncode:
-        raise ValueError('Hook release requires a verified signed source commit')
+        raise ValueError("Hook release requires a verified signed source commit")
     return source
 
 
 def registered_worktree(path):
     root = SCOPE.physical(path)
-    inventory = INSTALLER.git_output(ROOT, 'worktree', 'list', '--porcelain', '-z', text=False)
-    if b'worktree ' + os.fsencode(root) not in inventory.split(b'\0'):
-        raise ValueError('Select a registered worktree of the trusted Dots repository')
-    query = ('rev-parse', '--path-format=absolute', '--git-common-dir')
-    if Path(INSTALLER.git_output(ROOT, *query).strip()).resolve() != Path(INSTALLER.git_output(root, *query).strip()).resolve():
-        raise ValueError('Selected release checkout belongs to another Git repository')
+    inventory = INSTALLER.git_output(
+        ROOT, "worktree", "list", "--porcelain", "-z", text=False
+    )
+    if b"worktree " + os.fsencode(root) not in inventory.split(b"\0"):
+        raise ValueError("Select a registered worktree of the trusted Dots repository")
+    query = ("rev-parse", "--path-format=absolute", "--git-common-dir")
+    if (
+        Path(INSTALLER.git_output(ROOT, *query).strip()).resolve()
+        != Path(INSTALLER.git_output(root, *query).strip()).resolve()
+    ):
+        raise ValueError("Selected release checkout belongs to another Git repository")
     return root
 
 
 def release_source(state, source):
-    prior = INSTALLER.read_json(state / 'origin.json')
-    if prior['files'] != INSTALLER.read_json(state / 'payload/codex/.public-source.json'):
-        raise ValueError('Predecessor origin differs from its sealed source inventory')
-    INSTALLER.git_output(ROOT, 'merge-base', '--is-ancestor', prior['revision'], source['revision'])
-    entries = INSTALLER.git_output(ROOT, 'ls-tree', '-rz', '--full-tree', prior['revision'], text=False)
-    expected = sorted(f"100{row['mode']:o} blob {row['git_object']}\t{row['path']}".encode() for row in prior['files'])
-    if sorted(filter(None, entries.split(b'\0'))) != expected:
-        raise ValueError('Predecessor origin differs from its Git tree')
+    prior = INSTALLER.read_json(state / "origin.json")
+    if prior["files"] != INSTALLER.read_json(
+        state / "payload/codex/.public-source.json"
+    ):
+        raise ValueError("Predecessor origin differs from its sealed source inventory")
+    INSTALLER.git_output(
+        ROOT, "merge-base", "--is-ancestor", prior["revision"], source["revision"]
+    )
+    entries = INSTALLER.git_output(
+        ROOT, "ls-tree", "-rz", "--full-tree", prior["revision"], text=False
+    )
+    expected = sorted(
+        f"100{row['mode']:o} blob {row['git_object']}\t{row['path']}".encode()
+        for row in prior["files"]
+    )
+    if sorted(filter(None, entries.split(b"\0"))) != expected:
+        raise ValueError("Predecessor origin differs from its Git tree")
     return selected_changes(prior, source)
 
 
 def active_predecessor(home):
-    raw = SCOPE.read_regular(home / '.codex' / REFERENCE)
+    raw = SCOPE.read_regular(home / ".codex" / REFERENCE)
     reference = json.loads(raw, object_pairs_hook=SCOPE.unique)
-    if set(reference) != {'schema_version', 'state_dir'} or raw != reference_bytes(reference['state_dir']):
-        raise ValueError('Invalid active policy reference')
-    state = SCOPE.physical(Path(reference['state_dir']))
+    if set(reference) != {"schema_version", "state_dir"} or raw != reference_bytes(
+        reference["state_dir"]
+    ):
+        raise ValueError("Invalid active policy reference")
+    state = SCOPE.physical(Path(reference["state_dir"]))
     marker = INSTALLER.sealed_state(state, home)
-    SCOPE.validate_inventory(marker, INSTALLER.read_json(state / 'payload/codex/projection-map.json'))
-    if raw != SCOPE.read_regular(state / 'payload' / TARGETS[REFERENCE]):
-        raise ValueError('Active policy reference differs from its seal')
+    SCOPE.validate_inventory(
+        marker, INSTALLER.read_json(state / "payload/codex/projection-map.json")
+    )
+    if raw != SCOPE.read_regular(state / "payload" / TARGETS[REFERENCE]):
+        raise ValueError("Active policy reference differs from its seal")
     return state, marker
 
 
 def metadata(state, source):
-    return {TARGETS[REFERENCE]: reference_bytes(state),
-            'codex/.public-source.json': json.dumps(source['files'], indent=2).encode()}
+    return {
+        TARGETS[REFERENCE]: reference_bytes(state),
+        "codex/.public-source.json": json.dumps(source["files"], indent=2).encode(),
+    }
 
 
 def published_mode(row):
-    return 0o500 if row['mode'] & 0o111 else 0o400
+    return 0o500 if row["mode"] & 0o111 else 0o400
 
 
 def verify_policy_files(previous, current, changes, source, state):
-    mutable = {'files', 'package_digest', 'state_dir'}
-    if current.keys() != previous.keys() or any(current[key] != previous[key] for key in previous.keys() - mutable):
-        raise ValueError('Hook release changed the sealed policy scope')
-    expected = file_rows(previous['files'])
+    mutable = {"files", "package_digest", "state_dir"}
+    if current.keys() != previous.keys() or any(
+        current[key] != previous[key] for key in previous.keys() - mutable
+    ):
+        raise ValueError("Hook release changed the sealed policy scope")
+    expected = file_rows(previous["files"])
     for row in changes:
-        name = row['path']
-        expected[name] = {'path': name, 'sha256': row['sha256'], 'mode': published_mode(row)}
+        name = row["path"]
+        expected[name] = {
+            "path": name,
+            "sha256": row["sha256"],
+            "mode": published_mode(row),
+        }
     for name, raw in metadata(state, source).items():
-        expected[name] = {'path': name, 'sha256': digest(raw), 'mode': 0o400}
-    if file_rows(current['files']) != expected:
-        raise ValueError('Hook release differs from the signed changes and unchanged policy')
+        expected[name] = {"path": name, "sha256": digest(raw), "mode": 0o400}
+    if file_rows(current["files"]) != expected:
+        raise ValueError(
+            "Hook release differs from the signed changes and unchanged policy"
+        )
 
 
 def materialize(state, prior, marker, source, changes):
-    payload = state / 'payload'
-    files = {row['path']: (raw, published_mode(row))
-             for row, raw in zip(changes, INSTALLER.source_blobs(ROOT, changes), strict=True)}
+    payload = state / "payload"
+    files = {
+        row["path"]: (raw, published_mode(row))
+        for row, raw in zip(changes, INSTALLER.source_blobs(ROOT, changes), strict=True)
+    }
     files.update({name: (raw, 0o400) for name, raw in metadata(state, source).items()})
-    for row in marker['files']:
-        if row['path'] not in files:
-            raw = SCOPE.read_regular(prior / 'payload' / row['path'])
-            if digest(raw) != row['sha256']:
-                raise ValueError('Previously sealed dependency changed: ' + row['path'])
-            files[row['path']] = raw, row['mode']
+    for row in marker["files"]:
+        if row["path"] not in files:
+            raw = SCOPE.read_regular(prior / "payload" / row["path"])
+            if digest(raw) != row["sha256"]:
+                raise ValueError("Previously sealed dependency changed: " + row["path"])
+            files[row["path"]] = raw, row["mode"]
     for name, (raw, mode) in files.items():
         target = payload / name
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         INSTALLER.write(target, raw, mode)
     rows = SCOPE.fingerprint(payload)
-    successor = marker | {'files': rows, 'package_digest': SCOPE.identity(rows), 'state_dir': str(state)}
-    INSTALLER.write(payload / 'codex/.deployment.json', json.dumps(successor, indent=2).encode(), 0o400)
-    for directory in sorted((p for p in payload.rglob('*') if p.is_dir()), reverse=True):
+    successor = marker | {
+        "files": rows,
+        "package_digest": SCOPE.identity(rows),
+        "state_dir": str(state),
+    }
+    INSTALLER.write(
+        payload / "codex/.deployment.json",
+        json.dumps(successor, indent=2).encode(),
+        0o400,
+    )
+    for directory in sorted(
+        (p for p in payload.rglob("*") if p.is_dir()), reverse=True
+    ):
         directory.chmod(0o500)
     payload.chmod(0o500)
     return successor
@@ -150,200 +231,263 @@ def snapshot(path):
     identity = INSTALLER.copy_identity(path)
     record = INSTALLER.describe(path)
     if identity is None or identity != INSTALLER.copy_identity(path):
-        raise ValueError('Hook target is missing or changed: ' + path.name)
-    return {'identity': list(identity), 'record': record}
+        raise ValueError("Hook target is missing or changed: " + path.name)
+    return {"identity": list(identity), "record": record}
 
 
 def verify_targets(records, state):
     if set(records) != TARGETS.keys():
-        raise ValueError('Hook release contains unrelated targets')
+        raise ValueError("Hook release contains unrelated targets")
     for name, relative in TARGETS.items():
-        expected = INSTALLER.semantic(INSTALLER.describe(state / 'payload' / relative))
-        if not INSTALLER.same(records[name]['record'], expected):
-            raise ValueError('Hook target differs from its sealed bytes: ' + name)
+        expected = INSTALLER.semantic(INSTALLER.describe(state / "payload" / relative))
+        if not INSTALLER.same(records[name]["record"], expected):
+            raise ValueError("Hook target differs from its sealed bytes: " + name)
 
 
 def verify_registration(home, prior, successor):
-    relative = 'codex/hooks/hooks.json'
-    original = SCOPE.read_regular(prior / 'payload' / relative)
-    if (SCOPE.read_regular(home / '.codex/hooks.json') != original
-            or SCOPE.read_regular(successor / 'payload' / relative) != original):
-        raise ValueError('Hook registration differs from the sealed policy')
+    relative = "codex/hooks/hooks.json"
+    original = SCOPE.read_regular(prior / "payload" / relative)
+    if (
+        SCOPE.read_regular(home / ".codex/hooks.json") != original
+        or SCOPE.read_regular(successor / "payload" / relative) != original
+    ):
+        raise ValueError("Hook registration differs from the sealed policy")
 
 
 def prepare(home, state, revision):
     source = verified_source(revision, home)
     prior, marker = active_predecessor(home)
     changes = release_source(prior, source)
-    before = {name: snapshot(home / '.codex' / name) for name in TARGETS}
+    before = {name: snapshot(home / ".codex" / name) for name in TARGETS}
     verify_targets(before, prior)
     verify_registration(home, prior, prior)
     state.mkdir(mode=0o700)
     successor = materialize(state, prior, marker, source, changes)
-    sealed = INSTALLER.sealed_state(state, home, package_digest=successor['package_digest'])
+    sealed = INSTALLER.sealed_state(
+        state, home, package_digest=successor["package_digest"]
+    )
     verify_policy_files(marker, sealed, changes, source, state)
     staging = state / STAGING
     staging.mkdir(mode=0o700)
     for name, relative in TARGETS.items():
-        INSTALLER.copy_resource(state / 'payload' / relative, staging / name)
+        INSTALLER.copy_resource(state / "payload" / relative, staging / name)
     after = {name: snapshot(staging / name) for name in TARGETS}
-    if any(before[name]['identity'][0] != after[name]['identity'][0] for name in TARGETS):
-        raise ValueError('Hook publication requires the same filesystem as the runtime')
-    plan = {'home': str(home), 'revision': revision, 'previous': str(prior),
-            'previous_package': marker['package_digest'], 'package': sealed['package_digest'],
-            'before': before, 'after': after}
-    INSTALLER.save(state / 'origin.json', source)
+    if any(
+        before[name]["identity"][0] != after[name]["identity"][0] for name in TARGETS
+    ):
+        raise ValueError("Hook publication requires the same filesystem as the runtime")
+    plan = {
+        "home": str(home),
+        "revision": revision,
+        "previous": str(prior),
+        "previous_package": marker["package_digest"],
+        "package": sealed["package_digest"],
+        "before": before,
+        "after": after,
+    }
+    INSTALLER.save(state / "origin.json", source)
     INSTALLER.save(state / INSTALLER.HOOK_RELEASE_PLAN, plan)
     INSTALLER.sync_installation_directory(state)
-    return {'status': 'prepared', 'plan_digest': digest(SCOPE.read_regular(state / INSTALLER.HOOK_RELEASE_PLAN))}
+    return {
+        "status": "prepared",
+        "plan_digest": digest(SCOPE.read_regular(state / INSTALLER.HOOK_RELEASE_PLAN)),
+    }
 
 
 def load_release(home, state, plan_digest, *, source_root=None):
     raw = SCOPE.read_regular(state / INSTALLER.HOOK_RELEASE_PLAN)
     if digest(raw) != plan_digest:
-        raise ValueError('Hook release plan digest mismatch')
+        raise ValueError("Hook release plan digest mismatch")
     plan = json.loads(raw, object_pairs_hook=SCOPE.unique)
-    source = verified_source(plan['revision'], home, source_root)
-    origin = INSTALLER.read_json(state / 'origin.json')
+    source = verified_source(plan["revision"], home, source_root)
+    origin = INSTALLER.read_json(state / "origin.json")
     if source_root is not None:
-        recorded_root = origin.get('root')
+        recorded_root = origin.get("root")
         if not isinstance(recorded_root, str) or not Path(recorded_root).is_absolute():
-            raise ValueError('Recorded hook release checkout is invalid')
+            raise ValueError("Recorded hook release checkout is invalid")
         # Checkout location is diagnostic. Signature, HEAD, Git tree and every
         # blob still come from the explicitly selected clean checkout.
-        source = source | {'root': recorded_root}
-    if plan['home'] != str(home) or origin != source:
-        raise ValueError('Hook release differs from the reviewed source or host')
-    prior = SCOPE.physical(Path(plan['previous']))
-    old = INSTALLER.sealed_state(prior, home, package_digest=plan['previous_package'])
-    new = INSTALLER.sealed_state(state, home, package_digest=plan['package'])
+        source = source | {"root": recorded_root}
+    if plan["home"] != str(home) or origin != source:
+        raise ValueError("Hook release differs from the reviewed source or host")
+    prior = SCOPE.physical(Path(plan["previous"]))
+    old = INSTALLER.sealed_state(prior, home, package_digest=plan["previous_package"])
+    new = INSTALLER.sealed_state(state, home, package_digest=plan["package"])
     verify_policy_files(old, new, release_source(prior, source), source, state)
-    verify_targets(plan['before'], prior)
-    verify_targets(plan['after'], state)
+    verify_targets(plan["before"], prior)
+    verify_targets(plan["after"], state)
     verify_registration(home, prior, state)
-    if INSTALLER.hook_toolchain_snapshot() != INSTALLER.read_json(state / 'payload/codex/scripts/.hook-toolchain.json'):
-        raise ValueError('Protected hook toolchain changed after preparation')
+    if INSTALLER.hook_toolchain_snapshot() != INSTALLER.read_json(
+        state / "payload/codex/scripts/.hook-toolchain.json"
+    ):
+        raise ValueError("Protected hook toolchain changed after preparation")
     return plan
 
 
 def orientation(runtime, staging, plan, name):
     pair = snapshot(runtime / name), snapshot(staging / name)
-    before, after = plan['before'][name], plan['after'][name]
+    before, after = plan["before"][name], plan["after"][name]
     if pair == (before, after):
         return False
     if pair == (after, before):
         return True
-    raise ValueError('Hook target changed outside the release: ' + name)
+    raise ValueError("Hook target changed outside the release: " + name)
 
 
 def reassigned_devices(runtime, staging, plan):
-    """Verify the fully active release and the retained predecessor."""
-    devices = set()
+    """Require one device change and either reviewed orientation per pair."""
+    name = next(iter(TARGETS))
+    old = plan["before"][name]["identity"][0]
+    new = snapshot(runtime / name)["identity"][0]
+    rebound = rebind_plan(plan, old, new)
     for name in TARGETS:
-        for parent, edge in ((runtime, 'after'), (staging, 'before')):
-            current, recorded = snapshot(parent / name), plan[edge][name]
-            old, new = recorded['identity'][0], current['identity'][0]
-            if current != rebind_snapshot(recorded, old, new):
-                raise ValueError('Hook target changed outside the release: ' + name)
-            devices.add((old, new))
-    if len(devices) != 1:
-        raise ValueError('Hook receipt targets do not share one filesystem reassignment')
-    old, new = devices.pop()
+        orientation(runtime, staging, rebound, name)
     if old == new:
-        raise ValueError('Hook release has no filesystem reassignment')
+        raise ValueError("Hook release has no filesystem reassignment")
     return old, new
 
 
 def rebind_snapshot(row, old, new):
-    device, inode = row['identity']
-    record = row['record']
-    if device != old or record.get('device', old) != old:
-        raise ValueError('Hook receipt has inconsistent device identity')
-    if 'device' in record:
+    device, inode = row["identity"]
+    record = row["record"]
+    if device != old or record.get("device", old) != old:
+        raise ValueError("Hook receipt has inconsistent device identity")
+    if "device" in record:
         record = dict(record, device=new)
-    return {'identity': [new, inode], 'record': record}
+    return {"identity": [new, inode], "record": record}
 
 
 def rebind_plan(plan, old, new):
-    return plan | {edge: {name: rebind_snapshot(row, old, new)
-                          for name, row in plan[edge].items()} for edge in ('before', 'after')}
+    return plan | {
+        edge: {name: rebind_snapshot(row, old, new) for name, row in plan[edge].items()}
+        for edge in ("before", "after")
+    }
 
 
 def record_device_recovery(home, state, plan, plan_digest):
-    old, new = reassigned_devices(home / '.codex', state / STAGING, plan)
-    receipt = {'schema_version': 1, 'plan_digest': plan_digest, 'state_dir': str(state),
-               'recorded_device': old, 'current_device': new}
-    raw = (json.dumps(receipt, sort_keys=True) + '\n').encode()
+    old, new = reassigned_devices(home / ".codex", state / STAGING, plan)
+    receipt = {
+        "schema_version": 1,
+        "plan_digest": plan_digest,
+        "state_dir": str(state),
+        "recorded_device": old,
+        "current_device": new,
+    }
+    raw = (json.dumps(receipt, sort_keys=True) + "\n").encode()
     pin = digest(raw)
-    path = state / f'hook-device-recovery-{pin}.json'
+    path = state / f"hook-device-recovery-{pin}.json"
     INSTALLER.publish_desktop_review(path, raw)
     INSTALLER.sync_installation_directory(state)
     if SCOPE.read_regular(path) != raw:
-        raise ValueError('Hook device recovery receipt differs from its reviewed content')
-    return {'status': 'recorded', 'device_recovery_sha256': pin, 'source_revision': plan['revision']}
+        raise ValueError(
+            "Hook device recovery receipt differs from its reviewed content"
+        )
+    return {
+        "status": "recorded",
+        "device_recovery_sha256": pin,
+        "source_revision": plan["revision"],
+    }
 
 
 def load_device_recovery(state, plan, plan_digest, pin):
-    path = state / f'hook-device-recovery-{pin}.json'
+    path = state / f"hook-device-recovery-{pin}.json"
     raw = SCOPE.read_regular(path, 4096)
     if digest(raw) != pin:
-        raise ValueError('Hook device recovery digest mismatch')
+        raise ValueError("Hook device recovery digest mismatch")
     receipt = json.loads(raw, object_pairs_hook=SCOPE.unique)
-    fields = {'schema_version', 'plan_digest', 'state_dir', 'recorded_device', 'current_device'}
-    if (set(receipt) != fields or receipt['schema_version'] != 1
-            or receipt['plan_digest'] != plan_digest or receipt['state_dir'] != str(state)):
-        raise ValueError('Hook device recovery does not match this release')
-    old, new = (receipt[key] for key in ('recorded_device', 'current_device'))
-    if any(type(device) is not int or device < 0 for device in (old, new)) or old == new:
-        raise ValueError('Invalid hook device recovery identities')
+    fields = {
+        "schema_version",
+        "plan_digest",
+        "state_dir",
+        "recorded_device",
+        "current_device",
+    }
+    if (
+        set(receipt) != fields
+        or receipt["schema_version"] != 1
+        or receipt["plan_digest"] != plan_digest
+        or receipt["state_dir"] != str(state)
+    ):
+        raise ValueError("Hook device recovery does not match this release")
+    old, new = (receipt[key] for key in ("recorded_device", "current_device"))
+    if (
+        any(type(device) is not int or device < 0 for device in (old, new))
+        or old == new
+    ):
+        raise ValueError("Invalid hook device recovery identities")
     return rebind_plan(plan, old, new)
 
 
 def publish(home, state, plan, action, exchange):
-    runtime, staging = home / '.codex', state / STAGING
+    runtime, staging = home / ".codex", state / STAGING
     INSTALLER.recover_rename_permissions(state, runtime)
     try:
-        orientations = {name: orientation(runtime, staging, plan, name) for name in TARGETS}
+        orientations = {
+            name: orientation(runtime, staging, plan, name) for name in TARGETS
+        }
     except ValueError:
-        if action == 'check':
+        if action == "check":
             old, new = reassigned_devices(runtime, staging, plan)
-            raise ValueError(f'Hook release is intact but filesystem device changed from {old} to {new}; '
-                             'the original receipt cannot authorize exchanges')
+            raise ValueError(
+                f"Hook release is intact but filesystem device changed from {old} to {new}; "
+                "the original receipt cannot authorize exchanges"
+            )
         raise
-    if action == 'check':
+    if action == "check":
         if not all(orientations.values()):
-            raise ValueError('Hook release is not fully active')
-        return {'status': 'applied', 'source_revision': plan['revision']}
-    forward = action == 'apply'
+            raise ValueError("Hook release is not fully active")
+        return {"status": "applied", "source_revision": plan["revision"]}
+    forward = action == "apply"
     for name in TARGETS if forward else reversed(TARGETS):
-        if orientation(runtime, staging, plan, name) == forward:
-            continue
-        with INSTALLER.renameable_directories(state, staging / name, runtime / name):
-            exchange(staging / name, runtime / name)
+        if orientation(runtime, staging, plan, name) != forward:
+            with INSTALLER.renameable_directories(
+                state, staging / name, runtime / name
+            ):
+                exchange(staging / name, runtime / name)
+        # A retry may follow a successful exchange and failed directory sync.
         INSTALLER.sync_installation_directory(runtime)
         INSTALLER.sync_installation_directory(staging)
         if orientation(runtime, staging, plan, name) != forward:
-            raise ValueError('Hook publication did not match the reviewed generation')
-    return {'status': 'applied' if forward else 'rolled_back', 'source_revision': plan['revision']}
+            raise ValueError("Hook publication did not match the reviewed generation")
+    return {
+        "status": "applied" if forward else "rolled_back",
+        "source_revision": plan["revision"],
+    }
 
 
 def dispatch(args):
-    home = SCOPE.target_home(Path(os.environ['HOME']), 'machine')
+    home = SCOPE.target_home(Path(os.environ["HOME"]), "machine")
     state = SCOPE.physical(args.state_dir)
-    if (state == home or not state.is_relative_to(home) or state.is_relative_to(home / '.codex')
-            or state.is_relative_to(ROOT) or ROOT.is_relative_to(state)):
-        raise ValueError('Hook release requires private state outside Codex and the checkout')
+    if (
+        state == home
+        or not state.is_relative_to(home)
+        or state.is_relative_to(home / ".codex")
+        or state.is_relative_to(ROOT)
+        or ROOT.is_relative_to(state)
+    ):
+        raise ValueError(
+            "Hook release requires private state outside Codex and the checkout"
+        )
     with INSTALLER.installation_lock(home, existing_only=True):
-        if args.operation == 'prepare-hooks':
+        if args.operation == "prepare-hooks":
             if not args.source_revision or args.bindings or args.plan_digest:
-                raise ValueError('Hook preparation requires only a fresh state and a signed source revision')
+                raise ValueError(
+                    "Hook preparation requires only a fresh state and a signed source revision"
+                )
             return prepare(home, state, args.source_revision)
         if not args.plan_digest:
-            raise ValueError('An exact hook release plan digest is required')
-        plan = load_release(home, state, args.plan_digest, source_root=args.release_source)
+            raise ValueError("An exact hook release plan digest is required")
+        plan = load_release(
+            home, state, args.plan_digest, source_root=args.release_source
+        )
         if args.record_device_recovery:
             return record_device_recovery(home, state, plan, args.plan_digest)
         if args.device_recovery_sha256:
-            plan = load_device_recovery(state, plan, args.plan_digest, args.device_recovery_sha256)
-        helper = INSTALLER.module('hook_release_exchange', state / 'payload/codex/scripts/repair-runtime-config-drift.py')
+            plan = load_device_recovery(
+                state, plan, args.plan_digest, args.device_recovery_sha256
+            )
+        helper = INSTALLER.module(
+            "hook_release_exchange",
+            state / "payload/codex/scripts/repair-runtime-config-drift.py",
+        )
         return publish(home, state, plan, args.operation, helper._exchange_paths)

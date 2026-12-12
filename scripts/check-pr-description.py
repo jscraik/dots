@@ -1,4 +1,5 @@
 """Check the local Dots PR description against the reviewed Git tree."""
+
 import argparse
 import hashlib
 import os
@@ -10,15 +11,22 @@ import sys
 import tempfile
 
 
-BODY = Path(".tmp/pr-description.md")
+ROOT = Path(__file__).resolve().parents[1]
+BODY = ROOT / ".tmp/pr-description.md"
 STAMP = BODY.with_suffix(".sha256")
-TEMPLATE = Path("codex/instructions/PULL_REQUEST_TEMPLATE.md")
-COMMAND = re.compile(r"^- Command: `([^`]+)` -> (pass|fail|blocked|not run)(?: \((.+)\))?$")
-EMPTY = re.compile(r"(?i)^(?:[-* .…_]*|todo|tbd|n\.?a\.?|pending|<[^>]+>|\[[ x]?\])[\s.]*$")
+TEMPLATE = ROOT / "codex/instructions/PULL_REQUEST_TEMPLATE.md"
+COMMAND = re.compile(
+    r"^- Command: `([^`]+)` -> (pass|fail|blocked|not run)(?: \((.+)\))?$"
+)
+EMPTY = re.compile(
+    r"(?i)^(?:[-* .…_]*|todo|tbd|n\.?a\.?|pending|<[^>]+>|\[[ x]?\])[\s.]*$"
+)
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args], text=True, timeout=20).strip()
+    return subprocess.check_output(
+        ["git", *args], cwd=ROOT, text=True, timeout=20
+    ).strip()
 
 
 def local_text(path):
@@ -68,13 +76,17 @@ def fields(lines):
 def evidence(lines):
     commands = [line for line in lines if line.startswith("- Command:")]
     if not commands:
-        raise ValueError("Include an Evidence line like - Command: `git diff --check` -> pass")
+        raise ValueError(
+            "Include an Evidence line like - Command: `git diff --check` -> pass"
+        )
     for line in commands:
         match = COMMAND.fullmatch(line)
         if not match or EMPTY.fullmatch(match[1].strip()):
             raise ValueError("Give each validation command and its outcome")
         if match[2] != "pass" and EMPTY.fullmatch((match[3] or "").strip()):
-            raise ValueError("Explain each failed, blocked or unrun check in parentheses")
+            raise ValueError(
+                "Explain each failed, blocked or unrun check in parentheses"
+            )
 
 
 def validate(body):
@@ -103,7 +115,9 @@ def candidate(stage):
 
 
 def record(digest):
-    with tempfile.NamedTemporaryFile(dir=STAMP.parent, mode="w", delete=False) as output:
+    with tempfile.NamedTemporaryFile(
+        dir=STAMP.parent, mode="w", delete=False
+    ) as output:
         output.write(digest + "\n")
     os.replace(output.name, STAMP)
 
@@ -142,8 +156,10 @@ def main():
         check(parser.parse_args().stage)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"PR description blocked: {error}", file=sys.stderr)
-        print(f"Complete {BODY}, review the diff, then run python3 scripts/check-pr-description.py review",
-              file=sys.stderr)
+        print(
+            f"Complete {BODY}, review the diff, then run python3 scripts/check-pr-description.py review",
+            file=sys.stderr,
+        )
         return 1
     return 0
 

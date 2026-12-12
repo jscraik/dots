@@ -18,6 +18,8 @@ the observed result. Distinguish pending hosted checks from local evidence.
 3. Commit normally with signing. Push the current branch from this worktree
    only when authorised. Both Git hooks verify the same reviewed description.
    Repeat the review after changing the candidate or description.
+   During a push, prek supplies `PRE_COMMIT_TO_REF` to identify the outgoing
+   commit. Running the push check by hand without that ref fails by design.
 4. Use the existing PR governance and the reviewed body. Check that GitHub
    saved the intended description against the right head. These local checks
    grant no publication rights and cannot establish hosted readiness.
