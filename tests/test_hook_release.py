@@ -230,10 +230,27 @@ verify_registration = Mock()
             self.release.record_device_recovery(self.home, self.state, stale, 'original')
         self.assertTrue(journal.exists())
         (self.runtime / 'hooks/fixture').write_bytes(original)
+        live = self.runtime / 'hooks'
+        for recorded in (device + 100, device):
+            entry['device'] = recorded
+            journal.write_text(json.dumps({'schema_version': 1, 'entries': [entry]}))
+            journal.chmod(0o600)
+            live.chmod(0o701)
+            with self.assertRaisesRegex(ValueError, 'recovery target changed'):
+                self.release.publish(self.home, self.state, stale, 'check', self.exchange)
+            self.assertEqual(live.stat().st_mode & 0o777, 0o701)
+            self.assertTrue(journal.exists())
+            live.chmod(0o700)
+            with self.assertRaisesRegex(ValueError, 'release is intact but filesystem device changed'):
+                self.release.publish(self.home, self.state, stale, 'check', self.exchange)
+            self.assertEqual(live.stat().st_mode & 0o777, 0o500)
+            self.assertFalse(journal.exists())
         # A later interrupted retry recorded a different intermediate device.
         entry['device'] = device + 200
         state_id = [entry['device'], self.state.stat().st_ino]
         journal.write_text(json.dumps({'schema_version': 2, 'state_identity': state_id, 'entries': [entry]}))
+        journal.chmod(0o600)
+        live.chmod(0o700)
         receipt = self.release.record_device_recovery(self.home, self.state, stale, 'original')
         self.assertFalse(journal.exists())
         self.assertEqual((self.runtime / 'hooks').stat().st_mode & 0o777, 0o500)

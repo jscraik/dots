@@ -92,6 +92,11 @@ only after comparing it with the staged source. Preserve any later edits or
 unexpected links for manual review. Verify each original path is restored
 and each previously absent path is absent again.
 
+If ZDOTDIR points outside your home, review the active startup directory
+before syncing the terminal component. Back up an existing startup file
+and any link target before manually merging the staged source line.
+Preserve existing customisations and protected tool paths.
+
 The terminal step installs and verifies the staged `.zshenv` when no file or
 link exists. It loads `~/.local/bin/env`. On an existing account, review how
 that file is sourced and preserve the order of any protected tool paths.

@@ -457,23 +457,21 @@ def load_device_recovery(state, plan, plan_digest, pin):
 
 def publish(home, state, plan, action, exchange):
     runtime, staging = home / ".codex", state / STAGING
-    INSTALLER.recover_rename_permissions(
-        state,
-        runtime,
-        verify=lambda entries: verify_journal_targets(runtime, staging, plan, entries),
-    )
-    try:
-        orientations = {
-            name: orientation(runtime, staging, plan, name) for name in TARGETS
-        }
-    except ValueError:
-        if action == "check":
+    if action == "check":
+        name = next(iter(TARGETS))
+        current = INSTALLER.copy_identity(runtime / name)
+        if current is not None and current[0] != plan["before"][name]["identity"][0]:
             old, new = reassigned_devices(runtime, staging, plan)
             raise ValueError(
                 f"Hook release is intact but filesystem device changed from {old} to {new}; "
                 "the original receipt cannot authorize exchanges"
             )
-        raise
+    INSTALLER.recover_rename_permissions(
+        state,
+        runtime,
+        verify=lambda entries: verify_journal_targets(runtime, staging, plan, entries),
+    )
+    orientations = {name: orientation(runtime, staging, plan, name) for name in TARGETS}
     if action == "check":
         if not all(orientations.values()):
             raise ValueError("Hook release is not fully active")

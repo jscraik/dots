@@ -641,6 +641,11 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                     self.installer.recover_rename_permissions(state, directory.parent)
                 data['state_identity'][0] += 100
                 journal.write_text(json.dumps(data))
+                directory.chmod(0o600)
+                with self.assertRaisesRegex(ValueError, 'recovery target changed'):
+                    self.installer.recover_rename_permissions(state, directory.parent)
+                self.assertEqual(directory.stat().st_mode & 0o777, 0o600)
+                self.assertTrue(journal.exists())
                 directory.chmod(0o700)
                 self.installer.recover_rename_permissions(state, directory.parent)
                 self.assertEqual(directory.stat().st_mode & 0o777, 0o500)

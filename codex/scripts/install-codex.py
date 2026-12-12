@@ -271,6 +271,7 @@ def recover_rename_permissions(state, runtime, *, verified_devices=None, verify=
     if not os.path.lexists(journal):
         return
     data = read_json(journal)
+    legacy = isinstance(data, dict) and data.get('schema_version') == 1
     devices = journal_device(state, data, verified_devices)
     if (not isinstance(data, dict) or set(data) != {'schema_version', 'entries'}
             or data['schema_version'] != 1 or not isinstance(data['entries'], list)
@@ -284,6 +285,9 @@ def recover_rename_permissions(state, runtime, *, verified_devices=None, verify=
                     or entry['mode'] > 0o777 or entry['mode'] & 0o022
                     or not isinstance(entry['paths'], list) or not 1 <= len(entry['paths']) <= 2):
                 raise ValueError('Invalid directory rename record')
+            # A legacy journal may already have been written on the verified current device.
+            if legacy and devices and not opened and entry['device'] == devices[1]:
+                devices = (devices[1], devices[1])
             if devices and entry['device'] != devices[0]:
                 raise ValueError('Directory recovery device changed')
             device = devices[1] if devices else entry['device']
