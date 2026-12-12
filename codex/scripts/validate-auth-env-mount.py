@@ -23,9 +23,9 @@ class MountValidationError(ValueError):
     """Raised when a mounted auth environment violates the local contract."""
 
 
-def validate_mount(path: Path, *, expected_uid: int) -> None:
+def mount_metadata(path: Path) -> os.stat_result:
     try:
-        metadata = path.lstat()
+        return path.lstat()
     except FileNotFoundError as error:
         raise MountValidationError(f"mounted auth env is missing: {path}") from error
     except OSError as error:
@@ -33,6 +33,9 @@ def validate_mount(path: Path, *, expected_uid: int) -> None:
             f"mounted auth env metadata is unavailable: {path}: {error.strerror}"
         ) from error
 
+
+def validate_mount(path: Path, *, expected_uid: int) -> None:
+    metadata = mount_metadata(path)
     if stat.S_ISLNK(metadata.st_mode):
         raise MountValidationError(f"mounted auth env must not be a symlink: {path}")
     if not stat.S_ISFIFO(metadata.st_mode):
@@ -55,19 +58,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def admit_mount(path: Path) -> None:
+    deployed = _scope.deployment_module()
+    if deployed is None:
+        _scope.require_policy_path(path)
+        return
+    # The FIFO needs metadata access only. Keep it outside ordinary file reads.
+    home = _scope.require_policy_scope()
+    if path != home / '.codex/.env':
+        raise MountValidationError('Only the canonical deployed auth FIFO is admitted')
+    deployed.physical(path.parent)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
-        deployed = _scope.deployment_module()
-        if deployed is None:
-            _scope.require_policy_path(args.path)
-        else:
-            # This validator only uses lstat. Do not add the FIFO to the
-            # generic deployment read or output scope.
-            home = _scope.require_policy_scope()
-            if args.path != home / '.codex/.env':
-                raise MountValidationError('Only the canonical deployed auth FIFO is admitted')
-            deployed.physical(args.path.parent)
+        admit_mount(args.path)
         validate_mount(args.path, expected_uid=os.getuid())
     except ValueError as error:
         print(f"run-auth-backed.sh: {error}", file=sys.stderr)

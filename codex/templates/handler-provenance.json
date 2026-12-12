@@ -404,7 +404,7 @@
         "Reject wrong-typed managed IDs with TypeError, preserving bounded CLI exit2; clear mechanical Ruff diagnostics.",
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks."
       ],
-      "candidate_sha256": "481b5ecb5a306b75e7db11cfde09a6b55b431db2d0521ade91ab6f0531f463ee"
+      "candidate_sha256": "32060ffc81ed5bed92f5b2f3804abbb0bdc2f4daa0f9f588a80e2c46c30b62e9"
     },
     {
       "path": "codex/scripts/validate-auth-env-mount.py",
@@ -418,7 +418,7 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks."
       ],
-      "candidate_sha256": "fd0cbed01f3277ccadf5fdfbf1d9faebda6e6de826751928339b14fe7e8ea69d"
+      "candidate_sha256": "9d56178afb9a78728f188723cf0242d2d026ac11db9615a965dd052a24dc8163"
     },
     {
       "path": "codex/scripts/deployment_scope.py",
