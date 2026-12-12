@@ -99,6 +99,16 @@ retains the installed managed-worktree checks. Runtime trust does not add
 helper-output or environment-resource roots. Rehearsals retain sealed-policy
 containment; session and credential stores remain protected.
 
+Both prompt-submit hooks can also accept the exact working directory of a
+Desktop-trusted checkout under `~/dev` when the installed policy classifies it
+as native-only. The registration must name the checkout itself. A parent trust
+entry does not admit its native-only children. The historical `~/Dev` spelling
+is accepted when both spellings refer to the same directory. The two PreToolUse
+hooks use the same rule for the event directory and for explicit tool working
+directories. Each supplied directory is checked independently. Command and
+edit-path checks run after directory admission, and the rule does not grant
+access to transcripts, helper resources or outputs.
+
 Ordinary installation preparation records a private effective binding for the physical usage-data
 directory, so the sandbox writable-root list contains its resolved target.
 The existing usage-data alias and contents remain intact. Validation accepts

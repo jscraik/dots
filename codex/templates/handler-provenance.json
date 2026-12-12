@@ -21,7 +21,7 @@
         "fixed root-owned hook dependency path and absolute Bash launch",
         "check bootstrap failure before Python or retrieval; preserve owner failure posture"
       ],
-      "candidate_sha256": "40e9ad05f93dfb4df7b45f0de10f970022f711084ab2bea4e621bcf1369c8994"
+      "candidate_sha256": "e3b68b005c940e43b0457298a667124014430c621eecdd42b73ab4422504d50c"
     },
     {
       "path": "codex/hooks/permission-request-guard.sh",
@@ -53,7 +53,7 @@
         "Omit raw failed-tool output from advisory context and persisted receipts.",
         "Include unclassified failure output only in the hashed deduplication key."
       ],
-      "candidate_sha256": "1e280973b973fe4b5ce1b9824e0f53774b3c79302db9ea9158ab444bd22a8f9f"
+      "candidate_sha256": "c2da16a17436d8bda6ba1a7eecdddcd7698734cd859dfe49172a85aab742d9e8"
     },
     {
       "path": "codex/hooks/pr-readiness-guard.sh",
@@ -66,7 +66,7 @@
         "Require target-bound receipts for lifecycle writes and reject unknown verbs and host overrides.",
         "Require target-bound update receipts for comments, edits, reviews and merges; deny raw close, ready and reopen in favour of the distinct operation-bound lifecycle helper, preserving branch deletion restrictions and fail-closed unknown verbs and host overrides."
       ],
-      "candidate_sha256": "b264f7750e7ec1b73f371057296f6aee95e1e7fc7299210b59deb4d8d8b30879"
+      "candidate_sha256": "07e1e0016a73461625f73b47810d4fb438c34b428e5f637d07c08b2816ac71e5"
     },
     {
       "path": "codex/hooks/pre-commit-tests.sh",
@@ -77,7 +77,7 @@
         "fixed root-owned hook dependency path and absolute Bash launch",
         "Reject shell expansions before literal commit option admission; preserve native approval and signing safeguards"
       ],
-      "candidate_sha256": "e6d9a165758987f5572ae3d2f3e814d6278be484cb0f3c7bd68fd86283806cfb"
+      "candidate_sha256": "795709064534d136513d22c76c1171d7e1dd3d54946d8936e9300c0990b56b06"
     },
     {
       "path": "codex/hooks/pre-compact-guard.sh",
@@ -98,7 +98,7 @@
         "fixed root-owned hook dependency path and absolute Bash launch",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "17e51581d86afa7e4aa952e39a477028225f58da887ad1bf02ce70e00576cb14"
+      "candidate_sha256": "2aec26228e4b74e6cfdb4a739b4f10bee74262f1b20051c3de057d777d20b9ba"
     },
     {
       "path": "codex/hooks/pre-tool-use-dispatch.sh",
@@ -112,7 +112,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Use the shared PR lifecycle classifier while preserving supported inspection routes."
       ],
-      "candidate_sha256": "603b487d3b24ce6fd9ef1d3000d54da190cbe8f7b5d5b417bf35670934a1a999"
+      "candidate_sha256": "a21d1ea2336cc0b538bde22543658d7a28cf8fe4b04011031bc6c38c9db6d0b8"
     },
     {
       "path": "codex/hooks/pre-tool-use-guard.sh",
@@ -127,7 +127,7 @@
         "Restore literal dollar signs and backticks before inspecting auth path operands.",
         "Require an explicit push refspec destination to avoid relying on configured push mappings."
       ],
-      "candidate_sha256": "46b408c817c347e3457adaad8d437d52b3c7c110300ad754e3223a0231803a58"
+      "candidate_sha256": "4a1eac69bd1f41731bf47f24f35f8a39ab5b25c40ad1fbb6265fb0ca060525b1"
     },
     {
       "path": "codex/hooks/session-start.sh",
@@ -149,7 +149,7 @@
         "fixture scope and event admission before handler actions",
         "fixed root-owned hook dependency path and absolute Bash launch"
       ],
-      "candidate_sha256": "475adc9353c793286063b68014aafec3a6e89419046481e1f722ebb739c179b5"
+      "candidate_sha256": "be6f74eb95fe2660f7cb50105c8d5f54404c67cb9038e0c545a30ac1123d70c4"
     },
     {
       "path": "codex/hooks/subagent-start.sh",
@@ -179,7 +179,7 @@
         "fixture scope and event admission before handler actions",
         "fixed root-owned hook dependency path and absolute Bash launch"
       ],
-      "candidate_sha256": "5d98cbd7562aa8779697d3e95653563245f27891de074483df579ad1400066c4"
+      "candidate_sha256": "97661f6c6574369e647fa6f8b5012d84a253a43bb31efd140b0038094852a21d"
     },
     {
       "path": "codex/scripts/pr-reconciliation.py",
@@ -385,7 +385,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New fixed private-package identity and resource adapter; fixture defaults retained.; Add fixed packaged-context admission; retain default disposable admission and original checks. Classify only the two unused native app metadata fields separately in machine mode; retain resource/output and rehearsal checks. Attach fixed stage and field diagnostics to existing admission rejections without changing guards or exception behaviour. Extend only the machine-mode unused metadata set with CODEX_APP_RUNTIME_CLI_PATH and CODEX_MCP_NODE_PATH after names-only native-parent replay; retain direct resource/output checks, strict rehearsals and unknown-name denials. Admit only event working directories of verified managed Git worktrees linked to trusted project roots; retain all other resource and output checks. Reject session stores as event working directories while preserving transcript admission. Resolve machine-mode Aikido only from the versioned protected toolchain while retaining disposable rehearsal providers. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
-      "candidate_sha256": "bba32ea8bab1680ea53c4b2dd5430d010912ea9e210c3925279ca5c82b4ca626"
+      "candidate_sha256": "242c44223e9d96ed3a2c1a3c02c9bd3beea10bb30ee8421d2bfe061bdcb0b70c"
     },
     {
       "path": "codex/scripts/aikido-mcp.sh",

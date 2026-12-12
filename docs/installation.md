@@ -363,6 +363,35 @@ project trust allowed in the live config. Managed directory records attest
 their file inventories and modes. Verify the loaded Codex configuration and
 the configured MCP inventory separately on the target machine.
 
+### Hook-only updates
+
+On Studio, run `scripts/install-codex.py prepare-hooks --state-dir STATE_DIR
+--source-revision SIGNED_COMMIT --previous-marker-sha256 REVIEWED_DIGEST`
+with the protected Python from the clean reviewed checkout. Use the SHA-256
+of the active predecessor's raw `payload/codex/.deployment.json` retained
+from independent verification. A hash first calculated from the current
+file during preparation cannot establish its history. If the digest or a
+required original configuration backup is missing, recover the previous
+installation using its reviewed rollback plan. A predecessor with a policy
+transition requires a full managed update. Roll back any active hook
+release first using its retained plan digest. For an older plan, use the
+original checkout at its recorded path and signed revision for rollback.
+A different checkout of the same commit will fail the source check.
+
+Use `apply`, `check` or `rollback` from that same checkout
+with `--state-dir STATE_DIR --plan-digest DIGEST` from preparation. The hook
+release verifies the existing policy seal and publishes only the hook tree,
+its helper tree and the package reference. The app, catalogs, native hook
+registrations and live config stay under their existing owners.
+
+Keep the predecessor and the hook release state. If publication is interrupted,
+rerun `apply` or `rollback` with the same digest from the Terminal. A mixed
+generation fails closed. Keep the checkout clean at the signed release revision.
+If the protected toolchain selection changes, restore the selection sealed by
+the release before retrying `apply`, `check` or `rollback`. Before a full managed
+update, run the reviewed hook release's `rollback` through the same installer to
+restore the original full installation reference.
+
 ### Instruction-only updates
 
 For reviewed instruction-only changes, run `prepare-instruction-update` with

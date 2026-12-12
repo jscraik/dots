@@ -118,6 +118,8 @@
 !/requirements/codex-coverage-ci.lock
 !/.coveragerc
 !/scripts/
+!/scripts/install-codex-hooks.py
+!/tests/test_hook_release.py
 !/scripts/check-source.py
 !/scripts/check-python-shape.py
 !/scripts/run_ci_tests.py
