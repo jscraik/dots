@@ -115,11 +115,16 @@ def evidence(lines):
             )
 
 
-def validate(body, template):
-    actual = sections(body)
+def required_sections(template):
     required = sections(template)
     if "Evidence" not in required:
         raise ValueError("Template requires an Evidence heading")
+    return required
+
+
+def validate(body, template):
+    actual = sections(body)
+    required = required_sections(template)
     for name, source in required.items():
         lines = actual.get(name, [])
         if not lines or EMPTY.fullmatch(" ".join(lines)):
@@ -128,6 +133,8 @@ def validate(body, template):
         for label in fields(source):
             if EMPTY.fullmatch(supplied.get(label, "").strip()):
                 raise ValueError(f"Complete {name} / {label}")
+    if [name for name in actual if name in required] != list(required):
+        raise ValueError("Follow the template section order")
     evidence(actual["Evidence"])
 
 

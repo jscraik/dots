@@ -100,11 +100,14 @@ class CiSupplyChainTests(unittest.TestCase):
                 self.assertEqual(packages.get(name), version)
         ruff_version = tomllib.loads((ROOT / "mise/config.toml").read_text())["tools"]["ruff"]
         self.assertEqual(packages.get("ruff"), ruff_version)
+        self.assert_development_pins({**direct_pins, "ruff": ruff_version})
+
+    def assert_development_pins(self, expected):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())
         dev = project["dependency-groups"]["dev"]
         locked = tomllib.loads((ROOT / "uv.lock").read_text())["package"]
         versions = {row["name"]: row["version"] for row in locked}
-        for name, version in {**direct_pins, "ruff": ruff_version}.items():
+        for name, version in expected.items():
             self.assertIn(f"{name}=={version}", dev)
             self.assertEqual(versions[name], version)
 

@@ -89,7 +89,13 @@ class DescriptionTest(unittest.TestCase):
             self.body.write_text(body)
             self.call(sys.executable, CHECK, "review", ok=False)
 
+    def assert_reordered_draft_rejected(self):
+        summary, impact = DRAFT.split("## Impact and risk", 1)
+        self.body.write_text("## Impact and risk" + impact + summary)
+        self.assertIn("section order", self.call(sys.executable, CHECK, "review", ok=False))
+
     def test_markdown_structure(self):
+        self.assert_reordered_draft_rejected()
         for body in ("".join("    " + line for line in DRAFT.splitlines(True)),
                      "".join("> " + line for line in DRAFT.splitlines(True)),
                      DRAFT.replace("## Evidence", "### Evidence"),
