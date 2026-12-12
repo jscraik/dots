@@ -94,7 +94,7 @@ def _review_component(filename: str) -> Any:
     root = scope.policy_source_root(Path(__file__).resolve().parents[1])
     source = root / "scripts" / filename
     if source.is_symlink() or not source.is_file() or source.stat().st_nlink != 1:
-        raise RuntimeError(f"Review evidence component must be a separate regular source: {filename}")
+        raise ValueError(f"Review evidence component must be a separate regular source: {filename}")
     path = scope.require_policy_path(source)
     deployed = scope.deployment_module()
     # Use the admitted source bytes instead of accepting a cached code object.

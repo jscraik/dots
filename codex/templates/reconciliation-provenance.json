@@ -105,7 +105,7 @@
     {
       "path": "codex/scripts/pr-review-request.py",
       "prior_candidate_sha256": "fa6e0acb662715f177204c584a96ce13e2ae71bd571dafeef4a3cb3878a35e19",
-      "candidate_sha256": "fa5b01228d9352cdd0f5da33a7ef626be0f892a024dbdb02d99be8fa1b07b85c"
+      "candidate_sha256": "f24d156b9a6fdf5eeac3f17f55f5564eb1fef144583feb9ee14818aa398190fd"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
@@ -191,7 +191,7 @@
     {
       "path": "codex/scripts/tests/test_pr_review_request.py",
       "prior_candidate_sha256": "b2ee06b9e74579d2b0211e73fb9063d0ed491ca39e648fc01962ed2420a99e18",
-      "candidate_sha256": "349a3d6213e5971eed816e425d7b61a1d2ef54f8afccf38259b1bfa99d0b6a8c",
+      "candidate_sha256": "da19999b735bef4b05cd4ce72400ff7b28a38e5fddfbe4bba162649e2e3fb273",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {

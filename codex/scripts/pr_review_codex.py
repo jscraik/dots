@@ -156,7 +156,7 @@ class CodexRetryEvidence:
                 and getattr(args, "retry_unavailable_source", None) is None
                 and getattr(args, "reinspect_source", None) is None)
 
-    def _codex_retry_failure(self, entries: list[dict], args: argparse.Namespace, prefix: str) -> tuple[dict, datetime]:
+    def _codex_retry_failure(self, entries: list[dict], args: argparse.Namespace, prefix: str, head: str) -> tuple[dict, datetime]:
         source = args.retry_source
         if not self._permits_codex_retry(args) or not self.comment_belongs(source, prefix):
             raise ValueError(CODEX_RETRY_SOURCE_ERROR)
@@ -166,7 +166,7 @@ class CodexRetryEvidence:
         failure = matches[0]
         created, updated = (self.gate._codex_event_time(failure.get(key)) for key in ("created_at", "updated_at"))
         if (not self._authenticated_codex_failure(failure) or not created or not updated or updated < created
-                or not self._codex_unavailability(self.gate._review_body(failure))):
+                or not self._codex_unavailability(self.gate._review_body(failure), head)):
             raise ValueError("quota retry requires an authenticated standalone Codex service failure")
         return failure, created
 
@@ -176,8 +176,9 @@ class CodexRetryEvidence:
         return (isinstance(user, dict) and user.get("login") == f"{CODEX_REVIEW_LOGIN}[bot]"
                 and user.get("type") == "Bot" and type(user.get("id")) is int and user["id"] > 0)
 
-    def _codex_unavailability(self, body: str) -> bool:
-        return self.gate._bot_response_is_only_unavailability(body, login=CODEX_REVIEW_LOGIN)
+    def _codex_unavailability(self, body: str, head: str) -> bool:
+        return (self.gate._bot_response_is_only_unavailability(body, login=CODEX_REVIEW_LOGIN)
+                and not self.gate._body_has_other_head(body, head))
 
     def _created_comment_order(self, entry: dict, prefix: str) -> tuple[datetime, int]:
         return self.gate._codex_event_time(entry["created_at"]), int(entry["html_url"][len(prefix):])
@@ -229,14 +230,15 @@ class CodexRetryEvidence:
             return
         if response and self._codex_response_is_admitted(entry, body, event_time, args, head, history):
             return
-        self._require_no_intervening_codex_event(entry, body, request, created, event_time, history)
+        self._require_no_intervening_codex_event(entry, body, request, created, event_time, head, history)
 
     def _require_no_intervening_codex_event(
-        self, entry: dict, body: str, request: bool, created: datetime, event_time: datetime, history: CodexQuotaHistory,
+        self, entry: dict, body: str, request: bool, created: datetime, event_time: datetime,
+        head: str, history: CodexQuotaHistory,
     ) -> None:
         if self._is_older_tied_codex_event(entry, created, event_time, history) or entry in history.retries:
             return
-        if event_time <= history.created or request or not self._codex_unavailability(body):
+        if event_time <= history.created or request or not self._codex_unavailability(body, head):
             raise ValueError(CODEX_RETRY_ORDER_ERROR)
 
     def _require_codex_retry_hosted_pr(self, root: Path, args: argparse.Namespace, head: str, url: str) -> None:
@@ -262,7 +264,7 @@ class CodexRetryEvidence:
         """Admit one Codex retry after authenticated failure and this head's request."""
         url = f"https://github.com/{args.repo}/pull/{args.pr}"
         prefix = f"{url}#issuecomment-"
-        failure, created = self._codex_retry_failure(entries, args, prefix)
+        failure, created = self._codex_retry_failure(entries, args, prefix, head)
         history = self._codex_quota_history(entries, self.actor_reader(root), head, prefix, failure, created)
         for entry in entries:
             self._require_codex_event_order(entry, args, head, history)

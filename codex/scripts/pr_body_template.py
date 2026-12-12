@@ -193,7 +193,7 @@ def _valid_command_evidence(line: str) -> bool:
     command = match.group("command").strip()
     if command.startswith("`") and command.endswith("`"):
         command = command[1:-1].strip()
-    if COMMAND_PLACEHOLDER_PATTERN.fullmatch(command):
+    if not command or COMMAND_PLACEHOLDER_PATTERN.fullmatch(command):
         return False
     status = match.group("status").strip("`").lower()
     return _balanced_reason(match.group("reason"), required=status in {"blocked", "not run", "n.a.", "n/a"})

@@ -34,6 +34,13 @@ INCLUDED_LIMIT_MARKERS = (
 INCLUDED_LIMIT_COOLDOWN = re.compile(r"\*\*Next included review available in [0-9]+ minutes?\.\*\*")
 
 
+LIMIT_REVIEW_RANGE = re.compile(
+    r"^(?:> )?Reviewing files (?:that changed from the base of the PR and )?"
+    r"between [0-9a-f]{40} and ([0-9a-f]{40})\.[ \t]*\r?$",
+    re.MULTILINE | re.IGNORECASE,
+)
+
+
 REINSPECTION_SOURCE_ERROR = "reinspection requires an exact-PR CodeRabbit concern source, without clarification"
 
 
@@ -83,8 +90,15 @@ class CodeRabbitEvidence:
             and (entry["user"].get("type") == "Bot")
             and (type(entry["user"].get("id")) is int)
             and (entry["user"]["id"] > 0)
-            and (head in self.gate._review_body(entry))
+            and self._clarification_matches_head(self.gate._review_body(entry), head)
         ]
+
+    def _clarification_matches_head(self, body: str, head: str) -> bool:
+        if self._review_limit_reported(body):
+            ends = LIMIT_REVIEW_RANGE.findall(body)
+            if ends:
+                return all(end.lower() == head for end in ends)
+        return head in body
 
     @staticmethod
     def _is_coderabbit_notice(notice: dict) -> bool:
