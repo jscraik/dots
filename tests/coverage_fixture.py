@@ -1,5 +1,6 @@
 """Measure unchanged Python copies launched by disposable test fixtures."""
 
+import functools
 import importlib.util
 import os
 import runpy
@@ -27,16 +28,25 @@ exec {native} "$@"
 
 def fixture_python(repo: Path) -> list[str]:
     """Return the normal interpreter or the opt-in fixture launcher."""
+    return launcher(repo, "dispatch", BOOTSTRAP_FLAGS)
+
+
+def fixture_installer(repo: Path) -> list[str]:
+    """Start once with the installer's actual flags, including after exec."""
+    return [*launcher(repo, "installer", ["-B"]), str(repo / "scripts/install-codex.py")]
+
+
+def launcher(repo: Path, mode: str, flags: list[str]) -> list[str]:
     data = os.environ.get("DOTS_FIXTURE_COVERAGE_FILE")
     if data is None:
-        return [sys.executable]
+        return [sys.executable, "-B"] if mode == "installer" else [sys.executable]
     spec = importlib.util.find_spec("coverage")
     if spec is None or not spec.origin or not Path(data).is_absolute():
         raise RuntimeError("Fixture coverage needs the pinned package and an absolute data path")
     package_dir = Path(spec.origin).resolve().parent.parent
     return [
-        sys.executable, *BOOTSTRAP_FLAGS, str(Path(__file__).resolve()),
-        "dispatch", str(repo.resolve()), str(package_dir), data,
+        sys.executable, *flags, str(Path(__file__).resolve()),
+        mode, str(repo.resolve()), str(package_dir), data,
     ]
 
 
@@ -158,18 +168,53 @@ def execute_script(args: list[str]) -> None:
     runpy.run_path(args[0], run_name="__main__")
 
 
+def installer_handoff(repo, package, data, flush):
+    """Persist the wrapper's lines before its real exec replaces this process."""
+    native = os.execv
+    target = str(repo / "codex/scripts/install-codex.py")
+
+    def handoff(executable, argv):
+        if executable == sys.executable and argv[:3] == [sys.executable, "-B", target]:
+            flush()
+            command = [executable, "-B", str(Path(__file__).resolve()), "installer"]
+            native(executable, [*command, str(repo), package, data, *argv[2:]])
+        native(executable, argv)
+
+    return handoff
+
+
+def run_installer(repo, package, data, args):
+    if not fixture_script(repo, args, 0):
+        os.execv(sys.executable, [sys.executable, "-B", *args])
+    measure(repo, package, data, args)
+
+
+def execute_measured(repo, package, data, args, flush):
+    native = os.execv
+    try:
+        if Path(args[0]).resolve() == repo / "scripts/install-codex.py":
+            os.execv = installer_handoff(repo, package, data, flush)
+        execute_script(args)
+    finally:
+        os.execv = native
+        flush()
+
+
 def measure(repo: Path, package: str, data: str, args: list[str]) -> None:
     coverage = import_coverage(package)
     directories = [repo / name for name in SOURCE_DIRS]
     snapshot = source_snapshot(repo, directories)
     include = [f"{directory}/**" for directory in directories]
     collector = coverage.Coverage(config_file=False, data_file=None, include=include)
-    collector.start()
-    try:
-        execute_script(args)
-    finally:
+
+    @functools.cache
+    def flush():
         collector.stop()
         write_data(coverage, data, verified_lines(collector.get_data(), repo, snapshot))
+
+    collector.start()
+    execute_measured(repo, package, data, args, flush)
+
 
 
 def write_data(coverage, data: str, lines: dict[str, set[int]]) -> None:
@@ -183,6 +228,8 @@ if __name__ == "__main__":
     mode, repository, coverage_package, data_file, *arguments = sys.argv[1:]
     if mode == "dispatch":
         dispatch(Path(repository), coverage_package, data_file, arguments)
+    elif mode == "installer":
+        run_installer(Path(repository), coverage_package, data_file, arguments)
     elif mode == "measure":
         measure(Path(repository), coverage_package, data_file, arguments)
     else:

@@ -38,15 +38,15 @@ root with `python3 -B -m scripts.run_ci_tests 0 3 --plan`. CircleCI checks
 the ordered catalog digest in `.circleci/test-durations.json` on every shard.
 When changing test discovery, inspect the proposed catalog and update that
 digest in the same change. New case IDs use the median recorded duration until
-a full main run supplies measurements for them. The initial weights are the
-frozen sample from the timing-only PR #92, CircleCI job 1133. The first full
-main run with per-case timings, job 1151, served as an independent comparison.
-For later refreshes, use a successful, complete main run and record its
-commit and CircleCI job in the file.
-Pipeline 641 reached the one-hour limit on shard 0 while shard 1 finished
-in 50m 16s. The timing file reserves five minutes of estimated load on
-shard 0 while the pre-coverage weights are in use. Reassess the reserve
-after collecting complete coverage-enabled timings on main.
+a complete main validation supplies measurements for them. The initial
+weights came from timing-only PR #92, CircleCI job 1133. Job 1151 on main
+served as the independent comparison. Coverage-enabled timings replace
+those estimates and the temporary five-minute shard zero reserve.
+
+For each refresh, use all shards of a successful main validation from one
+commit. Match every completed case to its measured duration exactly once.
+Record the commit and CircleCI job in the timing file. Keep the ordered
+catalog digest tied to the candidate's discovery, including new tests.
 The validation step checks that every assigned case finished and prints the
 assignment digest for comparison across shard logs.
 
@@ -64,7 +64,14 @@ fixture copy only when it keeps its pre-execution identity and matches the
 tracked bytes at readback. The combined report still counts every tracked
 source file, including unexecuted code. Native protected-toolchain invocations
 and other Python command forms receive credit when observed by an
-instrumented execution.
+instrumented execution. The installation fixture records the public wrapper
+before its Python process is replaced. Both installer processes start with
+their normal `-B` flag so tracing needs no interpreter restart to change flags.
+The fixture checks the installer copy
+independently before tracing the new process. Modified copies run normally
+without earning credit for the tracked source. Explicit relative path rules
+keep `scripts/install-codex.py` and `codex/scripts/install-codex.py` separate
+when combining worker data and generating the report.
 The nested hook and readiness regression suites discover the complete case
 list, then run two subprocesses under the original shared deadline. Each
 subprocess must finish its assigned cases in order.

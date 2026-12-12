@@ -140,6 +140,7 @@ class HookToolchainTests(unittest.TestCase):
                 path.chmod(0o600)
                 expected[path.name] = {"sha256": hashlib.sha256(content).hexdigest(), "executable": False}
             self.assertEqual(publisher.inventory(root), expected)
+            self.check_inventory_reader(publisher, root)
             original = publisher.regular_digest
 
             def fail_last(path):
@@ -150,6 +151,33 @@ class HookToolchainTests(unittest.TestCase):
             with mock.patch.object(publisher, "regular_digest", fail_last):
                 with self.assertRaisesRegex(OSError, "fixture read failure"):
                     publisher.inventory(root)
+            self.check_inventory_walk(publisher, root, expected)
+
+    def check_inventory_walk(self, publisher, root, expected):
+        nested = root / "nested"
+        nested.mkdir()
+        (nested / "payload").write_bytes(b"0")
+        (root / "alias").symlink_to("nested")
+        expected = expected | {"nested": {"directory": True}, "nested/payload": expected["000"],
+                               "alias": {"link": "nested"}}
+        with mock.patch.object(publisher.os, "scandir", wraps=publisher.os.scandir) as scan:
+            self.assertEqual(publisher.inventory(root), expected)
+            self.assertEqual(scan.call_count, 2)
+        with mock.patch.object(publisher.os, "scandir", side_effect=PermissionError("scan failed")):
+            with self.assertRaisesRegex(PermissionError, "scan failed"):
+                publisher.inventory(root)
+
+    def check_inventory_reader(self, publisher, root):
+        path = root / "000"
+        content = bytes(range(256)) * 1024 + b"tail"
+        path.write_bytes(content)
+        self.assertEqual(publisher.regular_digest(path), hashlib.sha256(content).hexdigest())
+        with mock.patch.object(publisher.os, "read", side_effect=[b"a", b"bc", b""]):
+            self.assertEqual(publisher.regular_digest(path), hashlib.sha256(b"abc").hexdigest())
+        with mock.patch.object(publisher.os, "read", side_effect=[b"a", OSError("late failure")]):
+            with self.assertRaisesRegex(OSError, "late failure"):
+                publisher.regular_digest(path)
+        path.write_bytes(b"0")
 
     def test_aikido_cli_transition_and_rollback(self):
         publisher = self.load_toolchain_module('install-hook-toolchain')
@@ -546,6 +574,21 @@ class HookToolchainTests(unittest.TestCase):
                 legacy = {name: value for name, value in plan.items() if name != 'hook_toolchain'}
                 self.assertEqual(installer.load_plan(state, store(legacy), verified_context=context), legacy)
 
+    def assert_protected_walks(self, validator, payload):
+        with mock.patch.object(validator, 'directory_names', wraps=validator.directory_names) as listed:
+            identity = validator.identity()
+        self.assertEqual(listed.call_args_list, [mock.call(payload), mock.call(payload / 'bin')] * 2)
+        link = payload / 'alias'
+        link.symlink_to('bin')
+        with self.assertRaises(OSError):
+            validator.directory_names(link)
+        link.unlink()
+        link.symlink_to(payload.parent)
+        with self.assertRaisesRegex(ValueError, 'link leaves'):
+            validator.verify_contents(payload)
+        link.unlink()
+        return identity
+
     def test_toolchain_identity_detects_payload_edits_and_selection_changes(self):
         def load(name):
             spec = importlib.util.spec_from_file_location(name, ROOT / ('codex/scripts/' + name + '.py'))
@@ -568,7 +611,7 @@ class HookToolchainTests(unittest.TestCase):
             def protected(path):
                 return path.lstat()
             with mock.patch.object(validator, 'PREFIX', prefix), mock.patch.object(validator, 'protected', side_effect=protected):
-                identity = validator.identity()
+                identity = self.assert_protected_walks(validator, payload)
                 self.assertEqual(identity['payload_sha256'], digest)
                 (payload / 'bin/jq').write_text('#!/bin/sh\nexit 1\n')
                 with self.assertRaisesRegex(ValueError, 'contents or selection changed'):

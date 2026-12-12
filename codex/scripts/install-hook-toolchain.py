@@ -91,9 +91,13 @@ def check_runtime(root):
 
 def regular_digest(path):
     digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(256 * 1024), b""):
+    # Avoid buffered stream setup for each inventory file. Short reads are not EOF.
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        for chunk in iter(lambda: os.read(fd, 256 * 1024), b""):
             digest.update(chunk)
+    finally:
+        os.close(fd)
     return digest.hexdigest()
 
 
@@ -113,8 +117,29 @@ def inventory_record(root, path):
     raise ValueError("Toolchain contains a special file")
 
 
+def inventory_paths(root):
+    """List each directory once. Never follow a link or suppress a scan failure."""
+    pending = [root]
+    while pending:
+        directory = pending.pop()
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            yield from directory_entries(directory, fd, pending)
+        finally:
+            os.close(fd)
+
+
+def directory_entries(directory, fd, pending):
+    with os.scandir(fd) as entries:
+        for entry in entries:
+            path = directory / entry.name
+            if entry.is_dir(follow_symlinks=False):
+                pending.append(path)
+            yield path
+
+
 def inventory(root):
-    paths = sorted(root.rglob("*"))
+    paths = sorted(inventory_paths(root))
     cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
     workers = min(4, cores or 1)
     def batch(group):
