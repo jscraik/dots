@@ -163,7 +163,7 @@
       "path": "codex/scripts/pr_body_template.py",
       "origin": "extracted from codex/scripts/pr-body-refresh.py",
       "transformations": ["Validate the private Markdown snapshot separately from repository and GitHub operations."],
-      "candidate_sha256": "41e173f241693d5e87c8990cec1067366db658a99ec0a177de8afe8f85b4111c"
+      "candidate_sha256": "18a433726fdb43ea176a0ce054a49422257802f1b4e7c549b170808880d98fb5"
     },
     {
       "path": "codex/scripts/pr-review-request.py",
@@ -172,19 +172,19 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "fa5b01228d9352cdd0f5da33a7ef626be0f892a024dbdb02d99be8fa1b07b85c"
+      "candidate_sha256": "f24d156b9a6fdf5eeac3f17f55f5564eb1fef144583feb9ee14818aa398190fd"
     },
     {
       "path": "codex/scripts/pr_review_coderabbit.py",
       "origin": "extracted from codex/scripts/pr-review-request.py",
       "transformations": ["Retain authenticated notice matching and source-bound inspection chronology separately from request publication."],
-      "candidate_sha256": "780a090458203eece0359a2d52677fa941842e88a7a482fb7aa8386eca441e20"
+      "candidate_sha256": "59395ef76d3ea25edc5ff14258e6d09bb8ecc2e7cb9f6e9715fd3ca8af333f82"
     },
     {
       "path": "codex/scripts/pr_review_codex.py",
       "origin": "extracted from codex/scripts/pr-review-request.py",
       "transformations": ["Retain exact provider activity, quota chronology and formal review inventory checks separately from request publication."],
-      "candidate_sha256": "0c5fc5960b97d774a069b504f662eb25be393ab877929740879b387088646602"
+      "candidate_sha256": "0365ed95d09f04151920b9e66d57729a51402e95c3dc33a58a7614dca26e1698"
     },
     {
       "path": "codex/scripts/pr-post-merge-reconciliation.py",
@@ -611,7 +611,7 @@
         "accepted regression logic; synthetic local paths and fixture I/O confinement",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "e8e669f92309aa52df2806a181d97c7e56430efab5af5dd0ef05c8b5ef631dd9"
+      "candidate_sha256": "376096da92f04da8352909acbff02d87dcf08490337f7d892cae04e9399a79b9"
     },
     {
       "path": "codex/scripts/tests/test_pr_review_request.py",
@@ -621,7 +621,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "349a3d6213e5971eed816e425d7b61a1d2ef54f8afccf38259b1bfa99d0b6a8c"
+      "candidate_sha256": "da19999b735bef4b05cd4ce72400ff7b28a38e5fddfbe4bba162649e2e3fb273"
     },
     {
       "path": "codex/scripts/tests/test_pr_post_merge_reconciliation.py",

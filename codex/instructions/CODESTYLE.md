@@ -15,10 +15,18 @@ current upstream guidance on 8 December 2026.
   guard clauses, straightforward paths and meaningful seams. Avoid minifying
   statements, passing state through unnecessary helpers or splitting a function
   merely to move complexity elsewhere.
-- Keep handwritten implementation source files at **150–500 physical lines**,
-  inclusive. A deliberately short package marker or pure re-export may be
-  smaller. Keep generated, vendored and synthetic fixture inputs under their
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6e2fedb7fc5f4b3c9b9f16d210633158c1362afb435e9d84d23273fd0f34a30d -->
+
+- The shared default for handwritten implementation files is **150–500 physical
+  lines**, inclusive. A deliberately short package marker or pure re-export may
+  be smaller. Dots' [Python and TypeScript/JavaScript validation](https://github.com/jscraik/dots/blob/main/docs/validation.md#python-source-shape)
+  has a 500-line ceiling and no minimum; review the cohesion of short files
+  separately. Keep generated, vendored and synthetic fixture inputs under their
   owning validation. Do not pad files or merge unrelated concerns for the count.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - Comments explain why the code exists, why an invariant matters, or why an
   apparent simplification would break a contract. Use clear names for what the
   code does. Public documentation describes the contract, including meaningful

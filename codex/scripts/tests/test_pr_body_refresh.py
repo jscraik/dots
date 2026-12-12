@@ -229,6 +229,8 @@ class PrBodyRefreshTests(unittest.TestCase):
                 "- Command: `ruff check .` -> pass",
                 False,
             ),
+            ("- Command: `` -> pass", False),
+            ("- Command: ` \t ` -> pass", False),
             ("- **Validation:** tests passed", False),
             ("- Behaviour: supplied claim only", False),
         ):

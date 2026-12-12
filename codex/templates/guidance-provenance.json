@@ -56,7 +56,7 @@
         "../../package.json",
         "../../pnpm-lock.yaml"
       ],
-      "candidate_sha256": "377fa95196dddd1c1839d436b8a4c37108e5565bc68518a915cac5469568f301"
+      "candidate_sha256": "d5121be1b2d0526fc8db5b3bf7d76096b835cb948ad152b5baed58c2ca165315"
     },
     {
       "path": "codex/instructions/README.checklist.md",
