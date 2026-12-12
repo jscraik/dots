@@ -295,6 +295,7 @@
 !/codex/scripts/facts.py
 !/codex/scripts/git-metadata-preflight.py
 !/codex/scripts/git_metadata_core.py
+!/codex/scripts/git_metadata_locks.py
 !/codex/scripts/helper_fixture_scope.py
 !/codex/scripts/hook-governance/arbitrate_hook_results.py
 !/codex/scripts/hook-governance/classify_public_api.py

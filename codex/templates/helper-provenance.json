@@ -730,7 +730,13 @@
       "source_repository": "agent-skills",
       "source_revision": "afddb36dc2bdddd3e6ed84ac7c3393cd8e171f4c",
       "source_path": "Infrastructure/scripts/validation-and-linting/git_metadata_preflight.py",
-      "candidate_sha256": "a079793d7e5732496e0f6ffa50733228c254ede50f687fbb3d96051864082b33"
+      "candidate_sha256": "89021bcf5c9a5ce9590180890dc6fd52f229ebffb03f6ffe9d5e4ec9def47496"
+    },
+    {
+      "path": "codex/scripts/git_metadata_locks.py",
+      "origin": "extracted from codex/scripts/git_metadata_core.py",
+      "transformations": ["Separate lock ownership and linked worktree inspection from the preflight CLI."],
+      "candidate_sha256": "cc47183569f1c37368175a650ff03b7f152e40c4803dca50800e6a78fe46f44a"
     },
     {
       "path": "tests/fixtures/configs-contract/scripts/cache_security.py",
