@@ -5,5 +5,10 @@ source =
 relative_files = true
 patch = subprocess
 
+[paths]
+# Keep relative roots distinct before coverage infers a */scripts alias.
+implementation = codex/scripts, codex/scripts
+public = scripts, scripts
+
 [report]
 exclude_lines =

@@ -7,12 +7,16 @@ import io
 import json
 import os
 import shlex
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from contextlib import contextmanager
 from datetime import timedelta
+from functools import wraps
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,6 +26,98 @@ if SPEC is None or SPEC.loader is None:  # pragma: no cover
     raise RuntimeError(f"Unable to load validator module from {MODULE_PATH}")
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
+
+
+# The matrix varies reply content, not the pinned runtime. Keep launch, failure,
+# timeout and hostile import tests on the unmodified one-shot path.
+REPLY_MATRIX_CHILD = """
+import importlib.util, json, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).resolve().parent))
+spec = importlib.util.spec_from_file_location("readiness", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+for line in sys.stdin:
+    body, disclosure = json.loads(line)
+    result = module._coderabbit_reply_statement(body, allow_runtime=False, disclosure_only=disclosure)
+    print(json.dumps(result), flush=True)
+"""
+
+
+def launch_matrix_parser(channel, directory):
+    launcher = MODULE_PATH.with_name("codex-validation-python-uv.sh")
+    excluded = {"PYTHONPATH", "PYTHONHOME", "BASH_ENV", "ENV"}
+    env = {key: value for key, value in os.environ.items() if key not in excluded}
+    env.update(UV_OFFLINE="1", UV_NO_CONFIG="1", UV_NO_PROJECT="1")
+    return subprocess.Popen(
+        ["bash", str(launcher), "-I", "-c", REPLY_MATRIX_CHILD, str(MODULE_PATH)],
+        stdin=channel, stdout=channel, cwd=directory, env=env, start_new_session=True,
+    )
+
+
+@contextmanager
+def matrix_parser(directory):
+    client, child = socket.socketpair()
+    with client, child, launch_matrix_parser(child, directory) as process:
+        child.close()
+        try:
+            yield client
+            client.shutdown(socket.SHUT_WR)
+            if process.wait(timeout=MODULE.REPLY_TIMEOUT):
+                raise AssertionError("Isolated reply parser failed")
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+
+
+def matrix_remaining(deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Reply parser deadline exceeded")
+    return remaining
+
+
+def matrix_exchange(client, body, disclosure_only):
+    deadline = time.monotonic() + MODULE.REPLY_TIMEOUT
+    client.settimeout(matrix_remaining(deadline))
+    client.sendall((json.dumps([body, disclosure_only]) + "\n").encode())
+    reply = bytearray()
+    while not reply.endswith(b"\n"):
+        client.settimeout(matrix_remaining(deadline))
+        chunk = client.recv(65536)
+        if not chunk:
+            raise EOFError("Incomplete reply from isolated parser")
+        reply.extend(chunk)
+    if time.monotonic() >= deadline:
+        raise TimeoutError("Reply parser deadline exceeded")
+    return json.loads(reply)
+
+
+def matrix_request(test, client):
+    original = MODULE._reply_statement_in_pinned_runtime
+    checked = set()
+
+    def parse(body, disclosure_only=False):
+        result = matrix_exchange(client, body, disclosure_only)
+        test.assertIsInstance(result, str)
+        kind = disclosure_only, bool(result)
+        if kind not in checked:
+            test.assertEqual(result, original(body, disclosure_only))
+            checked.add(kind)
+        return result
+
+    return parse
+
+
+def reply_matrix(method):
+    @wraps(method)
+    def run(test):
+        with tempfile.TemporaryDirectory() as directory, matrix_parser(directory) as client:
+            parse = matrix_request(test, client)
+            with patch.object(MODULE, "_reply_statement_in_pinned_runtime", parse):
+                return method(test)
+
+    return run
 
 
 def required_check_pr(
@@ -1348,6 +1444,7 @@ class PrReadinessTests(unittest.TestCase):
             self.assertFalse(MODULE._bot_review_is_acceptable({**entry, "body": malformed}, head))
         self.assertFalse(MODULE._bot_review_is_acceptable(entry, "b" * 40))
 
+    @reply_matrix
     def test_valid_provider_controls_isolate_each_clearance_rejection(self) -> None:
         head = "a" * 40
         for login, body, mutations in (
@@ -1370,6 +1467,7 @@ class PrReadinessTests(unittest.TestCase):
                     self.assertNotEqual(changed, body)
                     self.assertFalse(MODULE._bot_review_is_acceptable({**entry, "body": changed}, head))
 
+    @reply_matrix
     def test_tool_trace_fences_do_not_hide_unknown_review_content(self) -> None:
         head, base = "a" * 40, "b" * 40
         body = (MODULE_PATH.parent / "tests/fixtures/coderabbit-source-inspection.txt").read_text()
@@ -1385,6 +1483,7 @@ class PrReadinessTests(unittest.TestCase):
         self.assertFalse(MODULE._bot_review_is_acceptable({**review, "body": unbound}, head))
         wide = body.replace(head, "a" * 64).replace(base, "b" * 64)
         self.assertTrue(MODULE._bot_review_is_acceptable({**review, "body": wide}, "a" * 64))
+    @reply_matrix
     def test_plain_coderabbit_mention_is_decoration_in_complete_reply(self) -> None:
         head = "a" * 40
         body = (
@@ -1430,6 +1529,7 @@ class PrReadinessTests(unittest.TestCase):
         self.assertFalse(MODULE._bot_review_is_acceptable(
             {**entry, "user": {"login": "untrusted"}}, head))
 
+    @reply_matrix
     def test_coderabbit_metadata_verification_disclosure_requires_complete_layout(self) -> None:
         head = "a" * 40
         body = (
@@ -1543,6 +1643,7 @@ class PrReadinessTests(unittest.TestCase):
                 self.assertFalse(MODULE._inspection_provenance_matches(
                     Path.cwd(), pr, head, changed_candidate, [changed_source, changed_parent]))
 
+    @reply_matrix
     def test_completed_source_verdict_does_not_turn_failed_review_into_clearance(self) -> None:
         head, base = "a" * 40, "b" * 40
         body = (MODULE_PATH.parent / "tests/fixtures/coderabbit-completed-source-verdict.txt").read_text()
@@ -1581,6 +1682,7 @@ class PrReadinessTests(unittest.TestCase):
             self.assertTrue(MODULE._inspection_provenance_matches(Path.cwd(), pr, head, six, []))
             self.assertFalse(MODULE._inspection_provenance_matches(Path.cwd(), pr, head, review, []))
 
+    @reply_matrix
     def test_source_inspection_reports_retain_complete_envelopes_and_provenance(self) -> None:
         head, base = "a" * 40, "b" * 40
         url = "https://github.com/jscraik/configs/pull/347"
@@ -1673,6 +1775,7 @@ class PrReadinessTests(unittest.TestCase):
             with self.subTest(invalid=invalid):
                 self.assertFalse(MODULE._bot_review_is_acceptable({**entry, "body": invalid}, head))
 
+    @reply_matrix
     def test_coderabbit_learning_disclosure_is_context_not_clearance(self) -> None:
         head = "a" * 40
         learning = ("---\n\n<details>\n<summary>🧠 Learnings used</summary>\n\n```\n"
@@ -1735,6 +1838,7 @@ class PrReadinessTests(unittest.TestCase):
                             self.assertEqual(result["details"]["qualifying_bot_reviewers"], ["CodeRabbit"])
                             self.assertEqual(result["details"]["remaining_bot_review_count"], count - 1)
 
+    @reply_matrix
     def test_coderabbit_fixed_learning_appendix_is_decoration(self) -> None:
         head = "a" * 40
         appendix = (
@@ -2063,6 +2167,7 @@ class PrReadinessTests(unittest.TestCase):
         self.assertFalse(MODULE._bot_review_is_acceptable({**entry, "state": "COMMENTED"}, head))
         self.assertFalse(MODULE._codex_informational_report({**entry, "body": marker + security + "\nFinding remains"}))
 
+    @reply_matrix
     def test_native_bot_clearance_formats_are_identity_and_head_bound(self) -> None:
         head = "a" * 40
         codex = self.codex_code_report(head)
@@ -2317,6 +2422,7 @@ class PrReadinessTests(unittest.TestCase):
                 self.assertTrue(MODULE._bot_review_is_acceptable(
                     {**review, "commit_id": head, "body": f"No findings for {head}"}, head))
 
+    @reply_matrix
     def test_coderabbit_reply_requires_analysis_evidence(self) -> None:
         """A positive outer verdict cannot replace the required analysis disclosure."""
         head = "a" * 40
@@ -2345,6 +2451,7 @@ class PrReadinessTests(unittest.TestCase):
             with self.subTest(permitted=content):
                 self.assertTrue(MODULE._bot_review_is_acceptable({**valid_review, "body": body}, head))
 
+    @reply_matrix
     def test_coderabbit_command_trace_rejects_additional_blank_lines(self) -> None:
         head = "a" * 40
         prefix = "<!-- This is an auto-generated reply by CodeRabbit -->\n\n<details>\n<summary>🧩 Analysis chain</summary>\n\n🏁 Script executed:\n\n```shell\n"
@@ -2356,6 +2463,7 @@ class PrReadinessTests(unittest.TestCase):
                 with self.subTest(command=command, trace=trace):
                     self.assertFalse(MODULE._bot_review_is_acceptable({**review, "body": prefix + trace + suffix}, head))
 
+    @reply_matrix
     def test_coderabbit_reply_wrapper_preserves_review_boundaries(self) -> None:
         """Only the authenticated reply's outer verdict can clear its findings."""
         head = "a" * 40
@@ -2563,6 +2671,7 @@ class PrReadinessTests(unittest.TestCase):
             reply["submitted_at"] = "2026-09-14T09:00:00Z"
             self.assertEqual(MODULE.reviews_lane(Path.cwd(), pr, head)["status"], "fail")
 
+    @reply_matrix
     def test_coderabbit_inspection_disclosure_is_not_arbitrary_verdict_prose(self) -> None:
         head, base, prior = "a" * 40, "b" * 40, "c" * 40
         body = (

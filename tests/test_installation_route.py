@@ -15,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from coverage_fixture import fixture_installer
 from policy_fixture import PolicyFixture
 from test_governance_port import ROOT, GEN, IDENTITY
 
@@ -1211,6 +1212,12 @@ class DesktopProposalPublicationTests(unittest.TestCase):
 
 
 class InstallationRouteTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._source_bundle = None
+        cls.addClassCleanup(delattr, cls, '_source_bundle')
+
     def test_transition_preserves_only_existing_hook_revocation(self):
         installer = self.import_installer(ROOT)
         baseline = {'hooks': {'state': {'known': {'trusted_hash': 'bound'}}}, 'model': 'original'}
@@ -1509,6 +1516,34 @@ class InstallationRouteTests(unittest.TestCase):
         self.env = {name: value for name, value in self.fixture.env.items()
                     if not name.startswith('DOTS_')}
         self.source_root = self.home / 'installation-source'
+        self.prepare_source()
+
+    def prepare_source(self):
+        bundle = getattr(type(self), '_source_bundle', None)
+        if bundle is None:
+            self.commit_source()
+            if hasattr(type(self), '_source_bundle'):
+                type(self)._source_bundle = self.source_git('bundle', 'create', '-', '--branches', 'HEAD')
+        else:
+            self.clone_source(bundle, self.source_root)
+        self.source_revision = self.source_git('rev-parse', 'HEAD').decode().strip()
+        self.source_tree = self.source_git('rev-parse', f'{self.source_revision}^{{tree}}').decode().strip()
+
+    def source_git(self, *args):
+        return subprocess.run(['git', *args], cwd=self.source_root, env=self.env,
+            capture_output=True, timeout=15, check=True).stdout
+
+    def clone_source(self, bundle, destination):
+        # Only immutable bundle bytes cross case boundaries. Each clone owns all its objects.
+        with tempfile.TemporaryDirectory(dir=self.home) as directory:
+            path = Path(directory) / 'source.bundle'
+            path.write_bytes(bundle)
+            subprocess.run(['git', 'clone', '-q', '--', str(path), str(destination)], cwd=self.home, env=self.env,
+                capture_output=True, timeout=15, check=True)
+            subprocess.run(['git', '-C', str(destination), 'remote', 'remove', 'origin'], env=self.env,
+                capture_output=True, timeout=15, check=True)
+
+    def commit_source(self):
         names = subprocess.run(['git', 'ls-files', '-z'], cwd=ROOT, env=self.env,
             text=True, capture_output=True, timeout=15, check=True).stdout.split('\0')
         for name in filter(None, names):
@@ -1517,15 +1552,10 @@ class InstallationRouteTests(unittest.TestCase):
             shutil.copy2(ROOT / name, target)
         subprocess.run(['git', 'init', '-q', str(self.source_root)], env=self.env,
             capture_output=True, timeout=15, check=True)
-        subprocess.run(['git', '-C', str(self.source_root), 'add', '.'], env=self.env,
-            capture_output=True, timeout=15, check=True)
-        subprocess.run(['git', '-C', str(self.source_root), '-c', 'user.name=Dots Test',
-            '-c', 'user.email=dots-test@example.invalid', 'commit', '-qm', 'installation source'], env=self.env,
-            capture_output=True, timeout=15, check=True)
-        self.source_revision = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=self.source_root,
-            env=self.env, text=True, capture_output=True, timeout=15, check=True).stdout.strip()
-        self.source_tree = subprocess.run(['git', 'rev-parse', f'{self.source_revision}^{{tree}}'], cwd=self.source_root,
-            env=self.env, text=True, capture_output=True, timeout=15, check=True).stdout.strip()
+        self.source_git('add', '.')
+        self.source_git('-c', 'user.name=Dots Test', '-c', 'user.email=dots-test@example.invalid',
+                        'commit', '-qm', 'installation source')
+        self.assertEqual(self.source_git('ls-files', '-z').decode().split('\0'), names)
 
     def require_operator_toolchain(self):
         if not os.path.lexists('/opt/dots-hook-tools'):
@@ -1538,7 +1568,7 @@ class InstallationRouteTests(unittest.TestCase):
         self.require_operator_toolchain()
         if source_pin and args and args[0] in {'prepare', 'prepare-policy-update'} and '--source-revision' not in args:
             args = (*args, '--source-revision', self.source_revision)
-        return subprocess.run([sys.executable, '-B', str(self.source_root / 'scripts/install-codex.py'),
+        return subprocess.run([*fixture_installer(self.source_root),
             *map(str, args)], cwd=self.source_root, env=self.env,
             text=True, capture_output=True, timeout=120, check=False)
 
@@ -3377,7 +3407,21 @@ module.apply(Path(sys.argv[2]), sys.argv[3])
         spec.loader.exec_module(installer)
         return installer
 
+    def assert_source_isolation(self):
+        bundle = getattr(type(self), '_source_bundle', None)
+        sibling = self.home / 'sibling-source'
+        self.clone_source(bundle or self.source_git('bundle', 'create', '-', '--branches', 'HEAD'), sibling)
+        self.assertFalse((sibling / '.git/objects/info/alternates').exists())
+        self.assertEqual(subprocess.check_output(['git', 'remote'], cwd=sibling, env=self.env, timeout=15), b'')
+        head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=sibling, env=self.env, timeout=15)
+        self.assertEqual(head.decode().strip(), self.source_revision)
+        (sibling / 'codex/scripts/install-codex.py').write_text('changed in sibling\n')
+        subprocess.run(['git', 'branch', 'sibling-only'], cwd=sibling, env=self.env, timeout=15, check=True)
+        self.assertEqual(self.source_git('status', '--porcelain'), b'')
+        self.assertEqual(self.source_git('branch', '--list', 'sibling-only'), b'')
+
     def test_source_candidate_requires_clean_exact_head_and_reads_git_objects(self):
+        self.assert_source_isolation()
         installer = self.import_installer(self.source_root)
         source = self.home / 'reviewed-source'
         (source / 'scripts').mkdir(parents=True)
@@ -4023,7 +4067,7 @@ with installer.renameable_directories(state, staged, target):
 
     def packaged_operation(self, operation, digest):
         self.require_operator_toolchain()
-        return subprocess.run([sys.executable, '-B', str(self.payload / 'scripts/install-codex.py'),
+        return subprocess.run([*fixture_installer(self.payload),
             operation, '--state-dir', str(self.state), '--plan-digest', digest], cwd=self.payload,
             env=self.installed_env(), text=True, capture_output=True, timeout=180, check=False)
 
@@ -4176,7 +4220,7 @@ with installer.renameable_directories(state, staged, target):
             self.assertEqual(actual['projects'][project], selected['projects'][project])
         self.success(self.operation('rollback', digest))
         self.assert_restored_snapshot(before)
-        old_check = subprocess.run([sys.executable, '-B', str(previous_payload / 'scripts/install-codex.py'),
+        old_check = subprocess.run([*fixture_installer(previous_payload),
             'check', '--state-dir', str(previous_state), '--plan-digest', previous_digest],
             cwd=previous_payload, env=self.env | {'CODEX_CONFIG_SOURCE_ROOT': str(previous_payload / 'codex')},
             text=True, capture_output=True, timeout=30, check=False)

@@ -7,8 +7,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import coverage
+from coverage_fixture import ROOT, fixture_installer, fixture_python_shim
 
 
 MODULE = Path(__file__).with_name("coverage_fixture.py")
@@ -32,15 +34,21 @@ class FixtureCoverageCheck(unittest.TestCase):
         self.launcher = original / "tests/coverage_fixture.py"
         self.launcher.parent.mkdir(parents=True)
         shutil.copyfile(MODULE, self.launcher)
+        self.repo = root / "fixture"
+        self.copy_sources(original)
+        self.data = root / "coverage" / "data"
+        self.data.parent.mkdir()
+
+    def copy_sources(self, original):
         source = original / RELATIVE_SCRIPT
         source.parent.mkdir(parents=True)
         source.write_text(PROGRAM)
-        self.repo = root / "fixture"
         self.script = self.repo / RELATIVE_SCRIPT
         self.script.parent.mkdir(parents=True)
         shutil.copyfile(source, self.script)
-        self.data = root / "coverage" / "data"
-        self.data.parent.mkdir()
+        unused = source.with_name("unused.py")
+        unused.write_text("value = 42\n")
+        shutil.copyfile(unused, self.script.with_name(unused.name))
 
     def run_command(self, prefix: list[str], *args: str):
         return subprocess.run(
@@ -75,6 +83,85 @@ class FixtureCoverageCheck(unittest.TestCase):
         self.script.write_text(PROGRAM.replace("isolated')", "changed')"))
         result = self.measured("-I", "-S", "-B", str(self.script), "marker")
         self.assertEqual((result.returncode, result.stdout, result.stderr), (17, "changed\n", ""))
+        self.assertFalse(list(self.data.parent.iterdir()))
+
+    def test_shim_dispatches_only_supported_command_forms(self):
+        shim = self.repo / "python"
+        dispatcher = [sys.executable, "-c", "raise SystemExit(23)"]
+        with patch("coverage_fixture.fixture_python", return_value=dispatcher):
+            shim.write_text(fixture_python_shim(self.repo))
+        native = self.run_command(["/bin/sh", str(shim)], "-I", "-S", "-c", "raise SystemExit(17)")
+        measured = self.run_command(["/bin/sh", str(shim)], "-I", "-S", str(self.script))
+        self.assertEqual(native.returncode, 17, native.stderr)
+        self.assertEqual(measured.returncode, 23, measured.stderr)
+
+    def installer(self):
+        wrapper = self.repo / "scripts/install-codex.py"
+        wrapper.parent.mkdir()
+        shutil.copyfile(ROOT / "scripts/install-codex.py", wrapper)
+        for path in (ROOT / "codex/scripts").glob("*.py"):
+            shutil.copyfile(path, self.script.parent / path.name)
+        return wrapper
+
+    def installer_lines(self, wrapper, *arguments):
+        args = ["-B", str(wrapper), *arguments]
+        regular = self.run_command([sys.executable], *args)
+        with patch.dict(os.environ, DOTS_FIXTURE_COVERAGE_FILE=str(self.data)):
+            measured = self.run_command(fixture_installer(self.repo), *arguments)
+        self.assertEqual(measured.returncode, regular.returncode)
+        self.assertEqual(measured.stdout, regular.stdout)
+        self.assertEqual(measured.stderr, regular.stderr)
+        return measured, self.combine_installer_data()
+
+    def combine_installer_data(self):
+        config = str(ROOT / ".coveragerc")
+        shard = coverage.Coverage(data_file=str(self.data), config_file=config)
+        shard.combine(strict=True)
+        shard.save()
+        report = coverage.Coverage(data_file=str(self.data.parent / "report"), config_file=config)
+        report.combine([str(self.data)], strict=True, keep=True)
+        data = report.get_data()
+        wrapper = "scripts/install-codex.py"
+        source = (ROOT / wrapper).read_text().splitlines()
+        lines = set(data.lines(wrapper) or ())
+        self.assertTrue(lines and max(lines) <= len(source))
+        self.assertTrue(any(source[i - 1].startswith("os.execv(") for i in lines))
+        return data
+
+    def test_installer_exec_records_both_files_and_only_executed_branches(self):
+        wrapper = self.installer()
+        result, data = self.installer_lines(wrapper, "prepare", "--state-dir", str(self.repo / "state"))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("source revision", result.stdout)
+        self.assertTrue(data.lines("scripts/install-codex.py"))
+        target = "codex/scripts/install-codex.py"
+        source = (ROOT / target).read_text().splitlines()
+        lines = {source[i - 1].strip() for i in data.lines(target) or ()}
+        self.assertTrue(any("Preparation needs explicit" in line for line in lines))
+        self.assertNotIn("return assemble(args)", lines)
+
+    def test_modified_installer_child_executes_without_credit(self):
+        wrapper = self.installer()
+        target = "codex/scripts/install-codex.py"
+        (self.repo / target).write_text("raise SystemExit(23)\n")
+        result, data = self.installer_lines(wrapper)
+        self.assertEqual(result.returncode, 23)
+        self.assertTrue(data.lines("scripts/install-codex.py"))
+        self.assertNotIn(target, data.measured_files())
+
+    def test_installer_keeps_native_flags_arguments_and_modified_wrapper_unmeasured(self):
+        wrapper = self.installer()
+        wrapper.write_text(
+            "import sys\n"
+            "print(sys.flags.dont_write_bytecode, sys.flags.isolated, sys.argv[1:])\n"
+        )
+        with patch.dict(os.environ, {}, clear=True):
+            native = fixture_installer(self.repo)
+        self.assertEqual(native, [sys.executable, "-B", str(wrapper)])
+        with patch.dict(os.environ, DOTS_FIXTURE_COVERAGE_FILE=str(self.data)):
+            result = self.run_command(fixture_installer(self.repo), "two words", "--check")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(result.stdout, "1 0 ['two words', '--check']\n")
         self.assertFalse(list(self.data.parent.iterdir()))
 
     def test_nested_unittest_records_the_exact_fixture_source(self):

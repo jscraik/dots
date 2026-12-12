@@ -1,4 +1,5 @@
 """Exercise toolchain archive containment without privileged installation."""
+import base64
 import importlib.util
 import hashlib
 import io
@@ -22,6 +23,111 @@ SPEC.loader.exec_module(PREPARE)
 
 
 class HookToolchainTests(unittest.TestCase):
+    def test_generated_launcher_and_record_are_independent_of_staging_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first = self.relocated_launcher_fixture(Path(directory) / 'short', simple=True)
+            second = self.relocated_launcher_fixture(Path(directory) / 'path with spaces', simple=False)
+            self.assertEqual(first, second)
+            launcher, record = first
+            checksum = base64.urlsafe_b64encode(hashlib.sha256(launcher).digest()).rstrip(b'=')
+            self.assertIn(b'../../../bin/markdown-it,sha256=' + checksum + b',' + str(len(launcher)).encode(), record)
+            self.assertNotIn(os.fsencode(directory), launcher)
+            self.assertIn(b'from markdown_it.cli.parse import main\n', launcher)
+
+    def test_relocated_launcher_forwards_arguments_and_exit_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'staging'
+            source = 'import sys\nprint(sys.argv[1])\nraise SystemExit(int(sys.argv[2]))\n'
+            self.relocated_launcher_fixture(root, simple=True, source=source)
+            (root / 'bin/python3.12').symlink_to(sys.executable)
+            (root / 'bin/markdown-it').chmod(0o755)
+            launcher = root.rename(Path(directory) / 'final location') / 'bin/markdown-it'
+            for status in (0, 7):
+                with self.subTest(status=status):
+                    result = subprocess.run([str(launcher), 'one argument', str(status)], capture_output=True,
+                                            text=True, timeout=10, check=False)
+                    self.assertEqual(result.returncode, status, result.stderr)
+                    self.assertEqual(result.stdout, 'one argument\n')
+
+    def test_relocated_launcher_follows_symlinks_without_realpath(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            launcher = self.portable_launcher_fixture(root)
+            alias = root / "alias launcher"
+            alias.symlink_to(Path("final location/bin/markdown-it"))
+            outer = root / "outer"
+            outer.symlink_to(alias.name)
+            candidates = [launcher, alias, outer]
+            candidates += [root / "alias dir/bin/markdown-it", Path("final location/bin/markdown-it")]
+            for candidate in candidates:
+                result = self.run_portable_launcher(root, candidate)
+                self.assertEqual(result.returncode, 7, result.stderr)
+                self.assertEqual(result.stdout, "one argument\n")
+
+    def portable_launcher_fixture(self, root):
+        staging = root / "staging"
+        source = "import sys\nprint(sys.argv[1])\nraise SystemExit(int(sys.argv[2]))\n"
+        self.relocated_launcher_fixture(staging, simple=True, source=source)
+        (staging / "bin/python3.12").symlink_to(sys.executable)
+        (staging / "bin/markdown-it").chmod(0o755)
+        (root / "alias dir").symlink_to("final location", target_is_directory=True)
+        return staging.rename(root / "final location") / "bin/markdown-it"
+
+    def test_relocated_launcher_preserves_newlines_in_symlink_targets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            launcher = self.portable_launcher_fixture(root)
+            (root / "middle\n").symlink_to(launcher)
+            alias = root / "newline alias"
+            alias.symlink_to("middle\n")
+            self.wrong_interpreter(root)
+            result = self.run_portable_launcher(root, alias)
+            self.assertEqual(result.returncode, 7, result.stderr)
+            self.assertEqual(result.stdout, "one argument\n")
+
+    def test_relocated_launcher_preserves_newlines_in_parent_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            launcher = self.portable_launcher_fixture(root)
+            parent = root / "newline\n"
+            parent.mkdir()
+            shutil.copy2(launcher, parent / "markdown-it")
+            (parent / "python3.12").symlink_to(sys.executable)
+            self.wrong_interpreter(root / "newline")
+            result = self.run_portable_launcher(root, parent / "markdown-it")
+            self.assertEqual(result.returncode, 7, result.stderr)
+            self.assertEqual(result.stdout, "one argument\n")
+
+    def wrong_interpreter(self, directory):
+        directory.mkdir(exist_ok=True)
+        executable = directory / "python3.12"
+        executable.write_text("#!/bin/sh\nexit 99\n")
+        executable.chmod(0o755)
+
+    def run_portable_launcher(self, root, launcher):
+        return subprocess.run(
+            [str(launcher), "one argument", "7"],
+            env={"HOME": str(root), "PATH": str(root / "empty")},
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+
+    def relocated_launcher_fixture(self, root, *, simple, source='from markdown_it.cli.parse import main\n'):
+        python = root / 'bin/python3.12'
+        launcher = python.with_name('markdown-it')
+        record = root / 'lib/python3.12/site-packages/fixture.dist-info/RECORD'
+        launcher.parent.mkdir(parents=True)
+        record.parent.mkdir(parents=True)
+        prefix = (f'#!{python}\n' if simple else
+                  f"#!/bin/sh\n'''exec' \"{python}\" \"$0\" \"$@\"\n' '''\n")
+        launcher.write_text(prefix + source)
+        record.write_text('../../../bin/markdown-it,sha256=original,100\n')
+        PREPARE.relocate_entrypoints(python)
+        return launcher.read_bytes(), record.read_bytes()
+
     def test_inventory_reports_every_file_and_propagates_late_read_failure(self):
         publisher = self.load_toolchain_module("install-hook-toolchain")
         with tempfile.TemporaryDirectory() as directory:
@@ -34,6 +140,7 @@ class HookToolchainTests(unittest.TestCase):
                 path.chmod(0o600)
                 expected[path.name] = {"sha256": hashlib.sha256(content).hexdigest(), "executable": False}
             self.assertEqual(publisher.inventory(root), expected)
+            self.check_inventory_reader(publisher, root)
             original = publisher.regular_digest
 
             def fail_last(path):
@@ -44,6 +151,33 @@ class HookToolchainTests(unittest.TestCase):
             with mock.patch.object(publisher, "regular_digest", fail_last):
                 with self.assertRaisesRegex(OSError, "fixture read failure"):
                     publisher.inventory(root)
+            self.check_inventory_walk(publisher, root, expected)
+
+    def check_inventory_walk(self, publisher, root, expected):
+        nested = root / "nested"
+        nested.mkdir()
+        (nested / "payload").write_bytes(b"0")
+        (root / "alias").symlink_to("nested")
+        expected = expected | {"nested": {"directory": True}, "nested/payload": expected["000"],
+                               "alias": {"link": "nested"}}
+        with mock.patch.object(publisher.os, "scandir", wraps=publisher.os.scandir) as scan:
+            self.assertEqual(publisher.inventory(root), expected)
+            self.assertEqual(scan.call_count, 2)
+        with mock.patch.object(publisher.os, "scandir", side_effect=PermissionError("scan failed")):
+            with self.assertRaisesRegex(PermissionError, "scan failed"):
+                publisher.inventory(root)
+
+    def check_inventory_reader(self, publisher, root):
+        path = root / "000"
+        content = bytes(range(256)) * 1024 + b"tail"
+        path.write_bytes(content)
+        self.assertEqual(publisher.regular_digest(path), hashlib.sha256(content).hexdigest())
+        with mock.patch.object(publisher.os, "read", side_effect=[b"a", b"bc", b""]):
+            self.assertEqual(publisher.regular_digest(path), hashlib.sha256(b"abc").hexdigest())
+        with mock.patch.object(publisher.os, "read", side_effect=[b"a", OSError("late failure")]):
+            with self.assertRaisesRegex(OSError, "late failure"):
+                publisher.regular_digest(path)
+        path.write_bytes(b"0")
 
     def test_aikido_cli_transition_and_rollback(self):
         publisher = self.load_toolchain_module('install-hook-toolchain')
@@ -440,6 +574,21 @@ class HookToolchainTests(unittest.TestCase):
                 legacy = {name: value for name, value in plan.items() if name != 'hook_toolchain'}
                 self.assertEqual(installer.load_plan(state, store(legacy), verified_context=context), legacy)
 
+    def assert_protected_walks(self, validator, payload):
+        with mock.patch.object(validator, 'directory_names', wraps=validator.directory_names) as listed:
+            identity = validator.identity()
+        self.assertEqual(listed.call_args_list, [mock.call(payload), mock.call(payload / 'bin')] * 2)
+        link = payload / 'alias'
+        link.symlink_to('bin')
+        with self.assertRaises(OSError):
+            validator.directory_names(link)
+        link.unlink()
+        link.symlink_to(payload.parent)
+        with self.assertRaisesRegex(ValueError, 'link leaves'):
+            validator.verify_contents(payload)
+        link.unlink()
+        return identity
+
     def test_toolchain_identity_detects_payload_edits_and_selection_changes(self):
         def load(name):
             spec = importlib.util.spec_from_file_location(name, ROOT / ('codex/scripts/' + name + '.py'))
@@ -462,7 +611,7 @@ class HookToolchainTests(unittest.TestCase):
             def protected(path):
                 return path.lstat()
             with mock.patch.object(validator, 'PREFIX', prefix), mock.patch.object(validator, 'protected', side_effect=protected):
-                identity = validator.identity()
+                identity = self.assert_protected_walks(validator, payload)
                 self.assertEqual(identity['payload_sha256'], digest)
                 (payload / 'bin/jq').write_text('#!/bin/sh\nexit 1\n')
                 with self.assertRaisesRegex(ValueError, 'contents or selection changed'):
