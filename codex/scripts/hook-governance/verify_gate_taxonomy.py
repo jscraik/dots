@@ -73,92 +73,71 @@ def load_inventory(path: Path) -> dict[str, object]:
     return payload
 
 
-def validate_entrypoints(inventory: dict[str, object]) -> list[str]:
-    errors: list[str] = []
-    repositories = inventory.get("repositories", [])
-    if not isinstance(repositories, list):
-        return ["inventory.repositories must be a list"]
+def named_repositories(repositories):
     for repo in repositories:
         if not isinstance(repo, dict):
             continue
         repo_name = repo.get("repo_name")
-        if not isinstance(repo_name, str) or not repo_name:
-            continue
-        gate_entrypoints = repo.get("gate_entrypoints", {})
-        if not isinstance(gate_entrypoints, dict):
-            gate_entrypoints = {}
-        for target in REQUIRED_ENTRYPOINTS:
-            command = gate_entrypoints.get(target)
-            if not isinstance(command, str) or not command.strip():
-                errors.append(
-                    f"repo '{repo_name}' missing required gate entrypoint '{target}'"
-                )
-    return errors
+        if isinstance(repo_name, str) and repo_name:
+            yield repo_name, repo
+
+
+def missing_entrypoints(repo_name, repo):
+    gate_entrypoints = repo.get("gate_entrypoints", {})
+    if not isinstance(gate_entrypoints, dict):
+        gate_entrypoints = {}
+    for target in REQUIRED_ENTRYPOINTS:
+        command = gate_entrypoints.get(target)
+        if not isinstance(command, str) or not command.strip():
+            yield f"repo '{repo_name}' missing required gate entrypoint '{target}'"
+
+
+def validate_entrypoints(inventory: dict[str, object]) -> list[str]:
+    repositories = inventory.get("repositories", [])
+    if not isinstance(repositories, list):
+        return ["inventory.repositories must be a list"]
+    return [error for repo_name, repo in named_repositories(repositories)
+            for error in missing_entrypoints(repo_name, repo)]
 
 
 def run_commit_msg_vector(
-    repo_name: str,
-    repo_path: Path,
-    message: str,
-    should_pass: bool,
-    make_bin: str = "make",
+    repo_name: str, repo_path: Path, message: str,
+    should_pass: bool, make_bin: str = "make",
 ) -> str | None:
-    env = os.environ.copy()
-    env["HOOK_COMMIT_MSG"] = message
+    env = {**os.environ, "HOOK_COMMIT_MSG": message}
     proc = subprocess.run(
         [make_bin, "-C", str(repo_path), "hooks-commit-msg"],
-        text=True,
-        capture_output=True,
-        env=env,
-        check=False,
+        text=True, capture_output=True, env=env, check=False,
     )
     if should_pass and proc.returncode != 0:
-        return f"repo '{repo_name}' valid commit-msg vector failed (exit={proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}"
+        detail = proc.stderr.strip() or proc.stdout.strip()
+        return f"repo '{repo_name}' valid commit-msg vector failed (exit={proc.returncode}): {detail}"
     if not should_pass and proc.returncode == 0:
         return f"repo '{repo_name}' invalid commit-msg vector unexpectedly passed"
     return None
 
 
-def verify_commit_msg_vectors(
-    inventory: dict[str, object], make_bin: str = "make"
-) -> list[str]:
-    errors: list[str] = []
+def repository_vector_errors(repo_name, repo, make_bin):
+    repo_path_raw = repo.get("repo_path")
+    if not isinstance(repo_path_raw, str) or not repo_path_raw:
+        yield f"repo '{repo_name}' missing repo_path in inventory"
+        return
+    repo_path = Path(repo_path_raw)
+    if not repo_path.is_dir():
+        yield f"repo '{repo_name}' path missing on disk: {repo_path}"
+        return
+    for message, should_pass in ((VALID_COMMIT_MSG, True), (INVALID_COMMIT_MSG, False)):
+        error = run_commit_msg_vector(repo_name, repo_path, message, should_pass, make_bin)
+        if error is not None:
+            yield error
+
+
+def verify_commit_msg_vectors(inventory: dict[str, object], make_bin: str = "make") -> list[str]:
     repositories = inventory.get("repositories", [])
     if not isinstance(repositories, list):
         return ["inventory.repositories must be a list"]
-    for repo in repositories:
-        if not isinstance(repo, dict):
-            continue
-        repo_name = repo.get("repo_name")
-        repo_path_raw = repo.get("repo_path")
-        if not isinstance(repo_name, str) or not repo_name:
-            continue
-        if not isinstance(repo_path_raw, str) or not repo_path_raw:
-            errors.append(f"repo '{repo_name}' missing repo_path in inventory")
-            continue
-        repo_path = Path(repo_path_raw)
-        if not repo_path.is_dir():
-            errors.append(f"repo '{repo_name}' path missing on disk: {repo_path}")
-            continue
-        valid_error = run_commit_msg_vector(
-            repo_name=repo_name,
-            repo_path=repo_path,
-            message=VALID_COMMIT_MSG,
-            should_pass=True,
-            make_bin=make_bin,
-        )
-        if valid_error is not None:
-            errors.append(valid_error)
-        invalid_error = run_commit_msg_vector(
-            repo_name=repo_name,
-            repo_path=repo_path,
-            message=INVALID_COMMIT_MSG,
-            should_pass=False,
-            make_bin=make_bin,
-        )
-        if invalid_error is not None:
-            errors.append(invalid_error)
-    return errors
+    return [error for repo_name, repo in named_repositories(repositories)
+            for error in repository_vector_errors(repo_name, repo, make_bin)]
 
 
 def verify_gate_taxonomy(

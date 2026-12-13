@@ -1,7 +1,28 @@
-default_install_hook_types = ["pre-commit", "pre-push"]
+# Git must send all outgoing refs to the native wrapper in docs/validation.md.
+default_install_hook_types = ["pre-commit"]
 
 [[repos]]
 repo = "local"
+
+[[repos.hooks]]
+id = "python-shape-commit"
+name = "Check staged Python implementation"
+entry = "python3 -I -B scripts/check-python-shape.py"
+language = "system"
+stages = ["pre-commit"]
+types = []
+types_or = ["file", "symlink"]
+files = '^(scripts|codex/(scripts|hooks))/.*\.py$'
+exclude = '^(scripts|codex/(scripts|hooks))/tests/'
+
+[[repos.hooks]]
+id = "python-shape-push"
+name = "Check all Python implementation"
+entry = "python3 -I -B scripts/check-python-shape.py --all"
+language = "system"
+stages = ["pre-push"]
+pass_filenames = false
+always_run = true
 
 [[repos.hooks]]
 id = "pr-description-commit"

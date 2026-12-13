@@ -45,70 +45,77 @@ def _readiness_options():
     return {}
 
 
+def nested_root_allowed(root: Path, value: str, temporary: Path, account: Path) -> bool:
+    return (
+        root.is_absolute()
+        and root != temporary
+        and root.is_relative_to(temporary)
+        and root == root.resolve()
+        and root.is_dir()
+        and value == str(root)
+        and not root.is_relative_to(account)
+        and ".." not in root.parts
+    )
+
+
+def nested_home_allowed(home: Path, root: Path) -> bool:
+    return (home.is_absolute() and home.is_dir() and home == home.resolve()
+            and ".." not in home.parts and home.is_relative_to(root))
+
+
+def require_nested_home(root: Path, value: str) -> Path:
+    home = Path(os.environ.get("HOME", ""))
+    account = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+    temporary = Path("/tmp").resolve()
+    if not nested_root_allowed(root, value, temporary, account) or not nested_home_allowed(home, root):
+        raise RuntimeError("Nested helper HOME must remain inside its explicit disposable fixture root")
+    return home
+
+
+def standalone_home_allowed(path: Path, value: str, temporary: Path, account: Path) -> bool:
+    return (
+        bool(value) and path.is_absolute() and ".." not in path.parts
+        and path.is_dir() and path == path.resolve()
+        and path != temporary and path.is_relative_to(temporary)
+        and os.environ.get("HOME") == str(path) and not path.is_relative_to(account)
+    )
+
+
+def require_standalone_home(value: str) -> Path:
+    path = Path(value)
+    temporary = Path("/tmp").resolve()
+    account = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+    if not standalone_home_allowed(path, value, temporary, account):
+        raise RuntimeError("An explicit disposable DOTS_TEST_HOME matching HOME is required")
+    return path
+
+
+RESOURCE_OVERRIDES = (
+    "CODEX_CONFIG_SOURCE_ROOT", "CODEX_SOURCE_SCHEMA_PATH",
+    "CODEX_UNIFIED_COMPUTER_USE_PLUGIN_ROOT", "CODEX_UNIFIED_COMPUTER_USE_NODE_PATH",
+    "CODEX_UNIFIED_COMPUTER_USE_NODE_REPL_PATH", "CODEX_PROJECT_CONFIG_SEARCH_ROOTS",
+)
+
+
+def require_fixture_overrides(resource_root: Path) -> None:
+    for name in RESOURCE_OVERRIDES:
+        values = os.environ.get(name, "")
+        for item in values.split(os.pathsep) if values else ():
+            candidate = Path(item)
+            if (not candidate.is_absolute() or ".." in candidate.parts
+                    or not candidate.resolve().is_relative_to(resource_root)):
+                raise RuntimeError("Validation resource override leaves disposable home")
+
+
 def require_disposable_scope():
     value = os.environ.get("DOTS_TEST_HOME", "")
     fixture_root = os.environ.get("DOTS_FIXTURE_ROOT", "")
     if fixture_root:
-        root = Path(fixture_root)
-        current_home = Path(os.environ.get("HOME", ""))
-        account_home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
-        temporary = Path("/tmp").resolve()
-        if (
-            not root.is_absolute()
-            or root == temporary
-            or not root.is_relative_to(temporary)
-            or root != root.resolve()
-            or not root.is_dir()
-            or value != str(root)
-            or root.is_relative_to(account_home)
-            or ".." in root.parts
-            or not current_home.is_absolute()
-            or not current_home.is_dir()
-            or current_home != current_home.resolve()
-            or ".." in current_home.parts
-            or not current_home.is_relative_to(root)
-        ):
-            raise RuntimeError(
-                "Nested helper HOME must remain inside its explicit disposable fixture root"
-            )
-        path, resource_root = current_home, root
+        resource_root = Path(fixture_root)
+        path = require_nested_home(resource_root, value)
     else:
-        path = Path(value)
-        roots = (Path("/tmp").resolve(),)
-        account_home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
-        if (
-            not value
-            or not path.is_absolute()
-            or ".." in path.parts
-            or not path.is_dir()
-            or path != path.resolve()
-            or not any(path != root and path.is_relative_to(root) for root in roots)
-            or os.environ.get("HOME") != str(path)
-            or path.is_relative_to(account_home)
-        ):
-            raise RuntimeError(
-                "An explicit disposable DOTS_TEST_HOME matching HOME is required"
-            )
-        resource_root = path
-    for name in (
-        "CODEX_CONFIG_SOURCE_ROOT",
-        "CODEX_SOURCE_SCHEMA_PATH",
-        "CODEX_UNIFIED_COMPUTER_USE_PLUGIN_ROOT",
-        "CODEX_UNIFIED_COMPUTER_USE_NODE_PATH",
-        "CODEX_UNIFIED_COMPUTER_USE_NODE_REPL_PATH",
-        "CODEX_PROJECT_CONFIG_SEARCH_ROOTS",
-    ):
-        values = os.environ.get(name, "")
-        for item in values.split(os.pathsep) if values else ():
-            candidate = Path(item)
-            if (
-                not candidate.is_absolute()
-                or ".." in candidate.parts
-                or not candidate.resolve().is_relative_to(resource_root)
-            ):
-                raise RuntimeError(
-                    "Validation resource override leaves disposable home"
-                )
+        path = resource_root = require_standalone_home(value)
+    require_fixture_overrides(resource_root)
     return path
 
 
@@ -139,38 +146,41 @@ def require_fixture_path(path):
     return path
 
 
-def require_auth_free_environment():
-    """Withhold supported provider credentials and bound authentication stores."""
-    require_disposable_scope()
-    for name in (
-        "GITHUB_TOKEN",
-        "GH_TOKEN",
-        "GH_ENTERPRISE_TOKEN",
-        "GITHUB_ENTERPRISE_TOKEN",
-        "OPENAI_API_KEY",
-        "OP_SERVICE_ACCOUNT_TOKEN",
-    ):
-        if os.environ.get(name):
-            raise RuntimeError("Real provider credentials are not admitted in fixtures")
-    for name in ("GH_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
-        if os.environ.get(name):
-            require_fixture_path(Path(os.environ[name]).expanduser())
-    # GitHub CLI also reads its default store when neither override is set.
-    # Admit every leaf without reading credentials, following only in-root
-    # directory aliases so a second symlink cannot escape behind the first.
+PROVIDER_CREDENTIALS = (
+    "GITHUB_TOKEN", "GH_TOKEN", "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN", "OPENAI_API_KEY", "OP_SERVICE_ACCOUNT_TOKEN",
+)
+AUTH_STORE_OVERRIDES = ("GH_CONFIG_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME")
+
+
+def github_cli_store() -> Path:
     configured = os.environ.get("GH_CONFIG_DIR")
     if configured:
-        store = Path(configured).expanduser()
-    elif os.environ.get("XDG_CONFIG_HOME"):
-        store = Path(os.environ["XDG_CONFIG_HOME"]).expanduser() / "gh"
-    else:
-        store = Path(os.environ["HOME"]) / ".config" / "gh"
+        return Path(configured).expanduser()
+    if os.environ.get("XDG_CONFIG_HOME"):
+        return Path(os.environ["XDG_CONFIG_HOME"]).expanduser() / "gh"
+    return Path(os.environ["HOME"]) / ".config" / "gh"
+
+
+def require_auth_store_tree(store: Path) -> None:
+    # Recheck every leaf without reading credentials, including behind in-root aliases.
     pending, seen = [store], set()
     while pending:
         candidate = require_fixture_path(pending.pop()).resolve()
         if candidate.is_dir() and candidate not in seen:
             seen.add(candidate)
             pending.extend(candidate.iterdir())
+
+
+def require_auth_free_environment():
+    """Withhold supported provider credentials and bound authentication stores."""
+    require_disposable_scope()
+    if any(os.environ.get(name) for name in PROVIDER_CREDENTIALS):
+        raise RuntimeError("Real provider credentials are not admitted in fixtures")
+    for name in AUTH_STORE_OVERRIDES:
+        if os.environ.get(name):
+            require_fixture_path(Path(os.environ[name]).expanduser())
+    require_auth_store_tree(github_cli_store())
 
 
 _DEPLOYMENT_MODULE = None
@@ -181,8 +191,7 @@ def deployment_module():
     import importlib.util
     global _DEPLOYMENT_MODULE
     marker = Path(__file__).resolve().parents[1] / '.deployment.json'
-    reference = marker.with_name('.dots-package.json')
-    if not os.path.lexists(marker) and not os.path.lexists(reference):
+    if not os.path.lexists(marker) and not os.path.lexists(marker.with_name('.dots-package.json')):
         return None
     if _DEPLOYMENT_MODULE is not None:
         return _DEPLOYMENT_MODULE

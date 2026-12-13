@@ -91,20 +91,7 @@ def _bool(value: Any, default: bool = False) -> bool:
 
 
 def _load_payload(path: Path) -> dict[str, Any]:
-    """
-    Load and validate a JSON arbitration fixture from the given filesystem path.
-
-    If the file contains a JSON array it is returned wrapped as {"candidates": [...]}. If it contains a JSON object that object is returned as-is.
-
-    Parameters:
-        path (Path): Filesystem path to the JSON fixture.
-
-    Returns:
-        dict[str, Any]: The parsed payload object; arrays are converted to a dict with key "candidates".
-
-    Raises:
-        ArbitrationInputError: If the file is not valid JSON, or if the top-level JSON value is neither an object nor an array.
-    """
+    """Parse an object or array from an admitted fixture."""
     try:
         payload = json.loads(_fixture_resource(path).read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError) as exc:
@@ -116,128 +103,76 @@ def _load_payload(path: Path) -> dict[str, Any]:
     return payload
 
 
-def _extract_candidates(payload: dict[str, Any]) -> list[dict[str, Any]]:
-    """
-    Extracts and normalises hook candidate entries from a parsed payload.
-
-    Reads the first existing top-level key among `candidates`, `results` or `hook_results` and validates it is a list. Skips non-dictionary entries. For each dictionary entry it extracts a `reason` (from `reason`, `permissionDecisionReason`, `hookSpecificOutput.permissionDecisionReason`, or `message`), determines `owner_layer` (from `owner_layer` or `ownerLayer`, defaulting to "global_codex"), and builds a candidate dictionary containing `_index`, `gate_id`, `owner_layer`, `source_path`, `reason`, `is_canonical_owner` and `action`. The `action` is normalised via `POLICY.normalize_action(...)` using `event_name` from the payload.
-
-    Returns:
-        A list of candidate dictionaries. Each dictionary contains the keys:
-        `_index`, `gate_id`, `owner_layer`, `source_path`, `reason`,
-        `is_canonical_owner`, and `action`.
-    """
-    if "candidates" in payload:
-        raw_candidates = payload["candidates"]
-    elif "results" in payload:
-        raw_candidates = payload["results"]
-    elif "hook_results" in payload:
-        raw_candidates = payload["hook_results"]
-    else:
-        raw_candidates = []
+def _raw_candidates(payload: dict[str, Any]) -> list:
+    raw_candidates = []
+    for name in ("candidates", "results", "hook_results"):
+        if name in payload:
+            raw_candidates = payload[name]
+            break
     if not isinstance(raw_candidates, list):
         raise ArbitrationInputError("arbitration payload candidates must be a list")
-    candidates: list[dict[str, Any]] = []
-    for idx, raw in enumerate(raw_candidates):
-        if not isinstance(raw, dict):
-            continue
-        reason = _string(raw.get("reason"))
-        if not reason:
-            reason = _string(raw.get("permissionDecisionReason"))
-        if not reason and isinstance(raw.get("hookSpecificOutput"), dict):
-            reason = _string(
-                raw.get("hookSpecificOutput", {}).get("permissionDecisionReason")
-            )
-        if not reason:
-            reason = _string(raw.get("message"))
-        owner_layer = _string(raw.get("owner_layer")).strip()
-        if not owner_layer:
-            owner_layer = _string(raw.get("ownerLayer")).strip()
-        if not owner_layer:
-            owner_layer = "global_codex"
-        candidate = {
-            "_index": idx,
-            "gate_id": _string(raw.get("gate_id") or raw.get("gateId")),
-            "owner_layer": owner_layer,
-            "source_path": _string(raw.get("source_path") or raw.get("sourcePath")),
-            "reason": reason,
-            "is_canonical_owner": _bool(
-                raw.get("is_canonical_owner")
-                if "is_canonical_owner" in raw
-                else raw.get("canonical_owner"),
-                default=False,
-            ),
-        }
-        candidate["action"] = POLICY.normalize_action(
-            raw, event_name=_string(payload.get("event_name") or payload.get("event"))
-        )
-        candidates.append(candidate)
-    return candidates
+    return raw_candidates
+
+
+def _candidate_reason(raw: dict[str, Any]) -> str:
+    reason = _string(raw.get("reason")) or _string(raw.get("permissionDecisionReason"))
+    specific = raw.get("hookSpecificOutput")
+    if not reason and isinstance(specific, dict):
+        reason = _string(specific.get("permissionDecisionReason"))
+    return reason or _string(raw.get("message"))
+
+
+def _normalized_candidate(index: int, raw: dict[str, Any], event: str) -> dict[str, Any]:
+    owner = _string(raw.get("owner_layer")).strip() or _string(raw.get("ownerLayer")).strip()
+    canonical_key = "is_canonical_owner" if "is_canonical_owner" in raw else "canonical_owner"
+    return {
+        "_index": index,
+        "gate_id": _string(raw.get("gate_id") or raw.get("gateId")),
+        "owner_layer": owner or "global_codex",
+        "source_path": _string(raw.get("source_path") or raw.get("sourcePath")),
+        "reason": _candidate_reason(raw),
+        "is_canonical_owner": _bool(raw.get(canonical_key), default=False),
+        "action": POLICY.normalize_action(raw, event_name=event),
+    }
+
+
+def _extract_candidates(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    raw_candidates = _raw_candidates(payload)
+    event = _string(payload.get("event_name") or payload.get("event"))
+    return [_normalized_candidate(index, raw, event)
+            for index, raw in enumerate(raw_candidates) if isinstance(raw, dict)]
+
+
+def _surviving_candidates(candidates: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
+    canonical = [item for item in candidates if item["action"] == "block" and item["is_canonical_owner"]]
+    if canonical:
+        return "block", canonical
+    warnings = [item for item in candidates if item["action"] == "allow-with-warning"]
+    downgraded = [dict(item, action="allow-with-warning") for item in candidates if item["action"] == "block"]
+    surviving = warnings + downgraded
+    return ("allow-with-warning" if surviving else "allow"), surviving
+
+
+def _winner_details(winner: dict[str, Any]) -> dict[str, str]:
+    return {
+        "gate_id": _string(winner.get("gate_id")),
+        "owner_layer": _string(winner.get("owner_layer")),
+        "source_path": _string(winner.get("source_path")),
+        "winning_reason": _string(winner.get("reason")),
+    }
 
 
 def arbitrate_results(payload: dict[str, Any]) -> dict[str, Any]:
-    """
-    Arbitrate concurrent hook candidates from a payload and produce a single decision dict.
-
-    Parameters:
-        payload (dict): Mapping containing event metadata and a list of candidate hook results.
-            The candidate list is expected under one of the keys 'candidates', 'results' or
-            'hook_results'. Each candidate may include fields such as 'action', 'is_canonical_owner',
-            'reason', 'gate_id', 'owner_layer' and 'source_path'.
-
-    Returns:
-        dict: Decision summary with the following keys:
-            - event_name (str): Event name extracted from the payload ('event_name' or 'event').
-            - action (str): Final arbitration action: 'block', 'allow-with-warning' or 'allow'.
-            - gate_id (str): Gate identifier from the selected winning candidate, or empty string.
-            - owner_layer (str): Owner layer of the winning candidate, or empty string.
-            - source_path (str): Source path of the winning candidate, or empty string.
-            - winning_reason (str): Reason text from the winning candidate, or empty string.
-            - suppressed_reason_count (int): Number of surviving candidates with non-empty reasons
-              whose reasons are suppressed in the output (winner's reason excluded).
-            - candidate_count (int): Total number of valid candidates extracted from the payload.
-            - surviving_candidate_count (int): Number of candidates considered after arbitration.
-    """
+    """Report the canonical decision and summarize suppressed duplicate reasons."""
     candidates = _extract_candidates(payload)
-    canonical_blocks = [
-        c for c in candidates if c["action"] == "block" and c["is_canonical_owner"]
-    ]
-    noncanonical_blocks = [
-        c
-        for c in candidates
-        if c["action"] == "block" and (not c["is_canonical_owner"])
-    ]
-    warnings = [c for c in candidates if c["action"] == "allow-with-warning"]
-    downgraded_blocks = []
-    if not canonical_blocks:
-        for item in noncanonical_blocks:
-            downgraded = dict(item)
-            downgraded["action"] = "allow-with-warning"
-            downgraded_blocks.append(downgraded)
-    if canonical_blocks:
-        action = "block"
-        surviving = canonical_blocks
-    elif warnings or downgraded_blocks:
-        action = "allow-with-warning"
-        surviving = warnings + downgraded_blocks
-    else:
-        action = "allow"
-        surviving = []
-    winner: dict[str, Any] | None = None
-    if surviving:
-        winner = min(surviving, key=POLICY.arbitration_sort_key)
-    reason_candidates = [item for item in surviving if _string(item.get("reason"))]
-    suppressed_reason_count = len(reason_candidates)
-    if winner is not None and _string(winner.get("reason")):
-        suppressed_reason_count = max(suppressed_reason_count - 1, 0)
+    action, surviving = _surviving_candidates(candidates)
+    winner = min(surviving, key=POLICY.arbitration_sort_key) if surviving else {}
+    reason_count = sum(bool(_string(item.get("reason"))) for item in surviving)
     return {
         "event_name": _string(payload.get("event_name") or payload.get("event")),
         "action": action,
-        "gate_id": _string((winner or {}).get("gate_id")),
-        "owner_layer": _string((winner or {}).get("owner_layer")),
-        "source_path": _string((winner or {}).get("source_path")),
-        "winning_reason": _string((winner or {}).get("reason")),
-        "suppressed_reason_count": suppressed_reason_count,
+        **_winner_details(winner),
+        "suppressed_reason_count": reason_count - bool(_string(winner.get("reason"))),
         "candidate_count": len(candidates),
         "surviving_candidate_count": len(surviving),
     }
@@ -259,14 +194,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
-    """
-    Run the arbitration process for a fixture file and emit the decision as JSON.
-
-    Loads the fixture specified by command-line arguments, computes the arbitration decision, and prints the result or a tagged error message on malformed input.
-
-    Returns:
-        int: Process exit code: `0` on successful arbitration, `1` if the input fixture is malformed.
-    """
+    """Validate one fixture and print the arbitration decision."""
     args = parse_args()
     try:
         payload = _load_payload(args.fixture.resolve())

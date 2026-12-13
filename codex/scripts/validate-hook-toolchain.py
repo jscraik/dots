@@ -163,22 +163,28 @@ def runtime_resolve():
                for name in ('.deployment.json', '.dots-package.json')):
             raise ValueError('Packaged hook toolchain binding is missing')
         return binary_dir
+    check_binding(binding, binary_dir)
+    return binary_dir
+
+
+def check_binding(binding, binary_dir):
     info = binding.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 4096:
         raise ValueError('Packaged hook toolchain binding is not a bounded regular file')
     expected = {'schema_version': 1, 'bin_dir': str(binary_dir),
                 'payload_sha256': binary_dir.parent.name}
-    def unique(pairs):
-        value = {}
-        for key, item in pairs:
-            if key in value:
-                raise ValueError('Duplicate hook toolchain binding key')
-            value[key] = item
-        return value
-    actual = json.loads(binding.read_text(), object_pairs_hook=unique)
+    actual = json.loads(binding.read_text(), object_pairs_hook=unique_binding_keys)
     if not isinstance(actual, dict) or actual != expected or type(actual.get('schema_version')) is not int:
         raise ValueError('Selected toolchain differs from the sealed hook binding')
-    return binary_dir
+
+
+def unique_binding_keys(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError('Duplicate hook toolchain binding key')
+        value[key] = item
+    return value
 
 
 def run_cli(args):

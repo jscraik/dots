@@ -11,7 +11,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "a482738140bcb4e200029dc08f168a699a2cbae9b419babb00ffe8225640370d"
+      "candidate_sha256": "6ac226955ffda6745a0f67d6c24038f2a748d2085d205dc693a098589282bd71"
     },
     {
       "path": "codex/scripts/workflow-closeout.py",
@@ -21,7 +21,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "015fb6f8392e7aad22554ed2dafa2f8cd03e9926d7a44171ab98789339a7b4f8"
+      "candidate_sha256": "1ff553d4184866a6b8208a0524dd0d12abb9c4cc44495ede6afe6e840134518a"
     },
     {
       "path": "codex/scripts/select-validation-for-changes.py",
@@ -30,7 +30,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "9f00e0d68c4fb10b416717c5ea1f6bfc5e996039cadbf0cb1512c7a86dd3c1d4"
+      "candidate_sha256": "0d6946e094228a47aba4036e1148218c5d33cbff66c6a3902af8d0d221207a31"
     },
     {
       "path": "codex/scripts/check-branch-pr-truth.py",
@@ -39,7 +39,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "71efa555a89db61ba7d59e330325326e83291c502b85b6d08ca3d70900f355f4"
+      "candidate_sha256": "981f453cdd9750d5b162b6a0ee1fdbbd09223c3f93d4cf8f8874a0ee07c079dd"
     },
     {
       "path": "codex/scripts/duplication_advisory.py",
@@ -48,7 +48,15 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "ca0fd1aa7d65d6260d504cdc6cf46eb99e6ce7b9284d8c9c690d0aa3ad1581b8"
+      "candidate_sha256": "6cde6be484f708a9caec5dcbb72ab8c0d6b0f53627a42cf63fbc258d238f3819"
+    },
+    {
+      "path": "codex/scripts/duplication_ast.py",
+      "origin": "Extracted from codex/scripts/duplication_advisory.py",
+      "transformations": [
+        "Separate structural fingerprints from Git and repository file admission"
+      ],
+      "candidate_sha256": "9cb5413db724ffa3df311a0ae4fd2bd459be15d04dd78d7a5a32b5dfd1cea7b5"
     },
     {
       "path": "codex/scripts/validate-instruction-routing.py",
@@ -57,7 +65,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "dc05bf9394534d5d0762385547e88efa20009ceae7c7fd7e14dd147e0babc1cd"
+      "candidate_sha256": "f7d23f9cb51da52d4c9aa3e15ec849431334fda5c9b7a814f2e2f9569b79e9d9"
     },
     {
       "path": "codex/scripts/validate-agent-governance.py",
@@ -66,7 +74,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "00fc5a2d1642d62f56eda80d84c0e6c31423046a28cb4d5eca78d2474e330576"
+      "candidate_sha256": "e8f213b57cb7704179fefce1ecf1fb28905359f351890a03cb8c886f9e718974"
     },
     {
       "path": "codex/scripts/validate-agent-artifacts.py",
@@ -75,7 +83,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "13e0f6e418c0efbcfba09a6ad8acbe6ebf1ecac76efe7a911db859ce03c769c2"
+      "candidate_sha256": "61c5587c2f94fa41ca29f7545c21da8bfc23357a81bd73de04b8463c1c036f76"
     },
     {
       "path": "codex/scripts/render-agent-artifact-summary.py",
@@ -85,7 +93,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "e89527ff0183216be341561729610c20e1010ab1ca6a64efafda3eae5386999a"
+      "candidate_sha256": "5a81fecde562e493728d4e743fc15f51ae434d2e2542446e78ad0bf2d51b9801"
     },
     {
       "path": "codex/scripts/plan-graph-lint.py",
@@ -94,7 +102,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "9b22d9c0a38ea4ed71b417b0338adaf297ed09eb6f39ef94e09f1bc109741ac9"
+      "candidate_sha256": "e1b2e896dddc821544f215e698f4f547ca400e8a6e78a8393ef8f9b328c82bb2"
     },
     {
       "path": "codex/scripts/pr_finding_history.py",
@@ -103,7 +111,15 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "c03b21a6ddfea47e5438b9568bbb6bc1722c7553d5bcf46fc86b308c59a198be"
+      "candidate_sha256": "a3978fa34b1980fd35476eea9a4804a8a803f362907d15c19b70e29efa715896"
+    },
+    {
+      "path": "codex/scripts/pr_finding_replay.py",
+      "origin": "Extracted from codex/scripts/pr_finding_history.py",
+      "transformations": [
+        "Replay validated finding, response and recheck records separately from CLI input and schema validation"
+      ],
+      "candidate_sha256": "d938b8c6a7139feee50b18a11bb353f105cd4e449e8d70a5b0d427a47e70aa69"
     },
     {
       "path": "codex/scripts/pr_maintainer_acceptance.py",
@@ -112,7 +128,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "d55e21ed6a8714d668d4a5d186ba096e77320ef2f856d4b0f00665eb2e5afdbf"
+      "candidate_sha256": "27febc0eb2904de5245dcaa3a0a247df73f939b317dcd76bd6a7f41821ffc6e2"
     },
     {
       "path": "codex/scripts/verify-review-repairs.py",
@@ -122,7 +138,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "a375eb9f5f79b2da3d71fa079f88995814c1a8e52c5a62969cc8f31d05d9090d"
+      "candidate_sha256": "276f94f48fb38ea27c16cdcec91197a2bba52e83551f97e1b8598d4332e6a4c3"
     },
     {
       "path": "codex/scripts/pr-body-refresh.py",
@@ -135,7 +151,19 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Bind body update receipt consumption to its explicit repository and PR."
       ],
-      "candidate_sha256": "37bd0d9af443d276a0613565661c558f0ac149c3ce5a564e3475b64ae724b0db"
+      "candidate_sha256": "0a21da3142ccf82a452f153686d1afc4964162e918a657efee4a1d105563cbc0"
+    },
+    {
+      "path": "codex/scripts/pr_body_snapshot.py",
+      "origin": "extracted from codex/scripts/pr-body-refresh.py",
+      "transformations": ["Preserve the protected repository read, immutable update inputs and template tree identity checks."],
+      "candidate_sha256": "cf859b8555bf9456d3a32b57f159914ee86527b81ab174eb142f7e75601ecff4"
+    },
+    {
+      "path": "codex/scripts/pr_body_template.py",
+      "origin": "extracted from codex/scripts/pr-body-refresh.py",
+      "transformations": ["Validate the private Markdown snapshot separately from repository and GitHub operations."],
+      "candidate_sha256": "18a433726fdb43ea176a0ce054a49422257802f1b4e7c549b170808880d98fb5"
     },
     {
       "path": "codex/scripts/pr-review-request.py",
@@ -144,7 +172,19 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "ecc6ab5526e81bd651960f6de506d93ad5fed1dec27282c62d0c4c79354a89dc"
+      "candidate_sha256": "f24d156b9a6fdf5eeac3f17f55f5564eb1fef144583feb9ee14818aa398190fd"
+    },
+    {
+      "path": "codex/scripts/pr_review_coderabbit.py",
+      "origin": "extracted from codex/scripts/pr-review-request.py",
+      "transformations": ["Retain authenticated notice matching and source-bound inspection chronology separately from request publication."],
+      "candidate_sha256": "59395ef76d3ea25edc5ff14258e6d09bb8ecc2e7cb9f6e9715fd3ca8af333f82"
+    },
+    {
+      "path": "codex/scripts/pr_review_codex.py",
+      "origin": "extracted from codex/scripts/pr-review-request.py",
+      "transformations": ["Retain exact provider activity, quota chronology and formal review inventory checks separately from request publication."],
+      "candidate_sha256": "0365ed95d09f04151920b9e66d57729a51402e95c3dc33a58a7614dca26e1698"
     },
     {
       "path": "codex/scripts/pr-post-merge-reconciliation.py",
@@ -155,7 +195,13 @@
         "Add fixed packaged-context admission; retain default disposable admission and original checks.",
         "Retain observed CI classification for the separately authenticated post-merge workflow proof."
       ],
-      "candidate_sha256": "2be6be4e1d5b6e1611acefa7f6c11bdd2af530402655c235e1ef2cc6f4d2955d"
+      "candidate_sha256": "b3461aabe6ff720328b69bfed346394d6c3452722c2886fe84607d5c7f249d63"
+    },
+    {
+      "path": "codex/scripts/pr_post_merge_checks.py",
+      "origin": "extracted from codex/scripts/pr-post-merge-reconciliation.py",
+      "transformations": ["Separate post-merge evidence validation from provider reads and mutations."],
+      "candidate_sha256": "a8c73b1ad56d63e8cffffc9d80ebcbe7066b5bd609973795c9751b6120c1c4b1"
     },
     {
       "path": "codex/scripts/git-metadata-preflight.py",
@@ -164,7 +210,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "1357288163769ab6c33574f364ff6b017e48b6762ee7457145feb0c577637224"
+      "candidate_sha256": "ea6b46a77e54bee9cfd326139249a4233115630a3ec10e5c6ea883a4bbb9a206"
     },
     {
       "path": "codex/scripts/daily_sweep_evidence_preflight.py",
@@ -173,7 +219,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "b739bf4652f5444c614aabd83a0a80d8d8004af4b5dff240f361891f2b922589"
+      "candidate_sha256": "590fd348c5f7b9191d24335cd89e0b4e216237238f4dfddc22ea5bc808921006"
     },
     {
       "path": "codex/scripts/facts.py",
@@ -183,7 +229,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "0c171db28dcfafed681fc891c6f841d4ae6f7c194b5fbf5fe462d91073489034"
+      "candidate_sha256": "31e2e91eac133b47178abbd00618182ffbc0b9be1ffdd408911d20c6a3f08383"
     },
     {
       "path": "codex/scripts/hook-governance/arbitrate_hook_results.py",
@@ -192,7 +238,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "8f514dc7ba5d753a2253f45a7c94557f635119b5945034424b94e74de4e9d50c"
+      "candidate_sha256": "645033c599a98d4952b750628715a4b85ddb6d89ae86dba19a45efee2ef75f94"
     },
     {
       "path": "codex/scripts/hook-governance/classify_public_api.py",
@@ -202,7 +248,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "ef414f311afebd6c4458893cde40c406caeb59ddb1c4660372508425ebde6723"
+      "candidate_sha256": "cce712f7b941099700727688db4a676261033a0222342c1721d431cbed104987"
     },
     {
       "path": "codex/scripts/hook-governance/evaluate_docstring_ratchet.py",
@@ -212,7 +258,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "8c4dc0023978b67de5f92db10af3cbbd1fb0e8eb8e5bc822a2e08ff45f7ac89a"
+      "candidate_sha256": "b4ccdc67e32b86865cd80e42279da915220b662015a145ebdd40e84a90dcd4b6"
     },
     {
       "path": "codex/scripts/hook-governance/generate_conformance.py",
@@ -221,7 +267,15 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "c651f66fb6ef429677dc3c9aa5c9abfcef42633d6a59943f5005d31eae9d04fb"
+      "candidate_sha256": "2dd32e166ee26670ccc59f716c540bbe589e4927c3c1aee8876692633a633be0"
+    },
+    {
+      "path": "codex/scripts/hook-governance/conformance_policy.py",
+      "origin": "Extracted from codex/scripts/hook-governance/generate_conformance.py",
+      "transformations": [
+        "Keep stages, drift flags and stable digest generation independent of fixture I/O"
+      ],
+      "candidate_sha256": "1b871788018497e457a471b2151d2aa1dee901a6f622b11d3c4992e5ba6b31c1"
     },
     {
       "path": "codex/scripts/hook-governance/inventory_repos.py",
@@ -231,7 +285,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "43721aec89598798da0a2e226082192726222763cb6dbda4684f8ee951e6dd6b"
+      "candidate_sha256": "410e42d66a3f4a65914ea6c79eaac80853d87de528c3e1275098604d6469ff87"
     },
     {
       "path": "codex/scripts/hook-governance/rollout_check.py",
@@ -241,7 +295,7 @@
         "fixture-only CLI and Path I/O admission",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "bce2d4f17d26456da451ccd2a7e3e5ee01293df857d3abf73b4e45c3eee6b299"
+      "candidate_sha256": "3c379bd3fa5f47b862ff56e3e5bbb1a2031955ed41e0d7dcb8ad792fe061a8dc"
     },
     {
       "path": "codex/scripts/hook-governance/validate_conformance.py",
@@ -250,7 +304,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "457b00ca6690a26d70d23ed4e8310e4324bf1a206c5639b524444a613e5c8b5f"
+      "candidate_sha256": "09258274d98f9c406f13674752cf442fae86ee419060e4aaa35d6f65e459e336"
     },
     {
       "path": "codex/scripts/hook-governance/validate_gate_registry.py",
@@ -259,7 +313,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "2ac033fd2514e53e816c957a2cd6aae5c799032cdf7f4d3000e1b4d15f7b3d78"
+      "candidate_sha256": "dd7e89eb0c67a28785955a4e403937aee95f7c5ddb6e3e8c629ac0ed6a0f315f"
     },
     {
       "path": "codex/scripts/hook-governance/verify_gate_taxonomy.py",
@@ -268,7 +322,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "e3bfa21c9832d75974aa357194a8b3b79961a83a02fec6470d2e997c56e45122"
+      "candidate_sha256": "32ee803c79c826a38f0825015ae6be03dbe683fb5b11fe60c497c49d4664d9b3"
     },
     {
       "path": "codex/scripts/hook-governance/verify-git-metadata-preflight.py",
@@ -277,7 +331,7 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "4e4f63ba3966e6f9e11a27fca4efd32b7d9378c7f6e87fdbb90f6dc61f69a3b3"
+      "candidate_sha256": "cd9420a5d95ecbf49720229157ce22344b908a225fefbaf9654dc629b821f972"
     },
     {
       "path": "codex/scripts/verify-work.sh",
@@ -554,7 +608,7 @@
       "transformations": [
         "accepted regression logic; synthetic local paths and fixture I/O confinement"
       ],
-      "candidate_sha256": "430cf41d0f5a0325fc118fcf46e3e6ce061b768981664fdd46cf5c8f4a1fe51c"
+      "candidate_sha256": "2e2f1be068d3ee5648b8f0f2644c5c1c2de5fbba8a742d94dd4ebc8a72aebb84"
     },
     {
       "path": "codex/scripts/tests/test_pr_body_refresh.py",
@@ -563,7 +617,7 @@
         "accepted regression logic; synthetic local paths and fixture I/O confinement",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "e8e669f92309aa52df2806a181d97c7e56430efab5af5dd0ef05c8b5ef631dd9"
+      "candidate_sha256": "376096da92f04da8352909acbff02d87dcf08490337f7d892cae04e9399a79b9"
     },
     {
       "path": "codex/scripts/tests/test_pr_review_request.py",
@@ -573,7 +627,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "349a3d6213e5971eed816e425d7b61a1d2ef54f8afccf38259b1bfa99d0b6a8c"
+      "candidate_sha256": "da19999b735bef4b05cd4ce72400ff7b28a38e5fddfbe4bba162649e2e3fb273"
     },
     {
       "path": "codex/scripts/tests/test_pr_post_merge_reconciliation.py",
@@ -682,7 +736,13 @@
       "source_repository": "agent-skills",
       "source_revision": "afddb36dc2bdddd3e6ed84ac7c3393cd8e171f4c",
       "source_path": "Infrastructure/scripts/validation-and-linting/git_metadata_preflight.py",
-      "candidate_sha256": "a079793d7e5732496e0f6ffa50733228c254ede50f687fbb3d96051864082b33"
+      "candidate_sha256": "89021bcf5c9a5ce9590180890dc6fd52f229ebffb03f6ffe9d5e4ec9def47496"
+    },
+    {
+      "path": "codex/scripts/git_metadata_locks.py",
+      "origin": "extracted from codex/scripts/git_metadata_core.py",
+      "transformations": ["Separate lock ownership and linked worktree inspection from the preflight CLI."],
+      "candidate_sha256": "cc47183569f1c37368175a650ff03b7f152e40c4803dca50800e6a78fe46f44a"
     },
     {
       "path": "tests/fixtures/configs-contract/scripts/cache_security.py",
@@ -711,7 +771,7 @@
         "Shared disposable resource admission and missing-helper failure",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "b31e9d1bdb2e93180fc7f7d57f1e35541a866fb2d9fb7b7d277931c23ff996c6"
+      "candidate_sha256": "caa96c0607419b28e8031ca7b8416616223962cc8dc99abf9f6e01b799d7055e"
     },
     {
       "path": "codex/scripts/adapt-hook-fixture-event.py",
@@ -730,7 +790,7 @@
         "Add fixed packaged-context admission; retain default disposable admission and original checks.",
         "Validate unshared sealed sources without following symlinks; capture stable bytes within the Braid size bound before validating the captured manifest."
       ],
-      "candidate_sha256": "7f4c55b5bb794088058c2d2551a3f66d649034a5cc0c3df58014cc5b6230a65d"
+      "candidate_sha256": "1e1d61acb7b38d7fb7c562bf7ab387563c6c267dac1082d44bd5441f9278c044"
     },
     {
       "path": "codex/scripts/tests/runtime_config_fixture.py",
@@ -759,7 +819,215 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "180da9575ccc3ce5c827f909af78f64f9344f77cf1fdd30b1cc75085ae3da325"
+      "candidate_sha256": "95454ccb0cf069d972ee5ca2279723dccda9faae520903be936be4a4d6e5fcb0"
+    },
+    {
+      "path": "codex/scripts/pr_gate_scope.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate scope from the PR readiness entry point."
+      ],
+      "candidate_sha256": "7c089be174a13c00e3b9c29a3bebb5417301e267c76294ad285c771ab47a48f8"
+    },
+    {
+      "path": "codex/scripts/pr_gate_hosted.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate hosted from the PR readiness entry point."
+      ],
+      "candidate_sha256": "ff60c063e06e7cb24ef868a52b689d2ca277f3f9b12d36d72f0b0834ed606ac1"
+    },
+    {
+      "path": "codex/scripts/pr_gate_requirements.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate requirements from the PR readiness entry point."
+      ],
+      "candidate_sha256": "a17a66e833caf6976c92952610bc1f996adb1c5726d44cc91a4bb6de8314313c"
+    },
+    {
+      "path": "codex/scripts/pr_gate_inventory.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate inventory from the PR readiness entry point."
+      ],
+      "candidate_sha256": "0882639634d112e82457cd2cf5dac2d7200ee91a42ba53ed4440db1348e13843"
+    },
+    {
+      "path": "codex/scripts/pr_gate_workflows.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate workflows from the PR readiness entry point."
+      ],
+      "candidate_sha256": "c1afdf77d1782dff212b0d381c1127fc35bc0569709df8a0b234712d21524641"
+    },
+    {
+      "path": "codex/scripts/pr_gate_attempts.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate attempts from the PR readiness entry point."
+      ],
+      "candidate_sha256": "399cb39f4623dfd6dc463f51c3401cdd681c0e4b6e82e7194b2c11a65ab831ea"
+    },
+    {
+      "path": "codex/scripts/pr_gate_checks.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate checks from the PR readiness entry point."
+      ],
+      "candidate_sha256": "481bdf645d9bed2e4a037218230717a8bc57cba3214ce44a845667ac9ac428e0"
+    },
+    {
+      "path": "codex/scripts/pr_gate_review_identity.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate review identity from the PR readiness entry point."
+      ],
+      "candidate_sha256": "efa7c365e78186d5d5c1cd397ef3df9288d1d15c9872a98ab719c1a7a9e61593"
+    },
+    {
+      "path": "codex/scripts/pr_gate_reply.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate reply from the PR readiness entry point."
+      ],
+      "candidate_sha256": "7af6b3692cdb37ffdc8bcea232f49e04ba129f15819c2c9db50131fe2e5c475e"
+    },
+    {
+      "path": "codex/scripts/pr_gate_codex_body.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate codex body from the PR readiness entry point."
+      ],
+      "candidate_sha256": "e270cd421a9a0efa1c49b36cf329db8602b89ab89117b775421bb109d258fc43"
+    },
+    {
+      "path": "codex/scripts/pr_gate_codex_receipts.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate codex receipts from the PR readiness entry point."
+      ],
+      "candidate_sha256": "d7e2cebd8c547987f84392135bc8708a0b18d15fdd32b6e66b9f75651a84f3f2"
+    },
+    {
+      "path": "codex/scripts/pr_gate_rabbit_status.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate rabbit status from the PR readiness entry point."
+      ],
+      "candidate_sha256": "2a052d1dd95d8b4d901a24d328014d23f051591f986e2ee2965442478321a0bb"
+    },
+    {
+      "path": "codex/scripts/pr_gate_rabbit_completion.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate rabbit completion from the PR readiness entry point."
+      ],
+      "candidate_sha256": "226b7ea8a55d73ab8ff122496139ab7878941358aad32cda22889f6089ce17cb"
+    },
+    {
+      "path": "codex/scripts/pr_gate_reports.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate reports from the PR readiness entry point."
+      ],
+      "candidate_sha256": "bd83935653d349c29dbdc26683d769079525ab4c2348bae7027a4d43c1709586"
+    },
+    {
+      "path": "codex/scripts/pr_gate_tessl.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate tessl from the PR readiness entry point."
+      ],
+      "candidate_sha256": "1d93617e87da7afe549913b369dda800569f8e0dc8ceefd5cf83fa5738bf42bf"
+    },
+    {
+      "path": "codex/scripts/pr_gate_review_sources.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate review sources from the PR readiness entry point."
+      ],
+      "candidate_sha256": "ec2354057e81305423529f8553250e7fe202bd69bb27c8c406954341e40724f4"
+    },
+    {
+      "path": "codex/scripts/pr_gate_review_comments.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate review comments from the PR readiness entry point."
+      ],
+      "candidate_sha256": "51253748c8efd6dac197f4545986b69d5648d5376c483226418b5071a78907f7"
+    },
+    {
+      "path": "codex/scripts/pr_gate_concerns.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate concerns from the PR readiness entry point."
+      ],
+      "candidate_sha256": "54b1da6cd44bb6d3fe20f92055c3a21828017405f07c622d2fa5d8f7f26ece35"
+    },
+    {
+      "path": "codex/scripts/pr_gate_endorsements.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate endorsements from the PR readiness entry point."
+      ],
+      "candidate_sha256": "1a5a695c5ac0b33097bd0a9601c07bf7c1ca9066455a3ea9fc6cc6237a88e236"
+    },
+    {
+      "path": "codex/scripts/pr_gate_inspection.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate inspection from the PR readiness entry point."
+      ],
+      "candidate_sha256": "4cec5cfd9e0c647e581c8c15afd97a6e652252484c8dc1747c901d0295ad9ba3"
+    },
+    {
+      "path": "codex/scripts/pr_gate_reviews.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate reviews from the PR readiness entry point."
+      ],
+      "candidate_sha256": "196a3761913c2ab8a2229989a78d911d1cdd7de6e1d6cf33cd89830a15ad4a45"
+    },
+    {
+      "path": "codex/scripts/pr_gate_results.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate results from the PR readiness entry point."
+      ],
+      "candidate_sha256": "8a446ac7bdcae237c78ca45fade9e42a4deb4fb6d078008deb8f4c1427731272"
+    },
+    {
+      "path": "codex/scripts/pr_gate_freshness.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate freshness from the PR readiness entry point."
+      ],
+      "candidate_sha256": "3381c20b5864c5bba9062925000a60bc20f68797e7a2e3e922e31e3494599a2a"
+    },
+    {
+      "path": "codex/scripts/pr_gate_receipts.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate receipts from the PR readiness entry point."
+      ],
+      "candidate_sha256": "15b5389cd69ff39cec0620cc21a02acaea9d98d8cafea4e93eaa86bf40af8255"
+    },
+    {
+      "path": "codex/scripts/pr_gate_lifecycle.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate lifecycle from the PR readiness entry point."
+      ],
+      "candidate_sha256": "6bde967b966a0aeb3e157b6cc83e744b295df4166dcfe64c42b4b973ce57a680"
+    },
+    {
+      "path": "codex/scripts/pr_gate_command.py",
+      "origin": "extracted from codex/scripts/pr-readiness.py",
+      "transformations": [
+        "Separate command from the PR readiness entry point."
+      ],
+      "candidate_sha256": "85d13169e04313e3a56ba40f41a04501cee409f3bac1e972bdcaa008a8a8fe30"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
@@ -769,7 +1037,13 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "181f49750ca6a6539fc6461be679d43ed3295cc2cef9564b1533975ad4ba2654"
+      "candidate_sha256": "dc61117cd9e66be0de98a4159638e50bd41c99abbb3808cdf3565ff70ba66fd8"
+    },
+    {
+      "path": "codex/scripts/pr_coderabbit_content.py",
+      "origin": "extracted from codex/scripts/pr_coderabbit_summary.py",
+      "transformations": ["Separate structured report parsing from native check and history verification."],
+      "candidate_sha256": "512799d71f6fc49677a59a44ea4966d5c1a5af9a4e51bcf25f9d3f99fd759b4d"
     },
     {
       "path": "codex/scripts/tests/fixtures/coderabbit-completed-source-verdict.txt",
@@ -853,7 +1127,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "0c35600a7ee801cf4541fb6b89df7de4663d0e6214abfb22bd6480d99fc0c312"
+      "candidate_sha256": "0b723ec3cfe3ee55c2f189618bbe52fa3d9873b4e924449bf73e1611d00e1546"
     },
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",
@@ -883,7 +1157,7 @@
         "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence.",
         "Reuse an isolated pinned parser per reply matrix and cross-check the first empty and nonempty result per mode against the normal launcher."
       ],
-      "candidate_sha256": "bd8685eb433e29e703bad78dd22e67a68c170955d0377138ce76384276e3ef9b"
+      "candidate_sha256": "faf621a3267e60d3926f279ecce9ac1bae0c82c489d622fe1e1fcf305839ff26"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import argparse
 import ast
-import copy
-import hashlib
+import importlib.util
 import os
 import subprocess
-from collections import Counter, defaultdict
+from collections import Counter
+from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
@@ -136,22 +136,17 @@ class Report(BaseModel):
     diagnostics: list[str] = []
 
 
+def _git_environment() -> dict[str, str]:
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env["GIT_NO_LAZY_FETCH"] = "1"
+    return env
+
+
 def git(root: Path, *args: str) -> bytes:
     """Read Git state without shell interpolation or mutations."""
     return subprocess.run(
-        ["git", *args],
-        cwd=root,
-        check=True,
-        capture_output=True,
-        timeout=30,
-        env={
-            **{
-                key: value
-                for key, value in os.environ.items()
-                if not key.startswith("GIT_")
-            },
-            "GIT_NO_LAZY_FETCH": "1",
-        },
+        ["git", *args], cwd=root, check=True, capture_output=True, timeout=30,
+        env=_git_environment(),
     ).stdout
 
 
@@ -165,356 +160,264 @@ def included(path: str) -> bool:
     )
 
 
+def _index_paths(root: Path, sha: str) -> tuple[list[str], list[str], set[str]]:
+    records = os.fsdecode(git(root, "ls-tree", "-rz", sha)).split("\x00")
+    baseline = [item.split("\t", 1)[1] for item in records if item.startswith(("100644 ", "100755 "))]
+    working = os.fsdecode(
+        git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    ).split("\x00")
+    tags = os.fsdecode(git(root, "ls-files", "-t", "-z", "--cached")).split("\x00")
+    sparse = {record[2:] for record in tags if record.startswith("S ")}
+    return baseline, working, sparse
+
+
+def _regular_working_file(path: Path) -> bool:
+    return path.is_file() and not path.is_symlink()
+
+
+def _unsupported_paths(root: Path, paths: list[str], sparse: set[str]) -> set[str]:
+    return {
+        name
+        for name in paths
+        if included(name)
+        and any(56448 <= ord(character) <= 56575 for character in name)
+        and (name in sparse or _regular_working_file(root / name))
+    }
+
+
+def _baseline_source(root: Path, sha: str, path: str, diagnostics: list[str]) -> str | None:
+    try:
+        if int(git(root, "cat-file", "-s", f"{sha}:{path}")) > 1048576:
+            diagnostics.append(f"{path}: baseline exceeds 1 MiB inspection bound")
+            return None
+        return git(root, "show", f"{sha}:{path}").decode("utf-8")
+    except subprocess.CalledProcessError:
+        diagnostics.append(f"{path}: baseline blob unavailable; not inspected")
+    except UnicodeDecodeError:
+        diagnostics.append(f"{path}: baseline is not valid UTF-8; not inspected")
+    return None
+
+
+def _baseline_inventory(root, sha, names, unsupported, sparse, diagnostics):
+    before: dict[str, str] = {}
+    unavailable: set[str] = set()
+    for path in names:
+        if not included(path) or path in unsupported:
+            continue
+        if path not in sparse and not _regular_working_file(root / path):
+            continue
+        if (source := _baseline_source(root, sha, path, diagnostics)) is None:
+            unavailable.add(path)
+        else:
+            before[path] = source
+    return before, unavailable
+
+
+def _working_source(root: Path, path: str, target: Path, diagnostics: list[str]) -> str | None:
+    if not target.resolve().is_relative_to(root):
+        diagnostics.append(f"{path}: resolved outside repository; not inspected")
+        return None
+    if _fixture_resource(target).stat().st_size > 1048576:
+        diagnostics.append(f"{path}: exceeds 1 MiB inspection bound")
+        return None
+    try:
+        return _fixture_resource(target).read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        diagnostics.append(f"{path}: working file is not valid UTF-8; not inspected")
+        return None
+
+
+def _working_inventory(root, names, unsupported, sparse, diagnostics) -> dict[str, str]:
+    after: dict[str, str] = {}
+    for path in set(names):
+        if path in unsupported or not included(path):
+            continue
+        target = root / path
+        if path in sparse and not target.exists():
+            diagnostics.append(f"{path}: sparse-checkout omission; not inspected")
+            continue
+        if _regular_working_file(target) and (source := _working_source(root, path, target, diagnostics)) is not None:
+            after[path] = source
+    return after
+
+
 def snapshots(
     root: Path, base: str
 ) -> tuple[str, dict[str, str], dict[str, str], list[str], set[str]]:
     """Compare a verified commit with tracked and non-ignored working files."""
     sha = git(root, "rev-parse", "--verify", f"{base}^{{commit}}").decode().strip()
-    records = os.fsdecode(git(root, "ls-tree", "-rz", sha)).split("\x00")
-    old_paths = [
-        record.split("\t", 1)[1]
-        for record in records
-        if record.startswith(("100644 ", "100755 "))
-    ]
-    paths = os.fsdecode(
-        git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    ).split("\x00")
-    sparse_paths = {
-        record[2:]
-        for record in os.fsdecode(git(root, "ls-files", "-t", "-z", "--cached")).split(
-            "\x00"
-        )
-        if record.startswith("S ")
-    }
-    before: dict[str, str] = {}
-    unavailable_baselines: set[str] = set()
-    unsupported_paths = {
-        path
-        for path in [*old_paths, *paths]
-        if included(path)
-        and any(56448 <= ord(character) <= 56575 for character in path)
-        and (
-            path in sparse_paths
-            or ((root / path).is_file() and (not (root / path).is_symlink()))
-        )
-    }
-    diagnostics = [
-        f"{path!a}: non-UTF-8 path; not inspected" for path in sorted(unsupported_paths)
-    ]
-    for path in old_paths:
-        if not included(path) or path in unsupported_paths:
-            continue
-        target = root / path
-        if path not in sparse_paths and (not target.is_file() or target.is_symlink()):
-            continue
-        try:
-            if int(git(root, "cat-file", "-s", f"{sha}:{path}")) > 1048576:
-                diagnostics.append(f"{path}: baseline exceeds 1 MiB inspection bound")
-                unavailable_baselines.add(path)
-                continue
-            before[path] = git(root, "show", f"{sha}:{path}").decode("utf-8")
-        except subprocess.CalledProcessError:
-            diagnostics.append(f"{path}: baseline blob unavailable; not inspected")
-            unavailable_baselines.add(path)
-        except UnicodeDecodeError:
-            diagnostics.append(f"{path}: baseline is not valid UTF-8; not inspected")
-            unavailable_baselines.add(path)
-    after: dict[str, str] = {}
-    for path in set(paths):
-        if path in unsupported_paths:
-            continue
-        target = root / path
-        if included(path) and path in sparse_paths and (not target.exists()):
-            diagnostics.append(f"{path}: sparse-checkout omission; not inspected")
-            continue
-        if not included(path) or not target.is_file() or target.is_symlink():
-            continue
-        if not target.resolve().is_relative_to(root):
-            diagnostics.append(f"{path}: resolved outside repository; not inspected")
-            continue
-        if _fixture_resource(target).stat().st_size > 1048576:
-            diagnostics.append(f"{path}: exceeds 1 MiB inspection bound")
-            continue
-        try:
-            after[path] = _fixture_resource(target).read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            diagnostics.append(
-                f"{path}: working file is not valid UTF-8; not inspected"
-            )
-    return (sha, before, after, diagnostics, unavailable_baselines)
+    old_names, names, sparse = _index_paths(root, sha)
+    unsupported = _unsupported_paths(root, [*old_names, *names], sparse)
+    diagnostics = [f"{path!a}: non-UTF-8 path; not inspected" for path in sorted(unsupported)]
+    before, unavailable = _baseline_inventory(root, sha, old_names, unsupported, sparse, diagnostics)
+    after = _working_inventory(root, names, unsupported, sparse, diagnostics)
+    return sha, before, after, diagnostics, unavailable
 
 
-class LocalNames(ast.NodeTransformer):
-    """Rename only bound locals; retain globals, attributes and constants."""
-
-    def __init__(self, names: dict[str, str], parameters: dict[str, str]) -> None:
-        self.names = names
-        self.parameters = parameters
-
-    def visit_Call(self, node: ast.Call) -> ast.AST:
-        if (
-            isinstance(node.func, ast.Name)
-            and self.names.get(node.func.id) == "$recursive:self"
-        ):
-            for keyword in node.keywords:
-                if keyword.arg is not None:
-                    keyword.arg = self.parameters.get(keyword.arg, keyword.arg)
-        return self.generic_visit(node)
-
-    def visit_Name(self, node: ast.Name) -> ast.AST:
-        node.id = self.names.get(node.id, node.id)
-        return node
-
-    def visit_arg(self, node: ast.arg) -> ast.AST:
-        node.arg = self.names.get(node.arg, node.arg)
-        return node
-
-    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.AST:
-        if node.name is not None:
-            node.name = self.names.get(node.name, node.name)
-        return self.generic_visit(node)
+@cache
+def _ast_inventory():
+    path = Path(__file__).resolve().with_name("duplication_ast.py")
+    if path.is_symlink():
+        raise ValueError("duplication AST source must not be a symlink")
+    if __name__ == "__main__":
+        _fixture_scope().admit_file(str(path))
+    spec = importlib.util.spec_from_file_location("duplication_ast", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Duplication AST module is unavailable")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def fingerprint(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str | None:
-    """Conservative whole-function structure, not semantic equivalence."""
-    tree = copy.deepcopy(node)
-    if any(
-        isinstance(
-            child,
-            (
-                ast.FunctionDef,
-                ast.AsyncFunctionDef,
-                ast.ClassDef,
-                ast.Global,
-                ast.Nonlocal,
-                ast.Lambda,
-                ast.ListComp,
-                ast.SetComp,
-                ast.DictComp,
-                ast.GeneratorExp,
-            ),
-        )
-        for statement in tree.body
-        for child in ast.walk(statement)
-    ):
-        return None
-    if (
-        tree.body
-        and isinstance(tree.body[0], ast.Expr)
-        and isinstance(tree.body[0].value, ast.Constant)
-        and isinstance(tree.body[0].value.value, str)
-    ):
-        tree.body.pop(0)
-    if (
-        sum(1 for child in ast.walk(tree) if isinstance(child, ast.stmt)) < 5
-        or len(list(ast.walk(tree))) < 40
-    ):
-        return None
-    names: dict[str, str] = {}
-    arguments = [*tree.args.posonlyargs, *tree.args.args, *tree.args.kwonlyargs]
-    if tree.args.vararg:
-        arguments.append(tree.args.vararg)
-    if tree.args.kwarg:
-        arguments.append(tree.args.kwarg)
-    for child in [
-        *arguments,
-        *(child for statement in tree.body for child in ast.walk(statement)),
-    ]:
-        name = (
-            child.arg
-            if isinstance(child, ast.arg)
-            else child.id
-            if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store)
-            else child.name
-            if isinstance(child, ast.ExceptHandler)
-            else None
-        )
-        if name is not None and name not in names:
-            names[name] = f"$local:{len(names)}"
-    if tree.name not in names:
-        names[tree.name] = "$recursive:self"
-    tree.name = "function"
-    normalizer = LocalNames(
-        names,
-        {
-            argument.arg: names[argument.arg]
-            for argument in [*tree.args.args, *tree.args.kwonlyargs]
-        },
-    )
-    for argument in arguments:
-        argument.arg = names[argument.arg]
-    for statement in tree.body:
-        normalizer.visit(statement)
-    return hashlib.sha256(ast.dump(tree, include_attributes=False).encode()).hexdigest()
+    return _ast_inventory().fingerprint(node)
 
 
 def module_functions(node: ast.AST) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
-    """Find global function bindings, including module control-flow blocks."""
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        return [node]
-    if isinstance(node, (ast.ClassDef, ast.Lambda)):
-        return []
-    return [
-        function
-        for child in ast.iter_child_nodes(node)
-        for function in module_functions(child)
-    ]
+    return _ast_inventory().module_functions(node)
 
 
-def inventory(
-    files: dict[str, str],
-) -> tuple[dict[str, list[Location]], dict[str, Counter[str]], list[str]]:
-    groups: dict[str, list[Location]] = defaultdict(list)
-    definitions: dict[str, Counter[str]] = {}
-    diagnostics = []
-    for path, text in sorted(files.items()):
-        try:
-            tree = ast.parse(text, filename=path)
-        except SyntaxError as exc:
-            diagnostics.append(
-                f"{path}:{exc.lineno}: syntax unavailable; no duplication proof"
-            )
-            continue
-        functions = module_functions(tree)
-        definitions[path] = Counter(node.name for node in functions)
-        for node in functions:
-            if key := fingerprint(node):
-                groups[key].append(
-                    Location(path=path, symbol=node.name, line=node.lineno)
-                )
-    return (dict(groups), definitions, diagnostics)
+def inventory(files: dict[str, str]):
+    return _ast_inventory().inventory(files, Location)
 
 
-def analyze(root: Path, base: str, policy: Policy) -> Report:
-    sha, before, after, diagnostics, unavailable_baselines = snapshots(root, base)
-    old_groups, old_defs, old_errors = inventory(before)
-    groups, definitions, errors = inventory(after)
-    diagnostics.extend(old_errors + errors)
+def _clone_advisories(groups: dict, old_groups: dict) -> list[Advisory]:
     advisories = []
     for key, locations in groups.items():
         existing = Counter((item.path, item.symbol) for item in old_groups.get(key, []))
         current = Counter((item.path, item.symbol) for item in locations)
         if len(locations) > 1 and current - existing:
             advisories.append(Advisory(fingerprint=key, locations=locations))
+    return advisories
+
+
+def _confirmed_owner(boundary: Boundary, definitions: dict, diagnostics: list[str]) -> bool:
+    if boundary.owner not in definitions and any(
+        item.startswith(f"{boundary.owner}:") for item in diagnostics
+    ):
+        return False
+    if not definitions.get(boundary.owner, Counter())[boundary.symbol]:
+        raise ValueError(
+            f"declared owner {boundary.owner}:{boundary.symbol} is unavailable"
+        )
+    return True
+
+
+def _extra_bindings(boundary, path, names, old_defs, before, unavailable) -> int:
+    if path == boundary.owner or not PurePosixPath(path).is_relative_to(boundary.scope):
+        return 0
+    if (path in before and path not in old_defs) or path in unavailable:
+        return 0
+    return names[boundary.symbol] - old_defs.get(path, Counter())[boundary.symbol]
+
+
+def _ownership_violations(boundary, path, text, baseline_count) -> list[Violation]:
+    nodes = [node for node in module_functions(ast.parse(text)) if node.name == boundary.symbol]
+    return [
+        Violation(
+            owner=boundary.owner,
+            location=Location(path=path, symbol=node.name, line=node.lineno),
+            reason=boundary.reason,
+        )
+        for node in nodes[baseline_count:]
+    ]
+
+
+def _boundary_violations(boundaries, definitions, old_defs, before, after, unavailable, diagnostics):
     violations = []
-    for boundary in policy.boundaries:
-        if boundary.owner not in definitions and any(
-            item.startswith(f"{boundary.owner}:") for item in diagnostics
-        ):
+    for boundary in boundaries:
+        if not _confirmed_owner(boundary, definitions, diagnostics):
             continue
-        if not definitions.get(boundary.owner, Counter())[boundary.symbol]:
-            raise ValueError(
-                f"declared owner {boundary.owner}:{boundary.symbol} is unavailable"
-            )
         for path, names in definitions.items():
-            if (
-                path != boundary.owner
-                and PurePosixPath(path).is_relative_to(boundary.scope)
-                and (path not in before or path in old_defs)
-                and (path not in unavailable_baselines)
-                and (
-                    names[boundary.symbol]
-                    > old_defs.get(path, Counter())[boundary.symbol]
-                )
-            ):
-                tree = ast.parse(after[path])
-                nodes = [
-                    item
-                    for item in module_functions(tree)
-                    if item.name == boundary.symbol
-                ]
-                for node in nodes[old_defs.get(path, Counter())[boundary.symbol] :]:
-                    violations.append(
-                        Violation(
-                            owner=boundary.owner,
-                            location=Location(
-                                path=path, symbol=node.name, line=node.lineno
-                            ),
-                            reason=boundary.reason,
-                        )
-                    )
-    status = "unverified" if diagnostics else "fail" if violations else "pass"
-    return Report(
-        status=status,
-        base=sha,
-        advisories=advisories,
-        violations=violations,
-        diagnostics=diagnostics,
+            if _extra_bindings(boundary, path, names, old_defs, before, unavailable) > 0:
+                old_count = old_defs.get(path, Counter())[boundary.symbol]
+                violations.extend(_ownership_violations(boundary, path, after[path], old_count))
+    return violations
+
+
+def analyze(root: Path, base: str, policy: Policy) -> Report:
+    sha, before, after, diagnostics, unavailable = snapshots(root, base)
+    old_groups, old_defs, old_errors = inventory(before)
+    groups, definitions, errors = inventory(after)
+    diagnostics.extend(old_errors + errors)
+    advisories = _clone_advisories(groups, old_groups)
+    violations = _boundary_violations(
+        policy.boundaries, definitions, old_defs, before, after, unavailable, diagnostics
     )
+    status = "unverified" if diagnostics else "fail" if violations else "pass"
+    return Report(status=status, base=sha, advisories=advisories, violations=violations, diagnostics=diagnostics)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=Path.cwd())
+def _add_cli_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--base",
         help="baseline commit; otherwise CODEX_DUPLICATION_BASE, origin/main merge-base, or unverified HEAD",
     )
     parser.add_argument(
-        "--require-target-baseline",
-        action="store_true",
+        "--require-target-baseline", action="store_true",
         help="return blocked inspection when the default target baseline is unavailable",
     )
-    parser.add_argument(
-        "--policy",
-        type=Path,
-        help="explicit single-owner contract, relative to the repository",
-    )
-    args = _fixture_args(parser.parse_args())
-    policy = Policy(schema_version=1, boundaries=[])
-    baseline_unavailable = False
+    parser.add_argument("--policy", type=Path, help="explicit single-owner contract, relative to the repository")
+
+
+def _repository_policy(root: Path, requested: Path | None) -> Policy:
+    default_path = Path("codex/duplication-policy.json")
+    selected = requested or (default_path if (root / default_path).is_file() else None)
+    if selected is None:
+        return Policy(schema_version=1, boundaries=[])
+    path = (root / selected).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError("policy must stay inside repository")
+    return Policy.model_validate_json(_fixture_resource(path).read_text(encoding="utf-8"))
+
+
+def _selected_baseline(root: Path, requested: str | None) -> tuple[str, bool]:
+    base = requested if requested is not None else os.environ.get("CODEX_DUPLICATION_BASE")
+    if base is not None:
+        return base, False
     try:
-        root = Path(
-            os.fsdecode(git(args.root, "rev-parse", "--show-toplevel")).strip()
-        ).resolve()
-        policy_path = args.policy or (
-            Path("codex/duplication-policy.json")
-            if (root / "codex/duplication-policy.json").is_file()
-            else None
+        return git(root, "merge-base", "HEAD", "refs/remotes/origin/main").decode().strip(), False
+    except subprocess.CalledProcessError:
+        return "HEAD", True
+
+
+def _artifact_report(root: Path, base: str, policy: Policy, unavailable: bool) -> Report:
+    report = analyze(root, base, policy)
+    if unavailable:
+        report.diagnostics.append(
+            "target baseline unavailable: origin/main merge-base missing; HEAD comparison covers uncommitted changes only, not the branch range"
         )
-        if policy_path:
-            path = (root / policy_path).resolve()
-            if not path.is_relative_to(root):
-                raise ValueError("policy must stay inside repository")
-            policy = Policy.model_validate_json(
-                _fixture_resource(path).read_text(encoding="utf-8")
-            )
-        base = (
-            args.base
-            if args.base is not None
-            else os.environ.get("CODEX_DUPLICATION_BASE")
-        )
-        if base is None:
-            try:
-                base = (
-                    git(root, "merge-base", "HEAD", "refs/remotes/origin/main")
-                    .decode()
-                    .strip()
-                )
-            except subprocess.CalledProcessError:
-                base = "HEAD"
-                baseline_unavailable = True
-        report = analyze(root, base, policy)
-        if baseline_unavailable:
-            report.diagnostics.append(
-                "target baseline unavailable: origin/main merge-base missing; HEAD comparison covers uncommitted changes only, not the branch range"
-            )
-            report.status = "unverified"
+        report.status = "unverified"
+    return report
+
+
+def _result_code(report: Report, policy: Policy, required: bool, unavailable: bool) -> int:
+    if report.status == "error":
+        return 2
+    if report.status == "unverified" and (policy.boundaries or (required and unavailable)):
+        return 3
+    return 1 if report.status == "fail" else 0
+
+
+def _run_inspection(args) -> int:
+    policy = Policy(schema_version=1, boundaries=[])
+    unavailable = False
+    try:
+        root = Path(os.fsdecode(git(args.root, "rev-parse", "--show-toplevel")).strip()).resolve()
+        policy = _repository_policy(root, args.policy)
+        base, unavailable = _selected_baseline(root, args.base)
+        report = _artifact_report(root, base, policy, unavailable)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         report = Report(status="error", diagnostics=[str(exc)])
     print(report.model_dump_json(indent=2))
-    return (
-        2
-        if report.status == "error"
-        else 3
-        if report.status == "unverified"
-        and (
-            policy.boundaries or (args.require_target_baseline and baseline_unavailable)
-        )
-        else 1
-        if report.status == "fail"
-        else 0
-    )
+    return _result_code(report, policy, args.require_target_baseline, unavailable)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path.cwd())
+    _add_cli_options(parser)
+    return _run_inspection(_fixture_args(parser.parse_args()))
 
 
 if __name__ == "__main__":

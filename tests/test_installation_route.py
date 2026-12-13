@@ -23,6 +23,15 @@ from test_governance_port import ROOT, GEN, IDENTITY
 class DesktopProposalPublicationTests(unittest.TestCase):
     """Publication component checks do not need an installed toolchain."""
 
+    def test_installation_api_exposes_only_declared_capabilities(self):
+        api = self.installer.InstallationAPI()
+        self.assertIs(api.ROOT, self.installer.ROOT)
+        with mock.patch.object(self.installer, 'ROOT', self.root):
+            self.assertIs(api.ROOT, self.root)
+        for name in ('os', 'subprocess', 'component', '_storage', 'INSTALLATION_EXPORTS', 'unknown'):
+            with self.subTest(name=name), self.assertRaises(AttributeError):
+                getattr(api, name)
+
     def test_reviewed_aikido_migration_replaces_only_the_command(self):
         home = self.root
         command = str(home / 'dev/configs/codex/scripts/aikido-mcp.sh')
@@ -123,39 +132,34 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             self.assertEqual(installer.apply(self.root, 'digest'), 'verified')
         self.assertEqual(events, ['check', 'sync'])
 
-    def publication(self):
-        installer = self.installer
+    def apply_publication(self, publish):
+        publication = self.installer._publication
         plan = {'before': {'config.toml': {'kind': 'absent'}}}
-        with mock.patch.multiple(installer, module=mock.DEFAULT, managed_copy_rows=mock.DEFAULT,
-                                 admit_copies=mock.DEFAULT, verify_hook_recovery=mock.DEFAULT):
-            return installer.InstallationPublication(self.root, self.root, plan, {})
+        with (mock.patch.object(publication, 'publication_inputs', return_value=(None, {}, None)),
+              mock.patch.object(publication, 'publish_installation', side_effect=publish)):
+            return publication.apply_prepared(self.root, self.root, plan, {}, 12)
 
     def test_publication_records_success_only_after_readback(self):
-        publication = self.publication()
         receipt = self.root / 'result.json'
         observed = {'config.toml': {'kind': 'file'}}
 
-        def publish(fd):
+        def publish(exchange, runtime, plan, fd, *inputs):
             self.assertEqual(fd, 12)
             self.assertEqual(json.loads(receipt.read_bytes()), {'status': 'applying', 'after': {}})
             return observed
 
-        with mock.patch.object(publication, 'publish', side_effect=publish):
-            result = publication.execute(12, 'digest')
-        self.assertEqual(result['status'], 'applied')
+        self.assertIsNone(self.apply_publication(publish))
         self.assertEqual(json.loads(receipt.read_bytes()), {'status': 'applied', 'after': observed})
 
     def test_publication_retains_staged_identity_on_failure(self):
-        publication = self.publication()
         slot = self.root / 'recovery'
 
-        def fail(fd):
-            publication.record_exchange_slot(slot, (3, 7))
+        def fail(exchange, *inputs):
+            exchange.record_slot(slot, (3, 7))
             raise ValueError('fixture interruption')
 
-        with (mock.patch.object(publication, 'publish', side_effect=fail),
-              self.assertRaisesRegex(ValueError, 'fixture interruption') as caught):
-            publication.execute(12, 'digest')
+        with self.assertRaisesRegex(ValueError, 'fixture interruption') as caught:
+            self.apply_publication(fail)
         self.assertIn(str(slot), str(caught.exception))
         self.assertEqual(json.loads((self.root / 'result.json').read_bytes()), {
             'status': 'failed', 'after': {}, 'retained_generation_path': str(slot),
@@ -905,11 +909,12 @@ class DesktopProposalPublicationTests(unittest.TestCase):
             installer.publish_copy(state, row, expected[target.name], before[target.name], repair)
         after = {name: installer.describe(runtime / name) for name in before}
         result = {'status': 'applied', 'after': after}
-        with mock.patch.multiple(installer, load_plan=mock.Mock(return_value=plan),
+        with (mock.patch.object(installer._publication, 'verify_hook_recovery'),
+              mock.patch.multiple(installer, load_plan=mock.Mock(return_value=plan),
                 load_result=mock.Mock(return_value=result), verify_hook_toolchain=mock.DEFAULT,
                 reviewed_desktop=mock.Mock(return_value=None), projector=mock.DEFAULT,
-                verify_hook_recovery=mock.DEFAULT, module=mock.DEFAULT,
-                managed_copy_rows=mock.Mock(return_value=(target.name, unchanged.name))):
+                module=mock.DEFAULT,
+                managed_copy_rows=mock.Mock(return_value=(target.name, unchanged.name)))):
             self.assertEqual(installer.check(state, 'digest')['status'], 'applied')
             installer.completed_copy_journal(state, target.name).unlink()
             with self.assertRaisesRegex(ValueError, r'Missing managed copy journal: .*AGENTS\.md'):
@@ -1008,7 +1013,8 @@ class DesktopProposalPublicationTests(unittest.TestCase):
     def load_disposable_publisher(self, script):
         source = self.root / 'scripts'
         source.mkdir(exist_ok=True)
-        for name in {script, 'migration_scope.py', 'desktop_compatibility.py'}:
+        helpers_to_copy = (p.name for p in (ROOT / 'codex/scripts').glob('runtime_repair_*.py'))
+        for name in {script, 'migration_scope.py', 'desktop_compatibility.py', *helpers_to_copy}:
             shutil.copyfile(ROOT / 'codex/scripts' / name, source / name)
         scope = self.installer.module('fixture_publication_scope', source / 'migration_scope.py')
         disposable = str(self.root.resolve())
@@ -1609,6 +1615,9 @@ class InstallationRouteTests(unittest.TestCase):
             target = self.source_root / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, target)
+            # The disposable operator checkout is private even if the CI
+            # workspace uses group-writable modes. Preserve executable bits.
+            target.chmod(target.stat().st_mode & 0o7755)
         subprocess.run(['git', 'init', '-q', str(self.source_root)], env=self.env,
             capture_output=True, timeout=15, check=True)
         self.source_git('add', '.')
@@ -4055,6 +4064,22 @@ with installer.renameable_directories(state, staged, target):
                                  '--desktop-review-sha256', proposal['review_sha256']))
         self.assertEqual(config.read_bytes(), selected)
 
+    def legacy_usage_binding(self, source):
+        assembly = source / 'codex/scripts/installation_assembly.py'
+        installer = source / 'codex/scripts/install-codex.py'
+        normalisation = "effective_bindings['value_0007'] = str(usage_root.resolve())"
+        self.assertEqual(assembly.read_text().count(normalisation), 1)
+        before = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in (assembly, installer)}
+        assembly.write_text(assembly.read_text().replace(normalisation, "effective_bindings['value_0007'] = str(usage_root)"))
+        self.assertEqual(installer.read_text().count(before[assembly]), 1)
+        installer.write_text(installer.read_text().replace(before[assembly], hashlib.sha256(assembly.read_bytes()).hexdigest()))
+        manifest = source / 'codex/templates/projection-provenance.json'
+        text = manifest.read_text()
+        for path, digest in before.items():
+            self.assertEqual(text.count(digest), 1)
+            text = text.replace(digest, hashlib.sha256(path.read_bytes()).hexdigest())
+        manifest.write_text(text)
+
     def legacy_reviewed_state(self):
         """Build two real old-policy generations, never copy caller runtime state."""
         self.require_operator_toolchain()
@@ -4067,12 +4092,7 @@ with installer.renameable_directories(state, staged, target):
             shutil.copy2(self.source_root / row['path'], target)
         # Historical generations used literal usage bindings. Do not silently
         # retrofit the new ordinary-prepare alias normalisation into the past.
-        legacy_installer = source / 'codex/scripts/install-codex.py'
-        legacy_text = legacy_installer.read_text()
-        normalisation = "effective_bindings['value_0007'] = str(usage_root.resolve())"
-        self.assertEqual(legacy_text.count(normalisation), 1)
-        legacy_installer.write_text(legacy_text.replace(normalisation,
-            "effective_bindings['value_0007'] = str(usage_root)"))
+        self.legacy_usage_binding(source)
         bundle_path = source / 'codex/templates/policy-bundle.json'
         bundle = json.loads(bundle_path.read_text())
         legacy = json.loads((ROOT / 'tests/fixtures/legacy-root-preferences.json').read_text())
@@ -4835,7 +4855,7 @@ with installer.renameable_directories(state, staged, target):
             env=self.installed_env(), cwd=self.payload,
             text=True, capture_output=True, timeout=30, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(json.loads(result.stdout), {})
+        self.assertEqual(json.loads(result.stdout), {}, result.stderr)
         denied_command = self.fixture.payload | {
             'cwd': str(worktree),
             'tool_input': {'command': 'git commit --no-verify -m probe'},

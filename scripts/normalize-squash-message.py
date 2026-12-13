@@ -35,6 +35,16 @@ def normalize(message: str) -> str:
     return body + separator + CODEX_TRAILER + "\n"
 
 
+def check_trailer(message: str, normalized: str) -> int:
+    if message.rstrip("\n") == normalized.rstrip("\n"):
+        return 0
+    print(
+        "Expected exactly one canonical Codex trailer as the final trailer.",
+        file=sys.stderr,
+    )
+    return 1
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -51,20 +61,10 @@ def main() -> int:
     except (OSError, subprocess.SubprocessError):
         print("Git could not identify the commit message trailers.", file=sys.stderr)
         return 1
-    if not args.check:
-        sys.stdout.write(normalized)
-        return 0
-    return check_message(message, normalized)
-
-
-def check_message(message: str, normalized: str) -> int:
-    if message.rstrip("\n") == normalized.rstrip("\n"):
-        return 0
-    print(
-        "Expected exactly one canonical Codex trailer as the final trailer.",
-        file=sys.stderr,
-    )
-    return 1
+    if args.check:
+        return check_trailer(message, normalized)
+    sys.stdout.write(normalized)
+    return 0
 
 
 if __name__ == "__main__":

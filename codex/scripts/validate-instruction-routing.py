@@ -102,27 +102,12 @@ HOOK_CHECKS = (
 
 
 def check_contains(root: Path, check: ContainsCheck) -> list[str]:
-    """
-    Verify that a file exists under the given root and contains the required substrings.
-
-    Parameters:
-        root (Path): Base directory against which `check.path` is resolved.
-        check (ContainsCheck): Contains `path` (relative file path) and `needles` (tuple of substrings that must appear in the file).
-
-    Returns:
-        list[str]: A list of error messages. If the target file is missing the list contains a single
-        item `"missing file: {path}"`. For an existing file, each missing required substring yields
-        an item `"{path}: missing required text: '{needle}'"`. An empty list indicates no errors.
-    """
-    errors: list[str] = []
+    """Report missing required text from a fixture-admitted file."""
     target = root / check.path
     if not target.is_file():
         return [f"missing file: {check.path}"]
     text = _fixture_resource(target).read_text(encoding="utf-8")
-    for needle in check.needles:
-        if needle not in text:
-            errors.append(f"{check.path}: missing required text: {needle!r}")
-    return errors
+    return [f"{check.path}: missing required text: {needle!r}" for needle in check.needles if needle not in text]
 
 
 def resolve_instruction_root(root: Path) -> Path:
@@ -162,74 +147,68 @@ def has_active_governance_link(text: str) -> bool:
     return bool(destinations.intersection(active_link_destinations(text)))
 
 
-def check_context_pointers(root: Path) -> list[str]:
-    """Resolve front-door links through their canonical checkout, including projections."""
-    front = root / "instructions/README.md"
-    if not front.is_file():
-        return ["missing instruction front door"]
-    canonical = front.resolve()
-    repository = root.resolve().parent
-    if not canonical.is_relative_to(repository):
-        return ["instruction front door escapes owning checkout"]
+def checkout_file(path: Path, repository: Path) -> bool:
+    try:
+        return path.resolve().is_relative_to(repository) and path.is_file()
+    except (OSError, RuntimeError):
+        return False
+
+
+def check_governance_references(root: Path, repository: Path) -> list[str]:
     failures: list[str] = []
     delivery = root / "instructions/agents/16-git-and-release.md"
-    try:
-        valid_delivery = (
-            delivery.resolve().is_relative_to(repository) and delivery.is_file()
-        )
-    except (OSError, RuntimeError):
-        valid_delivery = False
+    valid_delivery = checkout_file(delivery, repository)
     if not valid_delivery:
         failures.append("missing or foreign Git delivery reference")
     agents_text = _fixture_resource(root / "AGENTS.md").read_text(encoding="utf-8")
     if not has_active_delivery_link(agents_text):
         failures.append("missing Git delivery link in AGENTS.md")
     governance = root / "instructions/agents/07b-agent-governance.md"
-    try:
-        valid_governance = (
-            governance.resolve().is_relative_to(repository) and governance.is_file()
-        )
-    except (OSError, RuntimeError):
-        valid_governance = False
-    if not valid_governance:
+    if not checkout_file(governance, repository):
         failures.append("missing or foreign agent governance reference")
     if not has_active_governance_link(agents_text):
         failures.append("missing agent governance link in AGENTS.md")
-    if valid_delivery:
-        review_parser = delivery.parent / "16a-review-reply-parsing.md"
-        try:
-            valid_parser = (
-                review_parser.resolve().is_relative_to(repository)
-                and review_parser.is_file()
-            )
-        except (OSError, RuntimeError):
-            valid_parser = False
-        if not valid_parser:
-            failures.append("missing or foreign review-reply parsing reference")
-        try:
-            delivery_text = _fixture_resource(delivery).read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            failures.append("unreadable Git delivery reference")
-        else:
-            if not {
-                "./16a-review-reply-parsing.md",
-                "16a-review-reply-parsing.md",
-            }.intersection(active_link_destinations(delivery_text)):
-                failures.append("missing review-reply parsing link in Git governance")
+    return failures + (check_review_reply_reference(delivery, repository) if valid_delivery else [])
+
+
+def check_review_reply_reference(delivery: Path, repository: Path) -> list[str]:
+    failures: list[str] = []
+    name = "16a-review-reply-parsing.md"
+    if not checkout_file(delivery.parent / name, repository):
+        failures.append("missing or foreign review-reply parsing reference")
+    try:
+        delivery_text = _fixture_resource(delivery).read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        failures.append("unreadable Git delivery reference")
+    else:
+        if not {name, "./" + name}.intersection(active_link_destinations(delivery_text)):
+            failures.append("missing review-reply parsing link in Git governance")
+    return failures
+
+
+def check_pointer(link: str, canonical: Path, repository: Path) -> str | None:
+    parsed = urlsplit(link)
+    if parsed.scheme or parsed.netloc or not parsed.path:
+        return None
+    try:
+        target = (canonical.parent / unquote(parsed.path)).resolve()
+    except (OSError, RuntimeError, ValueError):
+        return f"invalid instruction pointer target: {link}"
+    if not target.is_relative_to(repository):
+        return f"instruction pointer escapes owning checkout: {link}"
+    if not target.is_file():
+        return f"missing instruction pointer target: {link}"
+    return None
+
+
+def check_front_door_links(canonical: Path, repository: Path) -> list[str]:
     content = _fixture_resource(canonical).read_text(encoding="utf-8")
-    for link in active_link_destinations(content):
-        parsed = urlsplit(link)
-        if parsed.scheme or parsed.netloc or (not parsed.path):
-            continue
-        try:
-            target = (canonical.parent / unquote(parsed.path)).resolve()
-        except (OSError, RuntimeError, ValueError):
-            failures.append(f"invalid instruction pointer target: {link}")
-            continue
-        if not target.is_relative_to(repository):
-            failures.append(f"instruction pointer escapes owning checkout: {link}")
-        elif not target.is_file():
-            failures.append(f"missing instruction pointer target: {link}")
+    return [failure for link in active_link_destinations(content)
+            if (failure := check_pointer(link, canonical, repository)) is not None]
+
+
+def check_checkout_routes(repository: Path) -> list[str]:
+    failures: list[str] = []
     for relative in (".codex/skills/README.md", "codex/instructions/CODESTYLE.md"):
         target = (repository / relative).resolve()
         if not target.is_relative_to(repository) or not target.is_file():
@@ -237,15 +216,22 @@ def check_context_pointers(root: Path) -> list[str]:
     return failures
 
 
-def main() -> int:
-    """
-    Run validation that codestyle instruction-routing is present across documentation files and hook scripts.
+def check_context_pointers(root: Path) -> list[str]:
+    """Resolve active links from the front door's canonical checkout location."""
+    front = root / "instructions/README.md"
+    if not front.is_file():
+        return ["missing instruction front door"]
+    canonical = front.resolve()
+    repository = root.resolve().parent
+    if not canonical.is_relative_to(repository):
+        return ["instruction front door escapes owning checkout"]
+    failures = check_governance_references(root, repository)
+    failures.extend(check_front_door_links(canonical, repository))
+    failures.extend(check_checkout_routes(repository))
+    return failures
 
-    Parses the optional `--root` argument, verifies the root directory exists, executes the checks defined by DOC_CHECKS and HOOK_CHECKS, and prints a short validation report to stdout.
 
-    Returns:
-        int: 0 when all checks pass; 1 if the root is missing or any check reports failures.
-    """
+def parse_root() -> Path:
     parser = argparse.ArgumentParser(
         description="Validate codestyle instruction-routing enforcement"
     )
@@ -255,62 +241,58 @@ def main() -> int:
         help="Repository root path (defaults to configs repo root)",
     )
     args = _fixture_args(parser.parse_args())
-    root = Path(args.root).expanduser().resolve()
-    if not root.is_dir():
-        print(f"[validate-instruction-routing] root not found: {root}")
-        return 1
-    instruction_root = resolve_instruction_root(root)
-    if (instruction_root.parent / "harness.contract.json").is_file() and (
-        not (instruction_root / "instructions/README.md")
-        .resolve()
-        .is_relative_to(instruction_root.parent)
-    ):
-        print(
-            "[validate-instruction-routing] instruction front door escapes owning checkout"
-        )
-        return 1
-    failures: list[str] = []
-    if (instruction_root.parent / "harness.contract.json").is_file():
+    return Path(args.root).expanduser().resolve()
+
+
+def has_checkout_contract(root: Path) -> bool:
+    return (root.parent / "harness.contract.json").is_file()
+
+
+def input_escape(root: Path) -> str | None:
+    if has_checkout_contract(root):
+        if not (root / "instructions/README.md").resolve().is_relative_to(root.parent):
+            return "instruction front door escapes owning checkout"
+    if has_checkout_contract(root):
         for check in (*DOC_CHECKS, *HOOK_CHECKS):
-            if (
-                not (instruction_root / check.path)
-                .resolve()
-                .is_relative_to(instruction_root.parent)
-            ):
-                print(
-                    f"[validate-instruction-routing] routing input escapes owning checkout: {check.path}"
-                )
-                return 1
+            if not (root / check.path).resolve().is_relative_to(root.parent):
+                return f"routing input escapes owning checkout: {check.path}"
+    return None
+
+
+def routing_failures(instruction_root: Path) -> list[str]:
+    failures: list[str] = []
     for check in DOC_CHECKS:
         if check.path == "../AGENTS.md" and (
-            not (
-                instruction_root.name == "codex"
-                and (instruction_root.parent / "harness.contract.json").is_file()
-            )
+            instruction_root.name != "codex" or not has_checkout_contract(instruction_root)
         ):
             continue
         failures.extend(check_contains(instruction_root, check))
     for check in HOOK_CHECKS:
         failures.extend(check_contains(instruction_root, check))
-    if (instruction_root.parent / "harness.contract.json").is_file():
+    if has_checkout_contract(instruction_root):
         failures.extend(check_context_pointers(instruction_root))
+    failures.extend(check_global_guidance(instruction_root))
+    return failures
+
+
+LOCAL_GUIDANCE = (
+    "$config-drift-guard", "$validation-contract-check",
+    "scripts/validate-codex-config.py", "codex/FORJAMIE.md",
+    ".harness/memory/LEARNINGS.md", "## Discovery order",
+)
+
+
+def check_global_guidance(instruction_root: Path) -> list[str]:
     global_guidance = (
         _fixture_resource(instruction_root / "AGENTS.md").read_text(encoding="utf-8")
         if (instruction_root / "AGENTS.md").is_file()
         else ""
     )
-    for local_only in (
-        "$config-drift-guard",
-        "$validation-contract-check",
-        "scripts/validate-codex-config.py",
-        "codex/FORJAMIE.md",
-        ".harness/memory/LEARNINGS.md",
-        "## Discovery order",
-    ):
-        if local_only in global_guidance:
-            failures.append(
-                f"AGENTS.md: Configs-only guidance belongs in repository scope: {local_only}"
-            )
+    return [f"AGENTS.md: Configs-only guidance belongs in repository scope: {text}"
+            for text in LOCAL_GUIDANCE if text in global_guidance]
+
+
+def print_result(failures: list[str]) -> int:
     if failures:
         print("[validate-instruction-routing] validation failed:")
         for failure in failures:
@@ -318,6 +300,19 @@ def main() -> int:
         return 1
     print("[validate-instruction-routing] OK: codestyle routing enforcement is present")
     return 0
+
+
+def main() -> int:
+    root = parse_root()
+    if not root.is_dir():
+        print(f"[validate-instruction-routing] root not found: {root}")
+        return 1
+    instruction_root = resolve_instruction_root(root)
+    escape = input_escape(instruction_root)
+    if escape:
+        print(f"[validate-instruction-routing] {escape}")
+        return 1
+    return print_result(routing_failures(instruction_root))
 
 
 if __name__ == "__main__":

@@ -2378,6 +2378,9 @@ class PrReadinessTests(unittest.TestCase):
             # The inactive port's mandatory admission travels with the runtime
             # bundle; isolated imports still cannot use the repository path.
             (runtime / 'migration_scope.py').write_bytes(MODULE_PATH.with_name('migration_scope.py').read_bytes())
+            # Exercise the same pinned siblings as the installed isolated entry point.
+            for component in MODULE_PATH.parent.glob("pr_gate_*.py"):
+                (runtime / component.name).write_bytes(component.read_bytes())
             original_launcher = MODULE_PATH.with_name("codex-validation-python-uv.sh")
             launcher_bytes = original_launcher.read_bytes()
             isolated_launcher = runtime / original_launcher.name

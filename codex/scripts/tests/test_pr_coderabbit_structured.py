@@ -812,10 +812,14 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             isolated = Path(directory) / entrypoint.name
             isolated.write_bytes(entrypoint.read_bytes())
             (isolated.parent / 'migration_scope.py').write_bytes(entrypoint.with_name('migration_scope.py').read_bytes())
+            # Exercise the same pinned siblings as the installed isolated entry point.
+            for component in entrypoint.parent.glob("pr_gate_*.py"):
+                (isolated.parent / component.name).write_bytes(component.read_bytes())
             for script in (entrypoint, isolated):
                 result = subprocess.run([sys.executable, "-I", str(script), "--help"],
                                         cwd=directory, capture_output=True, text=True, timeout=10, check=False)
                 self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("phase-aware, evidence-first", " ".join(result.stdout.split()))
 
     def test_context_cannot_hide_provider_tool_failures(self):
         for text in ("<!-- This is an auto-generated comment: all tool run failures by coderabbit.ai -->\nError: failed\n<!-- end of auto-generated comment: all tool run failures by coderabbit.ai -->",
