@@ -8,7 +8,7 @@ executors:
 
 jobs:
   validate:
-    parallelism: &validation_shards 3
+    parallelism: &validation_shards 5
     executor: validation-linux
     steps:
       - checkout

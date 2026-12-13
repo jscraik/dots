@@ -30,11 +30,11 @@ protected-runtime acceptance. Disposable CI provisions and validates the real
 toolchain first and sets `DOTS_REQUIRE_PROTECTED_TOOLCHAIN=1`, so a missing
 prerequisite fails that lane instead of producing skipped operator coverage.
 CI runs the native sandbox canary and the three diagnostic regressions first on
-shard 0. It distributes the rest of the suite across all three shards. Each shard
+shard 0. It distributes the rest of the suite across all five shards. Each shard
 stops at its first failure to preserve the traceback.
 
-Print the Linux unittest catalog and three shard assignments from the checkout
-root with `python3 -B -m scripts.run_ci_tests 0 3 --plan`. CircleCI checks
+Print the Linux unittest catalog and five shard assignments from the checkout
+root with `python3 -B -m scripts.run_ci_tests 0 5 --plan`. CircleCI checks
 the ordered catalog digest in `.circleci/test-durations.json` on every shard.
 When changing test discovery, inspect the proposed catalog and update that
 digest in the same change. New case IDs use the median recorded duration until
@@ -487,7 +487,7 @@ Configs' existing checks. Local installation records and recovery artifacts stay
 outside this public repository; they are not included in hosted validation.
 The validation job installs the already-declared validation dependency pins
 before running the suite. It partitions the complete discovered test set across
-three medium Linux VMs pinned to a dated image snapshot. Each discovered case
+five medium Linux VMs pinned to a dated image snapshot. Each discovered case
 runs on exactly one shard, including the native sandbox canary and diagnostic
 regressions. Docker executors deny
 the mount setup required by the real bubblewrap sandbox. The VM bootstraps the
