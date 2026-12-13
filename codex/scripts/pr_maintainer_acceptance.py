@@ -104,39 +104,27 @@ def _owner(entry: dict) -> bool:
     )
 
 
-def verify_acceptance(
-    *,
-    entries: list[dict],
-    outages: list[dict],
-    number: int,
-    head: str,
-    base: str,
-    paths: list[str],
-    head_time: str,
-) -> dict | None:
-    """Require exact candidate, source digests and personal owner attestation.
-
-    Configs-only policy: the authenticated owner accepts a separate read-only
-    agent's report, including its asserted provenance. No local file supplies
-    clearance, and the coding agent must never post the acceptance itself.
-    """
-    records = [
+def _acceptance_entries(entries: list[dict]) -> list[dict]:
+    return [
         entry
         for entry in entries
         if isinstance(entry.get("body"), str)
         and entry["body"].startswith(ACCEPT)
         and _owner(entry)
     ]
-    if not records:
-        return None
-    identity = {
-        "repository": "jscraik/configs",
-        "pr_number": number,
-        "head_sha": head,
-        "base_sha": base,
-    }
-    common = {"schema_version", *identity}
-    acceptance_fields = common | {
+
+
+def _matches_identity(record: dict, identity: dict) -> bool:
+    return all(
+        record[key] == value and type(record[key]) is type(value)
+        for key, value in identity.items()
+    )
+
+
+def _acceptance_fields(identity: dict) -> set[str]:
+    return {
+        "schema_version",
+        *identity,
         "report_url",
         "report_sha256",
         "outage_url",
@@ -144,28 +132,27 @@ def verify_acceptance(
         "independence_verified",
         "accepted",
     }
-    parsed = [(entry, _record(entry, ACCEPT, acceptance_fields)) for entry in records]
-    matching = [
+
+
+def _select_acceptance(records: list[dict], identity: dict) -> tuple[dict, dict]:
+    fields = _acceptance_fields(identity)
+    parsed = [(entry, _record(entry, ACCEPT, fields)) for entry in records]
+    matches = [
         (entry, record)
         for entry, record in parsed
-        if all(
-            (
-                record[key] == value and type(record[key]) is type(value)
-                for key, value in identity.items()
-            )
-        )
+        if _matches_identity(record, identity)
     ]
-    if len(matching) != 1:
+    if len(matches) != 1:
         raise ValueError("exactly one current-head acceptance is required")
-    entry, acceptance = matching[0]
+    entry, acceptance = matches[0]
+    _check_attestation(entry, acceptance, identity)
+    return entry, acceptance
+
+
+def _check_attestation(entry: dict, acceptance: dict, identity: dict) -> None:
     if not _owner(entry):
         raise ValueError("acceptance is not from the authenticated human owner")
-    if any(
-        (
-            acceptance[key] != value or type(acceptance[key]) is not type(value)
-            for key, value in identity.items()
-        )
-    ):
+    if not _matches_identity(acceptance, identity):
         raise ValueError("acceptance candidate identity mismatch")
     if (
         acceptance["schema_version"] != ACCEPT.rstrip()
@@ -175,6 +162,9 @@ def verify_acceptance(
         raise ValueError(
             "explicit acceptance and reviewer-independence attestation required"
         )
+
+
+def _source_inventory(entries: list[dict], number: int) -> dict:
     prefix = f"https://github.com/jscraik/configs/pull/{number}#issuecomment-"
     by_url = {}
     for source in entries:
@@ -186,27 +176,40 @@ def verify_acceptance(
         if url in by_url:
             raise ValueError("duplicate source URL")
         by_url[url] = source
-    if entry.get("html_url") not in by_url:
-        raise ValueError("acceptance source missing")
+    return by_url
+
+
+def _accepted_sources(by_url: dict, outages: list[dict], acceptance: dict) -> tuple:
     report = by_url.get(acceptance["report_url"])
     outage = next(
         (item for item in outages if item.get("html_url") == acceptance["outage_url"]),
         None,
     )
     original = by_url.get(acceptance["outage_url"])
-    if (
-        report is None
-        or outage is None
-        or original is None
-        or (original.get("user") != outage.get("user"))
-        or (body_digest(original) != body_digest(outage))
-    ):
+    if not _sources_agree(report, outage, original):
         raise ValueError("review report or authenticated provider outage missing")
-    outage = original
-    for source, key in ((report, "report_sha256"), (outage, "outage_sha256")):
+    for source, key in ((report, "report_sha256"), (original, "outage_sha256")):
         if body_digest(source) != acceptance[key]:
             raise ValueError("accepted source digest changed")
-    report_fields = common | {
+    return report, original
+
+
+def _sources_agree(
+    report: dict | None, outage: dict | None, original: dict | None
+) -> bool:
+    return (
+        report is not None
+        and outage is not None
+        and original is not None
+        and original.get("user") == outage.get("user")
+        and body_digest(original) == body_digest(outage)
+    )
+
+
+def _report_fields(identity: dict) -> set[str]:
+    return {
+        "schema_version",
+        *identity,
         "writer_task",
         "reviewer_task",
         "covered_paths",
@@ -215,29 +218,34 @@ def verify_acceptance(
         "conclusion",
         "reviewer_kind",
     }
-    review = _record(report, REPORT, report_fields)
-    if any(
-        (
-            review[key] != value or type(review[key]) is not type(value)
-            for key, value in identity.items()
-        )
-    ):
+
+
+def _read_report(report: dict, identity: dict, paths: list[str]) -> dict:
+    review = _record(report, REPORT, _report_fields(identity))
+    if not _matches_identity(review, identity):
         raise ValueError("report candidate identity mismatch")
+    _check_report_status(review)
+    _check_task_provenance(review)
+    _check_coverage(review, paths)
+    return review
+
+
+def _check_report_status(review: dict) -> None:
     if (
         review["schema_version"] != REPORT.rstrip()
         or review["reviewer_kind"] != "separate_read_only_agent"
         or review["conclusion"] != "no_remaining_findings"
-        or (review["unresolved_findings"] != [])
+        or review["unresolved_findings"] != []
     ):
         raise ValueError(
             "independent completed review with no remaining findings required"
         )
+
+
+def _check_task_provenance(review: dict) -> None:
     for key in ("writer_task", "reviewer_task"):
-        if (
-            not isinstance(review[key], str)
-            or not review[key].strip()
-            or len(review[key]) > 1024
-        ):
+        name = review[key]
+        if not isinstance(name, str) or not name.strip() or len(name) > 1024:
             raise ValueError("task provenance missing")
     if (
         not isinstance(review["review_summary"], str)
@@ -246,37 +254,51 @@ def verify_acceptance(
         raise ValueError("completed review summary missing")
     if review["writer_task"].strip() == review["reviewer_task"].strip():
         raise ValueError("coding task cannot supply its own independent review")
+
+
+def _check_coverage(review: dict, paths: list[str]) -> None:
     coverage = review["covered_paths"]
     if (
         not isinstance(coverage, list)
         or any(not isinstance(path, str) for path in coverage)
-        or (not paths)
-        or (sorted(coverage) != sorted(paths))
-        or (len(set(coverage)) != len(coverage))
+        or not paths
+        or sorted(coverage) != sorted(paths)
+        or len(set(coverage)) != len(coverage)
     ):
         raise ValueError("report does not cover the complete committed diff")
+
+
+def _check_chronology(outage: dict, report: dict, entry: dict, head_time: str) -> None:
     committed = datetime.fromisoformat(head_time)
     chronology = [
-        (source, _time(source, "created_at"), _time(source, "updated_at"))
+        (_time(source, "created_at"), _time(source, "updated_at"))
         for source in (outage, report, entry)
     ]
-    if (
-        committed.tzinfo is None
-        or any((updated < created for _, created, updated in chronology))
-        or (
-            not committed
-            <= chronology[0][1]
-            <= chronology[0][2]
-            < chronology[1][1]
-            <= chronology[1][2]
-            < chronology[2][1]
-        )
-    ):
+    if not _ordered_chronology(committed, chronology):
         raise ValueError("outage, review and acceptance do not follow this candidate")
+
+
+def _ordered_chronology(committed: datetime, chronology: list[tuple]) -> bool:
+    outage_created, outage_updated = chronology[0]
+    review_created, review_updated = chronology[1]
+    acceptance_created, _ = chronology[2]
+    return (
+        committed.tzinfo is not None
+        and all(updated >= created for created, updated in chronology)
+        and committed
+        <= outage_created
+        <= outage_updated
+        < review_created
+        <= review_updated
+        < acceptance_created
+    )
+
+
+def _acceptance_evidence(identity, entry, report, outage, review):
     return {
         "review_mode": "maintainer_accepted_independent_report",
-        "head_sha": head,
-        "base_sha": base,
+        "head_sha": identity["head_sha"],
+        "base_sha": identity["base_sha"],
         "report_url": report["html_url"],
         "report_sha256": body_digest(report),
         "acceptance_url": entry["html_url"],
@@ -286,3 +308,41 @@ def verify_acceptance(
         "reviewer_task": review["reviewer_task"],
         "independence_basis": "personal maintainer attestation",
     }
+
+
+def _verify_current(entries, outages, identity, paths, head_time) -> dict | None:
+    records = _acceptance_entries(entries)
+    if not records:
+        return None
+    entry, acceptance = _select_acceptance(records, identity)
+    by_url = _source_inventory(entries, identity["pr_number"])
+    if entry.get("html_url") not in by_url:
+        raise ValueError("acceptance source missing")
+    report, outage = _accepted_sources(by_url, outages, acceptance)
+    review = _read_report(report, identity, paths)
+    _check_chronology(outage, report, entry, head_time)
+    return _acceptance_evidence(identity, entry, report, outage, review)
+
+
+def _candidate_identity(number: int, head: str, base: str) -> dict:
+    return {
+        "repository": "jscraik/configs",
+        "pr_number": number,
+        "head_sha": head,
+        "base_sha": base,
+    }
+
+
+def verify_acceptance(
+    *,
+    entries: list[dict],
+    outages: list[dict],
+    number: int,
+    head: str,
+    base: str,
+    paths: list[str],
+    head_time: str,
+) -> dict | None:
+    """Verify the Configs owner's attestation against the exact candidate and sources."""
+    identity = _candidate_identity(number, head, base)
+    return _verify_current(entries, outages, identity, paths, head_time)

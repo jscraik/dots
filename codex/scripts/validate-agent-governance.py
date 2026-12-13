@@ -150,8 +150,7 @@ def validate(root: Path) -> list[str]:
     return failures
 
 
-def main() -> int:
-    """Run subagent governance validation and print a stable summary."""
+def requested_root() -> Path:
     parser = argparse.ArgumentParser(
         description="Validate subagent fault-prevention governance requirements"
     )
@@ -161,16 +160,25 @@ def main() -> int:
         help="Codex subtree root path (defaults to this script's parent)",
     )
     args = _fixture_args(parser.parse_args())
-    root = Path(args.root).expanduser().resolve()
+    return Path(args.root).expanduser().resolve()
+
+
+def report_failures(failures: list[str]) -> int:
+    print("[validate-agent-governance] validation failed:")
+    for failure in failures:
+        print(f"  - {failure}")
+    return 1
+
+
+def main() -> int:
+    """Run subagent governance validation and print a stable summary."""
+    root = requested_root()
     if not root.is_dir():
         print(f"[validate-agent-governance] root not found: {root}")
         return 1
     failures = validate(root)
     if failures:
-        print("[validate-agent-governance] validation failed:")
-        for failure in failures:
-            print(f"  - {failure}")
-        return 1
+        return report_failures(failures)
     print(
         "[validate-agent-governance] OK: machine-consumed subagent markers are present"
     )

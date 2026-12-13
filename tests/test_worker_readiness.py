@@ -95,6 +95,8 @@ class WorkerReadinessTests(unittest.TestCase):
 
     def test_launcher_forwards_guarded_create_receipt_check_without_scope(self):
         tools = self.parent / 'tools'
+        tools.mkdir()
+        (tools / 'git').symlink_to(shutil.which('git'))
         with mock.patch.dict(sys.modules, {
             'deployment_scope': self.scope,
             'validate_hook_toolchain': SimpleNamespace(runtime_resolve=lambda: tools),

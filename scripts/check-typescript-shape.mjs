@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { extname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-const limits = Object.freeze({ minFile: 150, maxFile: 500, function: 15, depth: 3 });
+const limits = Object.freeze({ maxFile: 500, function: 15, depth: 3 });
 const extensions = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
 
 function loadParser() {
@@ -81,59 +81,16 @@ function scanFunctions(ts, source) {
   return findings;
 }
 
-function isModuleMarker(ts, stmt) {
-  return ts.isExportDeclaration(stmt) && stmt.moduleSpecifier === undefined
-    && stmt.exportClause && ts.isNamedExports(stmt.exportClause)
-    && stmt.exportClause.elements.length === 0;
-}
-
-function importNames(ts, stmt) {
-  const clause = stmt.importClause;
-  if (!clause || stmt.attributes || !ts.isStringLiteral(stmt.moduleSpecifier)) return [];
-  const { name, namedBindings } = clause;
-  const defaultName = name ? [name.text] : [];
-  if (!namedBindings) return defaultName;
-  if (ts.isNamespaceImport(namedBindings)) return [...defaultName, namedBindings.name.text];
-  return [...defaultName, ...namedBindings.elements.map(({ name }) => name.text)];
-}
-
-function trackExport(ts, stmt, localNames) {
-  if (!ts.isExportDeclaration(stmt) || stmt.attributes) return false;
-  if (stmt.moduleSpecifier) return ts.isStringLiteral(stmt.moduleSpecifier);
-  const clause = stmt.exportClause;
-  if (!clause || !ts.isNamedExports(clause) || !clause.elements.length) return false;
-  for (const element of clause.elements) {
-    localNames.add((element.propertyName ?? element.name).text);
-  }
-  return true;
-}
-
-function isShortModule(ts, source) {
-  const statements = source.statements;
-  if (statements.length === 1 && isModuleMarker(ts, statements[0])) return true;
-  const imports = statements.filter((stmt) => ts.isImportDeclaration(stmt));
-  const exports = statements.filter((stmt) => !ts.isImportDeclaration(stmt));
-  const groups = imports.map((stmt) => importNames(ts, stmt));
-  const imported = new Set(groups.flat());
-  const localNames = new Set();
-  // Side-effect-only imports and unused bindings are outside the re-export exception.
-  return exports.length > 0 && groups.every((names) => names.length > 0)
-    && exports.every((stmt) => trackExport(ts, stmt, localNames))
-    && imported.size === localNames.size && [...localNames].every((name) => imported.has(name));
-}
-
 function physicalLines(text) {
   // Normalize CRLF as a single line ending, including when reading old files.
   const parts = text.replaceAll("\r\n", "\n").replaceAll("\r", "\n").split("\n");
   return parts.length - Number(parts.at(-1) === "");
 }
 
-function fileFindings(ts, source) {
+function fileFindings(source) {
   const count = physicalLines(source.text);
   if (count > limits.maxFile) return [report(1, "file-size", `${count} lines (max ${limits.maxFile})`)];
-  if (count < limits.minFile && !isShortModule(ts, source)) {
-    return [report(1, "file-size", `${count} lines (min ${limits.minFile})`)];
-  }
+
   return [];
 }
 
@@ -142,7 +99,7 @@ function inspectSource(ts, path, text) {
   if (source.parseDiagnostics.length > 0) {
     return [report(1, "input", "could not parse source")];
   }
-  return [...fileFindings(ts, source), ...scanFunctions(ts, source)];
+  return [...fileFindings(source), ...scanFunctions(ts, source)];
 }
 
 function checkFile(ts, path) {

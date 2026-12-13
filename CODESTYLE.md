@@ -21,22 +21,14 @@ generated packages and the installed runtime.
 Use Python 3.12 or later. Count each function from its declaration to its final
 body line, including comments and blank lines, excluding decorators. Keep it
 within 15 lines and three nested control blocks. An elif stays at the same
-level. Nested functions start their own count. Review responsibility and
-complexity with callers. Dots has no numerical cyclomatic complexity gate.
+level. Nested functions start their own count. Ruff C901 limits each function to a cyclomatic complexity of 10.
 
-Handwritten implementation files use 150–500 physical lines, with the shared
-exceptions for package markers and pure re-exports. Avoid padding short
-launchers. Keep existing deviations visible until their owner resolves them.
+Handwritten implementation files have a 500-line ceiling and no minimum.
+Review short files for cohesion. Never pad a module to meet a line target.
 
-Run `python3 -B scripts/check-python-shape.py --project` from the root.
-Local validation and CircleCI check all direct Python children of scripts/.
-[The baseline](scripts/python-shape-baseline.json) records existing findings
-by file and diagnostic. Remove entries as files improve. New findings and
-obsolete entries fail. Use explicit files for the full unfiltered result.
-
-Packaged helpers in codex/scripts/ have separate deployment and provenance
-contracts. Review them with their disposable tests. The project command
-does not claim those helpers, tests or generated fixtures meet the limits.
+Run `python3 -B scripts/check-python-shape.py --all` from the root. The same
+zero-finding check runs before push and in CI. The commit hook checks staged
+files. See [validation](docs/validation.md#python-source-shape) for setup.
 
 ## Linting
 

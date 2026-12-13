@@ -152,39 +152,44 @@ def route_for_path(path: str) -> RouteSpec | None:
     normalized = path.lower()
     if normalized == "codex/config.toml":
         return CODEX_CONFIG
-    if normalized.endswith(".toml"):
-        return TOML
-    if normalized.endswith((".sh", ".bash", ".zsh")):
-        return SHELL
-    if normalized.endswith(".py"):
-        return PYTHON
-    if normalized.endswith((".md", ".mdx", ".rst", ".adoc")):
-        return MARKDOWN
-    if normalized.endswith(".json"):
-        return JSON
     if normalized.endswith((".yaml", ".yml")):
         return SEMGREP_POLICY if is_policy_path(path) else YAML
-    if normalized.endswith(".rules"):
-        return SEMGREP_POLICY
+    for suffixes, spec in SUFFIX_ROUTES:
+        if normalized.endswith(suffixes):
+            return spec
     return None
+
+
+SUFFIX_ROUTES = (
+    ((".toml",), TOML),
+    ((".sh", ".bash", ".zsh"), SHELL),
+    ((".py",), PYTHON),
+    ((".md", ".mdx", ".rst", ".adoc"), MARKDOWN),
+    ((".json",), JSON),
+    ((".rules",), SEMGREP_POLICY),
+)
 
 
 def render(template: str, path: str) -> str:
     return template.format(path=shlex.quote(path))
 
 
+def unsupported_file(path: str) -> dict[str, Any]:
+    return {
+        "path": path,
+        "kind": "unknown",
+        "tool": None,
+        "command": None,
+        "fallback": "git diff --check",
+        "status": "blocked",
+        "reason": "no router for file type",
+    }
+
+
 def classify_file(path: str) -> dict[str, Any]:
     spec = route_for_path(path)
     if spec is None:
-        return {
-            "path": path,
-            "kind": "unknown",
-            "tool": None,
-            "command": None,
-            "fallback": "git diff --check",
-            "status": "blocked",
-            "reason": "no router for file type",
-        }
+        return unsupported_file(path)
     available = tool_available(spec.tool)
     return {
         "path": path,
@@ -197,9 +202,7 @@ def classify_file(path: str) -> dict[str, Any]:
     }
 
 
-def build_result(changed_files: list[str]) -> dict[str, Any]:
-    routes = [classify_file(path) for path in changed_files]
-    blocked_routes = [route for route in routes if route["status"] == "blocked"]
+def recommended_commands(routes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     commands: list[dict[str, Any]] = []
     seen: set[tuple[str | None, str | None]] = set()
     for route in routes:
@@ -207,15 +210,29 @@ def build_result(changed_files: list[str]) -> dict[str, Any]:
         if key in seen:
             continue
         seen.add(key)
-        commands.append(
-            {
-                "command": route["command"],
-                "fallback": route["fallback"],
-                "paths": [route["path"]],
-                "status": route["status"],
-            }
-        )
-    first_action = commands[0]["command"] if commands else "No changed files supplied."
+        commands.append({
+            "command": route["command"], "fallback": route["fallback"],
+            "paths": [route["path"]], "status": route["status"],
+        })
+    return commands
+
+
+CLAIMS_BOUNDARY = {
+    "live_checked": [
+        "PATH tool availability for primary validators",
+        "repo command contracts in codex/instructions/tooling.md",
+    ],
+    "does_not_prove": [
+        "The recommended command was executed.",
+        "Hosted PR, CI, review, tracker, and merge-readiness lanes remain separate.",
+    ],
+}
+
+
+def build_result(changed_files: list[str]) -> dict[str, Any]:
+    routes = [classify_file(path) for path in changed_files]
+    blocked_routes = [route for route in routes if route["status"] == "blocked"]
+    commands = recommended_commands(routes)
     return {
         "schema_version": SCHEMA_VERSION,
         "service": SERVICE,
@@ -224,17 +241,8 @@ def build_result(changed_files: list[str]) -> dict[str, Any]:
         "routes": routes,
         "recommended_commands": commands,
         "blocked_routes": blocked_routes,
-        "first_action": first_action,
-        "claims_boundary": {
-            "live_checked": [
-                "PATH tool availability for primary validators",
-                "repo command contracts in codex/instructions/tooling.md",
-            ],
-            "does_not_prove": [
-                "The recommended command was executed.",
-                "Hosted PR, CI, review, tracker, and merge-readiness lanes remain separate.",
-            ],
-        },
+        "first_action": commands[0]["command"] if commands else "No changed files supplied.",
+        "claims_boundary": {key: list(values) for key, values in CLAIMS_BOUNDARY.items()},
     }
 
 
@@ -252,54 +260,42 @@ def human_summary(result: dict[str, Any]) -> str:
     return chr(10).join(lines)
 
 
+SELF_TEST_ROUTES = {
+    "codex/config.toml": "codex-config",
+    "codex/scripts/validate-codex-config.py": "python",
+    "codex/agents/schemas/agent-run-manifest.schema.json": "json",
+    "codex/docs/hooks-governance/public-api-rules.yaml": "yaml",
+    "codex/docs/hooks-governance/gate-ownership-matrix.yaml": "yaml",
+    "codex/retired-agent-roles/agent-native-reviewer.toml": "toml",
+    "codex/hooks/session-start.sh": "shell",
+    "codex/README.md": "markdown",
+    "scripts/semgrep-pre-push.yml": "semgrep-policy",
+}
+
+
 def self_test() -> None:
-    result = build_result(
-        [
-            "codex/config.toml",
-            "codex/scripts/validate-codex-config.py",
-            "codex/agents/schemas/agent-run-manifest.schema.json",
-            "codex/docs/hooks-governance/public-api-rules.yaml",
-            "codex/docs/hooks-governance/gate-ownership-matrix.yaml",
-            "codex/retired-agent-roles/agent-native-reviewer.toml",
-            "codex/hooks/session-start.sh",
-            "codex/README.md",
-            "scripts/semgrep-pre-push.yml",
-        ]
-    )
+    result = build_result(list(SELF_TEST_ROUTES))
     assert result["schema_version"] == SCHEMA_VERSION
     assert result["service"] == SERVICE
-    assert result["routes"][0]["kind"] == "codex-config"
-    assert result["routes"][1]["kind"] == "python"
-    assert result["routes"][2]["kind"] == "json"
-    assert result["routes"][3]["kind"] == "yaml"
-    assert result["routes"][4]["kind"] == "yaml"
-    assert result["routes"][5]["kind"] == "toml"
-    assert result["routes"][6]["kind"] == "shell"
-    assert result["routes"][7]["kind"] == "markdown"
-    assert result["routes"][8]["kind"] == "semgrep-policy"
+    assert [route["kind"] for route in result["routes"]] == list(SELF_TEST_ROUTES.values())
+
+
+def print_result(result: dict[str, Any], json_only: bool) -> None:
+    if not json_only:
+        print(human_summary(result))
+    print(json.dumps(result, indent=2, sort_keys=True))
 
 
 def main() -> int:
     args = parse_args()
     if args.self_test:
         self_test()
-        payload = build_result(
-            ["codex/config.toml", "codex/scripts/validate-codex-config.py"]
-        )
-        if args.json:
-            print(json.dumps(payload, indent=2, sort_keys=True))
-        else:
-            print(human_summary(payload))
-            print(json.dumps(payload, indent=2, sort_keys=True))
-        return 0
-    if args.changed_files is None:
+        files = ["codex/config.toml", "codex/scripts/validate-codex-config.py"]
+    elif args.changed_files is None:
         raise SystemExit("--changed-files is required unless --self-test is set")
-    result = build_result(read_changed_files(args.changed_files))
-    if args.json:
-        print(json.dumps(result, indent=2, sort_keys=True))
     else:
-        print(human_summary(result))
-        print(json.dumps(result, indent=2, sort_keys=True))
+        files = read_changed_files(args.changed_files)
+    print_result(build_result(files), args.json)
     return 0
 
 

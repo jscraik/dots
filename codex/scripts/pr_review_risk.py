@@ -70,54 +70,71 @@ BlobPair = Callable[[str], tuple[bytes, bytes] | None]
 GuideExists = Callable[[str], bool]
 
 
+def _guide_prose_lines(source: str):
+    fence = ""
+    for line in source.split("\n"):
+        marker = re.fullmatch(r" {0,3}(\x60{3,}|~{3,})(.*)", line)
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip(" \t"):
+                fence = ""
+        elif marker:
+            if marker[1].startswith("\x60") and "\x60" in marker[2]:
+                raise ValueError("ambiguous guide fence")
+            fence = marker[1]
+        else:
+            yield line
+    if fence:
+        raise ValueError("unclosed guide fence")
+
+
+def _guide_slug(line: str) -> str | None:
+    if "<" in line or re.fullmatch(r" {0,3}(?:=+|-+)[ \t]*", line):
+        raise ValueError("guide uses HTML or Setext syntax")
+    heading = re.fullmatch(r" {0,3}#{1,6}[ \t]+(.*?)[ \t]*", line)
+    if heading is None:
+        return None
+    title = re.sub(r"[ \t]+#+$", "", heading[1])
+    if not re.fullmatch(r"[A-Za-z0-9 ,:.-]+", title):
+        raise ValueError("ambiguous guide title")
+    return re.sub(r"[^a-z0-9 -]", "", title.lower()).replace(" ", "-")
+
+
+def _guide_anchor_matches(line: str, anchor: str) -> bool:
+    slug = _guide_slug(line)
+    if slug is None or slug != anchor:
+        return False
+    if not line.startswith("#"):
+        raise ValueError("ambiguous guide heading indentation")
+    return True
+
+
 def has_guide_heading(source: str, anchor: str) -> bool:
     """Verify the narrow ATX heading form used by Dots public guides."""
     source = source.replace("\r\n", "\n").replace("\r", "\n")
     if any(char not in "\t\n" and unicodedata.category(char) in {"Cc", "Cf", "Zl", "Zp"} for char in source):
         return False
-    fence = ""
-    headings = 0
-    for line in source.split("\n"):
-        marker = re.fullmatch(r" {0,3}(`{3,}|~{3,})(.*)", line)
-        if fence:
-            if marker and marker[1].startswith(fence) and not marker[2].strip(" \t"):
-                fence = ""
-            continue
-        if marker:
-            if marker[1].startswith("`") and "`" in marker[2]:
-                return False
-            fence = marker[1]
-            continue
-        if "<" in line or re.fullmatch(r" {0,3}(?:=+|-+)[ \t]*", line):
-            return False  # Leave HTML and Setext headings under full review.
-        heading = re.fullmatch(r" {0,3}#{1,6}[ \t]+(.*?)[ \t]*", line)
-        if heading:
-            title = re.sub(r"[ \t]+#+$", "", heading[1])
-            if not re.fullmatch(r"[A-Za-z0-9 ,:.-]+", title):
-                return False
-            slug = re.sub(r"[^a-z0-9 -]", "", title.lower()).replace(" ", "-")
-            if slug == anchor and not line.startswith("#"):
-                return False
-            headings += slug == anchor
-    return headings == 1 and not fence
+    try:
+        return sum(_guide_anchor_matches(line, anchor) for line in _guide_prose_lines(source)) == 1
+    except ValueError:
+        return False
+
+
+def _normalized_route_links(blob: bytes) -> tuple[tuple[list[tuple[str, str, str]], str], list[str]]:
+    text = blob.decode("utf-8")
+    spans, guides = [], []
+    offset = 0
+    for match in LOCAL_LINK.finditer(text):
+        if route := GUIDE_ROUTES.get(match[2]):
+            spans.append((text[offset:match.start()], match[1], route))
+            guides.append(match[2])
+            offset = match.end()
+    return (spans, text[offset:]), guides
 
 
 def _pointer_only(before: bytes, after: bytes, guide_exists: GuideExists) -> bool:
-    def normalized(blob: bytes) -> tuple[tuple[list[tuple[str, str, str]], str], list[str]]:
-        text = blob.decode("utf-8")
-        spans = []
-        guides = []
-        offset = 0
-        for match in LOCAL_LINK.finditer(text):
-            if route := GUIDE_ROUTES.get(match[2]):
-                spans.append((text[offset:match.start()], match[1], route))
-                guides.append(match[2])
-                offset = match.end()
-        return (spans, text[offset:]), guides
-
     try:
-        old_text, old_guides = normalized(before)
-        new_text, new_guides = normalized(after)
+        old_text, old_guides = _normalized_route_links(before)
+        new_text, new_guides = _normalized_route_links(after)
     except UnicodeDecodeError:
         return False
     return before != after and old_text == new_text and all(
@@ -132,6 +149,16 @@ def _unique_json(fields: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def _reverse_document_refresh(previous: dict, current: dict, documents: dict[str, tuple[bytes, bytes]]) -> None:
+    source_before, source_after = documents[current["path"]]
+    old_digest = hashlib.sha256(source_before).hexdigest()
+    new_digest = hashlib.sha256(source_after).hexdigest()
+    if (previous["candidate_sha256"] != old_digest or current["candidate_sha256"] != new_digest
+            or previous != (current | {"candidate_sha256": old_digest})):
+        raise ValueError("provenance changes more than the documentary hash")
+    current["candidate_sha256"] = old_digest
+
+
 def _document_hash_refresh(before: bytes, after: bytes, documents: dict[str, tuple[bytes, bytes]]) -> bool:
     try:
         old = json.loads(before, object_pairs_hook=_unique_json)
@@ -140,14 +167,7 @@ def _document_hash_refresh(before: bytes, after: bytes, documents: dict[str, tup
         for previous, current in zip(old["files"], new["files"], strict=True):
             if previous == current:
                 continue
-            name = current["path"]
-            source_before, source_after = documents[name]
-            old_digest = hashlib.sha256(source_before).hexdigest()
-            new_digest = hashlib.sha256(source_after).hexdigest()
-            if (previous["candidate_sha256"] != old_digest or current["candidate_sha256"] != new_digest
-                    or previous != (current | {"candidate_sha256": old_digest})):
-                return False
-            current["candidate_sha256"] = old_digest
+            _reverse_document_refresh(previous, current, documents)
             changed = True
         return changed and json.dumps(old, sort_keys=True) == json.dumps(new, sort_keys=True)
     except (KeyError, TypeError, ValueError, RecursionError):
@@ -165,22 +185,52 @@ def _docs_allowlist_only(before: bytes, after: bytes, added_docs: set[str]) -> b
     )
 
 
-def _balanced_operator_markup(section: bytes) -> bool:
+OPERATOR_HEADINGS = {
+    b"## Files\n", b"## Runtime install\n", b"## Runtime validation modes\n", b"## Testing\n",
+}
+AUTHORITY_FOOTER = b"\n\nProtected PR mutations require one direct operation per tool call."
+OPERATOR_HTML_LINES = re.compile(rb"(?m)^.*<[/!?A-Za-z].*$")
+
+
+def _balanced_operator_fences(section: bytes) -> bool:
     fence = b""
     # Only unambiguous top-level fences qualify for the documentation exception.
-    for prefix, marker, rest in re.findall(rb"(?m)^([^\r\n]*?)(`{3,}|~{3,})([^\r\n]*)$", section):
+    for prefix, marker, rest in re.findall(rb"(?m)^([^\r\n]*?)(\x60{3,}|~{3,})([^\r\n]*)$", section):
         if not fence:
-            if prefix or (marker.startswith(b"`") and b"`" in rest):
+            if prefix or (marker.startswith(b"\x60") and b"\x60" in rest):
                 return False
             fence = marker
         elif not prefix and marker.startswith(fence) and not rest.strip(b" \t"):
             fence = b""
+    return not fence
+
+
+def _balanced_operator_markup(section: bytes) -> bool:
+    if not _balanced_operator_fences(section):
+        return False
     inside_comment = False
     for marker in re.findall(rb"<!--|--!?>", section):
         if (marker == b"<!--") == inside_comment:
             return False
         inside_comment = not inside_comment
-    return not fence and not inside_comment
+    return not inside_comment
+
+
+def _preserves_testing_footer(previous: bytes, current: bytes) -> bool:
+    if previous.count(AUTHORITY_FOOTER) != 1 or current.count(AUTHORITY_FOOTER) != 1:
+        return False
+    old_prose, old_footer = previous.split(AUTHORITY_FOOTER, 1)
+    new_prose, new_footer = current.split(AUTHORITY_FOOTER, 1)
+    return old_footer == new_footer and all(map(_balanced_operator_markup, (old_prose, new_prose)))
+
+
+def _qualified_hook_section(heading: bytes, previous: bytes, current: bytes) -> bool:
+    if heading not in OPERATOR_HEADINGS:
+        return previous == current
+    if (not all(map(_balanced_operator_markup, (previous, current)))
+            or OPERATOR_HTML_LINES.findall(previous) != OPERATOR_HTML_LINES.findall(current)):
+        return False
+    return heading != b"## Testing\n" or _preserves_testing_footer(previous, current)
 
 
 def _hook_operator_docs_only(before: bytes, after: bytes) -> bool:
@@ -191,107 +241,87 @@ def _hook_operator_docs_only(before: bytes, after: bytes) -> bool:
     if (before == after or b"\r" in before or b"\r" in after
             or names != new[1::2] or len(set(names)) != len(names) or old[0] != new[0]):
         return False
-    operator_headings = {
-        b"## Files\n", b"## Runtime install\n",
-        b"## Runtime validation modes\n", b"## Testing\n",
-    }
-    authority = b"\n\nProtected PR mutations require one direct operation per tool call."
-    # Incomplete HTML openers can also change the meaning of later sections.
-    html_lines = re.compile(rb"(?m)^.*<[/!?A-Za-z].*$")
-    for heading, previous, current in zip(names, old[2::2], new[2::2], strict=True):
-        if heading in operator_headings and (
-            not all(map(_balanced_operator_markup, (previous, current)))
-            or html_lines.findall(previous) != html_lines.findall(current)
-        ):
-            return False
-        if heading == b"## Testing\n":
-            if previous.count(authority) != 1 or current.count(authority) != 1:
-                return False
-            previous_prose, previous_footer = previous.split(authority, 1)
-            current_prose, current_footer = current.split(authority, 1)
-            if previous_footer != current_footer or not all(map(_balanced_operator_markup, (previous_prose, current_prose))):
-                return False
-        elif heading not in operator_headings and previous != current:
-            return False
-    return bool(names)
+    return bool(names) and all(
+        _qualified_hook_section(heading, previous, current)
+        for heading, previous, current in zip(names, old[2::2], new[2::2], strict=True)
+    )
+
+
+def _include_provenance_paths(plain: set[str], exceptions: set[str], read_pair: BlobPair) -> None:
+    for name in plain & DOC_PROVENANCE:
+        documents = {path: pair for path in exceptions & plain if (pair := read_pair(path)) is not None}
+        if (pair := read_pair(name)) and _document_hash_refresh(*pair, documents):
+            exceptions.add(name)
 
 
 def _documentation_paths(records: list[dict[str, str]], read_pair: BlobPair,
                          guide_exists: GuideExists | None) -> set[str]:
     plain = {row["path"] for row in records if row["old_mode"] == row["new_mode"] == "100644"}
-    added_docs = {row["path"] for row in records if row["old_mode"] == "000000" and row["new_mode"] == "100644"} & PUBLIC_DOCS
-    exceptions = (plain | added_docs) & PUBLIC_DOCS
+    added = {row["path"] for row in records if row["old_mode"] == "000000" and row["new_mode"] == "100644"} & PUBLIC_DOCS
+    exceptions = (plain | added) & PUBLIC_DOCS
     hook_readme = "codex/hooks/README.md"
     if hook_readme in plain and (pair := read_pair(hook_readme)) and _hook_operator_docs_only(*pair):
         exceptions.add(hook_readme)
     if guide_exists and "AGENTS.md" in plain and (pair := read_pair("AGENTS.md")) and _pointer_only(*pair, guide_exists):
         exceptions.add("AGENTS.md")
-    for name in plain & DOC_PROVENANCE:
-        documents = {path: pair for path in exceptions & plain if (pair := read_pair(path)) is not None}
-        if (pair := read_pair(name)) and _document_hash_refresh(*pair, documents):
-            exceptions.add(name)
-    if ".gitignore" in plain and (pair := read_pair(".gitignore")) and _docs_allowlist_only(*pair, added_docs):
+    _include_provenance_paths(plain, exceptions, read_pair)
+    if ".gitignore" in plain and (pair := read_pair(".gitignore")) and _docs_allowlist_only(*pair, added):
         exceptions.add(".gitignore")
     return exceptions
 
 
-def committed_review_requirement(records: object, *, read_document_pair: BlobPair | None = None,
-                                 guide_exists: GuideExists | None = None) -> dict[str, object]:
-    """Validate transport records and classify risk without reviewing content.
+def _validate_committed_path(record: object, seen: set[str]) -> str:
+    if not isinstance(record, dict) or set(record) != {"path", "old_mode", "new_mode"}:
+        raise ValueError("committed-path record must contain path and both modes")
+    path = record["path"]
+    if not isinstance(path, str) or not path or any(part in {"", ".", ".."} for part in path.split("/")) or "\0" in path:
+        raise ValueError("committed path must be a normalized repository-relative path")
+    path.encode("utf-8", errors="strict")
+    if path in seen:
+        raise ValueError("duplicate committed path")
+    seen.add(path)
+    old, new = record["old_mode"], record["new_mode"]
+    if not isinstance(old, str) or not isinstance(new, str) or old not in GIT_FILE_MODES or new not in GIT_FILE_MODES or old == new == "000000":
+        raise ValueError("committed path has invalid file modes")
+    return path
 
-    Empty input is high risk. Malformed records fail closed rather than being
-    discarded. Known source, tests, documentation and configuration are ordinary
-    unless a consequential path, dependency manifest or mode change escalates
-    them. This path classifier does not replace the independent content review.
-    """
-    if not isinstance(records, list):
-        raise TypeError("committed-path records must be an array")
-    seen: set[str] = set()
-    high_risk: dict[str, list[str]] = {}
-    for record in records:
-        if not isinstance(record, dict) or set(record) != {"path", "old_mode", "new_mode"}:
-            raise ValueError("committed-path record must contain path and both modes")
-        path = record["path"]
-        old_mode, new_mode = record["old_mode"], record["new_mode"]
-        if not isinstance(path, str) or not path or any(part in {"", ".", ".."} for part in path.split("/")) or "\0" in path:
-            raise ValueError("committed path must be a normalized repository-relative path")
-        path.encode("utf-8", errors="strict")
-        if path in seen:
-            raise ValueError("duplicate committed path")
-        seen.add(path)
-        if not isinstance(old_mode, str) or not isinstance(new_mode, str) or old_mode not in GIT_FILE_MODES or new_mode not in GIT_FILE_MODES or old_mode == new_mode == "000000":
-            raise ValueError("committed path has invalid file modes")
-        lowered = path.casefold()
-        components = lowered.split("/")
-        separated = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", path)
-        # After an acronym, prefer a whole OAuth or OAuth2 token before
-        # falling back to the usual capital-plus-lowercase boundary.
-        acronym_split = re.sub(r"([A-Z]+?)(OAuth2?(?![A-Za-z0-9])|[A-Z][a-z])", r"\1 \2", separated)
-        words = set(re.split(r"[^a-z0-9]+", f"{separated} {acronym_split}".casefold()))
-        if any('JWT' in run for run in re.findall(r'[A-Z]{2,}', path)):
-            words.add('jwt')
-        regular_modes = {"000000", "100644", "100755"}
-        special = old_mode not in regular_modes or new_mode not in regular_modes
-        special = special or (new_mode == "100755" and old_mode != "100755")
-        ordinary = any(fnmatchcase(lowered, pattern) for pattern in ORDINARY_PATTERNS)
-        misleading = any(unicodedata.category(char) in {"Cc", "Cf", "Zl", "Zp"} for char in path)
-        reasons = [reason for reason, matches in (
-            ("protected_path", bool(set(components) & HIGH_RISK_COMPONENTS)
-             or components[-1] in HIGH_RISK_NAMES
-             or any(lowered == suffix or lowered.endswith("/" + suffix) for suffix in HIGH_RISK_PATH_SUFFIXES)),
-            ("protected_keyword", bool(words & HIGH_RISK_WORDS)),
-            ("dependency_or_environment_file", any(fnmatchcase(components[-1], pattern) for pattern in (
-                "requirements*.txt", "constraints*.txt", "*.lock", ".env.*",
-            ))),
-            ("special_file_mode", special),
-            ("unclassified_file_type", not ordinary),
-            ("ambiguous_path_characters", "\\" in path or misleading),
-        ) if matches]
-        if reasons:
-            high_risk[path] = reasons
-    documentary = _documentation_paths(records, read_document_pair, guide_exists) if read_document_pair else set()
-    for path in documentary:
-        high_risk.pop(path, None)
+
+def _protected_words(path: str) -> set[str]:
+    separated = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", path)
+    # After an acronym, preserve a whole OAuth or OAuth2 token before the usual split.
+    acronyms = re.sub(r"([A-Z]+?)(OAuth2?(?![A-Za-z0-9])|[A-Z][a-z])", r"\1 \2", separated)
+    words = set(re.split(r"[^a-z0-9]+", f"{separated} {acronyms}".casefold()))
+    if any("JWT" in run for run in re.findall(r"[A-Z]{2,}", path)):
+        words.add("jwt")
+    return words & HIGH_RISK_WORDS
+
+
+def _protected_path(path: str, components: list[str]) -> bool:
+    return (bool(set(components) & HIGH_RISK_COMPONENTS) or components[-1] in HIGH_RISK_NAMES
+            or any(path == suffix or path.endswith("/" + suffix) for suffix in HIGH_RISK_PATH_SUFFIXES))
+
+
+def _special_mode(old: str, new: str) -> bool:
+    regular = {"000000", "100644", "100755"}
+    return old not in regular or new not in regular or (new == "100755" and old != "100755")
+
+
+def _risk_reasons(path: str, record: dict[str, str]) -> list[str]:
+    lowered = path.casefold()
+    components = lowered.split("/")
+    dependency_patterns = ("requirements*.txt", "constraints*.txt", "*.lock", ".env.*")
+    misleading = any(unicodedata.category(char) in {"Cc", "Cf", "Zl", "Zp"} for char in path)
+    return [reason for reason, matched in (
+        ("protected_path", _protected_path(lowered, components)),
+        ("protected_keyword", bool(_protected_words(path))),
+        ("dependency_or_environment_file", any(fnmatchcase(components[-1], pattern) for pattern in dependency_patterns)),
+        ("special_file_mode", _special_mode(record["old_mode"], record["new_mode"])),
+        ("unclassified_file_type", not any(fnmatchcase(lowered, pattern) for pattern in ORDINARY_PATTERNS)),
+        ("ambiguous_path_characters", "\\" in path or misleading),
+    ) if matched]
+
+
+def _review_risk_report(records: list, high_risk: dict[str, list[str]], documentary: set[str]) -> dict[str, object]:
     high = bool(high_risk) or not records
     return {
         "risk_tier": "high" if high else "ordinary",
@@ -303,3 +333,20 @@ def committed_review_requirement(records: object, *, read_document_pair: BlobPai
         "risk_basis": ("complete committed diff; protected and unclassified changes require two bots unless proved documentary"
                        if records else "no committed paths established; two bots required"),
     }
+
+
+def committed_review_requirement(records: object, *, read_document_pair: BlobPair | None = None,
+                                 guide_exists: GuideExists | None = None) -> dict[str, object]:
+    """Classify validated, complete committed paths. Empty input requires the high-risk quorum."""
+    if not isinstance(records, list):
+        raise TypeError("committed-path records must be an array")
+    seen: set[str] = set()
+    high_risk: dict[str, list[str]] = {}
+    for record in records:
+        path = _validate_committed_path(record, seen)
+        if reasons := _risk_reasons(path, record):
+            high_risk[path] = reasons
+    documentary = _documentation_paths(records, read_document_pair, guide_exists) if read_document_pair else set()
+    for path in documentary:
+        high_risk.pop(path, None)
+    return _review_risk_report(records, high_risk, documentary)

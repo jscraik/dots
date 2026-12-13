@@ -41,7 +41,8 @@ class HookReleaseTests(unittest.TestCase):
         (locks / 'installation.lock').touch(mode=0o600)
         helpers = self.home / 'fixture-helpers'
         helpers.mkdir()
-        for name in ('repair-runtime-config-drift.py', 'migration_scope.py', 'desktop_compatibility.py'):
+        helpers_to_copy = (p.name for p in (self.release.ROOT / 'codex/scripts').glob('runtime_repair_*.py'))
+        for name in ('repair-runtime-config-drift.py', 'migration_scope.py', 'desktop_compatibility.py', *helpers_to_copy):
             shutil.copyfile(self.release.ROOT / 'codex/scripts' / name, helpers / name)
         with mock.patch.dict(os.environ, {'HOME': str(self.home), 'DOTS_TEST_HOME': str(self.home)}, clear=True):
             helper = self.release.INSTALLER.module(

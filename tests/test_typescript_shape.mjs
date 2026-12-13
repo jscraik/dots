@@ -35,7 +35,7 @@ function assertRules(t, code, rules, name) {
 }
 
 test("honours inclusive file limits and CRLF", (t) => {
-  for (const [count, rules] of [[149, ["file-size"]], [150, []], [500, []], [501, ["file-size"]]]) {
+  for (const [count, rules] of [[1, []], [149, []], [150, []], [500, []], [501, ["file-size"]]]) {
     assertRules(t, source("export function sample() { return 1; }\n", count).replaceAll("\n", "\r\n"), rules);
   }
 });
@@ -68,17 +68,10 @@ test("checks JavaScript and TSX as source, including arrow functions", (t) => {
   assertRules(t, source("export const display = () => String(1);\n"), [], "display.mjs");
 });
 
-test("allows short pure re-exports and explicit module markers", (t) => {
-  assertRules(t, "export { Item } from './item';\n", []);
-  assertRules(t, "export type { Item } from './item';\n", []);
-  assertRules(t, "import { Item } from './item';\nexport { Item };\n", []);
-  assertRules(t, "import type { Item } from './item';\nexport type { Item as Alias };\n", []);
-  assertRules(t, "import { Item } from './item';\nexport { Missing };\n", ["file-size"]);
-  assertRules(t, "import { Item } from './item';\nexport { Item };\nregister();\n", ["file-size"]);
-  assertRules(t, "import './register';\nexport { Item } from './item';\n", ["file-size"]);
-  assertRules(t, "export {};\n", []);
-  assertRules(t, "export { Item } from './item';\nregister();\n", ["file-size"]);
-  assertRules(t, "export const item = 1;\n", ["file-size"]);
+test("accepts short modules and enforces their function limits", (t) => {
+  assertRules(t, "export const item = 1;\n", []);
+  const body = "export function value() {\n" + "\n".repeat(14) + "}\n";
+  assertRules(t, body, ["function-size"]);
 });
 
 test("fails malformed and empty selections and accepts NUL paths", (t) => {

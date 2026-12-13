@@ -297,7 +297,7 @@ class PublicGuidanceTests(unittest.TestCase):
 
         git("clone", "--local", "--no-hardlinks", str(ROOT), str(source))
         checker = "scripts/check-public-guidance.py"
-        for script in (checker, "scripts/guidance_sources.py"):
+        for script in (checker, "scripts/public_guidance_source.py"):
             shutil.copyfile(ROOT / script, source / script)
         git("-C", str(source), "rm", "codex/templates/policy-provenance.json")
         git("-C", str(source), "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",

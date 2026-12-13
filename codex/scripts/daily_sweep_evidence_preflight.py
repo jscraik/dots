@@ -81,149 +81,143 @@ class Artifact:
     mtime: float
 
 
+def _add_root_options(parser: argparse.ArgumentParser, usage_default: Path) -> None:
+    parser.add_argument(
+        "--session-collector-root", type=Path, help="session collector artifact root"
+    )
+    parser.add_argument(
+        "--usage-data-root",
+        type=Path,
+        default=usage_default,
+        help="Codex usage-data artifact root",
+    )
+
+
+def _add_timing_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--max-age-hours",
+        type=float,
+        default=float(os.environ.get("DAILY_SWEEP_MAX_AGE_HOURS", DEFAULT_MAX_AGE_HOURS)),
+        help="maximum age for the newest artifact in each root",
+    )
+    parser.add_argument("--now", type=float, default=time.time(), help=argparse.SUPPRESS)
+
+
+def _select_collector_root(args: argparse.Namespace) -> Path:
+    if args.session_collector_root is not None:
+        return args.session_collector_root
+    root = os.environ.get("DAILY_SWEEP_SESSION_COLLECTOR_ROOT")
+    if root:
+        return Path(root)
+    return discover_default_session_collector_root(
+        now=args.now, max_age_hours=args.max_age_hours
+    )
+
+
 def parse_args() -> argparse.Namespace:
-    usage_data_default = Path(
+    usage_default = Path(
         os.environ.get("DAILY_SWEEP_USAGE_DATA_ROOT", str(DEFAULT_USAGE_DATA_ROOT))
     )
     parser = argparse.ArgumentParser(
         description="Assert that the daily workflow improvement sweep can discover session collector and usage-data artifacts."
     )
-    parser.add_argument(
-        "--session-collector-root",
-        type=Path,
-        default=None,
-        help="session collector artifact root",
-    )
-    parser.add_argument(
-        "--usage-data-root",
-        type=Path,
-        default=usage_data_default,
-        help="Codex usage-data artifact root",
-    )
-    parser.add_argument(
-        "--max-age-hours",
-        type=float,
-        default=float(
-            os.environ.get("DAILY_SWEEP_MAX_AGE_HOURS", DEFAULT_MAX_AGE_HOURS)
-        ),
-        help="maximum age for the newest artifact in each root",
-    )
-    parser.add_argument(
-        "--now", type=float, default=time.time(), help=argparse.SUPPRESS
-    )
+    _add_root_options(parser, usage_default)
+    _add_timing_options(parser)
     args = _fixture_args(parser.parse_args())
-    if args.session_collector_root is None:
-        env_root = os.environ.get("DAILY_SWEEP_SESSION_COLLECTOR_ROOT")
-        if env_root:
-            args.session_collector_root = Path(env_root)
-        else:
-            args.session_collector_root = discover_default_session_collector_root(
-                now=args.now, max_age_hours=args.max_age_hours
-            )
+    args.session_collector_root = _select_collector_root(args)
     return args
+
+
+def _artifact(path: Path) -> Artifact | None:
+    try:
+        metadata = _fixture_resource(path).stat()
+    except OSError:
+        return None
+    return Artifact(path=path, mtime=metadata.st_mtime)
+
+
+def _bundle_paths() -> Iterable[Path]:
+    for pattern in SESSION_COLLECTOR_BUNDLE_GLOBS:
+        for name in _fixture_resource(glob).glob(pattern):
+            path = Path(name)
+            if path.is_dir() and _artifact(path) is not None:
+                yield path
+
+
+def _freshness(path: Path, now: float, max_age_hours: float) -> float:
+    summary = summarize_root(path, now, max_age_hours)
+    age = summary["latest_age_hours"]
+    return float(age) if summary["status"] == "pass" and age is not None else float("inf")
 
 
 def discover_default_session_collector_root(
     *, now: float | None = None, max_age_hours: float = DEFAULT_MAX_AGE_HOURS
 ) -> Path:
-    if now is None:
-        now = time.time()
-    canonical_summary = summarize_root(
-        DEFAULT_SESSION_COLLECTOR_ROOT, now, max_age_hours
-    )
-    if canonical_summary.get("status") == "pass":
+    cutoff = time.time() if now is None else now
+    canonical = summarize_root(DEFAULT_SESSION_COLLECTOR_ROOT, cutoff, max_age_hours)
+    if canonical["status"] == "pass":
         return DEFAULT_SESSION_COLLECTOR_ROOT
-    bundles: list[Artifact] = []
-    for pattern in SESSION_COLLECTOR_BUNDLE_GLOBS:
-        for candidate_name in _fixture_resource(glob).glob(pattern):
-            candidate = Path(candidate_name)
-            if not candidate.is_dir():
-                continue
-            try:
-                stat = _fixture_resource(candidate).stat()
-            except OSError:
-                continue
-            bundles.append(Artifact(path=candidate, mtime=stat.st_mtime))
-    if not bundles:
-        return DEFAULT_SESSION_COLLECTOR_ROOT
+    # Rank each bundle from one observation so filtering and ordering agree.
+    candidates = [(path, _freshness(path, cutoff, max_age_hours)) for path in _bundle_paths()]
+    freshest, age = min(candidates, key=lambda item: item[1], default=(None, float("inf")))
+    return freshest if freshest is not None and age < float("inf") else DEFAULT_SESSION_COLLECTOR_ROOT
 
-    def _summary_age_seconds(candidate: Artifact) -> float:
-        summary = summarize_root(candidate.path, now, max_age_hours)
-        if summary.get("status") != "pass":
-            return float("inf")
-        age_hours = summary.get("latest_age_hours")
-        if age_hours is None:
-            return float("inf")
-        return float(age_hours)
 
-    candidates = sorted(
-        (
-            candidate
-            for candidate in bundles
-            if _summary_age_seconds(candidate) < float("inf")
-        ),
-        key=lambda candidate: summarize_root(candidate.path, now, max_age_hours)[
-            "latest_age_hours"
-        ],
-    )
-    if candidates:
-        return candidates[0].path
-    return DEFAULT_SESSION_COLLECTOR_ROOT
+def _file_artifacts(root: Path) -> list[Artifact]:
+    if root.name not in ALLOWED_FILE_ROOT_NAMES:
+        return []
+    artifact = _artifact(root)
+    return [artifact] if artifact is not None else []
+
+
+def _directory_artifacts(root: Path) -> list[Artifact]:
+    found: dict[Path, Artifact] = {}
+    for pattern in ARTIFACT_PATTERNS:
+        for candidate in _fixture_resource(root).glob(pattern):
+            if candidate.is_file() and (artifact := _artifact(candidate)) is not None:
+                found[candidate] = artifact
+    return sorted(found.values(), key=lambda item: item.mtime, reverse=True)
 
 
 def discover_artifacts(root: Path) -> list[Artifact]:
     if root.is_file():
-        if root.name not in ALLOWED_FILE_ROOT_NAMES:
-            return []
-        try:
-            stat = _fixture_resource(root).stat()
-        except OSError:
-            return []
-        return [Artifact(path=root, mtime=stat.st_mtime)]
+        return _file_artifacts(root)
     if not root.exists() or not root.is_dir():
         return []
-    found: dict[Path, Artifact] = {}
-    for pattern in ARTIFACT_PATTERNS:
-        for candidate in _fixture_resource(root).glob(pattern):
-            if not candidate.is_file():
-                continue
-            try:
-                stat = _fixture_resource(candidate).stat()
-            except OSError:
-                continue
-            found[candidate] = Artifact(path=candidate, mtime=stat.st_mtime)
-    return sorted(found.values(), key=lambda item: item.mtime, reverse=True)
+    return _directory_artifacts(root)
 
 
-def summarize_root(root: Path, now: float, max_age_hours: float) -> dict[str, object]:
-    artifacts = discover_artifacts(root)
-    root_summary: dict[str, object] = {
+def _base_summary(root: Path, count: int) -> dict[str, object]:
+    return {
         "root": str(root),
         "exists": root.exists(),
-        "artifact_count": len(artifacts),
+        "artifact_count": count,
         "latest_artifact": None,
         "latest_age_hours": None,
         "status": "pass",
         "reason": None,
     }
+
+
+def _latest_artifact_summary(latest: Artifact, now: float, max_age_hours: float) -> dict:
+    age = max(0.0, (now - latest.mtime) / 3600)
+    summary = {
+        "latest_artifact": str(latest.path),
+        "latest_age_hours": round(age, 3),
+    }
+    if age > max_age_hours:
+        summary.update(status="blocked", reason=f"latest artifact is older than {max_age_hours:g} hours")
+    return summary
+
+
+def summarize_root(root: Path, now: float, max_age_hours: float) -> dict[str, object]:
+    artifacts = discover_artifacts(root)
+    base = _base_summary(root, len(artifacts))
     if not root.exists() or not (root.is_dir() or root.is_file()):
-        root_summary["status"] = "blocked"
-        root_summary["reason"] = "artifact root missing"
-        return root_summary
+        return dict(base, status="blocked", reason="artifact root missing")
     if not artifacts:
-        root_summary["status"] = "blocked"
-        root_summary["reason"] = "no matching artifacts found"
-        return root_summary
-    latest = artifacts[0]
-    age_hours = max(0.0, (now - latest.mtime) / 3600)
-    root_summary["latest_artifact"] = str(latest.path)
-    root_summary["latest_age_hours"] = round(age_hours, 3)
-    if age_hours > max_age_hours:
-        root_summary["status"] = "blocked"
-        root_summary["reason"] = (
-            f"latest artifact is older than {max_age_hours:g} hours"
-        )
-    return root_summary
+        return dict(base, status="blocked", reason="no matching artifacts found")
+    return base | _latest_artifact_summary(artifacts[0], now, max_age_hours)
 
 
 def blocked_reasons(summaries: Iterable[dict[str, object]]) -> list[str]:
@@ -235,24 +229,23 @@ def blocked_reasons(summaries: Iterable[dict[str, object]]) -> list[str]:
     return reasons
 
 
-def build_payload(
-    roots: list[dict[str, object]],
-    status: str,
-    args: argparse.Namespace,
-    reasons: list[str],
-) -> dict[str, object]:
-    fingerprint_parts = [
-        f"session_collector_root:{args.session_collector_root}",
-        f"usage_data_root:{args.usage_data_root}",
-        f"status:{status}",
-    ]
-    if reasons:
-        fingerprint_parts.extend(sorted(reasons))
+def _fingerprint(status: str, args: argparse.Namespace, reasons: list[str]) -> str:
+    return "|".join(
+        [
+            f"session_collector_root:{args.session_collector_root}",
+            f"usage_data_root:{args.usage_data_root}",
+            f"status:{status}",
+            *sorted(reasons),
+        ]
+    )
+
+
+def build_payload(roots, status, args, reasons) -> dict[str, object]:
     return {
         "service": SERVICE,
         "schema_version": SCHEMA_VERSION,
         "status": status,
-        "fingerprint": "|".join(fingerprint_parts),
+        "fingerprint": _fingerprint(status, args, reasons),
         "checked_patterns": list(ARTIFACT_PATTERNS),
         "session_collector_bundle_globs": list(SESSION_COLLECTOR_BUNDLE_GLOBS),
         "max_age_hours": args.max_age_hours,

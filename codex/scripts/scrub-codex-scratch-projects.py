@@ -51,23 +51,22 @@ def scratch_blocks(lines: list[str], prefixes: tuple[str, ...]) -> list[ProjectB
     return [block for block in parse_project_blocks(lines) if block.path.startswith(prefixes)]
 
 
+def _skip_repeated_blank_lines(lines: list[str], index: int, cleaned: list[str]) -> int:
+    while cleaned and cleaned[-1] == "\n" and index < len(lines) and lines[index] == "\n":
+        index += 1
+    return index
+
+
 def remove_blocks(lines: list[str], blocks: list[ProjectBlock]) -> list[str]:
     if not blocks:
         return lines
-
     ranges = {(block.start, block.end) for block in blocks}
     cleaned: list[str] = []
     index = 0
     while index < len(lines):
-        removed = False
-        for start, end in ranges:
-            if index == start:
-                index = end
-                removed = True
-                break
-        if removed:
-            while cleaned and cleaned[-1] == "\n" and index < len(lines) and lines[index] == "\n":
-                index += 1
+        end = next((end for start, end in ranges if start == index), None)
+        if end is not None:
+            index = _skip_repeated_blank_lines(lines, end, cleaned)
             continue
         cleaned.append(lines[index])
         index += 1
@@ -86,63 +85,53 @@ def write_lines(path: Path, lines: list[str]) -> None:
     tmp_path.replace(target_path)
 
 
-def scrub_config(path: Path, *, repair: bool, prefixes: tuple[str, ...]) -> dict[str, Any]:
-    lines = load_lines(path)
-    offenders = scratch_blocks(lines, prefixes)
-    result: dict[str, Any] = {
+def _scrub_result(path: Path, prefixes: tuple[str, ...], offenders: list[ProjectBlock], repair: bool):
+    status = ("repaired" if repair else "fail") if offenders else "pass"
+    return {
         "schema_version": "codex-scratch-project-scrub/v1",
         "config_path": str(path),
         "prefixes": list(prefixes),
         "removed": [block.as_dict() for block in offenders],
         "removed_count": len(offenders),
         "mode": "repair" if repair else "check",
+        "status": status,
     }
 
+
+def scrub_config(path: Path, *, repair: bool, prefixes: tuple[str, ...]) -> dict[str, Any]:
+    lines = load_lines(path)
+    offenders = scratch_blocks(lines, prefixes)
     if offenders and repair:
         write_lines(path, remove_blocks(lines, offenders))
-        result["status"] = "repaired"
-    elif offenders:
-        result["status"] = "fail"
-    else:
-        result["status"] = "pass"
+    return _scrub_result(path, prefixes, offenders, repair)
 
-    return result
+
+def _retained_self_test_lines(home: Path) -> list[str]:
+    return [
+        'model = "gpt-5"\n',
+        "\n",
+        f'[projects."{home}/dev/dots"]\n',
+        'trust_level = "trusted"\n',
+        "\n",
+        "[[skills.config]]\n",
+        'name = "kept"\n',
+        "\n",
+        "[mcp_servers.example]\n",
+        'command = "/bin/true"\n',
+    ]
 
 
 def run_self_test() -> dict[str, Any]:
-    sample = [
-        'model = "gpt-5"\n',
-        "\n",
-        f'[projects."{Path.home()}/dev/dots"]\n',
-        'trust_level = "trusted"\n',
-        "\n",
-        f'[projects."{Path.home()}/Documents/Codex/2026-06-24/example"]\n',
-        'trust_level = "trusted"\n',
-        "\n",
-        "[[skills.config]]\n",
-        'name = "kept"\n',
-        "\n",
-        "[mcp_servers.example]\n",
-        'command = "/bin/true"\n',
-    ]
-    offenders = scratch_blocks(sample, (str(Path.home() / 'Documents/Codex') + '/',))
+    home = Path.home()
+    expected = _retained_self_test_lines(home)
+    retired = [f'[projects."{home}/Documents/Codex/2026-06-24/example"]\n',
+               'trust_level = "trusted"\n', "\n"]
+    sample = [*expected[:5], *retired, *expected[5:]]
+    offenders = scratch_blocks(sample, (str(home / 'Documents/Codex') + '/',))
     cleaned = remove_blocks(sample, offenders)
-    expected = [
-        'model = "gpt-5"\n',
-        "\n",
-        f'[projects."{Path.home()}/dev/dots"]\n',
-        'trust_level = "trusted"\n',
-        "\n",
-        "[[skills.config]]\n",
-        'name = "kept"\n',
-        "\n",
-        "[mcp_servers.example]\n",
-        'command = "/bin/true"\n',
-    ]
-    status = "pass" if len(offenders) == 1 and cleaned == expected else "fail"
     return {
         "schema_version": "codex-scratch-project-scrub-self-test/v1",
-        "status": status,
+        "status": "pass" if len(offenders) == 1 and cleaned == expected else "fail",
         "removed_count": len(offenders),
     }
 
@@ -170,21 +159,22 @@ def emit(result: dict[str, Any], *, as_json: bool) -> None:
         print(f"  - {item['path']}")
 
 
+def _selected_prefixes(args) -> tuple[str, ...]:
+    if args.check and args.repair:
+        raise SystemExit("choose only one of --check or --repair")
+    if not args.prefixes or any(not prefix.strip() for prefix in args.prefixes):
+        raise SystemExit('Project cleanup requires an explicitly selected --prefix; workspace location does not imply retirement')
+    return tuple(args.prefixes)
+
+
 def main() -> int:
     args = parse_args()
     require_policy_path(args.config)
     if args.self_test:
         result = run_self_test()
-        emit(result, as_json=args.json)
-        return 0 if result["status"] == "pass" else 1
-
-    if args.check and args.repair:
-        raise SystemExit("choose only one of --check or --repair")
-
-    if not args.prefixes or any(not prefix.strip() for prefix in args.prefixes):
-        raise SystemExit('Project cleanup requires an explicitly selected --prefix; workspace location does not imply retirement')
-    prefixes = tuple(args.prefixes)
-    result = scrub_config(args.config, repair=args.repair, prefixes=prefixes)
+    else:
+        prefixes = _selected_prefixes(args)
+        result = scrub_config(args.config, repair=args.repair, prefixes=prefixes)
     emit(result, as_json=args.json)
     return 0 if result["status"] in {"pass", "repaired"} else 1
 

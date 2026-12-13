@@ -6,6 +6,7 @@ import hmac
 import os
 import re
 import stat
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -70,56 +71,57 @@ def _names(fd: int) -> tuple[str, ...]:
     return tuple(sorted(os.listdir(fd), key=os.fsencode))
 
 
-def _digest_entry(
-    parent_fd: int,
-    name: str,
-    parts: tuple[str, ...],
-    digest: _Digest,
-    owner_uid: int,
-) -> None:
+def _digest_entry(parent_fd: int, name: str, parts: tuple[str, ...],
+                  digest: _Digest, owner_uid: int) -> None:
     relative = _relative_bytes(parts)
     before = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
     if stat.S_ISLNK(before.st_mode):
-        raise MarketplaceIdentityError(
-            f'marketplace tree contains a symlink: {os.fsdecode(relative)}'
-        )
+        raise MarketplaceIdentityError(f'marketplace tree contains a symlink: {os.fsdecode(relative)}')
     if stat.S_ISDIR(before.st_mode):
-        child_fd = os.open(name, _OPEN_DIRECTORY_FLAGS, dir_fd=parent_fd)
-        try:
-            opened = os.fstat(child_fd)
-            if _metadata(opened) != _metadata(before):
-                raise MarketplaceIdentityError(
-                    f'marketplace directory changed while opening: {os.fsdecode(relative)}'
-                )
-            _validate_metadata(opened, relative, owner_uid)
-            digest.update(b'D')
-            _field(digest, relative)
-            _field(digest, str(stat.S_IMODE(opened.st_mode)).encode())
-            names = _names(child_fd)
-            for child_name in names:
-                _digest_entry(child_fd, child_name, (*parts, child_name), digest, owner_uid)
-            if _names(child_fd) != names or _metadata(os.fstat(child_fd)) != _metadata(opened):
-                raise MarketplaceIdentityError(
-                    f'marketplace directory changed while hashing: {os.fsdecode(relative)}'
-                )
-        finally:
-            os.close(child_fd)
+        with _open_entry(parent_fd, name, before, relative, owner_uid, 'directory') as (fd, opened):
+            _digest_directory(fd, opened, parts, digest, owner_uid)
         return
     if not stat.S_ISREG(before.st_mode):
-        raise MarketplaceIdentityError(
-            f'marketplace tree contains a non-regular entry: {os.fsdecode(relative)}'
-        )
-    child_fd = os.open(name, _OPEN_FILE_FLAGS, dir_fd=parent_fd)
+        raise MarketplaceIdentityError(f'marketplace tree contains a non-regular entry: {os.fsdecode(relative)}')
+    _hash_regular_entry(parent_fd, name, before, relative, owner_uid, digest)
+
+
+@contextmanager
+def _open_entry(parent_fd, name, before, relative, owner_uid, kind):
+    flags = _OPEN_DIRECTORY_FLAGS if kind == 'directory' else _OPEN_FILE_FLAGS
+    child_fd = os.open(name, flags, dir_fd=parent_fd)
     try:
         opened = os.fstat(child_fd)
         if _metadata(opened) != _metadata(before):
             raise MarketplaceIdentityError(
-                f'marketplace file changed while opening: {os.fsdecode(relative)}'
+                f'marketplace {kind} changed while opening: {os.fsdecode(relative)}'
             )
         _validate_metadata(opened, relative, owner_uid)
-        digest.update(b'F')
-        _field(digest, relative)
-        _field(digest, str(stat.S_IMODE(opened.st_mode)).encode())
+        yield child_fd, opened
+    finally:
+        os.close(child_fd)
+
+
+def _digest_metadata(digest, kind, relative, opened):
+    digest.update(kind)
+    _field(digest, relative)
+    _field(digest, str(stat.S_IMODE(opened.st_mode)).encode())
+
+
+def _digest_directory(fd, opened, parts, digest, owner_uid):
+    relative = _relative_bytes(parts)
+    _digest_metadata(digest, b'D', relative, opened)
+    names = _names(fd)
+    for name in names:
+        _digest_entry(fd, name, (*parts, name), digest, owner_uid)
+    if _names(fd) != names or _metadata(os.fstat(fd)) != _metadata(opened):
+        label = f'directory changed while hashing: {os.fsdecode(relative)}' if parts else 'root changed while hashing'
+        raise MarketplaceIdentityError(f'marketplace {label}')
+
+
+def _hash_regular_entry(parent_fd, name, before, relative, owner_uid, digest):
+    with _open_entry(parent_fd, name, before, relative, owner_uid, 'file') as (child_fd, opened):
+        _digest_metadata(digest, b'F', relative, opened)
         digest.update(opened.st_size.to_bytes(8, 'big'))
         while chunk := os.read(child_fd, 1024 * 1024):
             digest.update(chunk)
@@ -127,16 +129,18 @@ def _digest_entry(
             raise MarketplaceIdentityError(
                 f'marketplace file changed while hashing: {os.fsdecode(relative)}'
             )
-    finally:
-        os.close(child_fd)
 
 
-def _open_directory(path: Path) -> int:
+def _require_normalized_path(path: Path) -> None:
     raw = os.fspath(path)
     if not path.is_absolute() or os.path.normpath(raw) != raw:
         raise MarketplaceIdentityError(
             f'marketplace source must be an absolute normalized path: {path}'
         )
+
+
+def _open_directory(path: Path) -> int:
+    _require_normalized_path(path)
     fd = os.open(path.anchor, _OPEN_DIRECTORY_FLAGS)
     try:
         for component in path.parts[1:]:
@@ -156,14 +160,7 @@ def _snapshot(path: Path, owner_uid: int) -> tuple[tuple[int, ...], str]:
         _validate_metadata(opened, b'', owner_uid)
         digest = hashlib.sha256()
         digest.update(b'codex-marketplace-tree-v1\0')
-        digest.update(b'D')
-        _field(digest, b'')
-        _field(digest, str(stat.S_IMODE(opened.st_mode)).encode())
-        names = _names(root_fd)
-        for name in names:
-            _digest_entry(root_fd, name, (name,), digest, owner_uid)
-        if _names(root_fd) != names or _metadata(os.fstat(root_fd)) != _metadata(opened):
-            raise MarketplaceIdentityError('marketplace root changed while hashing')
+        _digest_directory(root_fd, opened, (), digest, owner_uid)
         return (_metadata(opened), 'sha256:' + digest.hexdigest())
     finally:
         os.close(root_fd)

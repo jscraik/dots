@@ -97,12 +97,13 @@ def _make_path_portable(path_str: str) -> str:
     try:
         return str(path_obj.relative_to(Path.cwd()))
     except ValueError:
-        parts = path_obj.parts
-        if len(parts) > 3 and parts[0] == "/" and (parts[1] in ("Users", "home")):
-            for i in range(len(parts)):
-                if parts[i] in ("dev", "projects", "repos", "workspace"):
-                    return str(Path(*parts[i:]))
-        return str(path_obj)
+        pass
+    parts = path_obj.parts
+    if len(parts) > 3 and parts[0] == "/" and parts[1] in ("Users", "home"):
+        for index, part in enumerate(parts):
+            if part in ("dev", "projects", "repos", "workspace"):
+                return str(Path(*parts[index:]))
+    return str(path_obj)
 
 
 def _extract_gate_ids(stages: object) -> set[str]:
@@ -118,187 +119,157 @@ def _extract_gate_ids(stages: object) -> set[str]:
     return gate_ids
 
 
-def _evaluate_repo(
-    repo: dict[str, object],
-    required_gate_ids: tuple[str, ...],
-    recovery_slo_hours: int,
-    now: datetime,
-) -> dict[str, object]:
-    repo_name = repo.get("repo_name")
-    repo_path_value = repo.get("repo_path")
-    profile_type = repo.get("profile_type")
-    if not isinstance(repo_name, str) or not repo_name:
+def _repo_fields(repo: dict[str, object]) -> tuple[str, Path, str]:
+    name, path, profile = (repo.get(key) for key in ("repo_name", "repo_path", "profile_type"))
+    if not isinstance(name, str) or not name:
         raise RolloutCheckError("inventory repository is missing repo_name")
-    if not isinstance(repo_path_value, str) or not repo_path_value:
-        raise RolloutCheckError(
-            f"inventory repository '{repo_name}' is missing repo_path"
-        )
-    if not isinstance(profile_type, str) or not profile_type:
-        profile_type = "repo-specific-exception"
-    repo_path = Path(repo_path_value)
-    artifact_path = repo_path / ".codex" / "hook-conformance.json"
-    rollout_wave = PROFILE_TO_WAVE.get(profile_type, "wave-unclassified")
-    issues: list[str] = []
-    warnings: list[str] = []
-    if not artifact_path.is_file():
-        issues.append(
-            f"repo '{repo_name}' missing conformance artifact: {artifact_path}"
-        )
-        return {
-            "repo_name": repo_name,
-            "repo_path": _make_path_portable(str(repo_path)),
-            "profile_type": profile_type,
-            "rollout_wave": rollout_wave,
-            "artifact_path": _make_path_portable(str(artifact_path)),
-            "status": "fail",
-            "issues": issues,
-            "warnings": warnings,
-        }
+    if not isinstance(path, str) or not path:
+        raise RolloutCheckError(f"inventory repository '{name}' is missing repo_path")
+    if not isinstance(profile, str) or not profile:
+        profile = "repo-specific-exception"
+    return name, Path(path), profile
+
+
+def _read_conformance(name: str, path: Path) -> tuple[dict | None, list[str]]:
+    if not path.is_file():
+        return None, [f"repo '{name}' missing conformance artifact: {path}"]
     try:
-        artifact = load_structured_file(artifact_path)
+        artifact = load_structured_file(path)
     except RolloutCheckError as exc:
-        issues.append(f"repo '{repo_name}' artifact parse error: {exc}")
-        return {
-            "repo_name": repo_name,
-            "repo_path": _make_path_portable(str(repo_path)),
-            "profile_type": profile_type,
-            "rollout_wave": rollout_wave,
-            "artifact_path": _make_path_portable(str(artifact_path)),
-            "status": "fail",
-            "issues": issues,
-            "warnings": warnings,
-        }
+        return None, [f"repo '{name}' artifact parse error: {exc}"]
     if not isinstance(artifact, dict):
-        issues.append(f"repo '{repo_name}' artifact must be a JSON object")
-        return {
-            "repo_name": repo_name,
-            "repo_path": _make_path_portable(str(repo_path)),
-            "profile_type": profile_type,
-            "rollout_wave": rollout_wave,
-            "artifact_path": _make_path_portable(str(artifact_path)),
-            "status": "fail",
-            "issues": issues,
-            "warnings": warnings,
-        }
-    schema_version = artifact.get("schema_version")
-    if schema_version != "hook-conformance.v1":
-        issues.append(
-            f"repo '{repo_name}' artifact schema_version must be 'hook-conformance.v1' (found '{schema_version}')"
-        )
-        return {
-            "repo_name": repo_name,
-            "repo_path": _make_path_portable(str(repo_path)),
-            "profile_type": profile_type,
-            "rollout_wave": rollout_wave,
-            "artifact_path": _make_path_portable(str(artifact_path)),
-            "status": "fail",
-            "issues": issues,
-            "warnings": warnings,
-        }
-    freshness_status = artifact.get("freshness_status")
-    if freshness_status != "fresh":
-        issues.append(
-            f"repo '{repo_name}' artifact freshness_status must be 'fresh' (found '{freshness_status}')"
-        )
-    present_gate_ids = _extract_gate_ids(artifact.get("stages"))
-    for gate_id in required_gate_ids:
-        if gate_id not in present_gate_ids:
-            issues.append(
-                f"repo '{repo_name}' missing required gate category '{gate_id}' in conformance stages"
-            )
-    drift_flags = artifact.get("drift_flags", [])
-    if not isinstance(drift_flags, list):
-        drift_flags = []
-    for flag in drift_flags:
-        if not isinstance(flag, dict):
-            continue
-        if flag.get("severity") != "high":
-            continue
-        flag_id = flag.get("id")
-        detected_at = flag.get("detected_at")
-        if not isinstance(flag_id, str) or not flag_id:
-            flag_id = "unknown-flag"
-        if not isinstance(detected_at, str) or not detected_at:
-            issues.append(
-                f"repo '{repo_name}' high-severity drift flag '{flag_id}' is missing detected_at"
-            )
-            continue
-        try:
-            detected_at_dt = parse_rfc3339_utc(detected_at)
-        except ValueError:
-            issues.append(
-                f"repo '{repo_name}' high-severity drift flag '{flag_id}' detected_at is not RFC3339 UTC"
-            )
-            continue
-        age_hours = (now - detected_at_dt).total_seconds() / 3600.0
-        if age_hours > float(recovery_slo_hours):
-            issues.append(
-                f"repo '{repo_name}' recovery SLO exceeded for high-severity drift flag '{flag_id}' (age={age_hours:.1f}h > {recovery_slo_hours}h)"
-            )
-        else:
-            warnings.append(
-                f"repo '{repo_name}' high-severity drift flag '{flag_id}' is within recovery SLO window (age={age_hours:.1f}h <= {recovery_slo_hours}h)"
-            )
+        return None, [f"repo '{name}' artifact must be a JSON object"]
+    schema = artifact.get("schema_version")
+    if schema != "hook-conformance.v1":
+        error = f"repo '{name}' artifact schema_version must be 'hook-conformance.v1' (found '{schema}')"
+        return None, [error]
+    return artifact, []
+
+
+def _artifact_issues(name: str, artifact: dict, required: tuple[str, ...]) -> list[str]:
+    issues: list[str] = []
+    freshness = artifact.get("freshness_status")
+    if freshness != "fresh":
+        issues.append(f"repo '{name}' artifact freshness_status must be 'fresh' (found '{freshness}')")
+    present = _extract_gate_ids(artifact.get("stages"))
+    issues.extend(f"repo '{name}' missing required gate category '{gate}' in conformance stages"
+                  for gate in required if gate not in present)
+    return issues
+
+
+def _flag_age(detected: object, now: datetime) -> tuple[float | None, str | None]:
+    if not isinstance(detected, str) or not detected:
+        return None, "is missing detected_at"
+    try:
+        detected_at = parse_rfc3339_utc(detected)
+    except ValueError:
+        return None, "detected_at is not RFC3339 UTC"
+    return (now - detected_at).total_seconds() / 3600.0, None
+
+
+def _assess_drift(name: str, flag: dict, slo: int, now: datetime) -> tuple[bool, str]:
+    flag_id = flag.get("id")
+    if not isinstance(flag_id, str) or not flag_id:
+        flag_id = "unknown-flag"
+    age, reason = _flag_age(flag.get("detected_at"), now)
+    label = f"high-severity drift flag '{flag_id}'"
+    if age is None:
+        return True, f"repo '{name}' {label} {reason}"
+    if age > float(slo):
+        return True, f"repo '{name}' recovery SLO exceeded for {label} (age={age:.1f}h > {slo}h)"
+    return False, f"repo '{name}' {label} is within recovery SLO window (age={age:.1f}h <= {slo}h)"
+
+
+def _drift_messages(name: str, flags: object, slo: int, now: datetime):
+    if not isinstance(flags, list):
+        return
+    for flag in flags:
+        if isinstance(flag, dict) and flag.get("severity") == "high":
+            yield _assess_drift(name, flag, slo, now)
+
+
+def _repo_summary(name: str, path: Path, profile: str, artifact_path: Path,
+                  issues: list[str], warnings: list[str]) -> dict[str, object]:
     return {
-        "repo_name": repo_name,
-        "repo_path": _make_path_portable(str(repo_path)),
-        "profile_type": profile_type,
-        "rollout_wave": rollout_wave,
+        "repo_name": name,
+        "repo_path": _make_path_portable(str(path)),
+        "profile_type": profile,
+        "rollout_wave": PROFILE_TO_WAVE.get(profile, "wave-unclassified"),
         "artifact_path": _make_path_portable(str(artifact_path)),
-        "status": "pass" if not issues else "fail",
+        "status": "fail" if issues else "pass",
         "issues": issues,
         "warnings": warnings,
     }
 
 
-def evaluate_rollout(
-    inventory_path: Path,
-    required_gate_ids: tuple[str, ...],
-    recovery_slo_hours: int,
-    now_rfc3339: str | None = None,
-) -> dict[str, object]:
-    if recovery_slo_hours <= 0:
-        raise RolloutCheckError("recovery_slo_hours must be greater than zero")
-    inventory = load_structured_file(inventory_path)
+def _evaluate_repo(repo: dict[str, object], required_gate_ids: tuple[str, ...],
+                   recovery_slo_hours: int, now: datetime) -> dict[str, object]:
+    name, path, profile = _repo_fields(repo)
+    artifact_path = path / ".codex" / "hook-conformance.json"
+    artifact, issues = _read_conformance(name, artifact_path)
+    warnings: list[str] = []
+    if artifact is not None:
+        issues.extend(_artifact_issues(name, artifact, required_gate_ids))
+        for blocking, message in _drift_messages(name, artifact.get("drift_flags", []), recovery_slo_hours, now):
+            (issues if blocking else warnings).append(message)
+    return _repo_summary(name, path, profile, artifact_path, issues, warnings)
+
+
+def _inventory_repositories(path: Path) -> list:
+    inventory = load_structured_file(path)
     if not isinstance(inventory, dict):
         raise RolloutCheckError("inventory payload must be an object")
     repositories = inventory.get("repositories")
     if not isinstance(repositories, list):
         raise RolloutCheckError("inventory.repositories must be a list")
-    if now_rfc3339:
-        try:
-            now = parse_rfc3339_utc(now_rfc3339)
-        except ValueError as exc:
-            raise RolloutCheckError("now_rfc3339 must be RFC3339 UTC") from exc
-    else:
-        now = datetime.now(UTC).replace(microsecond=0)
-    repo_summaries: list[dict[str, object]] = []
-    blocking_issues: list[str] = []
-    warnings: list[str] = []
+    return repositories
+
+
+def _rollout_time(now_rfc3339: str | None) -> datetime:
+    if not now_rfc3339:
+        return datetime.now(UTC).replace(microsecond=0)
+    try:
+        return parse_rfc3339_utc(now_rfc3339)
+    except ValueError as exc:
+        raise RolloutCheckError("now_rfc3339 must be RFC3339 UTC") from exc
+
+
+def _summarize_repositories(repositories: list, gates: tuple[str, ...], slo: int, now: datetime):
+    summaries, issues, warnings = [], [], []
     for repo in repositories:
         if not isinstance(repo, dict):
             continue
-        summary = _evaluate_repo(
-            repo=repo,
-            required_gate_ids=required_gate_ids,
-            recovery_slo_hours=recovery_slo_hours,
-            now=now,
-        )
-        repo_summaries.append(summary)
-        blocking_issues.extend(summary["issues"])
+        summary = _evaluate_repo(repo, gates, slo, now)
+        summaries.append(summary)
+        issues.extend(summary["issues"])
         warnings.extend(summary["warnings"])
-    repo_summaries.sort(key=lambda item: str(item["repo_name"]))
+    summaries.sort(key=lambda item: str(item["repo_name"]))
+    return summaries, issues, warnings
+
+
+def _rollout_report(path: Path, gates: tuple[str, ...], slo: int, now: datetime, summaries) -> dict[str, object]:
+    repositories, issues, warnings = summaries
     return {
         "schema_version": "hook-rollout-check.v1",
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "inventory_path": _make_path_portable(str(inventory_path)),
-        "recovery_slo_hours": recovery_slo_hours,
-        "required_gate_ids": list(required_gate_ids),
-        "overall_ok": len(blocking_issues) == 0,
-        "repositories": repo_summaries,
-        "blocking_issues": blocking_issues,
+        "inventory_path": _make_path_portable(str(path)),
+        "recovery_slo_hours": slo,
+        "required_gate_ids": list(gates),
+        "overall_ok": not issues,
+        "repositories": repositories,
+        "blocking_issues": issues,
         "warnings": warnings,
     }
+
+
+def evaluate_rollout(inventory_path: Path, required_gate_ids: tuple[str, ...],
+                     recovery_slo_hours: int, now_rfc3339: str | None = None) -> dict[str, object]:
+    if recovery_slo_hours <= 0:
+        raise RolloutCheckError("recovery_slo_hours must be greater than zero")
+    repositories = _inventory_repositories(inventory_path)
+    now = _rollout_time(now_rfc3339)
+    summaries = _summarize_repositories(repositories, required_gate_ids, recovery_slo_hours, now)
+    return _rollout_report(inventory_path, required_gate_ids, recovery_slo_hours, now, summaries)
 
 
 def parse_args() -> argparse.Namespace:
@@ -336,13 +307,16 @@ def main() -> int:
     except (RolloutCheckError, FileNotFoundError) as exc:
         print(f"[rollout_check] {exc}")
         return 1
-    if args.out is not None:
-        _fixture_scope().output(args.out.parent).mkdir(parents=True, exist_ok=True)
-        _fixture_scope().output(args.out).write_text(
-            json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-        )
+    return print_rollout(result, args.out)
+
+
+def print_rollout(result: dict[str, object], out: Path | None) -> int:
+    content = json.dumps(result, indent=2, sort_keys=True)
+    if out is not None:
+        _fixture_scope().output(out.parent).mkdir(parents=True, exist_ok=True)
+        _fixture_scope().output(out).write_text(content + "\n", encoding="utf-8")
     else:
-        print(json.dumps(result, indent=2, sort_keys=True))
+        print(content)
     if not result["overall_ok"]:
         for issue in result["blocking_issues"]:
             print(f"[rollout_check] {issue}")

@@ -8,21 +8,18 @@ validation.  It reports stale or active locks but never removes them.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import tempfile
-import time
 from enum import Enum
 from pathlib import Path
 from typing import Any
 
 
 def _fixture_scope():
-    import importlib.util
-    from pathlib import Path
-
     directory = Path(__file__).resolve().parent
     if directory.name in ("hook-governance", "tests"):
         directory = directory.parent
@@ -43,8 +40,6 @@ def _fixture_resource(value):
 
 
 def _fixture_text(text):
-    from pathlib import Path
-
     directory = Path(__file__).resolve().parent
     if directory.name in ("hook-governance", "tests"):
         directory = directory.parent
@@ -92,28 +87,36 @@ class UsageArgumentParser(argparse.ArgumentParser):
         raise UsageError(message)
 
 
-def _run_git(repo_root: Path, *args: str) -> tuple[int, str, str]:
+def _load_locks():
+    path = Path(__file__).resolve().with_name("git_metadata_locks.py")
+    spec = importlib.util.spec_from_file_location("git_metadata_locks", path)
+    if spec is None or spec.loader is None:
+        raise ImportError("Git lock inspector unavailable")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+LOCKS = _load_locks()
+
+
+def _git_environment() -> dict[str, str]:
     env = os.environ.copy()
     for name in GIT_CONTEXT_ENV_VARS:
         env.pop(name, None)
+    return env
+
+
+def _run_git(repo_root: Path, *args: str) -> tuple[int, str, str]:
     git_binary = shutil.which("git") or "git"
     try:
         proc = subprocess.run(
-            [git_binary, *args],
-            cwd=repo_root,
-            env=env,
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=SUBPROCESS_TIMEOUT_SECONDS,
+            [git_binary, *args], cwd=repo_root, env=_git_environment(),
+            text=True, capture_output=True, check=False, timeout=SUBPROCESS_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
-        return (
-            124,
-            "",
-            f"git {' '.join(args)} timed out after {SUBPROCESS_TIMEOUT_SECONDS}s",
-        )
-    return (proc.returncode, proc.stdout.strip(), proc.stderr.strip())
+        return 124, "", f"git {' '.join(args)} timed out after {SUBPROCESS_TIMEOUT_SECONDS}s"
+    return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
 
 
 def _resolve_git_path(
@@ -126,217 +129,34 @@ def _resolve_git_path(
     return path.resolve()
 
 
+def _probe_failure(path: Path, reason: str, error: OSError) -> dict[str, str]:
+    return {"path": str(path), "status": "blocked", "reason": reason, "error": str(error)}
+
+
 def _probe_write(path: Path) -> dict[str, Any]:
     _fixture_scope().output(path)
     if not path.is_dir():
         return {"path": str(path), "status": "blocked", "reason": "path_missing"}
-    fd: int | None = None
-    probe_path: Path | None = None
-    result: dict[str, Any]
     try:
         fd, raw_path = tempfile.mkstemp(prefix=".git-metadata-preflight.", dir=path)
-        probe_path = Path(raw_path)
+    except OSError as exc:
+        return _probe_failure(path, "write_denied", exc)
+    return _write_and_remove(path, fd, Path(raw_path))
+
+
+def _write_and_remove(path: Path, fd: int, probe: Path) -> dict[str, str]:
+    try:
         os.write(fd, b"git-metadata-preflight/v1\n")
         result = {"path": str(path), "status": "pass"}
     except OSError as exc:
-        result = {
-            "path": str(path),
-            "status": "blocked",
-            "reason": "write_denied",
-            "error": str(exc),
-        }
+        result = _probe_failure(path, "write_denied", exc)
     finally:
-        if fd is not None:
-            os.close(fd)
-        if probe_path is not None:
-            try:
-                _fixture_scope().output(probe_path).unlink()
-            except OSError as exc:
-                result = {
-                    "path": str(path),
-                    "status": "blocked",
-                    "reason": "cleanup_denied",
-                    "error": str(exc),
-                }
-    return result
-
-
-def _lsof_binary() -> str | None:
-    discovered = shutil.which("lsof")
-    if discovered:
-        return discovered
-    for candidate in (Path("/usr/sbin/lsof"), Path("/usr/bin/lsof")):
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return None
-
-
-def _lock_owner(path: Path) -> str | None:
-    lsof = _lsof_binary()
-    if lsof is None:
-        return None
-    try:
-        proc = subprocess.run(
-            [lsof, "-nP", "--", str(path)],
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=SUBPROCESS_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if proc.returncode != 0:
-        return None
-    lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
-    return " | ".join(lines[:4]) if lines else None
-
-
-def _lock_owner_pids(path: Path) -> set[int] | None:
-    lsof = _lsof_binary()
-    if lsof is None:
-        return None
-    try:
-        proc = subprocess.run(
-            [lsof, "-nP", "-t", "--", str(path)],
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=SUBPROCESS_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    pids: set[int] = set()
-    for line in proc.stdout.splitlines():
+        os.close(fd)
         try:
-            pids.add(int(line.strip()))
-        except ValueError:
-            continue
-    return pids
-
-
-def _lsof_parent_pid(pid: int) -> int | None:
-    lsof = _lsof_binary()
-    if lsof is None:
-        return None
-    try:
-        proc = subprocess.run(
-            [lsof, "-nP", "-F", "pR", "-R", "-p", str(pid)],
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=SUBPROCESS_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    for line in proc.stdout.splitlines():
-        if line.startswith("R"):
-            try:
-                return int(line[1:])
-            except ValueError:
-                return None
-    return None
-
-
-def _parent_process_ids() -> set[int]:
-    ancestors: set[int] = set()
-    pid = os.getppid()
-    while pid > 1 and pid not in ancestors:
-        ancestors.add(pid)
-        lsof_parent_pid = _lsof_parent_pid(pid)
-        if lsof_parent_pid is not None:
-            pid = lsof_parent_pid
-            continue
-        try:
-            proc = subprocess.run(
-                ["ps", "-o", "ppid=", "-p", str(pid)],
-                text=True,
-                capture_output=True,
-                check=False,
-                timeout=SUBPROCESS_TIMEOUT_SECONDS,
-            )
-            pid = int(proc.stdout.strip())
-        except (OSError, ValueError, subprocess.TimeoutExpired):
-            break
-    return ancestors
-
-
-def _has_expected_git_hook_transaction(git_dir: Path) -> bool:
-    raw_git_dir = os.environ.get("GIT_DIR")
-    raw_index_file = os.environ.get("GIT_INDEX_FILE")
-    if not raw_git_dir or not raw_index_file:
-        return False
-    try:
-        expected_dir = git_dir.resolve()
-        hook_dir = Path(raw_git_dir).resolve()
-        temporary_index = Path(raw_index_file).resolve()
-    except OSError:
-        return False
-    return (
-        hook_dir == expected_dir
-        and temporary_index.parent == expected_dir
-        and temporary_index.name.startswith("next-index-")
-        and (temporary_index.suffix == ".lock")
-        and temporary_index.is_file()
-    )
-
-
-def _lock_owned_by_parent(path: Path) -> bool:
-    owner_pids = _lock_owner_pids(path)
-    return owner_pids is not None and bool(owner_pids & _parent_process_ids())
-
-
-def _classify_lock(path: Path, max_age_seconds: int, kind: str) -> dict[str, Any]:
-    prefix = "index" if kind == "index" else "git_metadata"
-    if not path.is_file():
-        return {"path": str(path), "classification": f"{prefix}_lock_non_regular"}
-    now = time.time()
-    try:
-        age_seconds = max(0, int(now - _fixture_resource(path).stat().st_mtime))
-    except OSError as exc:
-        return {
-            "path": str(path),
-            "classification": "lock_stat_failed",
-            "error": str(exc),
-        }
-    owner = _lock_owner(path)
-    if owner:
-        classification = f"active_{prefix}_lock"
-    elif age_seconds >= max_age_seconds:
-        classification = f"stale_{prefix}_lock_candidate"
-    else:
-        classification = f"recent_{prefix}_lock_unknown"
-    result: dict[str, Any] = {
-        "path": str(path),
-        "classification": classification,
-        "age_seconds": age_seconds,
-    }
-    if owner:
-        result["owner"] = owner
+            _fixture_scope().output(probe).unlink()
+        except OSError as exc:
+            result = _probe_failure(path, "cleanup_denied", exc)
     return result
-
-
-def _parse_worktree_records(output: str) -> list[dict[str, str]]:
-    records: list[dict[str, str]] = []
-    current: dict[str, str] = {}
-    for line in output.splitlines():
-        if not line:
-            if current:
-                records.append(current)
-                current = {}
-            continue
-        key, _, value = line.partition(" ")
-        if key == "worktree":
-            if current:
-                records.append(current)
-                current = {}
-            current["path"] = value
-        elif key == "prunable":
-            current["prunable_reason"] = value
-        elif key == "locked":
-            current["locked_reason"] = value
-    if current:
-        records.append(current)
-    return records
 
 
 def _unique_paths(paths: list[Path]) -> list[Path]:
@@ -354,17 +174,19 @@ class MetadataPreflightError(RuntimeError):
     """Raised when Git metadata cannot be resolved."""
 
 
+METADATA_COMMANDS = {
+    "git_common_dir": ("rev-parse", "--git-common-dir"),
+    "git_dir": ("rev-parse", "--git-dir"),
+    "index_path": ("rev-parse", "--git-path", "index"),
+    "index_lock_path": ("rev-parse", "--git-path", "index.lock"),
+    "head_lock_path": ("rev-parse", "--git-path", "HEAD.lock"),
+    "objects_dir": ("rev-parse", "--git-path", "objects"),
+}
+
+
 def _resolve_metadata(repo_root: Path) -> dict[str, Path]:
-    commands = {
-        "git_common_dir": ("rev-parse", "--git-common-dir"),
-        "git_dir": ("rev-parse", "--git-dir"),
-        "index_path": ("rev-parse", "--git-path", "index"),
-        "index_lock_path": ("rev-parse", "--git-path", "index.lock"),
-        "head_lock_path": ("rev-parse", "--git-path", "HEAD.lock"),
-        "objects_dir": ("rev-parse", "--git-path", "objects"),
-    }
     resolved: dict[str, Path] = {}
-    for key, args in commands.items():
+    for key, args in METADATA_COMMANDS.items():
         code, value, stderr = _run_git(repo_root, *args)
         if code != 0 or not value:
             raise MetadataPreflightError(stderr or f"git {' '.join(args)} failed")
@@ -377,42 +199,21 @@ def _resolve_metadata(repo_root: Path) -> dict[str, Path]:
     return resolved
 
 
+def _head_path(root: Path, name: str, label: str) -> Path:
+    code, value, stderr = _run_git(root, "rev-parse", "--git-path", name)
+    if code != 0 or not value:
+        raise MetadataPreflightError(stderr or f"git could not resolve the {label}")
+    return _resolve_git_path(root, value, preserve_leaf=True)
+
+
 def _resolve_head_metadata(repo_root: Path) -> dict[str, Path]:
-    code, head_ref, _ = _run_git(repo_root, "symbolic-ref", "-q", "HEAD")
-    resolved: dict[str, Path] = {}
-    if code == 0 and head_ref:
-        code, value, stderr = _run_git(
-            repo_root, "rev-parse", "--git-path", f"{head_ref}.lock"
-        )
-        if code != 0 or not value:
-            raise MetadataPreflightError(
-                stderr or "git could not resolve the current ref lock"
-            )
-        resolved["ref_lock_path"] = _resolve_git_path(
-            repo_root, value, preserve_leaf=True
-        )
-        code, value, stderr = _run_git(
-            repo_root, "rev-parse", "--git-path", f"logs/{head_ref}"
-        )
-        if code != 0 or not value:
-            raise MetadataPreflightError(
-                stderr or "git could not resolve the current reflog"
-            )
-        resolved["ref_log_path"] = _resolve_git_path(
-            repo_root, value, preserve_leaf=True
-        )
-    else:
-        code, value, stderr = _run_git(
-            repo_root, "rev-parse", "--git-path", "logs/HEAD"
-        )
-        if code != 0 or not value:
-            raise MetadataPreflightError(
-                stderr or "git could not resolve the detached HEAD reflog"
-            )
-        resolved["ref_log_path"] = _resolve_git_path(
-            repo_root, value, preserve_leaf=True
-        )
-    return resolved
+    code, ref, _ = _run_git(repo_root, "symbolic-ref", "-q", "HEAD")
+    if code or not ref:
+        return {"ref_log_path": _head_path(repo_root, "logs/HEAD", "detached HEAD reflog")}
+    return {
+        "ref_lock_path": _head_path(repo_root, f"{ref}.lock", "current ref lock"),
+        "ref_log_path": _head_path(repo_root, f"logs/{ref}", "current reflog"),
+    }
 
 
 def _write_probes(metadata_dirs: list[Path], probe_write: bool) -> list[dict[str, Any]]:
@@ -433,12 +234,9 @@ def _metadata_dirs(
         git_dir,
         common_dir,
     ]
-    ref_lock_path = resolved.get("ref_lock_path")
-    if ref_lock_path is not None:
-        paths.append(_nearest_existing_directory(ref_lock_path.parent))
-    ref_log_path = resolved.get("ref_log_path")
-    if ref_log_path is not None:
-        paths.append(_nearest_existing_directory(ref_log_path.parent))
+    for key in ("ref_lock_path", "ref_log_path"):
+        if key in resolved:
+            paths.append(_nearest_existing_directory(resolved[key].parent))
     return _unique_paths(paths)
 
 
@@ -464,173 +262,25 @@ def _nearest_existing_directory(path: Path) -> Path:
     return candidate
 
 
-def _lock_records(
-    index_lock_path: Path,
-    head_lock_path: Path,
-    ref_lock_path: Path | None,
-    lock_max_age_seconds: int,
-) -> list[dict[str, Any]]:
-    candidates = [("index", index_lock_path), ("head", head_lock_path)]
-    if ref_lock_path is not None:
-        candidates.append(("current_ref", ref_lock_path))
-    records: list[dict[str, Any]] = []
-    for kind, path in candidates:
-        if not (path.exists() or path.is_symlink()):
-            continue
-        record = _classify_lock(path, lock_max_age_seconds, kind)
-        record["kind"] = kind
-        records.append(record)
-    return records
-
-
-def _worktree_state(
-    repo_root: Path, worktrees_dir: Path, git_dir: Path
-) -> tuple[list[dict[str, Any]], list[dict[str, str]], str | None]:
-    locked: list[dict[str, Any]] = []
-    if worktrees_dir.is_dir():
-        for locked_path in sorted(_fixture_resource(worktrees_dir).glob("*/locked")):
-            try:
-                reason = (
-                    _fixture_resource(locked_path).read_text(encoding="utf-8").strip()
-                )
-            except OSError as exc:
-                reason = f"unreadable: {exc}"
-            locked.append(
-                {
-                    "metadata_dir": str(locked_path.parent.resolve()),
-                    "reason": reason,
-                    "current": locked_path.parent.resolve() == git_dir,
-                }
-            )
-        for index_lock in sorted(_fixture_resource(worktrees_dir).glob("*/index.lock")):
-            locked.append(
-                {
-                    "metadata_dir": str(index_lock.parent.resolve()),
-                    "reason": "index.lock exists",
-                    "current": index_lock.parent.resolve() == git_dir,
-                    "index_lock": str(index_lock),
-                }
-            )
-    code, output, stderr = _run_git(repo_root, "worktree", "list", "--porcelain")
-    prunable = (
-        [
-            record
-            for record in _parse_worktree_records(output)
-            if "prunable_reason" in record
-        ]
-        if code == 0
-        else []
-    )
-    return (locked, prunable, stderr if code != 0 else None)
-
-
-def _apply_worktree_state(
-    result: dict[str, Any], repo_root: Path, worktrees_dir: Path, git_dir: Path
-) -> str | None:
-    locked, prunable, error = _worktree_state(repo_root, worktrees_dir, git_dir)
+def _apply_worktree_state(result: dict, root: Path, common: Path, git_dir: Path) -> str | None:
+    locked = LOCKS.locked_worktrees(common / "worktrees", git_dir, _fixture_resource)
+    code, output, stderr = _run_git(root, "worktree", "list", "--porcelain")
+    prunable = [] if code else LOCKS.prunable_worktrees(output)
     result.update(locked_worktrees=locked, prunable_worktrees=prunable)
-    if error:
-        result["worktree_list_diagnostic"] = error
-    return error
+    if code and stderr:
+        result["worktree_list_diagnostic"] = stderr
+    return stderr if code else None
 
 
 def _metadata_reasons(write_results: list[dict[str, Any]]) -> list[str]:
-    reasons: list[str] = []
-    if any(item.get("reason") == "path_missing" for item in write_results):
-        reasons.append("metadata_path_missing")
-    if any(
-        item.get("reason") in {"write_denied", "cleanup_denied"}
-        for item in write_results
-    ):
-        reasons.append("metadata_write_denied")
-    if any(item.get("reason") == "write_probe_disabled" for item in write_results):
-        reasons.append("metadata_write_probe_disabled")
-    if any(
-        item.get("reason") == "path_component_not_directory" for item in write_results
-    ):
-        reasons.append("metadata_path_component_not_directory")
-    return reasons
-
-
-def _lock_reasons(
-    result: dict[str, Any],
-    lock_records: list[dict[str, Any]],
-    index_lock_path: Path,
-    allow_current_index_lock: bool,
-    expected_hook_transaction: bool,
-) -> tuple[list[str], list[str]]:
-    reasons: list[str] = []
-    advisories: list[str] = []
-    if any(item.get("classification") == "lock_stat_failed" for item in lock_records):
-        reasons.append("metadata_lock_uninspectable")
-    for record in lock_records:
-        path = Path(str(record.get("path", "")))
-        classification = str(record.get("classification", "index_lock"))
-        is_current = path == index_lock_path
-        if is_current and allow_current_index_lock:
-            owner_pids = _lock_owner_pids(index_lock_path)
-            if expected_hook_transaction or (
-                owner_pids is not None and owner_pids & _parent_process_ids()
-            ):
-                advisories.append("expected_current_index_lock")
-            elif owner_pids is None:
-                reasons.append("lock_owner_detector_unavailable")
-            else:
-                reasons.append(classification)
-        else:
-            reasons.append(classification)
-    reasons.extend(
-        _worktree_lock_reasons(
-            result["locked_worktrees"],
-            index_lock_path=index_lock_path,
-            allow_current_index_lock=allow_current_index_lock,
-        )
+    failures = {item.get("reason") for item in write_results}
+    categories = (
+        ({"path_missing"}, "metadata_path_missing"),
+        ({"write_denied", "cleanup_denied"}, "metadata_write_denied"),
+        ({"write_probe_disabled"}, "metadata_write_probe_disabled"),
+        ({"path_component_not_directory"}, "metadata_path_component_not_directory"),
     )
-    if result["prunable_worktrees"]:
-        advisories.append("prunable_worktree")
-    return (list(dict.fromkeys(reasons)), advisories)
-
-
-def _worktree_lock_reasons(
-    locked_worktrees: list[dict[str, Any]],
-    *,
-    index_lock_path: Path,
-    allow_current_index_lock: bool,
-) -> list[str]:
-    reasons: list[str] = []
-    has_blocking_current_worktree_lock = any(
-        item.get("current")
-        and (
-            not allow_current_index_lock
-            or item.get("index_lock") != str(index_lock_path)
-        )
-        for item in locked_worktrees
-    )
-    if has_blocking_current_worktree_lock:
-        reasons.append("current_worktree_locked")
-    if any(not item.get("current") for item in locked_worktrees):
-        reasons.append("related_worktree_locked")
-    return reasons
-
-
-def _reason_codes(
-    result: dict[str, Any],
-    write_results: list[dict[str, Any]],
-    lock_records: list[dict[str, Any]],
-    index_lock_path: Path,
-    allow_current_index_lock: bool,
-    expected_hook_transaction: bool,
-) -> tuple[list[str], list[str]]:
-    reasons = _metadata_reasons(write_results)
-    lock_reasons, advisories = _lock_reasons(
-        result,
-        lock_records,
-        index_lock_path,
-        allow_current_index_lock,
-        expected_hook_transaction,
-    )
-    reasons.extend(lock_reasons)
-    return (list(dict.fromkeys(reasons)), advisories)
+    return [reason for causes, reason in categories if failures & causes]
 
 
 def _next_action(reasons: list[str]) -> str:
@@ -647,51 +297,17 @@ def _next_action(reasons: list[str]) -> str:
     return "repair Git metadata authority before running the hook again"
 
 
-def _finalize(
-    result: dict[str, Any],
-    write_results: list[dict[str, Any]],
-    lock_records: list[dict[str, Any]],
-    index_lock_path: Path,
-    allow_current_index_lock: bool,
-    expected_hook_transaction: bool,
-) -> None:
-    reasons, advisories = _reason_codes(
-        result,
-        write_results,
-        lock_records,
-        index_lock_path,
-        allow_current_index_lock,
-        expected_hook_transaction,
-    )
+def _finalize_inspection(result: dict, policy, worktree_error: str | None) -> None:
+    reasons = _metadata_reasons(result["write_probe"])
+    lock_reasons, advisories = LOCKS.lock_reasons(result, policy)
+    reasons.extend(lock_reasons)
+    if worktree_error:
+        reasons.append("worktree_state_unavailable")
     if advisories:
         result.setdefault("advisories", []).extend(advisories)
-    result["reason_codes"] = reasons
+    result["reason_codes"] = list(dict.fromkeys(reasons))
     result["status"] = "blocked" if reasons else "pass"
-    result["next_action"] = _next_action(reasons)
-
-
-def _finalize_inspection(
-    result: dict[str, Any],
-    write_results: list[dict[str, Any]],
-    index_lock_path: Path,
-    lock_policy: CurrentIndexLockPolicy,
-    worktree_error: str | None,
-    expected_hook_transaction: bool,
-) -> None:
-    _finalize(
-        result,
-        write_results,
-        result["locks"],
-        index_lock_path,
-        lock_policy is CurrentIndexLockPolicy.ALLOW_PARENT_OWNED,
-        expected_hook_transaction,
-    )
-    if worktree_error:
-        result["reason_codes"] = list(
-            dict.fromkeys([*result["reason_codes"], "worktree_state_unavailable"])
-        )
-        result["status"] = "blocked"
-        result["next_action"] = _next_action(result["reason_codes"])
+    result["next_action"] = _next_action(result["reason_codes"])
 
 
 def _initial_result(repo_root: Path) -> dict[str, Any]:
@@ -707,9 +323,30 @@ def _initial_result(repo_root: Path) -> dict[str, Any]:
     }
 
 
-def _prepare_metadata_inspection(
-    result: dict[str, Any], resolved: dict[str, Path], probe_write: bool
-) -> tuple[list[dict[str, Any]], Path, Path]:
+def _invalid_components(resolved: dict[str, Path], common_dir: Path) -> list[str]:
+    return _non_directory_path_components(
+        [
+            resolved["index_path"].parent,
+            resolved["objects_dir"],
+            resolved.get("ref_lock_path", common_dir).parent,
+            resolved.get("ref_log_path", common_dir).parent,
+        ]
+    )
+
+
+def _record_invalid_components(result: dict, invalid_components: list[str]) -> None:
+    if invalid_components:
+        result["non_directory_path_components"] = invalid_components
+        result["write_probe"].append(
+            {
+                "path": invalid_components[0],
+                "status": "blocked",
+                "reason": "path_component_not_directory",
+            }
+        )
+
+
+def _prepare_metadata_inspection(result: dict, resolved: dict[str, Path], probe_write: bool) -> None:
     common_dir, git_dir = (resolved["git_common_dir"], resolved["git_dir"])
     result.update({key: str(path) for key, path in resolved.items()})
     result.update(
@@ -718,25 +355,32 @@ def _prepare_metadata_inspection(
     )
     metadata_dirs = _metadata_dirs(resolved, git_dir, common_dir)
     result["metadata_dirs"] = [str(path) for path in metadata_dirs]
-    write_results = _write_probes(metadata_dirs, probe_write)
-    invalid_components = _non_directory_path_components(
-        [
-            resolved["index_path"].parent,
-            resolved["objects_dir"],
-            resolved.get("ref_lock_path", common_dir).parent,
-            resolved.get("ref_log_path", common_dir).parent,
-        ]
-    )
-    if invalid_components:
-        result["non_directory_path_components"] = invalid_components
-        write_results.append(
-            {
-                "path": invalid_components[0],
-                "status": "blocked",
-                "reason": "path_component_not_directory",
-            }
+    result["write_probe"] = _write_probes(metadata_dirs, probe_write)
+    _record_invalid_components(result, _invalid_components(resolved, common_dir))
+
+
+def _inspect_locks(result: dict, root: Path, resolved: dict[str, Path], age: int, policy: CurrentIndexLockPolicy) -> None:
+    git_dir = resolved["git_dir"]
+    result["locks"] = LOCKS.lock_records(resolved, age, _fixture_resource)
+    error = _apply_worktree_state(result, root, resolved["git_common_dir"], git_dir)
+    expected = LOCKS.has_expected_git_hook_transaction(git_dir)
+    result["expected_hook_transaction"] = expected
+    allow = policy is CurrentIndexLockPolicy.ALLOW_PARENT_OWNED
+    _finalize_inspection(result, LOCKS.LockPolicy(resolved["index_lock_path"], allow, expected), error)
+
+
+def _checkout_root(result: dict, repo_root: Path) -> Path | None:
+    code, toplevel, stderr = _run_git(repo_root, "rev-parse", "--show-toplevel")
+    if code != 0 or not toplevel:
+        result.update(
+            reason_codes=["not_git_worktree"],
+            diagnostic=stderr or "git rev-parse --show-toplevel failed",
+            next_action="run the hook from a Git worktree",
         )
-    return (write_results, common_dir, git_dir)
+        return None
+    repo_root = Path(toplevel).resolve()
+    result["repo_root"] = str(repo_root)
+    return repo_root
 
 
 def inspect(
@@ -746,65 +390,48 @@ def inspect(
     current_index_lock_policy: CurrentIndexLockPolicy = CurrentIndexLockPolicy.STRICT,
 ) -> dict[str, Any]:
     result = _initial_result(repo_root)
-    code, toplevel, stderr = _run_git(repo_root, "rev-parse", "--show-toplevel")
-    if code != 0 or not toplevel:
-        result.update(
-            reason_codes=["not_git_worktree"],
-            diagnostic=stderr or "git rev-parse --show-toplevel failed",
-            next_action="run the hook from a Git worktree",
-        )
+    root = _checkout_root(result, repo_root)
+    if root is None:
         return result
-    repo_root = Path(toplevel).resolve()
-    result["repo_root"] = str(repo_root)
+    return _inspect_checkout(result, root, probe_write, lock_max_age_seconds, current_index_lock_policy)
+
+
+def _inspect_checkout(result: dict, root: Path, probe: bool, age: int, policy: CurrentIndexLockPolicy) -> dict:
     try:
-        resolved = _resolve_metadata(repo_root)
+        resolved = _resolve_metadata(root)
     except MetadataPreflightError as exc:
-        result.update(
-            reason_codes=["git_metadata_unavailable"],
-            diagnostic=str(exc),
-            next_action="repair the Git checkout or use a writable clone",
-        )
-        return result
-    write_results, common_dir, git_dir = _prepare_metadata_inspection(
-        result, resolved, probe_write
-    )
-    worktrees_dir = common_dir / "worktrees"
-    result["write_probe"] = write_results
-    result["locks"] = _lock_records(
-        resolved["index_lock_path"],
-        resolved["head_lock_path"],
-        resolved.get("ref_lock_path"),
-        lock_max_age_seconds,
-    )
-    worktree_error = _apply_worktree_state(result, repo_root, worktrees_dir, git_dir)
-    expected_hook_transaction = _has_expected_git_hook_transaction(git_dir)
-    result["expected_hook_transaction"] = expected_hook_transaction
-    _finalize_inspection(
-        result,
-        write_results,
-        resolved["index_lock_path"],
-        current_index_lock_policy,
-        worktree_error,
-        expected_hook_transaction,
+        return _metadata_failure(result, exc)
+    _prepare_metadata_inspection(result, resolved, probe)
+    _inspect_locks(result, root, resolved, age, policy)
+    return result
+
+
+def _metadata_failure(result: dict, exc: MetadataPreflightError) -> dict:
+    result.update(
+        reason_codes=["git_metadata_unavailable"],
+        diagnostic=str(exc),
+        next_action="repair the Git checkout or use a writable clone",
     )
     return result
 
 
-def parse_args() -> argparse.Namespace:
+def _default_lock_age() -> int:
     raw_lock_age = os.environ.get(
         "GIT_METADATA_PREFLIGHT_LOCK_MAX_AGE_SECONDS", str(DEFAULT_LOCK_MAX_AGE_SECONDS)
     )
     try:
-        default_lock_age = int(raw_lock_age)
+        return int(raw_lock_age)
     except (TypeError, ValueError) as exc:
         raise UsageError(
             "GIT_METADATA_PREFLIGHT_LOCK_MAX_AGE_SECONDS must be an integer"
         ) from exc
+
+
+def parse_args() -> argparse.Namespace:
+    default_lock_age = _default_lock_age()
     parser = UsageArgumentParser(description=__doc__)
     parser.add_argument("--repo-root", type=Path, default=Path.cwd())
-    parser.add_argument(
-        "--json", action="store_true", help="emit machine-readable JSON"
-    )
+    parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     parser.add_argument("--no-write-probe", action="store_true")
     parser.add_argument(
         "--allow-parent-owned-index-lock",
@@ -817,47 +444,39 @@ def parse_args() -> argparse.Namespace:
     return _fixture_args(parser.parse_args())
 
 
+def _inspect_args(args: argparse.Namespace) -> dict:
+    if args.lock_max_age_seconds < 0:
+        raise UsageError("--lock-max-age-seconds must be non-negative")
+    return inspect(
+        args.repo_root,
+        probe_write=not args.no_write_probe,
+        lock_max_age_seconds=args.lock_max_age_seconds,
+        current_index_lock_policy=CurrentIndexLockPolicy.ALLOW_PARENT_OWNED
+        if args.allow_parent_owned_index_lock
+        else CurrentIndexLockPolicy.STRICT,
+    )
+
+
+def _report_error(reason: str, exc: Exception, status: int) -> int:
+    payload = {
+        "schema_version": 1,
+        "contract": CONTRACT,
+        "status": "blocked",
+        "reason_codes": [reason],
+        "diagnostic": str(exc),
+    }
+    print(json.dumps(payload, sort_keys=True))
+    return status
+
+
 def main() -> int:
     try:
         args = parse_args()
-        if args.lock_max_age_seconds < 0:
-            raise UsageError("--lock-max-age-seconds must be non-negative")
-        payload = inspect(
-            args.repo_root,
-            probe_write=not args.no_write_probe,
-            lock_max_age_seconds=args.lock_max_age_seconds,
-            current_index_lock_policy=CurrentIndexLockPolicy.ALLOW_PARENT_OWNED
-            if args.allow_parent_owned_index_lock
-            else CurrentIndexLockPolicy.STRICT,
-        )
+        payload = _inspect_args(args)
     except UsageError as exc:
-        print(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "contract": CONTRACT,
-                    "status": "blocked",
-                    "reason_codes": ["invalid_usage"],
-                    "diagnostic": str(exc),
-                },
-                sort_keys=True,
-            )
-        )
-        return EXIT_USAGE
+        return _report_error("invalid_usage", exc, EXIT_USAGE)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
-        print(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "contract": CONTRACT,
-                    "status": "blocked",
-                    "reason_codes": ["internal_error"],
-                    "diagnostic": str(exc),
-                },
-                sort_keys=True,
-            )
-        )
-        return EXIT_INTERNAL
+        return _report_error("internal_error", exc, EXIT_INTERNAL)
     if args.json:
         print(json.dumps(payload, indent=2, sort_keys=True))
     else:

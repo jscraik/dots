@@ -34,19 +34,21 @@ def _strict_fallback(text: str) -> str | None:
         if line.startswith("[") and line.endswith("]"):
             section = line[1:-1].strip()
             continue
-        if section != SECTION:
-            continue
-        key, separator, raw_value = line.partition("=")
-        if not separator or key.strip() != KEY:
-            continue
-        try:
-            value = ast.literal_eval(raw_value.strip())
-        except (SyntaxError, ValueError) as exc:
-            raise ValueError("managed Environment ID is not a quoted string") from exc
-        if not isinstance(value, str):
-            raise TypeError("managed Environment ID is not a string")
-        return value
+        if section == SECTION:
+            key, separator, raw_value = line.partition("=")
+            if separator and key.strip() == KEY:
+                return _quoted_id(raw_value)
     return None
+
+
+def _quoted_id(raw_value: str) -> str:
+    try:
+        value = ast.literal_eval(raw_value.strip())
+    except (SyntaxError, ValueError) as exc:
+        raise ValueError("managed Environment ID is not a quoted string") from exc
+    if not isinstance(value, str):
+        raise TypeError("managed Environment ID is not a string")
+    return value
 
 
 def _load_toml(path: Path) -> dict[str, Any] | None:
@@ -70,6 +72,10 @@ def read_environment_id(path: Path) -> str | None:
     if parsed is None:
         return _strict_fallback(path.read_text(encoding="utf-8"))
 
+    return _configured_id(parsed)
+
+
+def _configured_id(parsed: dict[str, Any]) -> str | None:
     shell_policy = parsed.get("shell_environment_policy")
     if not isinstance(shell_policy, dict):
         return None
