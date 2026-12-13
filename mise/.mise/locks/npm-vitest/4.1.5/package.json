@@ -2,6 +2,6 @@
   "name": "mise-npm-install",
   "private": true,
   "dependencies": {
-    "vitest": "4.1.5"
+    "vitest": "4.1.11"
   }
 }
