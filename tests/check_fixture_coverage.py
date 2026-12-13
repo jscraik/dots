@@ -100,8 +100,19 @@ class FixtureCoverageCheck(unittest.TestCase):
         wrapper.parent.mkdir()
         shutil.copyfile(ROOT / "scripts/install-codex.py", wrapper)
         for path in (ROOT / "codex/scripts").glob("*.py"):
-            shutil.copyfile(path, self.script.parent / path.name)
+            # The installer rejects group-writable siblings even under umask 002.
+            copied = shutil.copyfile(path, self.script.parent / path.name)
+            copied.chmod(0o600)
         return wrapper
+
+    def test_installer_copies_are_private_under_group_writable_umask(self):
+        previous = os.umask(0o002)
+        try:
+            self.installer()
+        finally:
+            os.umask(previous)
+        sibling = self.script.parent / "installation_commands.py"
+        self.assertEqual(sibling.stat().st_mode & 0o777, 0o600)
 
     def installer_lines(self, wrapper, *arguments):
         args = ["-B", str(wrapper), *arguments]
@@ -134,11 +145,17 @@ class FixtureCoverageCheck(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("source revision", result.stdout)
         self.assertTrue(data.lines("scripts/install-codex.py"))
-        target = "codex/scripts/install-codex.py"
+        child = "codex/scripts/install-codex.py"
+        self.assert_executed(data, child, "result = dispatch(args)", True)
+        commands = "codex/scripts/installation_commands.py"
+        self.assert_executed(data, commands, "Preparation needs explicit", True)
+        self.assert_executed(data, commands, "return api.assemble(args)", False)
+
+    def assert_executed(self, data, target, fragment, expected):
         source = (ROOT / target).read_text().splitlines()
-        lines = {source[i - 1].strip() for i in data.lines(target) or ()}
-        self.assertTrue(any("Preparation needs explicit" in line for line in lines))
-        self.assertNotIn("return assemble(args)", lines)
+        matches = [n for n, line in enumerate(source, 1) if fragment in line]
+        self.assertEqual(len(matches), 1, (target, fragment))
+        self.assertEqual(matches[0] in (data.lines(target) or ()), expected, fragment)
 
     def test_modified_installer_child_executes_without_credit(self):
         wrapper = self.installer()

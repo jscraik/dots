@@ -43,6 +43,12 @@ weights came from timing-only PR #92, CircleCI job 1133. Job 1151 on main
 served as the independent comparison. Coverage-enabled timings replace
 those estimates and the temporary five-minute shard zero reserve.
 
+After preflight, the runner places longer cases first. When choosing a shard,
+it adds the time already assigned from the same module to the shard's load,
+capped at the incoming case's duration. This spreads long cases that share
+fixture costs while letting short cases fill gaps. The adjustment affects
+placement only. The timing file retains the measured durations.
+
 For each refresh, use all shards of a successful main validation from one
 commit. Match every completed case to its measured duration exactly once.
 Record the commit and CircleCI job in the timing file. Keep the ordered
