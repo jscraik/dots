@@ -199,6 +199,7 @@ def dispatch_installation(args, state):
 
 def dispatch(args):
     validate_adoption_request(args)
+    validate_device_options(args)
     state = api.SCOPE.physical(args.state_dir)
     if args.operation == 'rollback' and args.desktop_review_sha256:
         api.SCOPE._ROLLBACK_ADMISSION = functools.partial(admit_reviewed_recovery, args, state)
@@ -252,4 +253,25 @@ def argument_parser():
                                             'repair-usage-directory', 'restore-usage-directory'))
     installation_arguments(parser)
     transition_arguments(parser)
+    recovery_arguments(parser)
     return parser
+
+
+def recovery_arguments(parser):
+    parser.add_argument('--release-source', type=Path, help='Clean checkout of the signed active hook release')
+    parser.add_argument('--record-device-recovery', action='store_true', help='Verify targets and record a device change')
+    parser.add_argument('--device-recovery-sha256', help='Use the reviewed device recovery for this release')
+
+
+def validate_device_options(args):
+    hook_release = (args.state_dir / api.HOOK_RELEASE_PLAN).is_file()
+    if args.record_device_recovery and (not hook_release or args.operation != 'check'
+            or args.device_recovery_sha256 is not None):
+        raise ValueError('Only a check of the original hook release can record device recovery')
+    if args.device_recovery_sha256 is not None and (not hook_release
+            or args.operation not in {'apply', 'check', 'rollback'}
+            or not re.fullmatch(r'[0-9a-f]{64}', args.device_recovery_sha256)):
+        raise ValueError('Use a valid device recovery digest with an existing hook release')
+    release_operations = {'check', 'rollback'} | ({'apply'} if args.device_recovery_sha256 else set())
+    if args.release_source is not None and (args.operation not in release_operations or not hook_release):
+        raise ValueError('--release-source requires an existing hook check, rollback or pinned recovery apply')

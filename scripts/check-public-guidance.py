@@ -395,6 +395,8 @@ if __name__ == "__main__":
             failures = check_runtime_instructions(
                 ROOT, args.runtime_home.expanduser(), errors=failures
             )
+        except SOURCE_GUIDANCE.MissingPermissionMapping as error:
+            failures.append(str(error))
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             failures.append(
                 "Cannot verify installed instructions from the selected Codex directory"

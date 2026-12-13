@@ -43,10 +43,12 @@ class CoverageTests(unittest.TestCase):
         return result.stdout + result.stderr
 
     def test_advisory_target_and_exact_comparison(self):
-        self.assertIn("not yet reached", self.invoke(report(18452, 29040), 0))
+        hits, total = gate.INITIAL_COUNTS
+        self.assertIn("not yet reached", self.invoke(report(hits, total), 0))
         self.assertIn("not yet reached", self.invoke(report(20417, 29119), 0))
         self.assertIn("90% target: reached", self.invoke(report(9, 10), 0))
-        self.assertIn("regressed", self.invoke(report(18451999, 29040000), 1))
+        below = report(hits * 1000 - 1, total * 1000)
+        self.assertIn("regressed", self.invoke(below, 1))
 
     def test_invalid_reports_cannot_clear(self):
         bad_count = report(4, 5)

@@ -18,7 +18,8 @@ except ImportError as error:
     ) from error
 
 
-BODY = Path(".tmp/pr-description.md")
+ROOT = Path(__file__).resolve().parents[1]
+BODY = ROOT / Path(".tmp/pr-description.md")
 STAMP = BODY.with_suffix(".sha256")
 TEMPLATE = Path("codex/instructions/PULL_REQUEST_TEMPLATE.md")
 COMMAND = re.compile(
@@ -30,7 +31,9 @@ EMPTY = re.compile(
 
 
 def git(*args, strip=True):
-    output = subprocess.check_output(["git", *args], encoding="utf-8", timeout=20)
+    output = subprocess.check_output(
+        ["git", *args], cwd=ROOT, encoding="utf-8", timeout=20
+    )
     return output.strip() if strip else output
 
 

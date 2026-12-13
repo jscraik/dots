@@ -1,5 +1,6 @@
 import importlib.util
 import tempfile
+import tomllib
 import unittest
 from contextlib import contextmanager, redirect_stderr
 from io import StringIO
@@ -32,9 +33,9 @@ class StagingTests(unittest.TestCase):
         config = b'[tools]\nruff = "0.17.7"\n'
         stale = b'[[tools.ruff]]\nversion = "0.15.11"\n'
         missing = (b'lockfile_version = 5\n[[tools.ruff]]\nversion = "0.17.7"\n'
-                   b'aube = {path = ".mise/locks/example", digest = "sha256:example"}\n')
+                   b'aube = {path = ".mise/locks/example/1.0.0", digest = "sha256:example"}\n')
         missing_uv = missing.replace(b'aube =', b'uv =')
-        for lock, reason in ((stale, "lock pin"), (missing, "dependency files"), (missing_uv, "dependency files")):
+        for lock, reason in ((stale, "lock pin"), (missing, "Dependency lock digest mismatch"), (missing_uv, "Dependency lock digest mismatch")):
             with self.subTest(reason=reason), tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
                 target = Path(directory)
                 values = {'config.toml': config, 'mise.lock': lock}
@@ -47,13 +48,41 @@ class StagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
             target = Path(directory)
             (target / 'machine.local').write_text('retain this override')
-            self.assertEqual(MODULE.stage(target), len(MODULE.FILES))
+            graph = list((MODULE.ROOT / 'mise/.mise/locks').glob('*/*/*'))
+            self.assertTrue(graph)
+            count = len(MODULE.FILES) + len(graph)
+            self.assertEqual(MODULE.stage(target), count)
+            for path in graph:
+                staged = target / '.config' / path.relative_to(MODULE.ROOT)
+                self.assertEqual(staged.read_bytes(), path.read_bytes())
             snapshot = {p.relative_to(target): p.read_bytes() for p in target.rglob('*') if p.is_file()}
-            self.assertEqual(MODULE.stage(target), len(MODULE.FILES))
+            self.assertEqual(MODULE.stage(target), count)
             self.assertEqual(snapshot, {p.relative_to(target): p.read_bytes() for p in target.rglob('*') if p.is_file()})
             self.assertEqual((target / 'machine.local').read_text(), 'retain this override')
             self.assertFalse((target / '.codex/auth.json').exists())
             self.assertFalse((target / '.env').exists())
+            self.check_tool_graphs(target / '.config/mise')
+            original = MODULE.read_regular
+
+            def changed_lock(path):
+                return b'changed' if path.name == 'aube-lock.yaml' else original(path)
+
+            with (mock.patch.object(MODULE, 'read_regular', side_effect=changed_lock),
+                  self.assertRaisesRegex(ValueError, 'Dependency lock digest mismatch')):
+                MODULE.stage(target)
+
+    def check_tool_graphs(self, mise):
+        tools = tomllib.loads((mise / 'config.toml').read_text())['tools']
+        locks = tomllib.loads((mise / 'mise.lock').read_text())['tools']
+        self.assertEqual(tools['npm:agentation-mcp']['allow_builds'], ['better-sqlite3'])
+        for deferred in ('pipx:cairosvg', 'semgrep'):
+            self.assertNotIn(deferred, tools)
+            self.assertNotIn(deferred, locks)
+        ts = mise / locks['npm:ts-node'][0]['aube']['path']
+        self.assertIn('(typescript@5.9.3)', (ts / 'aube-lock.yaml').read_text())
+        for suffix in ('~bad', '~12345678/..', '~deadbeef~deadbeef'):
+            with self.assertRaisesRegex(ValueError, 'Invalid mise dependency path'):
+                list(MODULE.locked_pair('uv', {'path': '.mise/locks/tool/1.2.3' + suffix}))
 
     def test_existing_machine_override_blocks_without_partial_install(self):
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
@@ -106,7 +135,7 @@ class StagingTests(unittest.TestCase):
             self.assertFalse((target / '.config/mise/mise.lock').exists())
             first_inode = first.stat().st_ino
             partial.unlink()
-            self.assertEqual(MODULE.stage(target), len(MODULE.FILES))
+            self.assertGreater(MODULE.stage(target), len(MODULE.FILES))
             self.assertEqual(partial.read_bytes(), payload)
             self.assertEqual(first.stat().st_ino, first_inode)
 

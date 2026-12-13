@@ -77,9 +77,8 @@ def previous_policy(previous, upstream, tables):
     return policy, old, expected, desktop
 
 
-def apply_review(policy, expected, project_review, desktop_review, add_reviewed_native_projects):
+def apply_review(policy, expected, project_review, desktop_review):
     additions = project_review['additional_projects']
-    add_reviewed_native_projects(policy, expected['projects'], additions)
     expected['projects'].update({name: {'trust_level': 'trusted'} for name in additions})
     policy['project_review'] = project_review
     for key in ('create_readiness_project', 'body_repair_project', 'hosted_readiness_project', 'hook_event_directory'):
@@ -322,7 +321,8 @@ def validate_toggles(old, new, active, source, compat):
 
 
 def validate_studio_selection(studio):
-    if (type(studio) is not dict or set(studio) - {'braid_retirement'} != {'desktop_paths', 'catalogs', 'retire_legacy_notifier'}
+    if (type(studio) is not dict or type(studio.get('reconcile_shared_defaults', False)) is not bool
+            or set(studio) - {'braid_retirement', 'reconcile_shared_defaults'} != {'desktop_paths', 'catalogs', 'retire_legacy_notifier'}
             or type(studio['retire_legacy_notifier']) is not bool
             or type(studio['desktop_paths']) is not list):
         raise ValueError('Invalid Studio combined review selection')

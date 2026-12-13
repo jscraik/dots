@@ -261,10 +261,30 @@ def _check_initial_baseline(original, changes, baseline_kind):
         raise ValueError('Absent config baseline permits only a nonempty native consent review')
 
 
+def consent_removals(before: object, after: object, equal) -> bool:
+    if type(before) is not dict or type(after) is not dict or not after or not after.keys() < before.keys():
+        return False
+    for identity, retained in after.items():
+        prior = before[identity]
+        if type(prior) is not dict or type(retained) is not dict:
+            return False
+        if not equal({'enabled': True} | prior, {'enabled': True} | retained):
+            return False
+    return no_reenabled_alias(before, after)
+
+
+def no_reenabled_alias(before, after):
+    enabled = {key.removeprefix('user:') for key, row in after.items()
+               if row.get('enabled', True) is True}
+    return not any(type(before[key]) is dict and before[key].get('enabled') is False
+                   and key.removeprefix('user:') in enabled for key in before.keys() - after.keys())
+
+
 def _verify_complete_consent(before, installed, row, equal, additions):
-    if row['after'] in ({'present': False}, {'present': True, 'value': {}}):
+    if (row['after'] in ({'present': False}, {'present': True, 'value': {}})
+            or consent_removals(row['before'].get('value'), row['after'].get('value'), equal)):
         if not equal(before, installed) or not equal(installed, row['before']):
-            raise ValueError('Complete revocation needs an unchanged trusted rollback baseline')
+            raise ValueError('Revocation needs an unchanged trusted rollback baseline')
         return
     if (before['present'] and installed['present'] and equal(before, installed)
             and equal(installed, row['before'])

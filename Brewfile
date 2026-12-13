@@ -18,6 +18,7 @@ brew "pandoc" # document conversion
 
 # Network and infrastructure CLIs.
 brew "mise" # bootstrap runtime/tool manager
+cask "ghostty" # terminal configured by terminal/ghostty/
 brew "mole" # SSH tunnel manager
 brew "doctl" # DigitalOcean CLI
 brew "infisical" # Infisical secrets CLI

@@ -330,6 +330,11 @@ prioritising stderr before applying the existing excerpt limit.
 
 ## Optional .agents hook telemetry
 
+When the Bash `PreToolUse` dispatcher rejects a command through
+`indirect_failure()`, it returns a structured denial that Desktop records in
+the thread's session log. This branch exits before invoking the shell guard.
+It writes no entry to `hook-events.jsonl` and emits no OpenTelemetry event.
+
 Hook JSONL receipts remain the canonical local evidence. The shared hook runtime
 can also mirror low-cardinality hook lifecycle events to a local OpenTelemetry
 collector when explicitly enabled:

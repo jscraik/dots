@@ -539,11 +539,9 @@ class HookToolchainTests(unittest.TestCase):
                     'package_digest': marker['package_digest'], 'hook_toolchain': expected}
             raw_plan = json.dumps(plan).encode()
             (state / 'plan.json').write_bytes(raw_plan)
-            args = SimpleNamespace(state_dir=state, previous_desktop_review_sha256=None,
-                desktop_review_sha256=None, bindings_sha256=None, previous_plan_digest=None,
-                previous_package_digest=None, previous_marker_sha256=None,
-                previous_expected_config_sha256=None, previous_observed_config_sha256=None,
-                usage_directory_repair=None, plan_digest=hashlib.sha256(raw_plan).hexdigest())
+            args = installer.argument_parser().parse_args([
+                'apply', '--state-dir', str(state), '--plan-digest', hashlib.sha256(raw_plan).hexdigest(),
+            ])
             with (mock.patch.object(installer.SCOPE, 'physical', side_effect=lambda path: path),
                   mock.patch.object(installer, 'source_candidate', return_value=frozen),
                   mock.patch.object(installer, 'verified_public_payload', return_value=marker),

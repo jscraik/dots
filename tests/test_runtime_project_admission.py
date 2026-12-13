@@ -77,6 +77,115 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
         legacy.mkdir(parents=True, exist_ok=True)
         self.assertEqual(self.scope.trusted_desktop_checkout(checkout, legacy, self.home),
                          checkout.parent.samefile(legacy.parent))
+        worktree = self.home / '.codex/worktrees/fixture/SkillsBar'
+        require = self.scope.require_desktop_worktree_source
+        for source, registered in ((checkout, legacy), (legacy, checkout)):
+            grant = f'[projects."{registered}"]\ntrust_level = "trusted"\n'
+            self.config.write_text(grant)
+            if source.samefile(registered):
+                require(source, worktree, self.home)
+            else:
+                with self.assertRaises(ValueError):
+                    require(source, worktree, self.home)
+            with mock.patch.object(Path, 'samefile', side_effect=[True, False]):
+                with self.assertRaises(ValueError):
+                    require(source, worktree, self.home)
+            with mock.patch.object(Path, 'samefile', return_value=True):
+                require(source, worktree, self.home)
+                for denied in (source, worktree):
+                    self.config.write_text(grant + f'[projects."{denied}"]\ntrust_level = "untrusted"\n')
+                    with self.assertRaises(ValueError):
+                        require(source, worktree, self.home)
+
+    def test_linked_desktop_checkout_requires_trust_and_matching_git_metadata(self):
+        source = self.home / 'dev/dots'
+        worktree = self.home / '.codex/worktrees/example/dots'
+        metadata = source / '.git/worktrees/dots41'
+        for path in (metadata, worktree):
+            path.mkdir(parents=True)
+            for parent in (path, *path.parents):
+                if parent == self.home:
+                    break
+                parent.chmod(0o700)
+        (worktree / '.git').write_text(f'gitdir: {metadata}\n')
+        (metadata / 'commondir').write_text('../..\n')
+        backlink = metadata / 'gitdir'
+        backlink.write_text(f'{worktree}/.git\n')
+        self.data['package_digest'] = 'fixture'
+        trust = f'[projects."{source}"]\ntrust_level = "trusted"\n'
+        with (mock.patch.object(self.scope, '_read_policy', return_value={}),
+              mock.patch.object(self.scope, 'helper_project_roots', return_value=[]),
+              mock.patch.object(self.scope, 'native_only_roots', return_value=(source,))):
+            check = self.scope.require_event_directory
+            with self.assertRaises(ValueError):
+                check(worktree, data=self.data, desktop_cwd=True)
+            self.config.write_text(trust)
+            self.assertEqual(check(worktree, data=self.data, desktop_cwd=True), worktree)
+            wrapper = worktree / 'scripts/test-app-codex.sh'
+            wrapper.parent.mkdir()
+            wrapper.write_bytes((Path(__file__).resolve().parents[1] / 'scripts/test-app-codex.sh').read_bytes())
+            wrapper.chmod(0o600)
+            self.assertTrue(self.scope.desktop_test_wrapper(str(worktree), self.data))
+            wrapper.write_text('exit 0')
+            self.assertFalse(self.scope.desktop_test_wrapper(str(worktree), self.data))
+            with self.assertRaises(ValueError):
+                check(worktree, data=self.data)
+            self.config.write_text(trust + f'[projects."{worktree}"]\ntrust_level = "untrusted"\n')
+            with self.assertRaises(ValueError):
+                check(worktree, data=self.data, desktop_cwd=True)
+            self.config.write_text(trust)
+            backlink.write_text(f'{source}/.git\n')
+            with self.assertRaises(ValueError):
+                check(worktree, data=self.data, desktop_cwd=True)
+
+    def test_macos_projectless_directory_is_admitted_only_for_stop_cwd(self):
+        workspace = self.home / 'Documents/Codex/2026-12-11/desktop-chat'
+        workspace.mkdir(parents=True)
+        event = {'cwd': str(workspace), 'hook_event_name': 'Stop'}
+
+        def without_workspace_access(path, **_):
+            if path.is_relative_to(workspace):
+                raise ValueError('outside')
+            return path
+
+        with (mock.patch.object(self.scope.sys, 'platform', 'darwin'),
+              mock.patch.object(self.scope, 'context', return_value=self.data),
+              mock.patch.object(self.scope, 'require_environment'),
+              mock.patch.object(self.scope, 'resource_roots'),
+              mock.patch.object(self.scope, 'require_path', side_effect=without_workspace_access)):
+            self.scope.admit_event(event, cwd_scope='--stop-cwd')
+            for scope, payload, field in (
+                ('--stop-cwd', event | {'hook_event_name': 'SubagentStop'}, 'cwd'),
+                ('--pre-tool-cwd', event, 'cwd'),
+                ('--stop-cwd', event | {'tool_input': {'cwd': str(workspace)}}, 'tool_input.cwd'),
+                ('--stop-cwd', event | {'transcript_path': str(workspace / 'transcript')}, 'transcript_path'),
+            ):
+                with self.subTest(scope=scope, field=field), self.assertRaises(ValueError) as failure:
+                    self.scope.admit_event(payload, cwd_scope=scope)
+                self.assertIn(f'field={field};', failure.exception._dots_admission_diagnostic)
+            with (mock.patch.dict(self.scope.os.environ, {'CODEX_HOOK_USAGE_ROOT': str(workspace)}),
+                  self.assertRaises(ValueError) as failure):
+                self.scope.admit_event(event, cwd_scope='--stop-cwd')
+            self.assertIn('field=CODEX_HOOK_USAGE_ROOT;', failure.exception._dots_admission_diagnostic)
+
+    def test_macos_projectless_stop_rejects_unsafe_paths(self):
+        workspace = self.home / 'Documents/Codex/2026-12-11/desktop-chat'
+        workspace.mkdir(parents=True)
+        link = workspace.with_name('linked-chat')
+        link.symlink_to(workspace, target_is_directory=True)
+        invalid_date = workspace.parent.with_name('2026-99-99') / workspace.name
+        invalid_date.mkdir(parents=True)
+        with (mock.patch.object(self.scope.sys, 'platform', 'darwin'),
+              mock.patch.object(self.scope, 'require_event_directory', return_value=invalid_date) as normal):
+            self.assertEqual(self.scope.require_stop_event_directory(invalid_date, self.data), invalid_date)
+            normal.assert_called_once_with(invalid_date, data=self.data, hook_cwd=True, desktop_cwd=True)
+        workspace.chmod(0o770)
+        with (mock.patch.object(self.scope.sys, 'platform', 'darwin'),
+              mock.patch.object(self.scope, 'require_path', side_effect=ValueError('outside'))):
+            for path in (workspace, link, invalid_date, workspace.parent, workspace / 'child',
+                         workspace.with_name('..')):
+                with self.subTest(path=path), self.assertRaises((OSError, ValueError)):
+                    self.scope.require_stop_event_directory(path, self.data)
 
     def test_prompt_checkout_prefers_exact_untrusted_record_over_legacy_spelling(self):
         checkout = self.home / 'dev/SkillsBar'

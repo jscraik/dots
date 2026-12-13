@@ -33,6 +33,8 @@ SOURCE_PATHS = {
     "codex/hooks/post-tool-use-review.sh",
     "codex/hooks/stop-guard.sh",
     "codex/hooks/pre-commit-tests.sh",
+    "codex/hooks/permission-request-guard.sh",
+    "codex/hooks/subagent-stop.sh",
     "codex/hooks/pre-scaffold-typecheck.sh",
     "codex/hooks/pr-readiness-guard.sh",
     "codex/scripts/admit-hook-fixture.py",
@@ -44,6 +46,7 @@ SOURCE_PATHS = {
     "docs/validation.md",
     "docs/installation.md",
     "scripts/install-codex-hooks.py",
+    "scripts/hook_publication.py",
 }
 CI_CATALOG = ".circleci/test-durations.json"
 
@@ -85,8 +88,25 @@ def validate_changed_paths(changed, after):
             )
 
 
-def verified_source(revision, home):
-    source = INSTALLER.source_candidate(ROOT, revision)
+def registered_worktree(path):
+    root = SCOPE.physical(path)
+    inventory = INSTALLER.git_output(
+        ROOT, "worktree", "list", "--porcelain", "-z", text=False
+    )
+    if b"worktree " + os.fsencode(root) not in inventory.split(b"\0"):
+        raise ValueError("Select a registered worktree of the trusted Dots repository")
+    query = ("rev-parse", "--path-format=absolute", "--git-common-dir")
+    if (
+        Path(INSTALLER.git_output(ROOT, *query).strip()).resolve()
+        != Path(INSTALLER.git_output(root, *query).strip()).resolve()
+    ):
+        raise ValueError("Selected release checkout belongs to another Git repository")
+    return root
+
+
+def verified_source(revision, home, source_root=None):
+    root = ROOT if source_root is None else registered_worktree(source_root)
+    source = INSTALLER.source_candidate(root, revision)
     env = INSTALLER.child_environment() | {
         "HOME": str(home),
         "GIT_CONFIG_NOSYSTEM": "1",
@@ -231,15 +251,9 @@ def seal_payload(payload, successor):
         (p for p in payload.rglob("*") if p.is_dir()), reverse=True
     ):
         directory.chmod(0o500)
+        INSTALLER.sync_installation_directory(directory)
     payload.chmod(0o500)
-
-
-def snapshot(path):
-    identity = INSTALLER.copy_identity(path)
-    record = INSTALLER.describe(path)
-    if identity is None or identity != INSTALLER.copy_identity(path):
-        raise ValueError("Hook target is missing or changed: " + path.name)
-    return {"identity": list(identity), "record": record}
+    INSTALLER.sync_installation_directory(payload)
 
 
 def verify_targets(records, state):
@@ -359,12 +373,17 @@ def read_hook_plan(state, plan_digest):
     return json.loads(raw, object_pairs_hook=SCOPE.unique)
 
 
-def verified_release_source(home, state, plan):
-    source = verified_source(plan["revision"], home)
-    if (
-        plan["home"] != str(home)
-        or INSTALLER.read_json(state / "origin.json") != source
-    ):
+def verified_release_source(home, state, plan, source_root):
+    source = verified_source(plan["revision"], home, source_root)
+    origin = INSTALLER.read_json(state / "origin.json")
+    if source_root is not None:
+        recorded_root = origin.get("root")
+        if not isinstance(recorded_root, str) or not Path(recorded_root).is_absolute():
+            raise ValueError("Recorded hook release checkout is invalid")
+        # Checkout location is diagnostic. Signature, HEAD, Git tree and every
+        # blob still come from the explicitly selected clean checkout.
+        source = source | {"root": recorded_root}
+    if plan["home"] != str(home) or origin != source:
         raise ValueError("Hook release differs from the reviewed source or host")
     return source
 
@@ -392,11 +411,11 @@ def predecessor_seal(home, prior, plan, operation):
     )
 
 
-def load_release(home, state, plan_digest, *, operation="check"):
+def load_release(home, state, plan_digest, *, operation="check", source_root=None):
     if operation not in {"apply", "check", "rollback"}:
         raise ValueError("Invalid hook release operation")
     plan = read_hook_plan(state, plan_digest)
-    source = verified_release_source(home, state, plan)
+    source = verified_release_source(home, state, plan, source_root)
     prior = SCOPE.physical(Path(plan["previous"]))
     old = predecessor_seal(home, prior, plan, operation)
     new = INSTALLER.sealed_state(state, home, package_digest=plan["package"])
@@ -408,42 +427,13 @@ def load_release(home, state, plan_digest, *, operation="check"):
     return plan
 
 
-def orientation(runtime, staging, plan, name):
-    pair = snapshot(runtime / name), snapshot(staging / name)
-    before, after = plan["before"][name], plan["after"][name]
-    if pair == (before, after):
-        return False
-    if pair == (after, before):
-        return True
-    raise ValueError("Hook target changed outside the release: " + name)
-
-
-def publish(home, state, plan, action, exchange):
-    runtime, staging = home / ".codex", state / STAGING
-    INSTALLER.recover_rename_permissions(state, runtime)
-    orientations = {name: orientation(runtime, staging, plan, name) for name in TARGETS}
-    if action == "check":
-        if not all(orientations.values()):
-            raise ValueError("Hook release is not fully active")
-        return {"status": "applied", "source_revision": plan["revision"]}
-    forward = action == "apply"
-    exchange_targets(runtime, staging, state, plan, forward, exchange)
-    return {
-        "status": "applied" if forward else "rolled_back",
-        "source_revision": plan["revision"],
-    }
-
-
-def exchange_targets(runtime, staging, state, plan, forward, exchange):
-    for name in TARGETS if forward else reversed(TARGETS):
-        if orientation(runtime, staging, plan, name) == forward:
-            continue
-        with INSTALLER.renameable_directories(state, staging / name, runtime / name):
-            exchange(staging / name, runtime / name)
-        INSTALLER.sync_installation_directory(runtime)
-        INSTALLER.sync_installation_directory(staging)
-        if orientation(runtime, staging, plan, name) != forward:
-            raise ValueError("Hook publication did not match the reviewed generation")
+PUBLICATION = INSTALLER.module("hook_publication", ROOT / "scripts/hook_publication.py")
+publisher = PUBLICATION.Publication(INSTALLER, TARGETS, STAGING)
+snapshot = publisher.snapshot
+publish = publisher.publish
+record_device_recovery = publisher.record_device_recovery
+load_device_recovery = publisher.load_device_recovery
+rebind_plan = PUBLICATION.rebind_plan
 
 
 def validate_state_location(home, state):
@@ -479,10 +469,28 @@ def dispatch(args):
         return publish_reviewed(home, state, args)
 
 
-def publish_reviewed(home, state, args):
+def reviewed_plan(home, state, args):
     if not args.plan_digest:
         raise ValueError("An exact hook release plan digest is required")
-    plan = load_release(home, state, args.plan_digest, operation=args.operation)
+    return load_release(
+        home,
+        state,
+        args.plan_digest,
+        # Recording remount evidence makes no activation claim. A later
+        # check or apply independently enforces marker and backup checks.
+        operation="rollback" if args.record_device_recovery else args.operation,
+        source_root=args.release_source,
+    )
+
+
+def publish_reviewed(home, state, args):
+    plan = reviewed_plan(home, state, args)
+    if args.record_device_recovery:
+        return record_device_recovery(home, state, plan, args.plan_digest)
+    if args.device_recovery_sha256:
+        plan = load_device_recovery(
+            state, plan, args.plan_digest, args.device_recovery_sha256
+        )
     helper = INSTALLER.module(
         "hook_release_exchange",
         state / "payload/codex/scripts/repair-runtime-config-drift.py",

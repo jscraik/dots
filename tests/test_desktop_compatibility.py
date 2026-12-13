@@ -66,6 +66,28 @@ class DesktopCompatibilityTests(unittest.TestCase):
         self.assertRaises(ValueError, adapter.delta, installed,
             observed.replace('on-request', 'never'), hook_source=source)
 
+    def test_partial_revocation_preserves_remaining_consent_without_restoring_removed_rows(self):
+        adapter, text, _ = self.seven_fixture()
+        source = '/fixture/.codex/hooks.json'
+        path = ['hooks', 'state']
+        one, two = (f'{source}:pre_tool_use:0:{index}' for index in (0, 1))
+        kept = {'trusted_hash': 'sha256:' + 'a' * 64}
+        before = adapter.overlay(text, [{'path': path, 'after': {'present': True, 'value': {
+            one: kept | {'enabled': True}, two: {'trusted_hash': 'sha256:' + 'b' * 64}}}}])
+        after = adapter.overlay(text, [{'path': path, 'after': {'present': True, 'value': {one: kept}}}])
+        changes = adapter.delta(before, after, hook_source=source)
+        self.assertEqual(adapter.reviewed_rollback(before, before, changes), after)
+        with self.assertRaises(ValueError):
+            adapter.delta(before, after.replace('a' * 64, 'c' * 64), hook_source=source)
+        disabled = adapter.overlay(before, [{'path': [*path, one, 'enabled'],
+                                             'after': {'present': True, 'value': False}}])
+        with self.assertRaises(ValueError):
+            adapter.delta(disabled, after, hook_source=source)
+        disabled_alias = adapter.overlay(before, [{'path': path + ['user:' + one],
+            'after': {'present': True, 'value': kept | {'enabled': False}}}])
+        with self.assertRaises(ValueError):
+            adapter.delta(disabled_alias, after, hook_source=source)
+
     def test_explicit_native_review_accepts_complete_revocation(self):
         adapter, installed, _ = self.seven_fixture()
         source = '/fixture/.codex/hooks.json'

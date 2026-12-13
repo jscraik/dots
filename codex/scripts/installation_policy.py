@@ -31,6 +31,7 @@ STUDIO_INSTRUCTION_PATHS = (
 STUDIO_PREFERENCE_PATHS = (
     ('desktop', 'autoInstallUpdatesWhenIdle'), ('desktop', 'toys-audio-visualizer-enabled'),
     ('desktop', 'git-pull-request-merge-method'),
+    ('desktop', 'worktree-upstream-refresh-mode'),
 )
 STUDIO_DESKTOP_PATHS = STUDIO_MODEL_PATHS + (
     ('mcp_servers', 'node_repl'), ('plugins', 'computer-history@openai-bundled'),
@@ -370,7 +371,9 @@ def apply_machine_reviews(machine, compat, policy, expected, native_only, projec
     if native_only:
         policy['native_only_projects'] = sorted(native_only)
     if project_review is not None:
-        machine.apply_review(policy, expected, project_review, desktop_review, add_reviewed_native_projects)
+        additions = api.newly_admitted_projects(project_review, expected['projects'])
+        add_reviewed_native_projects(policy, expected['projects'], additions)
+        machine.apply_review(policy, expected, project_review, desktop_review)
 
 
 def selected_machine_policy(generated, template, observed, previous, approved,

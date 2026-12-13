@@ -241,10 +241,10 @@ def require_event_inputs(event, data, resources, cwd_scope):
     if event.get('cwd'):
         resources.checked('event', 'cwd', resources.directory,
                           Path(event['cwd']).expanduser(), data=data, hook_cwd=True,
+                          stop_event=cwd_scope == '--stop-cwd' and event.get('hook_event_name') == 'Stop',
                           desktop_cwd=cwd_scope in {'--prompt-cwd', '--pre-tool-cwd', '--stop-cwd'})
     if event.get('transcript_path'):
-        resources.checked('event', 'transcript_path', resources.path,
-                          Path(event['transcript_path']).expanduser(), data=data)
+        resources.checked('event', 'transcript_path', resources.path, Path(event['transcript_path']).expanduser(), data=data)
     require_tool_directories(event.get('tool_input'), data, resources, cwd_scope == '--pre-tool-cwd')
     card = event.get('runtime_card')
     if isinstance(card, dict) and card.get('path'):

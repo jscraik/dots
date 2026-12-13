@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import tomllib
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -148,6 +149,8 @@ PROJECTION_MAP = "codex/templates/projection-map.json"
 REVIEWED_SOURCE_PATHS = (
     "codex/AGENTS.md",
     "codex/instructions",
+    "codex/config.toml",
+    "codex/templates/policy-provenance.json",
     POLICY_BUNDLE,
     PROJECTION_MAP,
 )
@@ -215,6 +218,27 @@ def check_reviewed_bundle(bundle: object, names: tuple[str, ...]) -> None:
         raise ValueError("Incomplete reviewed policy/profile bundle")
 
 
+class MissingPermissionMapping(ValueError):
+    """Reviewed shared policy needs its permission path mapping."""
+
+
+def bind_shared(contents, renderer, bundle):
+    shared = contents.pop("codex/config.toml", None)
+    slots = contents.pop("codex/templates/policy-provenance.json", None)
+    if shared is None:
+        return
+    if slots is None:
+        raise MissingPermissionMapping(
+            "Reviewed shared config is missing its permission path mapping"
+        )
+    provenance = json.loads(slots, object_pairs_hook=renderer.unique_object)
+    bundle["config"] = renderer.config_template(
+        tomllib.loads(shared.decode()),
+        bundle["config"],
+        provenance["permission_path_slots"],
+    )
+
+
 def reviewed_policy_metadata(
     root: Path, installer, contents: dict[str, bytes]
 ) -> tuple[dict, dict]:
@@ -224,9 +248,7 @@ def reviewed_policy_metadata(
         contents.pop(POLICY_BUNDLE), object_pairs_hook=renderer.unique_object
     )
     check_reviewed_bundle(bundle, renderer.NAMES)
-    projection = installer.installation_projection(
-        json.loads(
-            contents.pop(PROJECTION_MAP), object_pairs_hook=renderer.unique_object
-        )
-    )
-    return bundle, projection
+    bind_shared(contents, renderer, bundle)
+    raw = contents.pop(PROJECTION_MAP)
+    projection = json.loads(raw, object_pairs_hook=renderer.unique_object)
+    return bundle, installer.installation_projection(projection)

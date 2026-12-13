@@ -68,8 +68,8 @@ The check reads the public Dots CircleCI validation and coverage results for
 that exact revision. Missing or invalid evidence blocks comparison. If the
 report has expired, restore the baseline by running validation on that exact
 revision through the authorised CI workflow. The transition uses the verified
-[3b0b299 report](https://app.circleci.com/workflow/ba1c90e9-300e-4f51-a558-aebbdc740ce4/job/a5662d0e-09ef-4fb5-b18f-bcca4be9a446)
-only for that commit (18,452 of 29,040 statements). Its validation passed
+[a4e3513 report](https://app.circleci.com/workflow/bd6bb256-fdc2-4788-8b1c-f9989c45fec9/job/9f058c0c-59c8-4756-9b84-3509efc00997)
+only for that commit (19,031 of 29,742 statements). Its validation passed
 but the former fixed floor rejected its report.
 
 The `coverage/coverage.json` artifact includes every tracked Python source file in
@@ -323,7 +323,11 @@ local checks and CI after its scope is established.
 
 ## Native Codex CLI checks
 
-Run the repository’s Desktop test wrapper with the installed CLI. Native runtime evidence is separate from the Linux validation job.
+Run the Desktop test wrapper with the app's bundled executable on macOS.
+The Linux job pins its compatibility executable alongside its checksums in
+`.circleci/config.yml`. It does not depend on a workstation mise entry.
+Run `python3 -B -m unittest discover -s tests -p test_hook_release.py`
+for disposable release and recovery checks. Verify the app separately.
 
 ```sh
 bash scripts/test-app-codex.sh

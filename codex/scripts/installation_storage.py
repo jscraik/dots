@@ -165,9 +165,10 @@ def packaged_braid(payload):
     return candidate
 
 
-def recover_rename_permissions(state, runtime):
+def recover_rename_permissions(state, runtime, *, verified_devices=None, verify=None):
     api.SCOPE._load_sibling('installation_rename').recover_rename_permissions(
-        state, runtime, api.COPY_DIRECTORIES, api.SCOPE.physical, api.read_json, api.sync_installation_directory)
+        state, runtime, api.COPY_DIRECTORIES, api.SCOPE.physical, api.read_json, api.sync_installation_directory,
+        verified_devices=verified_devices, verify=verify)
 
 
 def renameable_directories(state, *paths):

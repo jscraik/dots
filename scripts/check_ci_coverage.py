@@ -14,10 +14,10 @@ API = "https://circleci.com/api/v2"
 PROJECT = "circleci/2WfSfKbrLPr6JCTusYVk5t/7M9DBpxarbrvd2GeqK8fdy"
 ARTIFACTS = "https://output.circle-artifacts.com/output/job"
 TARGET = Fraction(9, 10)
-# Last main before the policy change. Job a5662d0e-09ef-4fb5-b18f-bcca4be9a446
+# Last main before the policy change. Job 9f058c0c-59c8-4756-9b84-3509efc00997
 # published valid counts but failed the former 90% check.
-INITIAL_MAIN = "3b0b2993088309fe46ac0283f1a55d741db6b834"
-INITIAL_COUNTS = (18452, 29040)
+INITIAL_MAIN = "a4e35137d0e34a84d7b5a9b8aadd90bbba92bcb6"
+INITIAL_COUNTS = (19031, 29742)
 Counts = tuple[int, int]
 Record = dict[str, Any]
 
