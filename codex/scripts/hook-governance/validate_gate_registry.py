@@ -102,51 +102,51 @@ def collect_active_profile_types(inventory: object) -> set[str]:
     return active_profile_types
 
 
-def validate_ownership_entries(
-    ownership: object,
-    required_gate_categories: list[str],
-    active_profile_types: set[str],
-) -> list[str]:
+def ownership_key(entry: object) -> tuple[str, str, str]:
+    if not isinstance(entry, dict):
+        raise GateRegistryValidationError("ownership entries must be mappings")
+    profile, stage, gate = (entry.get(key) for key in ("profile_type", "stage", "gate_id"))
+    if not all(isinstance(value, str) and value for value in (profile, stage, gate)):
+        raise GateRegistryValidationError(
+            "ownership entries must include non-empty profile_type, stage, and gate_id"
+        )
+    return profile, stage, gate
+
+
+def record_owner(key, seen, gates_by_profile, errors):
+    profile, stage, gate = key
+    if key in seen:
+        errors.append(f"duplicate owner for profile_type='{profile}', stage='{stage}', gate_id='{gate}'")
+    seen.add(key)
+    if profile in gates_by_profile:
+        gates_by_profile[profile].add(gate)
+
+
+def collect_ownership(owners: list, gates_by_profile: dict[str, set[str]]) -> list[str]:
     errors: list[str] = []
+    seen: set[tuple[str, str, str]] = set()
+    for entry in owners:
+        try:
+            key = ownership_key(entry)
+        except GateRegistryValidationError as error:
+            errors.append(str(error))
+            continue
+        record_owner(key, seen, gates_by_profile, errors)
+    return errors
+
+
+def validate_ownership_entries(ownership: object, required_gate_categories: list[str],
+                               active_profile_types: set[str]) -> list[str]:
     if not isinstance(ownership, dict):
         return ["ownership registry must be a mapping"]
     owners = ownership.get("owners", [])
     if not isinstance(owners, list):
         return ["ownership registry must define an owners list"]
-    seen_keys: set[tuple[str, str, str]] = set()
-    gates_by_profile: dict[str, set[str]] = {
-        profile_type: set() for profile_type in active_profile_types
-    }
-    for entry in owners:
-        if not isinstance(entry, dict):
-            errors.append("ownership entries must be mappings")
-            continue
-        profile_type = entry.get("profile_type")
-        stage = entry.get("stage")
-        gate_id = entry.get("gate_id")
-        if not all(
-            isinstance(value, str) and value for value in (profile_type, stage, gate_id)
-        ):
-            errors.append(
-                "ownership entries must include non-empty profile_type, stage, and gate_id"
-            )
-            continue
-        key = (profile_type, stage, gate_id)
-        if key in seen_keys:
-            errors.append(
-                f"duplicate owner for profile_type='{profile_type}', stage='{stage}', gate_id='{gate_id}'"
-            )
-        else:
-            seen_keys.add(key)
-        if profile_type in gates_by_profile:
-            gates_by_profile[profile_type].add(gate_id)
-    for profile_type in sorted(active_profile_types):
-        present_gates = gates_by_profile.get(profile_type, set())
-        for gate_id in required_gate_categories:
-            if gate_id not in present_gates:
-                errors.append(
-                    f"missing gate category '{gate_id}' for profile_type='{profile_type}'"
-                )
+    gates = {profile: set() for profile in active_profile_types}
+    errors = collect_ownership(owners, gates)
+    errors.extend(f"missing gate category '{gate}' for profile_type='{profile}'"
+                  for profile in sorted(active_profile_types)
+                  for gate in required_gate_categories if gate not in gates[profile])
     return errors
 
 
@@ -167,43 +167,78 @@ def validate_event_capabilities(policy: dict[str, object]) -> list[str]:
     return errors
 
 
-def validate_repo_entrypoints(
-    inventory: object,
-    required_stage_entrypoints: list[str],
-    require_commit_msg_policy: bool,
-) -> list[str]:
-    errors: list[str] = []
-    if not isinstance(inventory, dict):
-        return errors
-    repositories = inventory.get("repositories", [])
-    if not isinstance(repositories, list):
-        return errors
-    for repo in repositories:
-        if not isinstance(repo, dict):
-            continue
-        repo_name = repo.get("repo_name")
-        if not isinstance(repo_name, str) or not repo_name:
-            continue
-        gate_entrypoints = repo.get("gate_entrypoints", {})
-        if not isinstance(gate_entrypoints, dict):
-            gate_entrypoints = {}
-        for entrypoint in required_stage_entrypoints:
-            if entrypoint not in gate_entrypoints:
-                errors.append(
-                    f"repo '{repo_name}' missing required gate entrypoint '{entrypoint}'"
-                )
-        commit_msg_policy = repo.get("commit_msg_policy")
-        if require_commit_msg_policy and (not isinstance(commit_msg_policy, dict)):
-            errors.append(f"repo '{repo_name}' missing commit_msg_policy state")
+def repo_entrypoint_errors(repo: object, required: list[str], require_commit_msg: bool) -> list[str]:
+    if not isinstance(repo, dict):
+        return []
+    name = repo.get("repo_name")
+    if not isinstance(name, str) or not name:
+        return []
+    present = repo.get("gate_entrypoints", {})
+    if not isinstance(present, dict):
+        present = {}
+    errors = [f"repo '{name}' missing required gate entrypoint '{entry}'"
+              for entry in required if entry not in present]
+    if require_commit_msg and not isinstance(repo.get("commit_msg_policy"), dict):
+        errors.append(f"repo '{name}' missing commit_msg_policy state")
     return errors
 
 
-def validate_gate_registry(
-    inventory_path: Path,
-    ownership_path: Path,
-    policy_path: Path,
-    runtime_policy_path: Path,
-) -> list[str]:
+def validate_repo_entrypoints(inventory: object, required_stage_entrypoints: list[str],
+                              require_commit_msg_policy: bool) -> list[str]:
+    if not isinstance(inventory, dict):
+        return []
+    repositories = inventory.get("repositories", [])
+    if not isinstance(repositories, list):
+        return []
+    return [error for repo in repositories
+            for error in repo_entrypoint_errors(repo, required_stage_entrypoints, require_commit_msg_policy)]
+
+
+def read_name_list(policy: dict, key: str, item_description: str,
+                   errors: list[str], *, allow_null: bool = False) -> list[str]:
+    values = policy.get(key, [])
+    if values is None and allow_null:
+        return []
+    if isinstance(values, list) and all(isinstance(item, str) and item for item in values):
+        return values
+    errors.append(f"stage policy registry must define {key} as a list of {item_description}")
+    return []
+
+
+def read_commit_msg_requirement(policy: dict, errors: list[str]) -> bool:
+    value = policy.get("require_commit_msg_policy", False)
+    if isinstance(value, bool):
+        return value
+    errors.append("stage policy registry must define require_commit_msg_policy as a boolean")
+    return False
+
+
+def check_pre_tool_use_policy(policy: dict) -> list[str]:
+    events = policy.get("events", {})
+    if isinstance(events, dict) and contains_continue_false(events.get("PreToolUse")):
+        return [
+            "PreToolUse blockers must not rely on continue:false; use "
+            "hookSpecificOutput.permissionDecision=deny, decision=block, or exit code 2"
+        ]
+    return []
+
+
+def validate_stage_registry(policy: object, inventory: object, ownership: object,
+                            active_profile_types: set[str]) -> list[str]:
+    if not isinstance(policy, dict):
+        return ["stage policy registry must be a mapping"]
+    errors = validate_event_capabilities(policy)
+    categories = read_name_list(policy, "required_gate_categories", "gate ids", errors)
+    entrypoints = read_name_list(policy, "required_stage_entrypoints", "entrypoint ids", errors, allow_null=True)
+    require_commit_msg = read_commit_msg_requirement(policy, errors)
+    errors.extend(validate_ownership_entries(ownership, categories, active_profile_types))
+    errors.extend(validate_repo_entrypoints(inventory, entrypoints, require_commit_msg))
+    errors.extend(check_pre_tool_use_policy(policy))
+    return errors
+
+
+def validate_gate_registry(inventory_path: Path, ownership_path: Path, policy_path: Path,
+                           runtime_policy_path: Path) -> list[str]:
     inventory = load_structured_file(inventory_path)
     ownership = load_structured_file(ownership_path)
     policy = load_structured_file(policy_path)
@@ -211,63 +246,10 @@ def validate_gate_registry(
     errors: list[str] = []
     if not isinstance(inventory, dict) or inventory.get("schema_version") != 1:
         errors.append("inventory schema_version must be 1")
-    active_profile_types = collect_active_profile_types(inventory)
-    if not isinstance(policy, dict):
-        errors.append("stage policy registry must be a mapping")
-    else:
-        errors.extend(validate_event_capabilities(policy))
-        required_gate_categories = policy.get("required_gate_categories", [])
-        if not isinstance(required_gate_categories, list) or not all(
-            isinstance(item, str) and item for item in required_gate_categories
-        ):
-            errors.append(
-                "stage policy registry must define required_gate_categories as a list of gate ids"
-            )
-            required_gate_categories = []
-        required_stage_entrypoints = policy.get("required_stage_entrypoints", [])
-        if required_stage_entrypoints is None:
-            required_stage_entrypoints = []
-        if not isinstance(required_stage_entrypoints, list) or not all(
-            isinstance(item, str) and item for item in required_stage_entrypoints
-        ):
-            errors.append(
-                "stage policy registry must define required_stage_entrypoints as a list of entrypoint ids"
-            )
-            required_stage_entrypoints = []
-        require_commit_msg_policy = policy.get("require_commit_msg_policy", False)
-        if not isinstance(require_commit_msg_policy, bool):
-            errors.append(
-                "stage policy registry must define require_commit_msg_policy as a boolean"
-            )
-            require_commit_msg_policy = False
-        errors.extend(
-            validate_ownership_entries(
-                ownership=ownership,
-                required_gate_categories=required_gate_categories,
-                active_profile_types=active_profile_types,
-            )
-        )
-        errors.extend(
-            validate_repo_entrypoints(
-                inventory=inventory,
-                required_stage_entrypoints=required_stage_entrypoints,
-                require_commit_msg_policy=require_commit_msg_policy,
-            )
-        )
-        events_raw = policy.get("events", {})
-        if not isinstance(events_raw, dict):
-            events = {}
-        else:
-            events = events_raw
-        pre_tool_use = events.get("PreToolUse")
-        if contains_continue_false(pre_tool_use):
-            errors.append(
-                "PreToolUse blockers must not rely on continue:false; use hookSpecificOutput.permissionDecision=deny, decision=block, or exit code 2"
-            )
+    profiles = collect_active_profile_types(inventory)
+    errors.extend(validate_stage_registry(policy, inventory, ownership, profiles))
     if runtime_policy_claims_continue_false_supported(runtime_policy):
-        errors.append(
-            "runtime policy must describe continue:false as unsupported for PreToolUse blockers"
-        )
+        errors.append("runtime policy must describe continue:false as unsupported for PreToolUse blockers")
     return errors
 
 

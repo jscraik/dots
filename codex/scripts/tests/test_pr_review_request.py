@@ -6,6 +6,7 @@ import argparse
 import importlib.util
 import json
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -307,6 +308,30 @@ class InspectionTests(unittest.TestCase):
                 MODULE.quota_retry_source(Path.cwd(), args, HEAD, [prior, failure]),
                 failure,
             )
+            same_head = {**failure, "body": f"quota exhausted for {HEAD[:7]}"}
+            self.assertEqual(
+                MODULE.quota_retry_source(Path.cwd(), args, HEAD, [prior, same_head]),
+                same_head,
+            )
+            stale_notice = f"quota exhausted for {'b' * 40}"
+            with self.assertRaisesRegex(ValueError, "standalone Codex service failure"):
+                MODULE.quota_retry_source(
+                    Path.cwd(), args, HEAD, [prior, {**failure, "body": stale_notice}]
+                )
+            later = {
+                **failure,
+                "html_url": url + "#issuecomment-11",
+                "created_at": "2026-10-17T14:22:58Z",
+                "updated_at": "2026-10-17T14:22:58Z",
+            }
+            self.assertEqual(
+                MODULE.quota_retry_source(Path.cwd(), args, HEAD, [prior, failure, later]),
+                failure,
+            )
+            with self.assertRaisesRegex(ValueError, "another Codex event"):
+                MODULE.quota_retry_source(
+                    Path.cwd(), args, HEAD, [prior, failure, {**later, "body": stale_notice}]
+                )
             tied_failure = {
                 **failure,
                 "created_at": prior["created_at"],
@@ -3072,6 +3097,15 @@ class InspectionTests(unittest.TestCase):
             "user": {"login": "coderabbitai[bot]", "type": "Bot", "id": 8},
         }
         self.assertEqual(MODULE.retry_sources([source], source_url, HEAD), [source])
+        for wording in ("", "that changed from the base of the PR and "):
+            current_body = body.replace("files between", f"files {wording}between")
+            stale_body = current_body.replace(f"{'b' * 40} and {HEAD}", f"{HEAD} and {'B' * 40}")
+            current = {**source, "body": current_body}
+            stale = {**source, "body": stale_body}
+            with self.subTest(wording=wording):
+                self.assertEqual(MODULE.clarification_sources([current], source_url, HEAD), [current])
+                self.assertEqual(MODULE.clarification_sources([stale], source_url, HEAD), [])
+                self.assertEqual(MODULE.retry_sources([stale], source_url, HEAD), [])
         for invalid in (
             {**source, "created_at": "2099-01-01T00:00:00Z"},
             {**source, "updated_at": "2099-01-01T00:00:00Z"},
@@ -3378,6 +3412,40 @@ class InspectionTests(unittest.TestCase):
         for reviewer, head in (("other", HEAD), ("codex", "short")):
             with self.assertRaises(ValueError):
                 MODULE.request_body(reviewer, head, False)
+
+    def test_main_blocks_when_coderabbit_component_is_not_a_separate_file(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            component = scripts / "pr_review_coderabbit.py"
+            other = scripts / "other.py"
+            other.touch()
+            with (
+                patch.object(GATE._scope, "policy_source_root", return_value=root),
+                patch.object(MODULE, "_fixture_args", return_value=None),
+                patch(
+                    "sys.argv",
+                    ["pr-review-request.py", "--repo", "jscraik/configs", "--pr", "7",
+                     "--reviewer", "coderabbitai", "--dry-run"],
+                ),
+                patch.object(MODULE, "execute", side_effect=lambda _: MODULE._coderabbit_evidence()),
+                patch("builtins.print") as output,
+            ):
+                for kind in ("missing", "symlink", "hardlink", "directory"):
+                    if kind == "symlink":
+                        component.symlink_to(other)
+                    elif kind == "hardlink":
+                        component.hardlink_to(other)
+                    elif kind == "directory":
+                        component.mkdir()
+                    with self.subTest(kind=kind):
+                        self.assertEqual(MODULE.main(), 2)
+                        result = json.loads(output.call_args.args[0])
+                        self.assertEqual(result["status"], "blocked")
+                        self.assertIn(component.name, result["error"])
+                    if kind in ("symlink", "hardlink"):
+                        component.unlink()
 
     def test_consumer_preserves_explicit_non_default_base(self) -> None:
         with (

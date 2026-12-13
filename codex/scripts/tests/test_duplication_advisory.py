@@ -262,7 +262,7 @@ class DuplicationAdvisoryTests(unittest.TestCase):
             "codex/scripts/duplication_advisory.py",
             _fixture_resource(SCRIPT).read_text(),
         )
-        for dependency in ("helper_fixture_scope.py", "migration_scope.py"):
+        for dependency in ("duplication_ast.py", "helper_fixture_scope.py", "migration_scope.py"):
             self.write(
                 "codex/scripts/" + dependency, (SCRIPT.parent / dependency).read_text()
             )

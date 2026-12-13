@@ -101,8 +101,7 @@ DURABLE_SURFACES = {
 }
 
 
-def sample_receipt() -> dict[str, Any]:
-    lane_unknown = {"status": "unknown", "evidence": "not checked in this closeout"}
+def _sample_change() -> dict[str, Any]:
     return {
         "schema_version": "workflow-closeout/v1",
         "objective": "Add session-start priority gate for open P0 workflow fixes",
@@ -114,36 +113,40 @@ def sample_receipt() -> dict[str, Any]:
         ],
         "durable_surface": ["script", "hook", "linear"],
         "repeated_failure_prevented": "Open workflow P0 work is visible before unrelated work starts.",
-        "validation": [
-            {
-                "command": "python3 scripts/workflow-priority-gate.py --json --max-items 1",
-                "outcome": "pass",
-                "evidence": "emitted workflow-priority-gate/v1 JSON",
-            }
-        ],
-        "proof_lanes": {
-            "local_validation": {
-                "status": "pass",
-                "evidence": "focused local checks passed",
-            },
-            "generated_artifacts": {"status": "pass", "evidence": "receipt generated"},
-            "runtime_reachability": {
-                "status": "blocked",
-                "evidence": "runtime hook trust not checked",
-            },
-            "remote_branch": lane_unknown,
-            "open_pr": lane_unknown,
-            "ci": lane_unknown,
-            "review_threads": lane_unknown,
-            "tracker": {"status": "pass", "evidence": "Linear issue updated"},
-            "merge_readiness": lane_unknown,
-        },
+    }
+
+
+def _sample_proof_lanes() -> dict[str, dict[str, str]]:
+    unknown = {"status": "unknown", "evidence": "not checked in this closeout"}
+    return {
+        "local_validation": {"status": "pass", "evidence": "focused local checks passed"},
+        "generated_artifacts": {"status": "pass", "evidence": "receipt generated"},
+        "runtime_reachability": {"status": "blocked", "evidence": "runtime hook trust not checked"},
+        **dict.fromkeys(("remote_branch", "open_pr", "ci", "review_threads"), unknown),
+        "tracker": {"status": "pass", "evidence": "Linear issue updated"},
+        "merge_readiness": unknown,
+    }
+
+
+def _sample_validation() -> list[dict[str, str]]:
+    return [
+        {
+            "command": "python3 scripts/workflow-priority-gate.py --json --max-items 1",
+            "outcome": "pass",
+            "evidence": "emitted workflow-priority-gate/v1 JSON",
+        }
+    ]
+
+
+def sample_receipt() -> dict[str, Any]:
+    return {
+        **_sample_change(),
+        "validation": _sample_validation(),
+        "proof_lanes": _sample_proof_lanes(),
         "blocker_class": "pre_existing_config_drift",
         "evidence_refs": ["EXAMPLE-1", "codex/scripts/workflow-priority-gate.py"],
         "tomorrow_effect": "Session start points at the next P0 workflow guardrail.",
-        "remaining_risk": [
-            "Hosted CI and merge readiness remain separate proof lanes."
-        ],
+        "remaining_risk": ["Hosted CI and merge readiness remain separate proof lanes."],
         "next_owner": "workspace-write implementation profile",
     }
 
@@ -169,10 +172,7 @@ def require_non_empty_string(
         errors.append(f"{key} must be a non-empty string")
 
 
-def validate_receipt(receipt: Any) -> list[str]:
-    errors: list[str] = []
-    if not isinstance(receipt, dict):
-        return ["receipt must be a JSON object"]
+def _check_schema_fields(receipt: dict, errors: list[str]) -> None:
     for key in REQUIRED_TOP_LEVEL:
         if key not in receipt:
             errors.append(f"missing required field: {key}")
@@ -180,13 +180,12 @@ def validate_receipt(receipt: Any) -> list[str]:
         errors.append(f"unexpected field: {key}")
     if receipt.get("schema_version") != "workflow-closeout/v1":
         errors.append("schema_version must be workflow-closeout/v1")
+
+
+def _check_summary_fields(receipt: dict, errors: list[str]) -> None:
     for key in (
-        "objective",
-        "repo",
-        "ticket_id",
-        "repeated_failure_prevented",
-        "tomorrow_effect",
-        "next_owner",
+        "objective", "repo", "ticket_id", "repeated_failure_prevented",
+        "tomorrow_effect", "next_owner",
     ):
         require_non_empty_string(receipt, key, errors)
     for key in ("files_changed", "evidence_refs", "remaining_risk"):
@@ -195,86 +194,106 @@ def validate_receipt(receipt: Any) -> list[str]:
             not isinstance(item, str) or not item.strip() for item in value
         ):
             errors.append(f"{key} must be an array of non-empty strings")
-    surfaces = receipt.get("durable_surface")
+
+
+def _check_durable_surfaces(surfaces: object, errors: list[str]) -> None:
     if not isinstance(surfaces, list) or not surfaces:
         errors.append("durable_surface must be a non-empty array")
     elif any(surface not in DURABLE_SURFACES for surface in surfaces):
         errors.append(
             f"durable_surface values must be one of: {', '.join(sorted(DURABLE_SURFACES))}"
         )
-    validation = receipt.get("validation")
+
+
+def _check_validation_entry(index: int, entry: object, errors: list[str]) -> None:
+    label = f"validation[{index}]"
+    if not isinstance(entry, dict):
+        errors.append(f"{label} must be an object")
+        return
+    for key in sorted(set(entry) - ALLOWED_VALIDATION_FIELDS):
+        errors.append(f"{label} unexpected field: {key}")
+    command = entry.get("command")
+    if not isinstance(command, str) or not command.strip():
+        errors.append(f"{label}.command must be a non-empty string")
+    _check_validation_outcome(label, entry, errors)
+
+
+def _check_validation_outcome(label: str, entry: dict, errors: list[str]) -> None:
+    outcome = entry.get("outcome")
+    if outcome not in VALIDATION_OUTCOMES:
+        errors.append(f"{label}.outcome must be one of: {', '.join(sorted(VALIDATION_OUTCOMES))}")
+    if outcome in {"blocked", "skipped"}:
+        reason = entry.get("reason") or entry.get("blocker_class") or entry.get("evidence")
+        if not isinstance(reason, str) or not reason.strip():
+            errors.append(f"{label} blocked/skipped outcome requires reason, blocker_class, or evidence")
+
+
+def _check_validation(validation: object, errors: list[str]) -> None:
     if not isinstance(validation, list) or not validation:
         errors.append("validation must be a non-empty array")
-    else:
-        for index, entry in enumerate(validation):
-            if not isinstance(entry, dict):
-                errors.append(f"validation[{index}] must be an object")
-                continue
-            for key in sorted(set(entry) - ALLOWED_VALIDATION_FIELDS):
-                errors.append(f"validation[{index}] unexpected field: {key}")
-            command = entry.get("command")
-            outcome = entry.get("outcome")
-            if not isinstance(command, str) or not command.strip():
-                errors.append(f"validation[{index}].command must be a non-empty string")
-            if outcome not in VALIDATION_OUTCOMES:
-                errors.append(
-                    f"validation[{index}].outcome must be one of: {', '.join(sorted(VALIDATION_OUTCOMES))}"
-                )
-            if outcome in {"blocked", "skipped"}:
-                reason = (
-                    entry.get("reason")
-                    or entry.get("blocker_class")
-                    or entry.get("evidence")
-                )
-                if not isinstance(reason, str) or not reason.strip():
-                    errors.append(
-                        f"validation[{index}] blocked/skipped outcome requires reason, blocker_class, or evidence"
-                    )
-    lanes = receipt.get("proof_lanes")
+        return
+    for index, entry in enumerate(validation):
+        _check_validation_entry(index, entry, errors)
+
+
+def _check_lane(lane: str, value: object, errors: list[str]) -> None:
+    label = f"proof_lanes.{lane}"
+    if not isinstance(value, dict):
+        errors.append(f"{label} must be an object")
+        return
+    for key in sorted(set(value) - ALLOWED_PROOF_LANE_FIELDS):
+        errors.append(f"{label} unexpected field: {key}")
+    if value.get("status") not in LANE_STATUSES:
+        errors.append(f"{label}.status must be one of: {', '.join(sorted(LANE_STATUSES))}")
+    evidence = value.get("evidence")
+    if not isinstance(evidence, str) or not evidence.strip():
+        errors.append(f"{label}.evidence must be a non-empty string")
+
+
+def _check_proof_lanes(lanes: object, errors: list[str]) -> None:
     if not isinstance(lanes, dict):
         errors.append("proof_lanes must be an object")
-    else:
-        for lane in sorted(set(lanes) - set(REQUIRED_LANES)):
-            errors.append(f"proof_lanes unexpected lane: {lane}")
-        for lane in REQUIRED_LANES:
-            value = lanes.get(lane)
-            if not isinstance(value, dict):
-                errors.append(f"proof_lanes.{lane} must be an object")
-                continue
-            for key in sorted(set(value) - ALLOWED_PROOF_LANE_FIELDS):
-                errors.append(f"proof_lanes.{lane} unexpected field: {key}")
-            status = value.get("status")
-            evidence = value.get("evidence")
-            if status not in LANE_STATUSES:
-                errors.append(
-                    f"proof_lanes.{lane}.status must be one of: {', '.join(sorted(LANE_STATUSES))}"
-                )
-            if not isinstance(evidence, str) or not evidence.strip():
-                errors.append(f"proof_lanes.{lane}.evidence must be a non-empty string")
+        return
+    for lane in sorted(set(lanes) - set(REQUIRED_LANES)):
+        errors.append(f"proof_lanes unexpected lane: {lane}")
+    for lane in REQUIRED_LANES:
+        _check_lane(lane, lanes.get(lane), errors)
+
+
+def validate_receipt(receipt: Any) -> list[str]:
+    if not isinstance(receipt, dict):
+        return ["receipt must be a JSON object"]
+    errors: list[str] = []
+    _check_schema_fields(receipt, errors)
+    _check_summary_fields(receipt, errors)
+    _check_durable_surfaces(receipt.get("durable_surface"), errors)
+    _check_validation(receipt.get("validation"), errors)
+    _check_proof_lanes(receipt.get("proof_lanes"), errors)
     blocker_class = receipt.get("blocker_class")
-    if blocker_class is not None and (not isinstance(blocker_class, str)):
+    if blocker_class is not None and not isinstance(blocker_class, str):
         errors.append("blocker_class must be a string or null")
     return errors
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Generate or validate workflow closeout receipts."
-    )
+    parser = argparse.ArgumentParser(description="Generate or validate workflow closeout receipts.")
     parser.add_argument(
-        "--emit-sample",
-        action="store_true",
-        help="Print a sample workflow-closeout/v1 receipt.",
+        "--emit-sample", action="store_true", help="Print a sample workflow-closeout/v1 receipt."
     )
     parser.add_argument(
         "--validate", type=Path, help="Validate a workflow closeout receipt JSON file."
     )
     parser.add_argument(
-        "--validate-sample",
-        action="store_true",
-        help="Validate the built-in sample receipt.",
+        "--validate-sample", action="store_true", help="Validate the built-in sample receipt."
     )
     return _fixture_args(parser.parse_args())
+
+
+def _validate_source(args: argparse.Namespace) -> list[str]:
+    if args.validate_sample:
+        return validate_receipt(sample_receipt())
+    payload, load_error = load_json(args.validate)
+    return [load_error] if load_error else validate_receipt(payload)
 
 
 def main() -> int:
@@ -282,18 +301,10 @@ def main() -> int:
     if args.emit_sample:
         print(json.dumps(sample_receipt(), indent=2, sort_keys=True))
         return 0
-    if args.validate_sample:
-        errors = validate_receipt(sample_receipt())
-    elif args.validate is not None:
-        payload, load_error = load_json(args.validate)
-        errors = [load_error] if load_error else validate_receipt(payload)
-    else:
-        print(
-            "usage: workflow-closeout.py --emit-sample | --validate PATH | --validate-sample",
-            file=sys.stderr,
-        )
+    if not args.validate_sample and args.validate is None:
+        print("usage: workflow-closeout.py --emit-sample | --validate PATH | --validate-sample", file=sys.stderr)
         return 2
-    if errors:
+    if errors := _validate_source(args):
         for error in errors:
             print(f"workflow-closeout: {error}", file=sys.stderr)
         return 1

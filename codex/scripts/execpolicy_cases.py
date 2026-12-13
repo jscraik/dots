@@ -1,0 +1,457 @@
+"""Native matcher examples for the canonical rule layers."""
+
+from pathlib import Path
+import shlex
+from typing import NamedTuple, TypedDict
+
+
+CANONICAL_RULES_SENTINEL = "<effective-rules>"
+REAL_LEASE_OID = "0123456789abcdef0123456789abcdef01234567"
+
+
+class FixtureLiteral(NamedTuple):
+    value: str
+
+
+class RuleCase(NamedTuple):
+    name: str
+    rules: list[str]
+    expected_decision: str | None
+    command: list[str | FixtureLiteral]
+    justification_contains: str | None = None
+
+
+class CaseData(TypedDict, total=False):
+    name: str
+    rules: list[str]
+    cmd: list[str]
+    expected_decision: str | None
+    justification_contains: str
+
+
+def _replace_paths(value: str, source: Path, home: Path) -> str:
+    return value.replace("@CODEX_SOURCE@", str(source)).replace("@HOME@", str(home))
+
+
+def _render_argument(arg: str | FixtureLiteral, source: Path, home: Path) -> str:
+    if isinstance(arg, str):
+        return arg
+    if arg.value.startswith("cd "):
+        # These are strings passed to the matcher. Quoting preserves the
+        # approved matcher input when the fixture path contains whitespace.
+        _, directory, command = arg.value.split(" ", 2)
+        return f"cd {shlex.quote(_replace_paths(directory, source, home))} {command}"
+    return _replace_paths(arg.value, source, home)
+
+
+def _render_case(case: RuleCase, source: Path, home: Path) -> CaseData:
+    rendered: CaseData = {
+        "name": case.name,
+        "rules": case.rules,
+        "cmd": [_render_argument(arg, source, home) for arg in case.command],
+        "expected_decision": case.expected_decision,
+    }
+    if case.justification_contains is not None:
+        rendered["justification_contains"] = case.justification_contains
+    return rendered
+
+
+def rule_cases(source: Path, home: Path) -> list[CaseData]:
+    return [_render_case(case, source, home) for case in CASES]
+
+
+CASES = [
+    RuleCase("canonical rules leave inline Python approval-governed",
+             [CANONICAL_RULES_SENTINEL], None, ["python3", "-c", "print('fixture')"]),
+    RuleCase("canonical rules leave find execution approval-governed",
+             [CANONICAL_RULES_SENTINEL], None, ["find", ".", "-exec", "echo", "{}", ";"]),
+    RuleCase("canonical rules leave ordinary find approval-governed",
+             [CANONICAL_RULES_SENTINEL], None, ["find", ".", "-name", "*.md"]),
+    RuleCase("canonical rules leave ordinary fd approval-governed",
+             [CANONICAL_RULES_SENTINEL], None, ["fd", ".", "src"]),
+    RuleCase("canonical rules allow named Python tests",
+             [CANONICAL_RULES_SENTINEL], "allow", ["python3", "-m", "pytest"]),
+    RuleCase("canonical rules leave arbitrary Python approval-governed",
+             [CANONICAL_RULES_SENTINEL], None, ["python3", "script.py"]),
+    RuleCase("canonical rules leave head approval-governed",
+             [CANONICAL_RULES_SENTINEL], None, ["head", "example.txt"]),
+    RuleCase("canonical rules leave tail approval-governed",
+             [CANONICAL_RULES_SENTINEL], None, ["tail", "example.txt"]),
+    RuleCase("canonical rules leave jq approval-governed",
+             [CANONICAL_RULES_SENTINEL], None, ["jq", ".", "example.json"]),
+    RuleCase("canonical rules allow aggregate check",
+             [CANONICAL_RULES_SENTINEL], "allow", ["pnpm", "check"]),
+    RuleCase("canonical rules leave arbitrary package scripts approval-governed",
+             [CANONICAL_RULES_SENTINEL], None, ["pnpm", "run", "custom"]),
+    RuleCase("canonical rules leave find deletion approval-governed",
+             [CANONICAL_RULES_SENTINEL], None, ["find", ".", "-delete"]),
+    RuleCase("canonical rules leave fd execution approval-governed",
+             [CANONICAL_RULES_SENTINEL], None, ["fd", ".", "--exec", "echo", "{}"]),
+    RuleCase("canonical rules leave routine file discovery approval-governed",
+             [CANONICAL_RULES_SENTINEL], None, ["rg", "--files"]),
+    RuleCase("canonical rules leave raw Git status approval-governed",
+             [CANONICAL_RULES_SENTINEL], None, ["git", "status", "--short"]),
+    RuleCase("foundation allows pwd",
+             ["foundation.rules"], "allow", ["pwd"]),
+    RuleCase("foundation does not auto-allow env",
+             ["foundation.rules"], None, ["env"]),
+    RuleCase("default does not retain historical exact allows",
+             ["default.rules"], None, ["zsh", "-lc", "rm -rf apple"]),
+    RuleCase(
+        "default allows only the fixed-output FIFO canary",
+        ["default.rules"], "allow", [
+        "bash",
+        FixtureLiteral("@CODEX_SOURCE@/scripts/run-auth-backed.sh"),
+        "--env-file",
+        FixtureLiteral("@HOME@/.codex/.env"),
+        "--canary",
+        "OLLAMA_API_KEY",
+    ],
+        "fixed-output Ollama auth canary",
+    ),
+    RuleCase(
+        "default allows the fixed-output CircleCI FIFO canary",
+        ["default.rules"], "allow", [
+        "bash",
+        FixtureLiteral("@CODEX_SOURCE@/scripts/run-auth-backed.sh"),
+        "--env-file",
+        FixtureLiteral("@HOME@/.codex/.env"),
+        "--canary",
+        "CIRCLECI_CLI_TOKEN",
+    ],
+        "fixed-output CircleCI auth canary",
+    ),
+    RuleCase(
+        "default does not allow implicit-route canary",
+        ["default.rules"], None, [
+        "bash",
+        FixtureLiteral("@CODEX_SOURCE@/scripts/run-auth-backed.sh"),
+        "--canary",
+        "OLLAMA_API_KEY",
+    ],
+    ),
+    RuleCase(
+        "default does not bypass policy for oss-cloud auth consumer",
+        ["default.rules"], None, [
+        "bash",
+        FixtureLiteral("@CODEX_SOURCE@/scripts/run-auth-backed.sh"),
+        "--env-file",
+        FixtureLiteral("@HOME@/.codex/.env"),
+        "--require-env",
+        "OLLAMA_API_KEY",
+        "--",
+        "bash",
+        FixtureLiteral("@CODEX_SOURCE@/scripts/run-codex-exec.sh"),
+        "--profile",
+        "oss-cloud",
+        "--strict-config",
+        "--sandbox",
+        "read-only",
+        "--ephemeral",
+        "--version",
+    ],
+    ),
+    RuleCase(
+        "default does not bypass policy for Skills SDK oss-cloud consumer",
+        ["default.rules"], None, [
+        "bash",
+        FixtureLiteral("@CODEX_SOURCE@/scripts/run-auth-backed.sh"),
+        "--env-file",
+        FixtureLiteral("@HOME@/.codex/.env"),
+        "--require-env",
+        "OLLAMA_API_KEY",
+        "--",
+        "bash",
+        FixtureLiteral("@CODEX_SOURCE@/scripts/run-codex-exec.sh"),
+        "--profile",
+        "oss-cloud",
+        "--strict-config",
+        "--sandbox",
+        "read-only",
+        "--ephemeral",
+        "--cd",
+        ".",
+        "--json",
+        "--output-last-message",
+        ".harness/artifacts/sdk-ab-evals/example/last-message.json",
+        "-",
+    ],
+    ),
+    RuleCase(
+        "default does not allow arbitrary auth-backed commands",
+        ["default.rules"], None, [
+        "bash",
+        FixtureLiteral("@CODEX_SOURCE@/scripts/run-auth-backed.sh"),
+        "--env-file",
+        FixtureLiteral("@HOME@/.codex/.env"),
+        "--require-env",
+        "OLLAMA_API_KEY",
+        "--",
+        "bash",
+        "-c",
+        "env",
+    ],
+    ),
+    RuleCase("guard prompts for npx",
+             ["guard.rules"], "prompt", ["npx", "create-next-app@latest"],
+             "Ephemeral package executors"),
+    RuleCase("guard prompts for uvx",
+             ["guard.rules"], "prompt", ["uvx", "ruff", "--version"],
+             "Ephemeral package executors"),
+    RuleCase("guard prompts for pnpm dlx",
+             ["guard.rules"], "prompt", ["pnpm", "dlx", "create-vite"],
+             "Package runner commands"),
+    RuleCase("guard prompts for curl",
+             ["guard.rules"], "prompt", ["curl", "-I", "https://example.com"],
+             "Network fetch"),
+    RuleCase("guard prompts for scp",
+             ["guard.rules"], "prompt", ["scp", "local.txt", "example.com:/tmp/local.txt"],
+             "Remote access/transfer"),
+    RuleCase("guard prompts for printenv",
+             ["guard.rules"], "prompt", ["printenv"],
+             "May expose secrets"),
+    RuleCase("guard does not re-prompt ordinary topic-branch push",
+             ["guard.rules"], None, ["git", "push", "origin", "codex/topic-branch"]),
+    RuleCase("guard does not re-prompt ordinary commit",
+             ["guard.rules"], None, ["git", "commit", "-m", "fix"]),
+    RuleCase("guard prompts protected primary branch push",
+             ["guard.rules"], "prompt", ["git", "push", "origin", "main"],
+             "protected primary branch"),
+    RuleCase("guard prompts protected upstream branch push",
+             ["guard.rules"], "prompt", ["git", "push", "upstream", "main"],
+             "protected primary branch"),
+    RuleCase("guard prompts protected same-name refspec",
+             ["guard.rules"], "prompt", ["git", "push", "origin", "main:main"],
+             "protected primary branch"),
+    RuleCase("guard prompts fully qualified HEAD protected refspec",
+             ["guard.rules"], "prompt", ["git", "push", "origin", "HEAD:refs/heads/main"],
+             "protected primary branch"),
+    RuleCase("guard prompts force-with-lease push",
+             ["guard.rules"], "prompt", ["git", "push", "--force-with-lease", "origin", "codex/topic-branch"],
+             "force-with-lease"),
+    RuleCase(
+        "guard prompts attached force-with-lease ref",
+        ["guard.rules"], "prompt", [
+        "git",
+        "push",
+        "--force-with-lease=refs/heads/topic",
+        "origin",
+        "codex/topic-branch",
+    ],
+        "force-with-lease",
+    ),
+    RuleCase(
+        "guard prompts force-with-lease expected value",
+        ["guard.rules"], "prompt", [
+        "git",
+        "push",
+        f"--force-with-lease=refs/heads/topic:{REAL_LEASE_OID}",
+        "origin",
+        "codex/topic-branch",
+    ],
+        "force-with-lease",
+    ),
+    RuleCase("guard prompts force-with-lease after refspec",
+             ["guard.rules"], "prompt", ["git", "push", "origin", "codex/topic-branch", "--force-with-lease"],
+             "force-with-lease"),
+    RuleCase(
+        "guard prompts attached force-with-lease after refspec",
+        ["guard.rules"], "prompt", [
+        "git",
+        "push",
+        "origin",
+        "codex/topic-branch",
+        f"--force-with-lease=refs/heads/topic:{REAL_LEASE_OID}",
+    ],
+        "force-with-lease",
+    ),
+    RuleCase("guard prompts hard force before remote",
+             ["guard.rules"], "prompt", ["git", "push", "-f", "origin", "HEAD"],
+             "force-pushing history"),
+    RuleCase("guard prompts hard force after refspec",
+             ["guard.rules"], "prompt", ["git", "push", "origin", "HEAD", "--force"],
+             "force-pushing history"),
+    RuleCase("guard prompts upstream protected destination refspec",
+             ["guard.rules"], "prompt", ["git", "push", "upstream", "feature:main"],
+             "protected primary branch"),
+    RuleCase("guard prompts origin fully qualified protected destination",
+             ["guard.rules"], "prompt", ["git", "push", "origin", "feature:refs/heads/main"],
+             "protected primary branch"),
+    RuleCase("guard prompts reordered amend",
+             ["guard.rules"], "prompt", ["git", "commit", "--no-edit", "--amend"],
+             "rewriting a commit"),
+    RuleCase("guard prompts message before amend",
+             ["guard.rules"], "prompt", ["git", "commit", "-m", "fix", "--amend"],
+             "rewriting a commit"),
+    RuleCase("guard prompts all before amend message",
+             ["guard.rules"], "prompt", ["git", "commit", "-a", "--amend", "-m", "fix"],
+             "rewriting a commit"),
+    RuleCase("guard prompts long all before amend message",
+             ["guard.rules"], "prompt", ["git", "commit", "--all", "--amend", "-m", "fix"],
+             "rewriting a commit"),
+    RuleCase("guard prompts protected branch delete option",
+             ["guard.rules"], "prompt", ["git", "push", "origin", "--delete", "main"],
+             "protected primary branch"),
+    RuleCase("guard prompts protected branch delete refspec",
+             ["guard.rules"], "prompt", ["git", "push", "origin", ":main"],
+             "protected primary branch"),
+    RuleCase("guard prompts multi-ref all push",
+             ["guard.rules"], "prompt", ["git", "push", "--all", "origin"],
+             "publishing multiple refs"),
+    RuleCase("guard forbids remote mirror push",
+             ["guard.rules"], "forbidden", ["git", "push", "origin", "--mirror"],
+             "Mirrored pushes"),
+    RuleCase("guard prompts fully qualified protected refspec",
+             ["guard.rules"], "prompt", ["git", "push", "origin", "refs/heads/topic:refs/heads/main"],
+             "protected primary branch"),
+    RuleCase("guard prompts for git clean",
+             ["guard.rules"], "prompt", ["git", "clean", "-fdx"],
+             "git clean permanently deletes"),
+    RuleCase("guard forbids git commit --no-verify",
+             ["guard.rules"], "forbidden", ["git", "commit", "--no-verify", "-m", "test"],
+             "Bypassing git hooks is forbidden"),
+    RuleCase("guard forbids git push --no-verify",
+             ["guard.rules"], "forbidden", ["git", "push", "--no-verify", "origin", "HEAD"],
+             "Bypassing git hooks is forbidden"),
+    RuleCase("guard forbids sudo rm rf",
+             ["guard.rules"], "forbidden", ["sudo", "rm", "-rf", "/tmp/example"],
+             "Bypassing privilege and destructive-operation guardrails"),
+    RuleCase("guard forbids rm rf root",
+             ["guard.rules"], "forbidden", ["rm", "-rf", "/"],
+             "never delete root filesystem"),
+    RuleCase("project forbids scoped rm -rf",
+             ["project.rules"], "forbidden", ["rm", "-rf", "./dist"]),
+    RuleCase("project forbids git reset hard",
+             ["project.rules"], "forbidden", ["git", "reset", "--hard", "HEAD"]),
+    RuleCase("project forbids git push force",
+             ["project.rules"], "forbidden", ["git", "push", "--force", "origin", "HEAD"]),
+    RuleCase("combined foundation and guard prompt for env",
+             ["foundation.rules", "guard.rules"], "prompt", ["env"],
+             "May expose secrets"),
+    RuleCase("combined foundation and guard prompt for cat env",
+             ["foundation.rules", "guard.rules"], "prompt", ["cat", ".env"],
+             "May expose secrets"),
+    RuleCase("combined project blocks scoped rm rf",
+             ["guard.rules", "project.rules"], "forbidden", ["rm", "-rf", "./dist"],
+             "Forced recursive deletes"),
+    RuleCase("combined force with lease still prompts",
+             ["guard.rules", "project.rules"], "prompt", ["git", "push", "--force-with-lease"],
+             "force-with-lease"),
+    RuleCase("pr diff is read-only",
+             ["pr.rules"], "allow", ["gh", "pr", "diff", "123"]),
+    RuleCase("pr review is prompted",
+             ["pr.rules"], "prompt", ["gh", "pr", "review", "123", "--approve"]),
+    RuleCase("automation leaves canonical environment read approval-governed",
+             ["automation.rules"], None, ["cat", FixtureLiteral("@CODEX_SOURCE@/environments/environment.toml")]),
+    RuleCase("automation allows merged branch inspection",
+             ["automation.rules"], "allow", ["git", "branch", "--merged"]),
+    RuleCase("automation forbids primary branch deletion",
+             ["automation.rules"], "forbidden", ["git", "branch", "-d", "main"]),
+    RuleCase("automation prompts local branch prune",
+             ["automation.rules"], "prompt", ["git", "branch", "-d", "feature/already-merged"],
+             "cannot prove"),
+    RuleCase("guard prompts full dependency lock upgrade",
+             ["guard.rules"], "prompt", ["uv", "lock", "--upgrade"],
+             "resolved dependencies"),
+    RuleCase("guard prompts abbreviated dependency lock upgrade",
+             ["guard.rules"], "prompt", ["uv", "lock", "-U"],
+             "resolved dependencies"),
+    RuleCase("guard prompts package-specific dependency lock upgrade",
+             ["guard.rules"], "prompt", ["uv", "lock", "--upgrade-package", "pydantic"],
+             "resolved dependencies"),
+    RuleCase("guard leaves non-upgrade dependency lock approval-governed",
+             ["guard.rules"], None, ["uv", "lock", "--check"]),
+    RuleCase("guard prompts broad short-form staging",
+             ["guard.rules"], "prompt", ["git", "add", "-A"],
+             "unrelated or sensitive files"),
+    RuleCase("guard prompts broad long-form staging",
+             ["guard.rules"], "prompt", ["git", "add", "--all"],
+             "unrelated or sensitive files"),
+    RuleCase("guard leaves path-scoped staging approval-governed",
+             ["guard.rules"], None, ["git", "add", "--", "src/app.py"]),
+    RuleCase("canonical rules leave routine native commit approval-governed",
+             [CANONICAL_RULES_SENTINEL], None, ["git", "commit", "-m", "test"]),
+    RuleCase(
+        "canonical rules do not re-prompt historical shell-wrapped push",
+        [CANONICAL_RULES_SENTINEL], None, [
+        "zsh",
+        "-lc",
+        FixtureLiteral("cd @HOME@/dev/agent-skills && git push"),
+    ],
+    ),
+    RuleCase(
+        "canonical rules do not re-prompt historical direct branch push",
+        [CANONICAL_RULES_SENTINEL], None, [
+        "zsh",
+        "-lc",
+        "git push origin codex/environment-only-prepush-gate",
+    ],
+    ),
+    RuleCase(
+        "canonical rules do not allow historical shell-wrapped commit",
+        [CANONICAL_RULES_SENTINEL], None, [
+        "zsh",
+        "-lc",
+        FixtureLiteral(
+            "cd @HOME@/dev/coding-harness && git commit -m 'historical direct commit'"
+        ),
+    ],
+    ),
+    RuleCase(
+        "canonical rules do not allow historical amend",
+        [CANONICAL_RULES_SENTINEL], None, [
+        "zsh",
+        "-lc",
+        "git commit --amend --no-edit; code=$?; echo AMEND_EXIT:$code; exit $code",
+    ],
+    ),
+    RuleCase("canonical rules forbid direct no-verify commit",
+             [CANONICAL_RULES_SENTINEL], "forbidden", ["git", "commit", "--no-verify", "-m", "test"],
+             "Bypassing git hooks"),
+    RuleCase("canonical rules prompt PR creation",
+             [CANONICAL_RULES_SENTINEL], "prompt", ["gh", "pr", "create", "--body-file", "/tmp/pr-body.md"],
+             "PR creation"),
+    RuleCase("canonical rules allow issue view",
+             [CANONICAL_RULES_SENTINEL], "allow", ["gh", "issue", "view", "123"],
+             "read-only GitHub issue"),
+    RuleCase("canonical rules allow run watch",
+             [CANONICAL_RULES_SENTINEL], "allow", ["gh", "run", "watch", "123"],
+             "read-only GitHub Actions"),
+    RuleCase("canonical rules allow workflow view",
+             [CANONICAL_RULES_SENTINEL], "allow", ["gh", "workflow", "view", "ci.yml"],
+             "read-only GitHub workflow"),
+    RuleCase("canonical rules allow release list",
+             [CANONICAL_RULES_SENTINEL], "allow", ["gh", "release", "list"],
+             "read-only GitHub release"),
+    RuleCase("canonical rules prompt issue comment",
+             [CANONICAL_RULES_SENTINEL], "prompt", ["gh", "issue", "comment", "123", "--body-file", "/tmp/comment.md"],
+             "issue remote mutations"),
+    RuleCase("canonical rules prompt release creation",
+             [CANONICAL_RULES_SENTINEL], "prompt", ["gh", "release", "create", "v1.2.3"],
+             "release remote mutations"),
+    RuleCase("canonical rules prompt workflow dispatch",
+             [CANONICAL_RULES_SENTINEL], "prompt", ["gh", "workflow", "run", "ci.yml"],
+             "workflow dispatch"),
+    RuleCase("canonical rules prompt repository settings mutation",
+             [CANONICAL_RULES_SENTINEL], "prompt", ["gh", "repo", "edit", "owner/repo"],
+             "repository settings"),
+    RuleCase("canonical rules prompt raw GitHub API write",
+             [CANONICAL_RULES_SENTINEL], "prompt", ["gh", "api", "-X", "POST", "/repos/owner/repo/issues"],
+             "gh api write operations"),
+    RuleCase(
+        "canonical rules prompt raw GitHub GraphQL mutation",
+        [CANONICAL_RULES_SENTINEL], "prompt", [
+        "gh",
+        "api",
+        "graphql",
+        "-f",
+        "query=mutation($threadId:ID!){resolveReviewThread(input:{threadId:$threadId}){thread{id isResolved}}}",
+        "-F",
+        "threadId=PRRT_example",
+    ],
+        "Raw GitHub GraphQL",
+    ),
+    RuleCase("canonical rules forbid mirror push collision",
+             [CANONICAL_RULES_SENTINEL], "forbidden", ["git", "push", "origin", "--mirror"],
+             "Mirrored pushes"),
+]

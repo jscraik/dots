@@ -2,6 +2,46 @@
   "schema_version": 1,
   "files": [
     {
+      "path": "codex/scripts/hook_manifest_policy.py",
+      "origin": "Extracted core hook manifest and Braid overlay validation from project-codex-hooks.py.",
+      "candidate_sha256": "03a14e1aa7d0efceaf400a6669eb5f6ec91e992f9cc9090b6feb35aba6c6af4d"
+    },
+    {
+      "path": "codex/scripts/config_mcp_policy.py",
+      "origin": "Extracted MCP transport and desktop registration validation from validate-codex-config.py.",
+      "candidate_sha256": "1d9cbd338d6137ddf58e222e5eb6fde01acdf56924949c3341fe19a3c424fbb6"
+    },
+    {
+      "path": "codex/scripts/config_projection_policy.py",
+      "origin": "Extracted canonical source and runtime projection checks from validate-codex-config.py.",
+      "candidate_sha256": "8d9bc0e3dc65da5ec3d8dc8dd0c1cc0048d9aa440b4c616373bb63117f46923d"
+    },
+    {
+      "path": "codex/scripts/config_governance_policy.py",
+      "origin": "Extracted approval, feature, schema and agent validation from validate-codex-config.py.",
+      "candidate_sha256": "f4e679e2e4885c448c5086b7e957cc690081dd615df40c372cda235c6bc521ab"
+    },
+    {
+      "path": "codex/scripts/config_project_policy.py",
+      "origin": "Extracted project trust, local config and prompt checks from validate-codex-config.py.",
+      "candidate_sha256": "523637480e8cd99f304d3b2d9a6f2453c53748903475c1c13c60f3aa9d43254b"
+    },
+    {
+      "path": "codex/scripts/config_profile_policy.py",
+      "origin": "Extracted standalone profile validation and OSS isolation checks from validate-codex-config.py.",
+      "candidate_sha256": "06b88d934a1e13d723b521d19fcff5396a7fe69643e0d735698deefdece4a17a"
+    },
+    {
+      "path": "codex/scripts/config_marketplace_policy.py",
+      "origin": "Extracted marketplace identity and plugin manifest checks from validate-codex-config.py.",
+      "candidate_sha256": "e6898b78b7c66e3895b43642e2ee91d7dedef13341205b7046174ca0b0c50a6e"
+    },
+    {
+      "path": "codex/scripts/config_permission_policy.py",
+      "origin": "Extracted permission and shell environment validation from validate-codex-config.py.",
+      "candidate_sha256": "0b826a632416bf46ffc8bf3bcbbcf62892ef5319f4f411353d0fcff9b02fa595"
+    },
+    {
       "path": "codex/hooks/hook-runtime-lib.sh",
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "0a614a1764c7a5c97ebd568bb81f98407c99f97908bd4231f0008ca1b1bce671",
@@ -189,7 +229,7 @@
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks.",
         "Share a fail-closed classification of PR inspection, creation and lifecycle mutation verbs."
       ],
-      "candidate_sha256": "7d89814dca09a1e66839e7ea50795c808c3977ad90d526f245578e8f4a3ae533"
+      "candidate_sha256": "4275cb6af2f840c9d9c74740c6254ea304b523b940ea55f07d7eb7ed097c56da"
     },
     {
       "path": "codex/scripts/project_metadata.py",
@@ -201,7 +241,7 @@
         "Add fixed packaged-context admission; retain default disposable admission and original checks.",
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks."
       ],
-      "candidate_sha256": "cb6e275bd544f9cf185d729007788cb0b3f560a09d0007cfe5155ef055d2d696"
+      "candidate_sha256": "578af287a04a25271748ff61038fc59d17e4b817c9da271d87de2704237f6009"
     },
     {
       "path": "codex/scripts/workflow-priority-gate.py",
@@ -214,7 +254,7 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks."
       ],
-      "candidate_sha256": "98fe40cdce58c7172ace2766c821a1455de96d2b7ae6badf54d361b02958ba8d"
+      "candidate_sha256": "458a74bb9a1728a6a95fbac07eb15a528b9e1f007b6d18cbf0163f5374b4fe43"
     },
     {
       "path": "codex/scripts/scrub-codex-scratch-projects.py",
@@ -229,7 +269,7 @@
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks.",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "0879d6d1210cbcca7296679c7d949f2a90866a197ab2d809fda7d6941f9eb6c7"
+      "candidate_sha256": "cc9e0daed49a626c285d929c3fcb35d1126eadbcebcd401b035c27f0c91f7f4e"
     },
     {
       "path": "codex/scripts/scrub-computer-use-config.py",
@@ -245,7 +285,7 @@
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
         "Qualify atomic absent-file repair publication, exact published Desktop proposal names, and installation locking across proposal inspection and config publication; verify inherited descriptors against the fixed lock inode without releasing parent ownership. Remove an empty pre-staging recovery directory on creation failure and preserve the scrubber output-format contract when lock acquisition fails."
       ],
-      "candidate_sha256": "2aeff9aa9eb05ba0641fbab3f23b502bf64a756bac0f73c261ff1d3f7f490cca"
+      "candidate_sha256": "c3480fb0e17352e3bdbf0df1e7a294acb6c6aa91beb10a13f4be287a7eee7cd1"
     },
     {
       "path": "codex/scripts/audit-project-codex-config-overrides.sh",
@@ -278,7 +318,137 @@
         "Strip empty docstring-line spaces before the first local commit; executable AST and other string values unchanged",
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions."
       ],
-      "candidate_sha256": "7814508b4b2f8e6ad10af8750382a9c6d5061871ad0f495e90e26b73a93784b5"
+      "candidate_sha256": "3b0e320ce69e7d19e44db321477604b122fbb98b7a7530ce3d48f62776fc5562"
+    },
+    {
+      "path": "codex/scripts/pr_gate_attempts.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "399cb39f4623dfd6dc463f51c3401cdd681c0e4b6e82e7194b2c11a65ab831ea"
+    },
+    {
+      "path": "codex/scripts/pr_gate_checks.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "481bdf645d9bed2e4a037218230717a8bc57cba3214ce44a845667ac9ac428e0"
+    },
+    {
+      "path": "codex/scripts/pr_gate_codex_body.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "e270cd421a9a0efa1c49b36cf329db8602b89ab89117b775421bb109d258fc43"
+    },
+    {
+      "path": "codex/scripts/pr_gate_codex_receipts.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "d7e2cebd8c547987f84392135bc8708a0b18d15fdd32b6e66b9f75651a84f3f2"
+    },
+    {
+      "path": "codex/scripts/pr_gate_command.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "85d13169e04313e3a56ba40f41a04501cee409f3bac1e972bdcaa008a8a8fe30"
+    },
+    {
+      "path": "codex/scripts/pr_gate_concerns.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "54b1da6cd44bb6d3fe20f92055c3a21828017405f07c622d2fa5d8f7f26ece35"
+    },
+    {
+      "path": "codex/scripts/pr_gate_endorsements.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "1a5a695c5ac0b33097bd0a9601c07bf7c1ca9066455a3ea9fc6cc6237a88e236"
+    },
+    {
+      "path": "codex/scripts/pr_gate_freshness.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "3381c20b5864c5bba9062925000a60bc20f68797e7a2e3e922e31e3494599a2a"
+    },
+    {
+      "path": "codex/scripts/pr_gate_hosted.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "ff60c063e06e7cb24ef868a52b689d2ca277f3f9b12d36d72f0b0834ed606ac1"
+    },
+    {
+      "path": "codex/scripts/pr_gate_inspection.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "4cec5cfd9e0c647e581c8c15afd97a6e652252484c8dc1747c901d0295ad9ba3"
+    },
+    {
+      "path": "codex/scripts/pr_gate_inventory.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "0882639634d112e82457cd2cf5dac2d7200ee91a42ba53ed4440db1348e13843"
+    },
+    {
+      "path": "codex/scripts/pr_gate_lifecycle.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "6bde967b966a0aeb3e157b6cc83e744b295df4166dcfe64c42b4b973ce57a680"
+    },
+    {
+      "path": "codex/scripts/pr_gate_rabbit_completion.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "226b7ea8a55d73ab8ff122496139ab7878941358aad32cda22889f6089ce17cb"
+    },
+    {
+      "path": "codex/scripts/pr_gate_rabbit_status.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "2a052d1dd95d8b4d901a24d328014d23f051591f986e2ee2965442478321a0bb"
+    },
+    {
+      "path": "codex/scripts/pr_gate_receipts.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "15b5389cd69ff39cec0620cc21a02acaea9d98d8cafea4e93eaa86bf40af8255"
+    },
+    {
+      "path": "codex/scripts/pr_gate_reply.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "7af6b3692cdb37ffdc8bcea232f49e04ba129f15819c2c9db50131fe2e5c475e"
+    },
+    {
+      "path": "codex/scripts/pr_gate_reports.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "bd83935653d349c29dbdc26683d769079525ab4c2348bae7027a4d43c1709586"
+    },
+    {
+      "path": "codex/scripts/pr_gate_requirements.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "a17a66e833caf6976c92952610bc1f996adb1c5726d44cc91a4bb6de8314313c"
+    },
+    {
+      "path": "codex/scripts/pr_gate_results.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "8a446ac7bdcae237c78ca45fade9e42a4deb4fb6d078008deb8f4c1427731272"
+    },
+    {
+      "path": "codex/scripts/pr_gate_review_comments.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "51253748c8efd6dac197f4545986b69d5648d5376c483226418b5071a78907f7"
+    },
+    {
+      "path": "codex/scripts/pr_gate_review_identity.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "efa7c365e78186d5d5c1cd397ef3df9288d1d15c9872a98ab719c1a7a9e61593"
+    },
+    {
+      "path": "codex/scripts/pr_gate_review_sources.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "ec2354057e81305423529f8553250e7fe202bd69bb27c8c406954341e40724f4"
+    },
+    {
+      "path": "codex/scripts/pr_gate_reviews.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "196a3761913c2ab8a2229989a78d911d1cdd7de6e1d6cf33cd89830a15ad4a45"
+    },
+    {
+      "path": "codex/scripts/pr_gate_scope.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "7c089be174a13c00e3b9c29a3bebb5417301e267c76294ad285c771ab47a48f8"
+    },
+    {
+      "path": "codex/scripts/pr_gate_tessl.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "1d93617e87da7afe549913b369dda800569f8e0dc8ceefd5cf83fa5738bf42bf"
+    },
+    {
+      "path": "codex/scripts/pr_gate_workflows.py",
+      "origin": "Extracted PR readiness check required by the isolated receipt handler.",
+      "candidate_sha256": "c1afdf77d1782dff212b0d381c1127fc35bc0569709df8a0b234712d21524641"
     },
     {
       "path": "codex/scripts/pr-readiness.py",
@@ -299,28 +469,28 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "180da9575ccc3ce5c827f909af78f64f9344f77cf1fdd30b1cc75085ae3da325"
+      "candidate_sha256": "95454ccb0cf069d972ee5ca2279723dccda9faae520903be936be4a4d6e5fcb0"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "63112eca64b6d547211ef6d9336b722fe710e02b4fc5821954af4d64bf6c10c7",
       "transformations": [],
-      "candidate_sha256": "b6f5788838486046e264cd30968dbaa9b4f5791f5626ce21f0938c465d91b6bd"
+      "candidate_sha256": "85774cee205201bb6bb9256d22c44111289f4015c346dab218c98ee2ea6416a4"
     },
     {
       "path": "codex/scripts/pr_repair_endorsement.py",
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "3d37f987d3afda988615a54e6ce2a5014f7bedcf22f1de6936c02dc7b99cb46f",
       "transformations": [],
-      "candidate_sha256": "3d37f987d3afda988615a54e6ce2a5014f7bedcf22f1de6936c02dc7b99cb46f"
+      "candidate_sha256": "67430e846e8f88ef747ec00655c9475dc52855bda6b16f0f3376b91f47d03964"
     },
     {
       "path": "codex/scripts/pr_review_clearance.py",
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "e6a0c79f7932729075d535d1bf2d3c3b79adea7d365fda2f5a8e26e0a74f1f22",
       "transformations": [],
-      "candidate_sha256": "e6a0c79f7932729075d535d1bf2d3c3b79adea7d365fda2f5a8e26e0a74f1f22"
+      "candidate_sha256": "5b13e2e3ba60342d8b4f78caf37925c71eb5e7a085319dee03608d0add63b2f9"
     },
     {
       "path": "codex/scripts/pr_review_risk.py",
@@ -330,7 +500,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Classify OAuth, OAuth2, login, password and JWT path words as high risk"
       ],
-      "candidate_sha256": "065a22555e1a336cc0d54e4ac4a2a98670a86ad372fe7729dd5926219e29d66a"
+      "candidate_sha256": "e5dd3c04576405942a8aaaf6b163d8feb54b46b3c2860f7d363fdb44ea370118"
     },
     {
       "path": "codex/scripts/codex-validation-lib.sh",
@@ -364,7 +534,7 @@
         "Reject wrong-typed managed IDs with TypeError, preserving bounded CLI exit2; clear mechanical Ruff diagnostics.",
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks."
       ],
-      "candidate_sha256": "481b5ecb5a306b75e7db11cfde09a6b55b431db2d0521ade91ab6f0531f463ee"
+      "candidate_sha256": "32060ffc81ed5bed92f5b2f3804abbb0bdc2f4daa0f9f588a80e2c46c30b62e9"
     },
     {
       "path": "codex/scripts/validate-auth-env-mount.py",
@@ -378,14 +548,44 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks."
       ],
-      "candidate_sha256": "fd0cbed01f3277ccadf5fdfbf1d9faebda6e6de826751928339b14fe7e8ea69d"
+      "candidate_sha256": "9d56178afb9a78728f188723cf0242d2d026ac11db9615a965dd052a24dc8163"
     },
     {
       "path": "codex/scripts/deployment_scope.py",
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New fixed private-package identity and resource adapter; fixture defaults retained.; Add fixed packaged-context admission; retain default disposable admission and original checks. Classify only the two unused native app metadata fields separately in machine mode; retain resource/output and rehearsal checks. Attach fixed stage and field diagnostics to existing admission rejections without changing guards or exception behaviour. Extend only the machine-mode unused metadata set with CODEX_APP_RUNTIME_CLI_PATH and CODEX_MCP_NODE_PATH after names-only native-parent replay; retain direct resource/output checks, strict rehearsals and unknown-name denials. Admit only event working directories of verified managed Git worktrees linked to trusted project roots; retain all other resource and output checks. Reject session stores as event working directories while preserving transcript admission. Resolve machine-mode Aikido only from the versioned protected toolchain while retaining disposable rehearsal providers. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
-      "candidate_sha256": "242c44223e9d96ed3a2c1a3c02c9bd3beea10bb30ee8421d2bfe061bdcb0b70c"
+      "candidate_sha256": "41621567b6836bed4c50c9fa760b444e055d9604d536064d29421000294cfcf7"
+    },
+    {
+      "path": "codex/scripts/deployment_package.py",
+      "origin": "Extracted sealed package verification from deployment_scope.py.",
+      "candidate_sha256": "81d0e4c5d6c8b4ab43dc3005c2f68d7de60685dbed2295af1fd90d39bc5dc72f"
+    },
+    {
+      "path": "codex/scripts/deployment_environment.py",
+      "origin": "Extracted environment and resource checks from deployment_scope.py.",
+      "candidate_sha256": "15225fa81d50c7c89377b7e98a09afd5df75ddefe102f8d481f23d1993597d5b"
+    },
+    {
+      "path": "codex/scripts/deployment_repository.py",
+      "origin": "Extracted repository grants and receipt operations from deployment_scope.py.",
+      "candidate_sha256": "a9a71ac97ec44a8a6f4e657e872c5a6727252f47ac2d0f2277abbe93539dc898"
+    },
+    {
+      "path": "codex/scripts/deployment_resources.py",
+      "origin": "Extracted resource root selection, output exclusions and native path alias checks from deployment_scope.py.",
+      "candidate_sha256": "e0c6428045bed2dced2f1cf0307ea4b6aa57134f7bc65fbff72014f42b469785"
+    },
+    {
+      "path": "codex/scripts/deployment_events.py",
+      "origin": "Extracted managed worktree and Desktop project event directory verification from deployment_scope.py.",
+      "candidate_sha256": "c380eb53d5da18f8d08afc0f72553ba90ab6efb60cc1d5630c96cb467ec36b4e"
+    },
+    {
+      "path": "codex/scripts/deployment_usage.py",
+      "origin": "Extracted retained usage proof validation and atomic directory exchange from deployment_scope.py.",
+      "candidate_sha256": "586a971ec340bfaa1a3a751851014b4d77bbb0f451b360cfb1ea85f8d4736ca8"
     },
     {
       "path": "codex/scripts/aikido-mcp.sh",
@@ -402,7 +602,17 @@
     {
       "path": "codex/hooks/destructive-git-operation.py",
       "origin": "Extracted isolated destructive Git parser from hook-runtime-lib.sh",
-      "candidate_sha256": "f79db1d574bac4b2e90dd501e0c2c0c07715e60d7c78374fb4d1ea14ed4812f5"
+      "candidate_sha256": "4fa58d3315df682b483df3e6e1516502b137dbbcb465bda27e6ac1358ba3cc1b"
+    },
+    {
+      "path": "codex/scripts/git_shell_inspection.py",
+      "origin": "Extracted literal and command parsing from codex/hooks/destructive-git-operation.py",
+      "candidate_sha256": "2e1d258f70bed80bc3d9ff1e960b52654cc73d43e257d74f686373303006f945"
+    },
+    {
+      "path": "codex/scripts/git_shell_options.py",
+      "origin": "Extracted wrapper and option parsing from codex/hooks/destructive-git-operation.py",
+      "candidate_sha256": "86b91498c415d8b1957c9c684d3e6534fb4993f1e7d6400df4bd71b05bb1012b"
     }
   ],
   "external_boundaries": [

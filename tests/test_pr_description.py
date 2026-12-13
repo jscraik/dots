@@ -65,12 +65,12 @@ class DescriptionTest(unittest.TestCase):
         self.prepare()
 
     def prepare(self):
-        for relative in (CHECK, TEMPLATE, "prek.toml"):
+        for relative in (CHECK, TEMPLATE, "prek.toml", "scripts/check-python-shape.py"):
             (self.root / relative).parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(ROOT / relative, self.root / relative)
         self.body = self.root / ".tmp/pr-description.md"
         self.body.parent.mkdir()
-        self.call("git", "add", CHECK, TEMPLATE, "prek.toml")
+        self.call("git", "add", CHECK, TEMPLATE, "prek.toml", "scripts/check-python-shape.py")
 
     def call(self, *args, ok=True):
         result = subprocess.run(args, cwd=self.root, env=self.env, text=True,
@@ -139,7 +139,8 @@ class DescriptionTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("prek"), "requires prek")
     def test_git_hooks(self):
-        self.call("prek", "install")
+        # The direct prek integration must check the outgoing tree even with a changed index.
+        self.call("prek", "install", "--hook-type", "pre-commit", "--hook-type", "pre-push")
         commit = ("git", "commit", "-m", "test: exercise local hooks")
         self.assertIn("PR description blocked", self.call(*commit, ok=False))
         self.body.write_text(DRAFT)

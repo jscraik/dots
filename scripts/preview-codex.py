@@ -11,7 +11,7 @@ SPEC = importlib.util.spec_from_file_location(
     "dots_stage", ROOT / "scripts/stage-home.py"
 )
 if SPEC is None or SPEC.loader is None:
-    raise ImportError("Cannot load the selected helper")
+    raise ImportError("Cannot load module from the selected source file")
 STAGE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(STAGE)
 
@@ -25,7 +25,7 @@ def unique_object(pairs):
     return result
 
 
-def project_root(machine_path):
+def read_project(machine_path):
     """Accept one path field; reject secrets and policy overrides by construction."""
     machine = json.loads(
         STAGE.read_regular(Path(machine_path).absolute()),
@@ -49,7 +49,7 @@ def validate_project(project):
 
 
 def render(machine_path):
-    project = project_root(machine_path)
+    project = read_project(machine_path)
     template = STAGE.read_regular(ROOT / "codex/templates/preview.toml").decode()
     if template.count("{{project_root}}") != 1:
         raise ValueError("Template requires exactly one project placeholder")

@@ -21,6 +21,9 @@ class CiSupplyChainTests(unittest.TestCase):
                         config.index('name: Verify migrated sources'))
         self.assertIn('/usr/bin/python3 -I codex/scripts/prepare-hook-toolchain.py', config)
         self.assertIn('export PATH="/opt/dots-hook-tools/current/bin:$PATH"', config)
+        protect = config.index('find codex -type f -links 1 -exec chmod go-w {} +')
+        self.assertLess(config.index('- checkout'), protect)
+        self.assertLess(protect, config.index('name: Provision protected hook toolchain'))
         test_step = config.split('name: Test Linux CLI compatibility and disposable-home staging', 1)[1]
         self.assertLess(test_step.index('umask 077'), test_step.index('/usr/bin/setpriv'))
 
@@ -83,8 +86,8 @@ class CiSupplyChainTests(unittest.TestCase):
         for package, module in (("pyyaml", "yaml"), ("pydantic", "pydantic"), ("markdown-it-py", "markdown_it")):
             self.assertIn(f'"{package}=={pins[package]}"', wrapper)
             self.assertEqual(wrapper.count(f'{module}.__version__ == "{pins[package]}"'), 2)
-        readiness = (ROOT / "codex/scripts/pr-readiness.py").read_text()
-        self.assertIn(f'package.version != "{pins["markdown-it-py"]}"', readiness)
+        readiness = (ROOT / "codex/scripts/pr_gate_reply.py").read_text()
+        self.assertIn(f"package.version != {pins['markdown-it-py']!r}", readiness)
 
     def test_hash_lock_covers_existing_pins_and_ruff(self):
         packages = self.locked_packages("codex-validation-ci.lock")

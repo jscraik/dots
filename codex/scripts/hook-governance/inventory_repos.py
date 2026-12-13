@@ -57,9 +57,7 @@ def load_manifest(manifest_path: Path) -> dict[str, object]:
         with _fixture_scope().fixture_open(manifest_path, "r", encoding="utf-8") as handle:
             payload = json.load(handle)
     except FileNotFoundError as exc:
-        raise ManifestValidationError(
-            f"manifest file not found: {manifest_path}"
-        ) from exc
+        raise ManifestValidationError(f"manifest file not found: {manifest_path}") from exc
     except json.JSONDecodeError as exc:
         raise ManifestValidationError(
             f"manifest file contains invalid JSON: {manifest_path}: {exc}"
@@ -99,40 +97,30 @@ def load_package_json(repo_path: Path) -> dict[str, object]:
     if not package_json_path.is_file():
         return {}
     try:
-        package_data = json.loads(
-            _fixture_resource(package_json_path).read_text(encoding="utf-8")
-        )
+        content = _fixture_resource(package_json_path).read_text(encoding="utf-8")
+        package_data = json.loads(content)
     except json.JSONDecodeError as exc:
         raise ManifestValidationError(
             f"invalid package.json for repo '{repo_path.name}': {exc}"
         ) from exc
     if not isinstance(package_data, dict):
-        raise ManifestValidationError(
-            f"package.json for repo '{repo_path.name}' must be a JSON object"
-        )
+        raise ManifestValidationError(f"package.json for repo '{repo_path.name}' must be a JSON object")
     return package_data
 
 
-def detect_make_entrypoints(repo_path: Path) -> dict[str, str]:
-    """
-    Detect available gate entrypoints in a repository's Makefile and fallback commit-msg policy.
-
-    Parameters:
-        repo_path (Path): Path to the repository root; used to locate the Makefile and any repository-specific commit-msg policy.
-
-    Returns:
-        entrypoints (dict[str, str]): Mapping of gate target names to shell commands. For each of the Makefile targets `hooks-pre-commit`, `hooks-pre-push`, and `hooks-commit-msg` that are present, the value is `"make <target>"`. If a `hooks-commit-msg` Makefile target is not present but a repository-specific commit-msg command is available, `hooks-commit-msg` is set to that command.
-    """
+def read_make_entrypoints(repo_path: Path) -> dict[str, str]:
     makefile_path = repo_path / "Makefile"
-    entrypoints: dict[str, str] = {}
-    if makefile_path.is_file():
-        targets = (
-            _fixture_resource(makefile_path).read_text(encoding="utf-8").splitlines()
-        )
-        for target_name in ("hooks-pre-commit", "hooks-pre-push", "hooks-commit-msg"):
-            prefix = f"{target_name}:"
-            if any(line.startswith(prefix) for line in targets):
-                entrypoints[target_name] = f"make {target_name}"
+    if not makefile_path.is_file():
+        return {}
+    targets = _fixture_resource(makefile_path).read_text(encoding="utf-8").splitlines()
+    gate_names = ("hooks-pre-commit", "hooks-pre-push", "hooks-commit-msg")
+    return {name: f"make {name}" for name in gate_names
+            if any(line.startswith(f"{name}:") for line in targets)}
+
+
+def detect_make_entrypoints(repo_path: Path) -> dict[str, str]:
+    """Document Makefile wrappers and an explicit commit-msg fallback."""
+    entrypoints = read_make_entrypoints(repo_path)
     if "hooks-commit-msg" not in entrypoints:
         commit_msg_policy = detect_commit_msg_policy(repo_path)
         if isinstance(commit_msg_policy, dict):
@@ -177,56 +165,48 @@ def _missing_repo_error(repo_name: str, repo_path: Path) -> ManifestValidationEr
     )
 
 
-def build_inventory(
-    manifest_path: Path, workspace_root_override: str | None = None
-) -> dict[str, object]:
-    manifest = load_manifest(manifest_path)
-    if workspace_root_override is not None:
-        manifest["workspace_root"] = workspace_root_override
+def manifest_repositories(manifest: dict[str, object]) -> tuple[list[str], list[str]]:
     repos = manifest.get("repos", {})
     if not isinstance(repos, dict):
         raise ManifestValidationError("repos must be an object")
     in_scope = repos.get("in_scope", [])
     excluded = repos.get("excluded", [])
-    if not isinstance(in_scope, list) or not all(
-        isinstance(item, str) for item in in_scope
-    ):
+    if not isinstance(in_scope, list) or not all(isinstance(item, str) for item in in_scope):
         raise ManifestValidationError("repos.in_scope must be a list of repo names")
-    if not isinstance(excluded, list) or not all(
-        isinstance(item, str) for item in excluded
-    ):
+    if not isinstance(excluded, list) or not all(isinstance(item, str) for item in excluded):
         raise ManifestValidationError("repos.excluded must be a list of repo names")
     excluded_set = set(excluded)
     overlap = sorted(repo_name for repo_name in in_scope if repo_name in excluded_set)
     if overlap:
-        repo_name = overlap[0]
-        raise ManifestValidationError(
-            f"excluded repo '{repo_name}' must not appear in repos.in_scope"
-        )
+        raise ManifestValidationError(f"excluded repo '{overlap[0]}' must not appear in repos.in_scope")
+    return in_scope, excluded
+
+
+def inventory_row(repo_name: str, repo_path: Path) -> dict[str, object]:
+    if not repo_path.is_dir():
+        raise _missing_repo_error(repo_name, repo_path)
+    frameworks = detect_frameworks(repo_path)
+    entrypoints = detect_make_entrypoints(repo_path)
+    return {
+        "repo_name": repo_name,
+        "repo_path": str(repo_path),
+        "frameworks_present": frameworks,
+        "gate_entrypoints": entrypoints,
+        "commit_msg_policy": detect_commit_msg_policy(repo_path),
+        "profile_type": classify_profile_type(frameworks, entrypoints),
+    }
+
+
+def build_inventory(manifest_path: Path, workspace_root_override: str | None = None) -> dict[str, object]:
+    manifest = load_manifest(manifest_path)
+    if workspace_root_override is not None:
+        manifest["workspace_root"] = workspace_root_override
+    in_scope, excluded = manifest_repositories(manifest)
     workspace_root = resolve_workspace_root(manifest_path, manifest)
-    inventory: list[dict[str, str]] = []
-    for repo_name in in_scope:
-        repo_path = workspace_root / repo_name
-        if not repo_path.is_dir():
-            raise _missing_repo_error(repo_name, repo_path)
-        frameworks_present = detect_frameworks(repo_path)
-        gate_entrypoints = detect_make_entrypoints(repo_path)
-        inventory.append(
-            {
-                "repo_name": repo_name,
-                "repo_path": str(repo_path),
-                "frameworks_present": frameworks_present,
-                "gate_entrypoints": gate_entrypoints,
-                "commit_msg_policy": detect_commit_msg_policy(repo_path),
-                "profile_type": classify_profile_type(
-                    frameworks_present, gate_entrypoints
-                ),
-            }
-        )
     return {
         "schema_version": 1,
         "workspace_root": str(workspace_root),
-        "repositories": inventory,
+        "repositories": [inventory_row(name, workspace_root / name) for name in in_scope],
         "excluded_repositories": sorted(excluded),
     }
 
@@ -252,13 +232,17 @@ def main() -> int:
     except ManifestValidationError as exc:
         print(f"[inventory_repos] {exc}")
         return 1
+    print_inventory(inventory, args.out)
+    return 0
+
+
+def print_inventory(inventory: dict[str, object], out: Path | None) -> None:
     output = json.dumps(inventory, indent=2, sort_keys=True)
-    if args.out is not None:
-        _fixture_scope().output(args.out.parent).mkdir(parents=True, exist_ok=True)
-        _fixture_scope().output(args.out).write_text(output + "\n", encoding="utf-8")
+    if out is not None:
+        _fixture_scope().output(out.parent).mkdir(parents=True, exist_ok=True)
+        _fixture_scope().output(out).write_text(output + "\n", encoding="utf-8")
     else:
         print(output)
-    return 0
 
 
 if __name__ == "__main__":

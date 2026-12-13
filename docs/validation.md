@@ -64,7 +64,7 @@ python3 -m unittest discover -s tests -v
 ruff check --no-cache .
 ruff check --no-cache --preview --select RUF055 .
 python3 -B scripts/check-project-docs.py codex codex/scripts docs scripts tests
-python3 -B scripts/check-python-shape.py --project
+python3 -B scripts/check-python-shape.py --all
 python3 scripts/check-source.py
 python3 -B scripts/check-public-guidance.py
 bash -n scripts/resolve-homebrew-bin.sh
@@ -190,22 +190,57 @@ For an authorised Codex rollout, follow [Codex sync](../codex/SYNC.md).
 
 ## Python source shape
 
-Run the same structural check as CircleCI from the repository root.
+
+For a fresh clone with the pinned tools on PATH and no existing hooks, run
 
 ```sh
-python3 -B scripts/check-python-shape.py --project
+prek install --config prek.toml --hook-type pre-commit
+install -m 755 scripts/python-shape-pre-push.sh .git/hooks/pre-push
+```
+
+Preserve existing hooks and custom hook paths. Integrate the pre-push script
+before any other hook consumes Git's input. The native wrapper checks every
+outgoing ref against a clean HEAD before invoking prek because prek alone
+uses the current checkout and selects only the first ref. Push different
+commits separately from their own clean checkouts. Reinstall the wrapper
+after changing it.
+
+The commit hook checks staged implementation files, including symlinks.
+The push hook runs the full CircleCI shape check even for documentation
+changes. Reproduce the file check without pushing with
+`prek run --config prek.toml --stage pre-push --all-files`.
+
+Run the same full check locally and in CircleCI:
+
+```sh
+python3 -B scripts/check-python-shape.py --all
+```
+
+The check discovers tracked and nonignored Python implementation under
+`scripts/`, `codex/scripts/`, and `codex/hooks/`. Test subdirectories are
+outside the implementation policy. Both shape validators allow short files.
+Review cohesion separately. The limits are 500 physical lines per file,
+15 per function and three levels of control-flow nesting.
+For Python, Ruff C901 enforces the complexity
+cap of 10 in every input mode without accepting inline suppression.
+Use the project's pinned Ruff on PATH or pass its path with `--ruff`. Use `--json` for a complete
+inventory of violations.
+
+For a new or deliberately migrated handwritten implementation file, use the
+explicit Python shape check. From the checkout root, for example:
+
+```sh
+python3 -B scripts/check-python-shape.py scripts/check-python-shape.py scripts/check-project-docs.py codex/scripts/deployment_events.py codex/scripts/deployment_resources.py codex/scripts/deployment_usage.py
 python3 -B -m unittest discover -s tests -p test_python_shape.py -v
 ```
 
-Project mode inventories scripts/*.py and compares findings with the
-[reviewed baseline](../scripts/python-shape-baseline.json). Run
-`python3 -B scripts/check-python-shape.py scripts/*.py` to see all existing
-findings. Remove the matching baseline entry when correcting a finding.
-Do not refresh the baseline automatically. A moved line alone is harmless.
-
-For a focused scan pass explicit Python paths or NUL-delimited paths with
-`--stdin0`. Use `--json` for the file count and diagnostics. Empty selections
-fail. See [Dots standards](../CODESTYLE.md) for counting and scope.
+Pass the applicable `.py` paths explicitly or supply NUL-delimited paths with
+`--stdin0`. Add `--json` for a versioned result containing the checked file
+count and per-file diagnostics. Select only maintained implementation files
+covered by the policy.
+The checker rejects an empty selection and uses the [shared counting rules](../codex/instructions/CODESTYLE.md#baselines).
+The existing unit-test job exercises its positive and negative controls.
+Use the named paths for a narrow diagnosis while fixing violations.
 
 ## Project documentation
 
