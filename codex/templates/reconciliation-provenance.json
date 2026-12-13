@@ -203,7 +203,7 @@
     {
       "path": "scripts/check-source.py",
       "prior_candidate_sha256": "d2d73789fc5d3efdc30ce71ca0160e7bdbe10c3bcce3089413456f4de41b31a2",
-      "candidate_sha256": "fb667e9e9270c5df743c792c979e7b9337c5aab00c2b04a67df8841dba32fa47"
+      "candidate_sha256": "393db1f3ffd81639b429f434b5e2b05272cd7ca1298922a40cfbc1d311e71212"
     },
     {
       "path": "tests/test_helper_dependencies.py",

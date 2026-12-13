@@ -106,7 +106,10 @@ for config_name, lock_name in [("mise/config.toml", "mise/mise.lock")]:
     lock = tomllib.loads((root / lock_name).read_text())
     stage = runpy.run_path(str(root / "scripts/stage-home.py"))
     try:
-        dependencies = dict(stage["mise_dependencies"]((root / lock_name).read_bytes()))
+        lock_bytes = (root / lock_name).read_bytes()
+        # Require the exact pins used by the disposable and live sync paths.
+        stage["verify_mise_pair"]((root / config_name).read_bytes(), lock_bytes)
+        dependencies = dict(stage["mise_dependencies"](lock_bytes))
     except (ValueError, OSError, KeyError) as error:
         raise SystemExit(f"Invalid mise dependency: {error}") from error
     if not dependencies:

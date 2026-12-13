@@ -134,6 +134,8 @@
 !/.coveragerc
 !/scripts/
 !/scripts/install-codex-hooks.py
+!/scripts/hook_publication.py
+!/scripts/guidance_sources.py
 !/tests/test_hook_release.py
 !/scripts/check-source.py
 !/scripts/check-python-shape.py

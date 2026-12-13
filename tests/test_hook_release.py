@@ -137,7 +137,7 @@ class HookReleaseTests(unittest.TestCase):
         root = self.home / 'source'
         shutil.copytree(self.release.ROOT / 'codex/scripts', root / 'codex/scripts')
         (root / 'scripts').mkdir()
-        for name in ('install-codex.py', 'install-codex-hooks.py'):
+        for name in ('install-codex.py', 'install-codex-hooks.py', 'hook_publication.py'):
             shutil.copyfile(self.release.ROOT / 'scripts' / name, root / 'scripts' / name)
         # Substitute machine identity and sealed-package dependencies only in this disposable copy.
         with (root / 'scripts/install-codex-hooks.py').open('a') as fixture:

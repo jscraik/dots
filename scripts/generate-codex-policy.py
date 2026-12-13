@@ -194,12 +194,7 @@ def join_policy(shared, private):
     return result
 
 
-def config_template(shared, private, slots):
-    reject_persisted_hook_trust(shared)
-    if "projects" in shared or "@local:" in toml_document(shared):
-        raise ValueError(
-            "Shared config cannot include account bindings or project trust"
-        )
+def validate_slots(slots):
     if not isinstance(slots, dict) or any(
         not isinstance(path, str)
         or not path.startswith("~/")
@@ -212,6 +207,9 @@ def config_template(shared, private, slots):
         raise ValueError("Invalid account-relative permission path binding")
     if len(set(slots.values())) != len(slots):
         raise ValueError("Duplicate account-relative permission binding")
+
+
+def bind_permissions(shared, slots):
     used = set()
     for profile in shared.get("permissions", {}).values():
         for name in ("workspace_roots", "filesystem"):
@@ -223,6 +221,16 @@ def config_template(shared, private, slots):
                 }
     if used != slots.keys():
         raise ValueError("Account-relative binding has no shared permission path")
+
+
+def config_template(shared, private, slots):
+    reject_persisted_hook_trust(shared)
+    if "projects" in shared or "@local:" in toml_document(shared):
+        raise ValueError(
+            "Shared config cannot include account bindings or project trust"
+        )
+    validate_slots(slots)
+    bind_permissions(shared, slots)
     return join_policy(shared, private)
 
 
@@ -237,27 +245,54 @@ def load_bundle(*, public_path=None):
     return bundle
 
 
-def private_additions(shared, effective):
-    """Return only the new native settings after a byte-for-byte public install."""
-    if (
-        not isinstance(shared, dict)
-        or not isinstance(effective, dict)
-        or shared.keys() - effective.keys()
-    ):
+def verify_shared_settings(shared, effective):
+    """Reject missing or changed shared settings at every level."""
+    if not isinstance(shared, dict) or not isinstance(effective, dict):
         raise ValueError("Effective configuration removes a shared setting")
-    additions = {}
-    for key, value in effective.items():
-        if key not in shared:
-            additions[key] = value
-        elif isinstance(shared[key], dict) and isinstance(value, dict):
-            nested = private_additions(shared[key], value)
-            if nested:
-                additions[key] = nested
-        elif json.dumps(shared[key], sort_keys=True) != json.dumps(
-            value, sort_keys=True
-        ):
+    if shared.keys() - effective.keys():
+        raise ValueError("Effective configuration removes a shared setting")
+    for key, value in shared.items():
+        actual = effective[key]
+        if isinstance(value, dict) and isinstance(actual, dict):
+            verify_shared_settings(value, actual)
+        elif json.dumps(value, sort_keys=True) != json.dumps(actual, sort_keys=True):
             raise ValueError("Effective configuration changes a shared setting")
-    return additions
+
+
+def normalize_paths(table, home, slots):
+    for portable in slots:
+        absolute = str(home / portable[2:])
+        if absolute not in table:
+            continue
+        if portable in table:
+            raise ValueError(
+                "Duplicate portable permission path in effective configuration"
+            )
+        table[portable] = table.pop(absolute)
+
+
+def portable_settings(text, home, slots):
+    effective = tomllib.loads(text)
+    for profile in effective.get("permissions", {}).values():
+        for section in ("workspace_roots", "filesystem"):
+            normalize_paths(profile.get(section, {}), home, slots)
+    return effective
+
+
+def native_updates(public, effective):
+    changes = {
+        key
+        for key in public.keys() | effective.keys()
+        if json.dumps(public.get(key), sort_keys=True)
+        != json.dumps(effective.get(key), sort_keys=True)
+    }
+    if any(not re.fullmatch(r"[A-Za-z0-9_-]+", key) for key in changes):
+        raise ValueError("Invalid top-level native setting path")
+    # Replace entire changed tables to preserve shared siblings.
+    return [
+        {"keyPath": key, "value": effective.get(key), "mergeStrategy": "replace"}
+        for key in sorted(changes)
+    ]
 
 
 def account_edits(
@@ -269,39 +304,17 @@ def account_edits(
     absolute_paths=False,
     reviewed_public=None,
 ):
-    """Build upserts from the reviewed policy, preserving native account path spelling."""
+    """Compare portable paths before restoring the spelling required by Desktop."""
     public = tomllib.loads(public_bytes.decode())
-    effective = tomllib.loads(effective_text)
-    for profile in effective.get("permissions", {}).values():
-        for section in ("workspace_roots", "filesystem"):
-            table = profile.get(section, {})
-            for portable in slots:
-                absolute = str(home / portable[2:])
-                if absolute in table:
-                    if portable in table:
-                        raise ValueError(
-                            "Duplicate portable permission path in effective configuration"
-                        )
-                    table[portable] = table.pop(absolute)
-    private_additions(public if reviewed_public is None else reviewed_public, effective)
-    if absolute_paths:
-        # The admitted runtime validator uses resolved permission paths.
-        # The comparison above proves the spelling change preserves scope.
-        effective = tomllib.loads(effective_text)
-    changes = {
-        key
-        for key in public.keys() | effective.keys()
-        if json.dumps(public.get(key), sort_keys=True)
-        != json.dumps(effective.get(key), sort_keys=True)
-    }
-    if any(not re.fullmatch(r"[A-Za-z0-9_-]+", key) for key in changes):
-        raise ValueError("Invalid top-level native setting path")
-    # Native upsert merges at the selected table. Supply its verified full value
-    # so a nested shared sibling cannot be dropped by the native merge.
-    return [
-        {"keyPath": key, "value": effective.get(key), "mergeStrategy": "replace"}
-        for key in sorted(changes)
-    ], effective
+    shared = public if reviewed_public is None else reviewed_public
+    effective = verified_settings(effective_text, home, slots, shared, absolute_paths)
+    return native_updates(public, effective), effective
+
+
+def verified_settings(text, home, slots, shared, absolute_paths):
+    effective = portable_settings(text, home, slots)
+    verify_shared_settings(shared, effective)
+    return tomllib.loads(text) if absolute_paths else effective
 
 
 def verify_home(bindings, target_home):

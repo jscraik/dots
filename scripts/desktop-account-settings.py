@@ -9,16 +9,44 @@ import tomllib
 
 
 async def request(process, sequence, method, params):
+    if process.stdin is None or process.stdout is None:
+        raise RuntimeError("Desktop settings service pipes are unavailable")
     message = {"id": sequence, "method": method, "params": params}
     process.stdin.write(json.dumps(message).encode() + b"\n")
     await process.stdin.drain()
-    while line := await process.stdout.readline():
+    return await read_response(process.stdout, sequence, method)
+
+
+async def read_response(stream, sequence, method):
+    """Skip notifications and require a response to this specific request."""
+    while line := await stream.readline():
         reply = json.loads(line)
-        if reply.get("id") == sequence:
-            if "error" in reply:
-                raise ValueError("Desktop rejected " + method)
-            return reply["result"]
+        if not isinstance(reply, dict):
+            raise ValueError("Invalid Desktop response during " + method)
+        if reply.get("id") != sequence:
+            continue
+        if "error" in reply:
+            raise ValueError("Desktop rejected " + method)
+        if "result" not in reply:
+            raise ValueError("Missing Desktop result for " + method)
+        return reply["result"]
     raise ValueError("Desktop closed its settings service during " + method)
+
+
+def user_version(result):
+    """Only the user's own layer can authorize an optimistic settings update."""
+    if not isinstance(result, dict) or not isinstance(result.get("layers"), list):
+        raise ValueError("Desktop did not return configuration layers")
+    layers = [layer for layer in result["layers"] if is_user_layer(layer)]
+    if len(layers) != 1 or not layers[0].get("version"):
+        raise ValueError("Expected one versioned Desktop user layer")
+    return layers[0]["version"]
+
+
+def is_user_layer(layer):
+    if not isinstance(layer, dict) or not isinstance(layer.get("name"), dict):
+        raise ValueError("Invalid Desktop configuration layer")
+    return layer["name"].get("type") == "user"
 
 
 def settings_env(home, config):
@@ -35,11 +63,10 @@ def settings_env(home, config):
 
 
 async def initialize(process):
+    """Complete the handshake before reading the current user layer."""
     client = {"name": "dots-desktop", "version": "1"}
     params = {"clientInfo": client, "capabilities": {"experimentalApi": True}}
     await request(process, 1, "initialize", params)
-    if process.stdin is None:
-        raise RuntimeError("Desktop settings input pipe is unavailable")
     process.stdin.write(b'{"method":"initialized","params":{}}\n')
 
 
@@ -47,15 +74,14 @@ async def save_user_settings(process, home, config, edits):
     await initialize(process)
     params = {"cwd": str(home), "includeLayers": True}
     result = await request(process, 2, "config/read", params)
-    (user,) = [layer for layer in result["layers"] if layer["name"]["type"] == "user"]
     params = {
         "filePath": str(config),
         "edits": edits,
-        "expectedVersion": user["version"],
+        "expectedVersion": user_version(result),
         "reloadUserConfig": True,
     }
     saved = await request(process, 3, "config/batchWrite", params)
-    if saved.get("status") != "ok":
+    if not isinstance(saved, dict) or saved.get("status") != "ok":
         raise ValueError("Desktop did not confirm the private settings write")
 
 
@@ -94,6 +120,7 @@ async def write_settings(binary, home, config, edits):
 
 
 def stage_config(home, public):
+    """Verify the exact public bytes before Desktop adds any private settings."""
     config = home / ".codex/config.toml"
     config.parent.mkdir(mode=0o700)
     with config.open("xb") as handle:

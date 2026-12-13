@@ -46,6 +46,7 @@ SOURCE_PATHS = {
     "docs/validation.md",
     "docs/installation.md",
     "scripts/install-codex-hooks.py",
+    "scripts/hook_publication.py",
 }
 CI_CATALOG = ".circleci/test-durations.json"
 
@@ -255,14 +256,6 @@ def seal_payload(payload, successor):
     INSTALLER.sync_installation_directory(payload)
 
 
-def snapshot(path):
-    identity = INSTALLER.copy_identity(path)
-    record = INSTALLER.describe(path)
-    if identity is None or identity != INSTALLER.copy_identity(path):
-        raise ValueError("Hook target is missing or changed: " + path.name)
-    return {"identity": list(identity), "record": record}
-
-
 def verify_targets(records, state):
     if set(records) != TARGETS.keys():
         raise ValueError("Hook release contains unrelated targets")
@@ -434,172 +427,13 @@ def load_release(home, state, plan_digest, *, operation="check", source_root=Non
     return plan
 
 
-def orientation(runtime, staging, plan, name):
-    pair = snapshot(runtime / name), snapshot(staging / name)
-    before, after = plan["before"][name], plan["after"][name]
-    if pair == (before, after):
-        return False
-    if pair == (after, before):
-        return True
-    raise ValueError("Hook target changed outside the release: " + name)
-
-
-def journal_snapshot(path, remaining):
-    current = snapshot(path)
-    inode = current["identity"][1]
-    if inode in remaining and current["record"]["kind"] == "directory":
-        mode = remaining.pop(inode)
-        if current["record"]["mode"] not in (mode, mode | 0o200):
-            raise ValueError("Directory recovery mode changed")
-        current["record"]["mode"] = mode
-    return current
-
-
-def verify_journal_targets(runtime, staging, plan, entries):
-    """Allow only journalled temporary owner-write bits on exact release directories."""
-    remaining = {row["inode"]: row["mode"] for row in entries}
-    if len(remaining) != len(entries):
-        raise ValueError("Duplicate hook recovery inode")
-    for name in TARGETS:
-        expected = [plan[edge][name] for edge in ("before", "after")]
-        for parent in (runtime, staging):
-            current = journal_snapshot(parent / name, remaining)
-            if current not in expected:
-                raise ValueError("Hook target changed outside the release: " + name)
-            expected.remove(current)
-    if remaining:
-        raise ValueError("Directory rename journal differs from reviewed targets")
-
-
-def reassigned_devices(runtime, staging, plan):
-    """Require one device change and either reviewed orientation per pair."""
-    name = next(iter(TARGETS))
-    old = plan["before"][name]["identity"][0]
-    new = snapshot(runtime / name)["identity"][0]
-    rebound = rebind_plan(plan, old, new)
-    if old == new:
-        raise ValueError("Hook release has no filesystem reassignment")
-    INSTALLER.recover_rename_permissions(
-        staging.parent,
-        runtime,
-        verified_devices=(old, new),
-        verify=lambda entries: verify_journal_targets(
-            runtime, staging, rebound, entries
-        ),
-    )
-    for name in TARGETS:
-        orientation(runtime, staging, rebound, name)
-    return old, new
-
-
-def rebind_snapshot(row, old, new):
-    device, inode = row["identity"]
-    record = row["record"]
-    if device != old or record.get("device", old) != old:
-        raise ValueError("Hook receipt has inconsistent device identity")
-    if "device" in record:
-        record = dict(record, device=new)
-    return {"identity": [new, inode], "record": record}
-
-
-def rebind_plan(plan, old, new):
-    return plan | {
-        edge: {name: rebind_snapshot(row, old, new) for name, row in plan[edge].items()}
-        for edge in ("before", "after")
-    }
-
-
-def record_device_recovery(home, state, plan, plan_digest):
-    old, new = reassigned_devices(home / ".codex", state / STAGING, plan)
-    receipt = {
-        "schema_version": 1,
-        "plan_digest": plan_digest,
-        "state_dir": str(state),
-        "recorded_device": old,
-        "current_device": new,
-    }
-    raw = (json.dumps(receipt, sort_keys=True) + "\n").encode()
-    pin = digest(raw)
-    path = state / f"hook-device-recovery-{pin}.json"
-    INSTALLER.publish_desktop_review(path, raw)
-    INSTALLER.sync_installation_directory(state)
-    if SCOPE.read_regular(path) != raw:
-        raise ValueError(
-            "Hook device recovery receipt differs from its reviewed content"
-        )
-    return {
-        "status": "recorded",
-        "device_recovery_sha256": pin,
-        "source_revision": plan["revision"],
-    }
-
-
-def load_device_recovery(state, plan, plan_digest, pin):
-    path = state / f"hook-device-recovery-{pin}.json"
-    raw = SCOPE.read_regular(path, 4096)
-    if digest(raw) != pin:
-        raise ValueError("Hook device recovery digest mismatch")
-    receipt = json.loads(raw, object_pairs_hook=SCOPE.unique)
-    fields = {
-        "schema_version",
-        "plan_digest",
-        "state_dir",
-        "recorded_device",
-        "current_device",
-    }
-    if (
-        set(receipt) != fields
-        or receipt["schema_version"] != 1
-        or receipt["plan_digest"] != plan_digest
-        or receipt["state_dir"] != str(state)
-    ):
-        raise ValueError("Hook device recovery does not match this release")
-    old, new = (receipt[key] for key in ("recorded_device", "current_device"))
-    if (
-        any(type(device) is not int or device < 0 for device in (old, new))
-        or old == new
-    ):
-        raise ValueError("Invalid hook device recovery identities")
-    return rebind_plan(plan, old, new)
-
-
-def publish(home, state, plan, action, exchange):
-    runtime, staging = home / ".codex", state / STAGING
-    if action == "check":
-        name = next(iter(TARGETS))
-        current = INSTALLER.copy_identity(runtime / name)
-        if current is not None and current[0] != plan["before"][name]["identity"][0]:
-            old, new = reassigned_devices(runtime, staging, plan)
-            raise ValueError(
-                f"Hook release is intact but filesystem device changed from {old} to {new}; "
-                "the original receipt cannot authorize exchanges"
-            )
-    INSTALLER.recover_rename_permissions(
-        state,
-        runtime,
-        verify=lambda entries: verify_journal_targets(runtime, staging, plan, entries),
-    )
-    orientations = {name: orientation(runtime, staging, plan, name) for name in TARGETS}
-    if action == "check":
-        if not all(orientations.values()):
-            raise ValueError("Hook release is not fully active")
-        return {"status": "applied", "source_revision": plan["revision"]}
-    forward = action == "apply"
-    for name in TARGETS if forward else reversed(TARGETS):
-        if orientation(runtime, staging, plan, name) != forward:
-            with INSTALLER.renameable_directories(
-                state, staging / name, runtime / name
-            ):
-                exchange(staging / name, runtime / name)
-        # A retry may follow a successful exchange and failed directory sync.
-        INSTALLER.sync_installation_directory(runtime)
-        INSTALLER.sync_installation_directory(staging)
-        if orientation(runtime, staging, plan, name) != forward:
-            raise ValueError("Hook publication did not match the reviewed generation")
-    return {
-        "status": "applied" if forward else "rolled_back",
-        "source_revision": plan["revision"],
-    }
+PUBLICATION = INSTALLER.module("hook_publication", ROOT / "scripts/hook_publication.py")
+publisher = PUBLICATION.Publication(INSTALLER, TARGETS, STAGING)
+snapshot = publisher.snapshot
+publish = publisher.publish
+record_device_recovery = publisher.record_device_recovery
+load_device_recovery = publisher.load_device_recovery
+rebind_plan = PUBLICATION.rebind_plan
 
 
 def validate_state_location(home, state):
@@ -635,10 +469,10 @@ def dispatch(args):
         return publish_reviewed(home, state, args)
 
 
-def publish_reviewed(home, state, args):
+def reviewed_plan(home, state, args):
     if not args.plan_digest:
         raise ValueError("An exact hook release plan digest is required")
-    plan = load_release(
+    return load_release(
         home,
         state,
         args.plan_digest,
@@ -647,6 +481,10 @@ def publish_reviewed(home, state, args):
         operation="rollback" if args.record_device_recovery else args.operation,
         source_root=args.release_source,
     )
+
+
+def publish_reviewed(home, state, args):
+    plan = reviewed_plan(home, state, args)
     if args.record_device_recovery:
         return record_device_recovery(home, state, plan, args.plan_digest)
     if args.device_recovery_sha256:

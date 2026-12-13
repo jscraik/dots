@@ -14,6 +14,20 @@ GEN = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GEN)
 
 
+class DesktopLayerTests(unittest.TestCase):
+    def test_only_one_versioned_user_layer_can_supply_the_write_version(self):
+        path = ROOT / 'scripts/desktop-account-settings.py'
+        spec = importlib.util.spec_from_file_location('desktop_settings', path)
+        writer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(writer)
+        user = {'name': {'type': 'user'}, 'version': 'current'}
+        other = {'name': {'type': 'project'}, 'version': 'other'}
+        self.assertEqual(writer.user_version({'layers': [other, user]}), 'current')
+        for layers in (None, [None], [other], [user, user], [dict(user, version='')]):
+            with self.subTest(layers=layers), self.assertRaises(ValueError):
+                writer.user_version({'layers': layers})
+
+
 class PolicyGenerationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
