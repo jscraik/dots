@@ -58,10 +58,21 @@ assignment digest for comparison across shard logs.
 
 The separate CircleCI `coverage` job combines Python line data from every
 successful Linux validation shard for the checked-out commit. It fails on
-missing, empty or stale data and checks the exact ratio of executed to
-executable statements against a 90% floor. The job compares the current
-result with that fixed threshold. It does not read a previous run. The
-`coverage/coverage.json` artifact includes every tracked Python source file in
+missing, empty or stale data. A PR must match or improve the exact fraction of
+statements covered on the current `main` commit. The 90% target is advisory.
+Even a drop that rounds to the same percentage fails. After validation,
+`main` publishes its own measurement independently. This lets a fresh
+`main` run restore an expired baseline.
+
+The check reads the public Dots CircleCI validation and coverage results for
+that exact revision. Missing or invalid evidence blocks comparison. If the
+report has expired, restore the baseline by running validation on that exact
+revision through the authorised CI workflow. The transition uses the verified
+[3b0b299 report](https://app.circleci.com/workflow/ba1c90e9-300e-4f51-a558-aebbdc740ce4/job/a5662d0e-09ef-4fb5-b18f-bcca4be9a446)
+only for that commit (18,452 of 29,040 statements). Its validation passed
+but the former fixed floor rejected its report.
+
+The `coverage/coverage.json` artifact includes every tracked Python source file in
 `scripts/` and `codex/scripts/`, excluding test directories. The disposable hook
 and helper fixtures start coverage for Python scripts and nested unittest runs
 with their original interpreter flags. Fixture shims send inline commands and

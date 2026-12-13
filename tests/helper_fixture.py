@@ -7,6 +7,7 @@ import py_compile
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from time import monotonic
@@ -273,6 +274,9 @@ class HelperFixture(PolicyFixture):
             return [job.result() for job in jobs]
 
     def run_accepted_cases(self, cases, env, deadline):
+        # Never let one worker's temporary Git projects enter another's TMPDIR.
+        scratch = tempfile.mkdtemp(prefix="batch-", dir=self.temp)
+        env = env | {"TMPDIR": scratch}
         result = subprocess.run(
             [*fixture_python(self.repo), "-B", "-m", "unittest", "-v", *cases],
             cwd=self.repo, env=env, capture_output=True, text=True, check=False,
