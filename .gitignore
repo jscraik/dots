@@ -431,6 +431,7 @@
 !/tests/fixtures/configs-contract/scripts/prepare-worktree.sh
 !/tests/fixtures/configs-contract/scripts/setup-git-hooks.js
 !/tests/helper_fixture.py
+!/tests/test_helper_contracts.py
 !/tests/test_helper_dependencies.py
 
 # Reviewed helper closure and inert source-consumer regressions.
