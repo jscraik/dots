@@ -244,6 +244,8 @@ def _review_hook_toggles(before, after, reduced):
 
 def _review_hook_changes(before, after, reduced, hook_source):
     old, new = get(before, HOOK_STATE), get(after, HOOK_STATE)
+    if hook_source is not None and consent_removals(old.get('value'), new.get('value')):
+        return [_revert_change(reduced, HOOK_STATE, old, new)]
     if not _reviewable_state(old, new, hook_source):
         return _review_hook_toggles(before, after, reduced)
     validate_native_consent(_selected_consent(old, new, hook_source), hook_source)
@@ -304,6 +306,8 @@ def validate_native_consent(states: object, hook_source: str) -> None:
 
 
 def _validate_core_preference(path, value):
+    if path == ('desktop', 'worktree-upstream-refresh-mode') and value != 'best-effort':
+        raise ValueError('Unsupported reviewed Desktop worktree refresh mode')
     if path in {('model',), ('model_reasoning_effort',)} and (type(value) is not str or not value.strip()
             or len(value) > 256 or any(ord(char) < 32 for char in value)):
         raise ValueError('Selected model or reasoning effort must be a bounded nonempty identifier')
@@ -490,3 +494,7 @@ def load(path: Path, digest: str, *, state: Path, plan_digest: str,
     _require_review_baseline(data, state, baseline)
     _require_plan_agreement(data, plan, baseline['kind'])
     return data
+
+
+def consent_removals(before, after):
+    return _repair_module().consent_removals(before, after, equal)

@@ -144,7 +144,7 @@ def _compact_prompt_file_errors(value: object, source_root: Path) -> list[str]:
 def validate_prompt_customization(config: dict[str, object], source_root: Path) -> list[str]:
     """Keep CLI and Desktop prompt fields aligned with the canonical source."""
     errors = []
-    if config.get('project_doc_fallback_filenames') != ['AGENT.md', 'CONTRIBUTING.md']:
+    if config.get('project_doc_fallback_filenames') != ['AGENT.md', 'CONTRIBUTING.md', 'CODESTYLE.md', 'ARCHITECTURE.md', 'ALGORITHM.md']:
         errors.append('project_doc_fallback_filenames must contain the canonical fallback names in order')
     errors.extend(_developer_instruction_errors(config.get('developer_instructions')))
     inline = config.get('compact_prompt')

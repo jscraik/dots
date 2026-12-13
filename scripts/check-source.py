@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import runpy
 from pathlib import Path
 import tomllib
 
@@ -106,19 +107,29 @@ def check_reconciliation_provenance():
     )
 
 
-def matches_mise_pin(item, version):
-    return item["version"] == version or item["version"].startswith(version + ".")
+def check_node_artifacts(lock, version):
+    node = next(item for item in lock["tools"]["node"] if item["version"] == version)
+    for platform in ("macos-arm64", "macos-x64"):
+        artifact = node.get("platforms." + platform, {})
+        if not artifact.get("url") or not artifact.get("checksum", "").startswith(
+            "sha256:"
+        ):
+            raise SystemExit("Missing locked Node download or checksum for " + platform)
 
 
 def check_mise_pins():
-    config = tomllib.loads((ROOT / "mise/config.toml").read_text())
-    lock = tomllib.loads((ROOT / "mise/mise.lock").read_text())
-    for name, value in config["tools"].items():
-        version = value["version"] if isinstance(value, dict) else value
-        if version == "latest" or not any(
-            matches_mise_pin(item, version) for item in lock["tools"].get(name, [])
-        ):
-            raise SystemExit("Missing or inconsistent lock pin: " + name)
+    config = (ROOT / "mise/config.toml").read_bytes()
+    lock = (ROOT / "mise/mise.lock").read_bytes()
+    stage = runpy.run_path(str(ROOT / "scripts/stage-home.py"))
+    try:
+        stage["verify_mise_pair"](config, lock)
+        if not dict(stage["mise_dependencies"](lock)):
+            raise SystemExit("Missing mise dependency files")
+        node = tomllib.loads(config.decode())["tools"]["node"]
+        version = node["version"] if isinstance(node, dict) else node
+        check_node_artifacts(tomllib.loads(lock.decode()), version)
+    except (ValueError, OSError, KeyError) as error:
+        raise SystemExit(f"Invalid mise dependency: {error}") from error
 
 
 def is_runtime_file(path: Path) -> bool:

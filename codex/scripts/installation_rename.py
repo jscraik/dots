@@ -6,8 +6,30 @@ import stat
 import sys
 from pathlib import Path
 
-def rename_records(journal, read_json):
-    data = read_json(journal)
+def state_identity(state):
+    info = state.lstat()
+    if not stat.S_ISDIR(info.st_mode):
+        raise ValueError('Directory rename state changed')
+    return [info.st_dev, info.st_ino]
+
+
+def journal_device(state, data, verified_devices):
+    """Bind a device change to the original state directory or a verified release."""
+    if not isinstance(data, dict) or data.get('schema_version') != 2:
+        return verified_devices
+    recorded = data.pop('state_identity', None)
+    current = state_identity(state)
+    if (not isinstance(recorded, list) or len(recorded) != 2 or current is None
+            or any(type(n) is not int or n < 0 for n in recorded) or recorded[1] != current[1]):
+        raise ValueError('Directory rename state changed')
+    data['schema_version'] = 1
+    devices = (recorded[0], current[0])
+    if verified_devices is not None and current[0] != verified_devices[1]:
+        raise ValueError('Directory rename device differs from reviewed recovery')
+    return devices
+
+
+def rename_records(data):
     if (not isinstance(data, dict) or set(data) != {'schema_version', 'entries'}
             or data['schema_version'] != 1 or not isinstance(data['entries'], list)
             or not 1 <= len(data['entries']) <= 2):
@@ -73,15 +95,34 @@ def finish_rename(journal, parents, sync):
     sync(journal.parent)
 
 
-def recover_rename_permissions(state, runtime, directories, physical, read_json, sync):
-    """Validate every inode before restoring any permissions."""
+def recovery_entries(journal, read_json, verified_devices):
+    data = read_json(journal)
+    legacy = isinstance(data, dict) and data.get('schema_version') == 1
+    devices = journal_device(journal.parent, data, verified_devices)
+    entries = rename_records(data)
+    for entry in entries:
+        validate_rename_entry(entry)
+    if not devices:
+        return entries
+    old, new = devices
+    if legacy and entries[0]['device'] == new:
+        old = new
+    if any(entry['device'] != old for entry in entries):
+        raise ValueError('Directory recovery device changed')
+    return [dict(entry, device=new) for entry in entries]
+
+
+def recover_rename_permissions(state, runtime, directories, physical, read_json, sync, *, verified_devices=None, verify=None):
     journal = state / 'rename-modes.json'
     if not os.path.lexists(journal):
         return
     parents = []
     with contextlib.ExitStack() as stack:
+        entries = recovery_entries(journal, read_json, verified_devices)
         opened = [match_rename_record(entry, state, runtime, parents, stack, directories, physical)
-                  for entry in rename_records(journal, read_json)]
+                  for entry in entries]
+        if verify is not None:
+            verify(entries)
         for fd, mode in opened:
             os.fchmod(fd, mode)
             os.fsync(fd)
@@ -138,7 +179,7 @@ def renameable_directories(state, paths, save, sync):
     with contextlib.ExitStack() as stack:
         entries = rename_entries(paths, opened, stack)
         if entries:
-            save(journal, {'schema_version': 1, 'entries': entries})
+            save(journal, {'schema_version': 2, 'state_identity': state_identity(state), 'entries': entries})
         with temporary_rename_modes(opened, journal if entries else None, paths, stack.pop_all(), sync):
             yield
 

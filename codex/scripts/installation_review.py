@@ -54,6 +54,7 @@ def add_generated_rules(payload, generated):
 def check_payload_inventory(payload, frozen, historical):
     generated = generated_payload_files(payload)
     packaged_files = frozen['files'] if historical else api.packaged_source_files(frozen['files'])
+    check_public_config(payload, packaged_files, generated)
     actual_files = {row['path'] for row in api.SCOPE.fingerprint(payload)}
     if actual_files != {row['path'] for row in packaged_files} | generated:
         raise ValueError('Packaged file inventory changed')
@@ -206,20 +207,19 @@ GUIDANCE_METADATA = {
 def normalize_prompt_delta(before, after, compat):
     prompts_changed = False
     for path in api.INSTRUCTION_PROMPTS:
-        prior = compat.get(before['config'], path)
-        current = compat.get(after['config'], path)
+        prior = compat.get(before, path)
+        current = compat.get(after, path)
         if not compat.equal(prior, current):
             if not prior['present'] or not current['present'] or type(prior['value']) is not type(current['value']):
                 raise ValueError('Reviewed instruction prompt changed its type or shape')
             prompts_changed = True
-            compat.put(after['config'], path, prior)
+            compat.put(after, path, prior)
     return prompts_changed
 
 
 def instruction_template_changed(root, old, new, template):
-    before, after = (json.loads(api.git_output(root, 'show', revision + ':' + template),
-                                object_pairs_hook=api.SCOPE.unique) for revision in (old, new))
-    if after['config'].get('project_doc_fallback_filenames') != ['AGENT.md', 'CONTRIBUTING.md']:
+    before, after = (tomllib.loads(api.git_output(root, 'show', revision + ':' + template)) for revision in (old, new))
+    if after.get('project_doc_fallback_filenames') != ['AGENT.md', 'CONTRIBUTING.md', 'CODESTYLE.md', 'ARCHITECTURE.md', 'ALGORITHM.md']:
         raise ValueError('Reviewed instruction fallback names must preserve canonical order and membership')
     compat = api.module('instruction_prompt_delta', root / 'codex/scripts/desktop_compatibility.py')
     prompts_changed = normalize_prompt_delta(before, after, compat)
@@ -232,7 +232,7 @@ def instruction_delta(root, old, new):
     """Admit only guidance changes across the entire installed-to-reviewed delta."""
     changed = set(api.git_output(root, 'diff', '--name-only', '-z', '--no-renames', old, new,
                              '--').split('\0')) - {''}
-    template = 'codex/templates/policy-bundle.json'
+    template = api.PUBLIC_CONFIG
     documents = {path for path in changed
                  if path == 'codex/AGENTS.md' or path.startswith('codex/instructions/') and path.endswith('.md')}
     if changed - documents - GUIDANCE_METADATA - {template}:
@@ -333,7 +333,7 @@ def rendered_instruction_pair(name, text, previous_payload, payload, compat, aik
 
 
 def verify_instruction_policy(generated, previous, payload, *, project_additions=(), studio_catalogs=None,
-                              braid_retirement=False, aikido_launcher=None):
+                              braid_retirement=False, aikido_launcher=None, studio_shared=False):
     """Block changed private bindings outside the guidance delta."""
     compat = api.module('installed_instruction_delta', api.ROOT / 'codex/scripts/desktop_compatibility.py')
     previous_payload = previous / 'payload'
@@ -341,6 +341,8 @@ def verify_instruction_policy(generated, previous, payload, *, project_additions
         old, new = rendered_instruction_pair(name, text, previous_payload, payload, compat, aikido_launcher)
         if name == 'config':
             normalize_instruction_config(old, new, compat, studio_catalogs, project_additions, aikido_launcher)
+        if studio_shared and name == 'config':
+            normalize_shared_policy(old, new, payload, compat)
         if braid_retirement:
             normalize_retired_features(previous_payload, name, old, new, compat)
         if not compat.equal(old, new):
@@ -421,3 +423,20 @@ def prepare_instruction_update(args):
             return check_unchanged_instructions(home, args, state)
         bind_instruction_predecessor(home, args, state)
     return api.assemble(args)
+
+
+def check_public_config(payload, files, generated):
+    for row in files:
+        if row['path'] != api.PUBLIC_CONFIG:
+            continue
+        generated.add(api.PACKAGED_PUBLIC_CONFIG)
+        if hashlib.sha256(api.SCOPE.read_regular(payload / api.PACKAGED_PUBLIC_CONFIG)).hexdigest() != row['sha256']:
+            raise ValueError('Packaged shared config differs from the reviewed Git source')
+
+
+def normalize_shared_policy(old, new, payload, compat):
+    shared = api.studio_shared_defaults(payload)
+    for path in api.STUDIO_SHARED_PATHS:
+        if not compat.equal(compat.get(new, path), compat.get(shared, path)):
+            raise ValueError('Rendered Studio setting differs from signed shared policy')
+        compat.put(new, path, compat.get(old, path))

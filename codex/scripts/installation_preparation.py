@@ -206,6 +206,8 @@ def finish_prepare(state):
         inputs = preparation_inputs(home, context, admission)
         runtime = home / '.codex'
         merged, original_bytes = prepare_config_merge(context, runtime, inputs)
+        if (api.ROOT / api.PACKAGED_PUBLIC_CONFIG).exists() and context["mode"] == "machine":
+            merged = stage_desktop_config(state, home, merged)
         after, identities = prepare_backups(state, runtime, context, admission, inputs.first_adoption, merged, original_bytes)
         return persist_preparation(state, home, context, toolchain, lock_fd, after, identities)
 
@@ -296,6 +298,7 @@ def desktop_review_baseline(state, plan):
     installed = api.update_desktop_text(
         api.SCOPE.read_regular(api.ROOT / 'codex/config.toml').decode(),
         original if original_record['kind'] == 'file' else api.SCOPE.read_regular(api.ROOT / 'codex/config.toml').decode())
+    installed = prepared_desktop_text(state, installed)
     compat = api.module('desktop_review', api.ROOT / 'codex/scripts/desktop_compatibility.py')
     if (compat.sha(installed.encode()) != plan['expected']['config.toml']['sha256']
             or original_record['kind'] == 'file' and compat.sha(original.encode()) != original_record['sha256']):
@@ -409,3 +412,54 @@ def verify_config_recovery(runtime, plan, result, *, rollback=False):
 
     is_staged = functools.partial(matches_staged_config, staged, expected)
     return check_recovery_slots(live, parked, before, is_staged, result, rollback, expected, slot)
+
+
+def allowed_staging_policy(public, merged, compat):
+    source, effective = tomllib.loads(public.decode()), tomllib.loads(merged)
+    if compat.invalid_presentation(effective):
+        raise ValueError('Invalid Desktop presentation preferences')
+    paths = {(key,) for key in compat.DESKTOP_PRESENTATION_VALUES}
+    review = api.effective_previous_review()
+    if review:
+        paths.update(tuple(row['path']) for row in review['changes'])
+    if api.policy_transition():
+        paths.update(api.TRANSITION_PRESERVED_PATHS)
+    for path in sorted(paths):
+        if compat.get(source, path)['present']:
+            compat.put(source, path, compat.get(effective, path))
+    return source
+
+
+def stage_desktop_config(state, home, effective):
+    public = api.SCOPE.read_regular(api.ROOT / api.PACKAGED_PUBLIC_CONFIG)
+    generator = api.module('desktop_policy_preparation', api.ROOT / 'scripts/generate-codex-policy.py')
+    slots = api.read_json(api.ROOT / 'codex/templates/policy-provenance.json')['permission_path_slots']
+    compat = api.module('desktop_staging_compat', api.ROOT / 'codex/scripts/desktop_compatibility.py')
+    reviewed_public = allowed_staging_policy(public, effective, compat)
+    edits, expected = generator.account_edits(public, effective, home, slots, absolute_paths=True,
+                                             reviewed_public=reviewed_public)
+    return write_desktop_settings(state, public, edits, expected)
+
+
+def write_desktop_settings(state, public, edits, expected):
+    app = Path('/Applications/ChatGPT.app')
+    binary = app / 'Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
+    api.verify_desktop_signature(app)
+    api.verify_desktop_signature(binary)
+    writer = api.module('desktop_account_settings', api.ROOT / 'scripts/desktop-account-settings.py')
+    prepared = writer.materialize(binary, public, edits, expected)
+    api.write(state / 'prepared-desktop-config.toml', prepared)
+    return prepared.decode()
+
+
+def prepared_desktop_text(state, effective):
+    if not (api.ROOT / api.PACKAGED_PUBLIC_CONFIG).exists() or api.SCOPE.context()['mode'] != 'machine':
+        return effective
+    staged = api.SCOPE.read_regular(state / 'prepared-desktop-config.toml').decode()
+    if not equal_config_text(staged, effective):
+        raise ValueError('Prepared Desktop config disagrees with reviewed policy')
+    return staged
+
+
+def equal_config_text(left, right):
+    return json.dumps(tomllib.loads(left), sort_keys=True) == json.dumps(tomllib.loads(right), sort_keys=True)

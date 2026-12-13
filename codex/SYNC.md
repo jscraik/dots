@@ -1,197 +1,287 @@
-# Codex sync specification
+# Use Codex in ChatGPT Desktop on a Mac
 
-Use this guide to set up Codex on another Mac and match Studio's reviewed
-Dots release. The shared source is an exact reviewed Git commit. Each Mac
-selects its own native packages, private bindings and approved capabilities,
-and keeps a receipt for its active installation. Use the
-[installation guide](../docs/installation.md) for exact commands and recovery.
+Use the same reviewed Dots revision on each Mac. ChatGPT Desktop supplies the
+Codex runtime. Each Mac keeps its own sign-in, project paths, plugin installs,
+automations and hook approvals.
 
-## Install and verify ChatGPT Desktop
+Studio verified the managed install from signed revision `ce7a186`, including
+local settings and both shell probes. Repeat the verification on each Mac
+and after each Desktop update.
 
-1. Check the target's macOS version and hardware architecture. OpenAI's current
-   [macOS requirements](https://help.openai.com/en/articles/9275200-downloading-the-chatgpt-macos-app)
-   support macOS 14 or later on Apple silicon and Intel. Install or update
-   ChatGPT Desktop from the [official download](https://chatgpt.com/download/)
-   on the target. Use the build that includes Codex. Keep the installed bundle
-   at `/Applications/ChatGPT.app` for the Dots macOS installer and test wrapper.
-2. Verify the installed app's version, OpenAI signature and native binary
-   architecture on the target. The app executable and its bundled Codex
-   executable must support `arm64` on Apple silicon and `x86_64` on Intel.
-   Check the bundled executable itself because its command-line launcher may
-   be a shell script.
+When using 1Password beta Environments, connect the environment on each Mac
+through 1Password. Check the runtime endpoint with `test -p "$HOME/.codex/.env"`.
+Leave the FIFO and its backing connection in place during sync, backup and
+rollback. Never open it for a configuration comparison. Keep the explicit
+credential-path denies in the network-enabled permission profiles.
+
+Keep private storage paths and private service access in the account that
+uses them. Before a Dots or Desktop update, record the effective settings in
+that account's private installation state. After the update, check the same
+storage path, service registration, domain and FIFO deny in Desktop. The
+current installer still uses its private bindings for those settings. A new
+installation must pass that readback before it can replace the previous one.
+
+> **Local approvals required.** On first install, open the intended private
+> checkout in ChatGPT Desktop and review its project-trust prompt on this Mac.
+> Review the enabled Dots hooks in Desktop. Project trust and hook approval
+> are separate decisions. Until Desktop recognises the required approvals and
+> both fresh-thread probes below pass, record **Awaiting local approval** or
+> the specific failed check. A successful file copy alone leaves setup pending.
+
+Use the same checkout path when reviewing trust and running the two probes.
+A linked worktree has its own path. See [Working-directory errors](#working-directory-errors)
+if a hook reports `field=cwd`.
+
+Before applying, run this in the reviewed checkout to see the events and
+commands you will be asked to review. On an update, set `previous_revision`
+to the last verified full Dots revision on **this Mac** and run the diff as
+well. Inspect changed handlers and helpers even if the command text is identical.
+
+```sh
+printf '%s\n' 'Review project trust and the following hooks in ChatGPT Desktop on this Mac.'
+jq -r '.hooks | to_entries[] | .key as $event | .value[].hooks[] | [$event, .command] | @tsv' codex/templates/hooks.json
+```
+
+For an update with a known installed revision:
+
+```sh
+git diff --name-status "$previous_revision" HEAD -- codex/config.toml codex/templates/policy-bundle.json codex/templates/hooks.json codex/hooks codex/scripts
+```
+
+## Set up the Mac
+
+1. Sync the [workstation files](../mise/SYNC.md). Install ChatGPT Desktop in
+   `/Applications/ChatGPT.app` using the [official download](https://chatgpt.com/download/).
+   Open Codex in the app once to initialise the local account. The new app
+   supports Apple silicon and Intel on macOS 14 or later. Use the same Dots
+   revision on both architectures and install the native prerequisites on
+   each. [ChatGPT Desktop requirements](https://help.openai.com/en/articles/9275200-downloading-the-chatgpt-macos-app)
+2. From Terminal, record the Desktop build and compare the app and its embedded
+   runtime architectures with `uname -m`. Use a native shell
+   (`arm64` on Apple silicon, `x86_64` on Intel). Both signature checks
+   should exit `0`. The catalog check pins the app identifier as well as
+   the OpenAI signing team. The bundled executable uses the team check.
 
    ```sh
-   sw_vers -productVersion
    uname -m
-   plutil -extract CFBundleShortVersionString raw /Applications/ChatGPT.app/Contents/Info.plist
-   /usr/bin/codesign --verify --strict \
-     -R='anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2"' \
-     /Applications/ChatGPT.app
-   /usr/bin/lipo -archs /Applications/ChatGPT.app/Contents/MacOS/ChatGPT
-   /usr/bin/lipo -archs /Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex
-   /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex --version
+   sw_vers -productVersion
+   app=/Applications/ChatGPT.app
+   plutil -extract CFBundleVersion raw "$app/Contents/Info.plist"
+   bundled="$app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
+   /usr/bin/codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2" and identifier "com.openai.codex"' "$app"
+   /usr/bin/codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2"' "$bundled"
+   /usr/bin/lipo -archs "$app/Contents/MacOS/ChatGPT"
+   /usr/bin/lipo -archs "$bundled"
    ```
 
-3. Open ChatGPT Desktop and verify Codex opens with the target's local
-   sign-in. Record the app and bundled CLI versions separately from the Dots
-   revision. The vendor installer owns the app bundle. Dots then installs the
-   managed configuration and [native protected hook tools](../docs/installation.md#protected-hook-tools-prerequisite).
+3. Prepare the native [protected hook tools](../docs/installation.md#protected-hook-tools-prerequisite)
+   for `darwin-arm64` or `darwin-amd64`. Review the payload inventory and
+   approve the one-time admin selection for the exact digest on this Mac.
+   Prepare private bindings for this account. Omit Studio-only projects and
+   unset device preferences using the options in that same prerequisite.
+4. In Terminal, open the clean Dots checkout at the signed revision you
+   reviewed. Verify the source before preparing.
 
-## Prepare workstation tools
+   ```sh
+   git status --short
+   git verify-commit HEAD
+   revision=$(git rev-parse HEAD)
+   python=/opt/dots-hook-tools/current/bin/python3
+   state_dir="$HOME/.local/share/dots/desktop-$revision"
+   ```
 
-Use the [Brewfile](../Brewfile), [mise configuration](../mise/config.toml) and
-[mise lock](../mise/mise.lock) for the target's tool inventory. Follow the
-[workstation toolchain guidance](instructions/codestyle/22-workstation-toolchains.md)
-to verify the platform and installed tools. Prepare the protected toolchain
-on the target architecture and record its reviewed inventory digest before
-selection.
+5. Choose the preparation route for this Mac. Use the normal command below
+   for a fresh setup. For an existing unmanaged home, use the
+   [adoption proof](../docs/installation.md#adopt-an-unmanaged-first-installation).
+   For a managed home with local settings to reconcile, review the existing
+   receipt and prepare the Mac's own
+   [reviewed project trust proof](../docs/installation.md#instruction-only-updates)
+   before adding `--reviewed-project-trust "$review_file"`. Studio used
+   that route to retain the exact Desktop-managed `node_repl` registration,
+   private grants, project trust and existing consent. If the active receipt
+   identifies stacked hook releases, retain every signed checkout, state directory
+   and plan digest. Check and roll back each release newest first until the
+   full installation is active. Restore oldest first if the update fails.
+   If the active pointer identifies a hook-only release, follow the
+   [hook release rollback procedure](../docs/installation.md#hook-only-updates)
+   to recover the verified full predecessor before preparing. If preparation
+   fails after that rollback, restore the hook release using the same receipts.
 
-Verify 1Password CLI and the configured SSH signing on the target account.
-Check `gh` availability in the shell or service that actually runs GitHub
-operations, including a LaunchAgent if used. A GUI sign-in or 1Password unlock
-does not establish that the service can find `gh`.
+   Set `bindings` to the absolute path of this Mac's private bindings JSON
+   and use a fresh `state_dir` before running:
 
-## Install the reviewed GitHub version
+   ```sh
+   "$python" -I -B scripts/install-codex.py prepare --mode machine \
+     --home "$HOME" --source-revision "$revision" --bindings "$bindings" \
+     --state-dir "$state_dir"
+   ```
 
-Use the [policy bundle](templates/policy-bundle.json) and
-[projection map](templates/projection-map.json) from the selected Dots commit
-on GitHub. The sealed installer publishes these managed paths under
-`~/.codex` as regular files and physical directories:
+6. Require `status: prepared`. Review the private plan, record its
+   `plan_digest`, and run apply and check from the same checkout. Both
+   should report `status: applied`. Keep the rollback inputs for one
+   verified predecessor. Install selected plugins through Desktop.
 
-| Destination | Installation source |
+   ```sh
+   "$python" -I -B scripts/install-codex.py apply --state-dir "$state_dir" --plan-digest "$plan_digest"
+   "$python" -I -B scripts/install-codex.py check --state-dir "$state_dir" --plan-digest "$plan_digest"
+   cmp codex/config.toml "$state_dir/payload/codex/templates/desktop-source.toml"
+   ```
+
+7. In Desktop, review trust for each intended private checkout. Review the
+   hook commands and grant consent for the hooks you want enabled. Check
+   the local settings you chose to preserve, then run the
+   [Desktop hook verification](#desktop-hook-verification).
+
+## What each Mac gets
+
+Cloning the selected revision brings all nine tracked `codex/` folders to
+`~/dev/dots/codex/`. A full installation publishes six of them as real
+directories under `~/.codex/`. Use the installer so each copy includes
+the nested files and generated inputs that belong to that Mac's package.
+
+| Dots folder | Destination on the Mac | Contents |
+| --- | --- | --- |
+| [hooks/](hooks/) | `~/.codex/hooks/` | Hook handlers and the prepared manifest. Desktop also reads the top-level `~/.codex/hooks.json`. |
+| [scripts/](scripts/) | `~/.codex/scripts/` | Packaged helpers, their runtime dependencies and required fixtures. |
+| [instructions/](instructions/) | `~/.codex/instructions/` | Shared guidance, including nested instruction modules. |
+| [schemas/](schemas/) | `~/.codex/schemas/` | Configuration, hook and workflow schemas. |
+| [model-catalogs/](model-catalogs/) | `~/.codex/model-catalogs/` | Model definitions referenced by the shared profiles. |
+| [rules/](rules/) | `~/.codex/rules/` | Reviewed workflow guidance and the execution rules prepared from `templates/rules/`. |
+| [agents/](agents/) | Dots checkout | Shared report templates, schemas and evaluation examples. Desktop owns the separate `~/.codex/agents/` directory on each Mac. |
+| [docs/](docs/) | Dots checkout | Hook governance references. |
+| [templates/](templates/) | Dots checkout and installer inputs | Sources for policy, manifests, executable rules and the installation map. The installer publishes their outputs at the paths above and below. |
+
+The full install also publishes `AGENTS.md`, `config.toml`, `hooks.json`
+and seven `*.config.toml` profiles under `~/.codex/`. The installer writes
+`.dots-package.json` locally to identify the package. The
+[shared TOML](config.toml) is the source for portable settings. During machine
+preparation, the installer verifies a verbatim copy in private staging and
+uses Desktop to add reviewed account settings. Apply publishes the prepared
+config atomically. Keep the prepared plan and its retained predecessor for
+recovery. [Local approval and update procedure](../ALGORITHM.md#local-approvals-on-first-install-and-dots-updates)
+
+Desktop keeps its live `agents/`, `automations/` and `usage-data/` on each
+Mac, along with sessions, sign-in, caches and native consent. Install the
+same selected plugins and skills through their owning installer and compare
+their enabled state in Desktop. Register any intended schedules on their
+chosen Mac. Copying those stores from Studio would also copy its private state.
+
+## Verify the folder inventory
+
+From the checkout root, list the source folders and the planned destinations
+for the selected revision. The [projection map](templates/projection-map.json)
+also identifies the profile files and Desktop-owned directories.
+
+```sh
+git ls-tree -d --name-only HEAD:codex
+git rev-parse HEAD:codex
+jq -r '.codex_projection[] | [.name, .target] | @tsv' codex/templates/projection-map.json
+```
+
+After a full install, use the state directory and reviewed plan digest from
+that Mac's preparation to verify the installed contents. Set `state_dir`
+and `plan_digest` to those two values before running the check.
+
+```sh
+"$python" -I -B scripts/install-codex.py check --state-dir "$state_dir" --plan-digest "$plan_digest"
+```
+
+A missing folder, stale nested file or unexpected link needs investigation
+before marking the Mac synced. Record the verified Dots revision and the
+`HEAD:codex` tree ID on each Mac. Matching tree IDs cover every tracked file
+and subfolder in the source. A passing install check ties each Mac's installed
+files to its prepared package, including native bindings such as
+`scripts/.hook-toolchain.json`. After the folder check, verify that Desktop
+loads the policy and hooks in a fresh thread.
+
+## Check a Desktop update or hook change
+
+| What changed | What to do on this Mac |
 | --- | --- |
-| `config.toml` | Render the shared template with the target Mac's private bindings. |
-| `oss-local.config.toml`, `oss-cloud.config.toml`, `docs.config.toml`, `oss-local-code.config.toml`, `oss-local-fallback.config.toml`, `oss-security.config.toml`, `oss-inspect.config.toml` | Render all seven profiles from the same revision. The local OSS profile uses the filename `oss-local.config.toml`. |
-| `AGENTS.md`, `instructions/`, `rules/`, `hooks/`, `hooks.json`, `scripts/`, `schemas/`, `model-catalogs/` | Install the shared files from that revision. Apply native hook consent on the target Mac. |
+| Fresh install or newly selected private checkout | Open that checkout in Desktop. Review the exact path and the requested hooks. Keep declined or deferred approvals local and report which feature is pending. |
+| Dots revision, with identical Codex configuration and hook implementation | Leave the live TOML and its recognised local approvals in place. Check the new revision's managed files and rerun both probes. |
+| Canonical TOML, hook definitions or handler code | Review added, changed and removed hooks and the existing local approvals before staging. After apply, read back selected project trust and the hooks loaded by Desktop. Review changed code even when its manifest command stayed the same. Reapprove in Desktop where required. |
+| Desktop app build only | Keep the installed Dots files. Reopen the checkout, inspect the hooks loaded for the new thread, and run both probes. Review locally if Desktop again requires consent. |
 
-Apply explicitly selected shared definitions and provider packages through
-their own installation paths:
+The installer verifies the shared TOML verbatim in private staging, adds
+the reviewed account settings through Desktop's settings service, and
+atomically publishes the effective config. An existing approval can carry
+forward when the reviewed hook identity still matches. A new or changed
+identity may need a fresh local approval. Keep refusals and revocations in
+effect and check that removed hooks disappear from the loaded set.
 
-| Destination | Installation and preservation |
+1. Identify the installed Desktop build using the commands above. Read
+   `~/.codex/.dots-package.json` and follow its `state_dir`. A full install
+   has a plan and result. A hook-only release has a `hook-plan.json` that
+   records its source revision and predecessor. Follow the predecessor for
+   the base policy revision. Keep both identities when diagnosing drift.
+2. Run the [Desktop hook verification](#desktop-hook-verification).
+3. If Desktop changed a registration or preference, use the
+   [Desktop review procedure](../docs/installation.md#desktop-restart-compatibility-candidate).
+   For a planned Dots update, use one reviewed full revision for policy,
+   folders and hooks. If the installed receipt identifies an older
+   [hook-only release](../docs/installation.md#hook-only-updates), use its
+   own check and predecessor records during migration. A hook-only check
+   covers that release's targets. Verify the full installation before
+   reporting cross-Mac parity.
+
+## Desktop hook verification
+
+Open a **new Codex thread in ChatGPT Desktop** with the locally trusted
+Dots checkout selected. Ask it to run the two literal commands in separate
+shell calls with that working directory.
+
+| Probe | Expected result |
 | --- | --- |
-| `~/.codex/agents/` | Install selected authored agent definitions. Preserve any existing machine-local agents. The sealed Dots installer retains the live directory. |
-| `~/.codex/automations/` | Register selected authored definitions through the app on their intended run hosts. Keep existing registrations, schedules and runtime state local. The sealed Dots installer retains the live directory. |
-| `~/.codex/plugins/` | Install reviewed plugin versions through Codex or their providers. Keep the target's plugin cache, sign-ins and consent local. |
-| `~/.agents/skills/`, `~/.codex/skills/` | Install reviewed shared skills into a physical `~/.agents/skills/` directory or use the destination prescribed by the provider. Preserve bundled and machine-only skills. |
+| `git status --short` | Runs and exits `0`. A dirty working tree can still return `0`. |
+| `cd .; git status --short` | `PreToolUse` denies the compound command before shell execution. There is no shell exit code. |
 
-Report the managed files and the selected definitions or packages that
-were actually installed. Keep trusted project paths, device and presentation
-settings, credentials, bindings, sessions, memories, usage data and receipts
-on their owning Mac. See the [runtime state boundaries](../MIGRATION.md#codex-runtime-boundary).
+Both shell probes exercise `PreToolUse`. A pass on the second probe is the
+intentional shell policy denial. A fixture admission error for `field=cwd`
+is a separate failure. If the compound command runs, compare the installed
+`features.hooks` setting with the sealed policy and check local hook consent.
+Use the [thread-specific discovery procedure](../docs/installation.md#first-machine-installation-candidate)
+to inspect the loaded hooks.
 
-### Prefer plugin-provided skills
+Check `Stop` separately. Let a normal turn finish in a new thread in each
+kind of workspace you use, including a projectless Desktop thread if that
+is part of your workflow. Record any hook warning at turn completion with
+the thread's working directory and the Desktop build.
 
-Keep the selected plugin version when it provides the same skill as a
-standalone copy, including when the standalone copy is an older or different
-revision. Check the skill identity and purpose on the target Mac. Archive the
-standalone copy outside the active skill paths so local additions remain
-recoverable. Leave machine-only skills and unrelated same-name skills in place.
-Verify plugin discovery after the move and avoid restaging the archived copy
-when refreshing shared skills.
+For a Desktop test run, open the thread at the trusted Dots checkout or
+its managed worktree root. Run the wrapper as a standalone command.
 
-## Check and prepare
+```sh
+bash scripts/test-app-codex.sh -p test_hook_discovery.py -k test_account_settings_survive_restart_and_reject_stale_updates -v
+```
 
-1. Identify the target OS account and architecture. On a managed home, read
-   `~/.codex/.dots-package.json` and follow its `state_dir` to the private
-   `origin.json`, `plan.json` and `result.json`. Check the installed revision
-   and the recorded result. A missing or unreadable reference leaves
-   ownership unverified. Inspect managed paths and the hook manifest for
-   missing files, managed symlinks or drift. For a legacy setup, confirm
-   ownership of link targets before preparing adoption. Keep the source
-   checkout and any unrelated entries in place.
-2. Use the exact reviewed commit selected for the rollout in a clean checkout
-   from the canonical Dots origin. If a commit has yet to be selected, stop
-   at read-only status. Confirm the target's native protected toolchain and
-   check target-local bindings with
-   `python3 -B scripts/generate-codex-policy.py --bindings BINDINGS_JSON`
-   from the checkout. Use the physical bindings path because the generator
-   requires regular files and directories along that path. Resolve missing
-   or conflicting fields on the target.
-   A successful render confirms TOML generation. Installation preparation
-   still needs to validate the predecessor, resources and toolchain.
-   Compare MCP and plugin selections, project trust and tool settings against
-   Studio. Omit Studio-only paths and devices. Apply only the grants approved
-   for the target.
-3. Select the supported route in the [installation guide](../docs/installation.md).
-   Use the [first installation or adoption route](../docs/installation.md#adopt-an-unmanaged-first-installation)
-   for a legacy home and the [instruction-only route](../docs/installation.md#instruction-only-updates)
-   only for an eligible sealed predecessor and instruction-only revision range.
-   Use a reviewed full update for mixed changes. Inspect current drift before
-   preparing a successor. If the active generation or current consent does
-   not fit a documented transition, stop before application and report the
-   unsupported condition. For a refused review, retain the failed check and
-   identify the affected field, resource or consent source when the local
-   diagnostic supplies it.
-   When the selected route requires marketplace review, verify the signed
-   app catalog and its native copy on this Mac. Verify the primary runtime
-   catalog against its vendor artifact. Retain any earlier catalog needed for
-   rollback.
+This tests the bundled service with disposable settings. The installed
+dispatcher checks the reviewed wrapper digest in `deployment_scope.py`.
+If the wrapper changes, review both files and run the admission tests
+before syncing the updated hooks. A successful run still needs the live
+thread probes above.
 
-## Apply, verify and recover
+## Working-directory errors
 
-1. Apply only an authorised, reviewed plan using its exact digest. Use the
-   same digest for installer readback and recovery. Keep the previous
-   generation and its recorded rollback inputs.
-2. Preserve an unchanged hook's consent through the matching supported
-   installation route. Changed hook definitions require fresh native approval
-   on the target Mac. Follow the [Desktop review procedure](../docs/installation.md#desktop-restart-compatibility-candidate)
-   for supported local consent and registration changes.
-3. Run installer `check` on each target with the prepared state directory
-   and plan digest. Include the accepted Desktop review digest when the
-   installed state requires one. Confirm the shared revision and
-   managed copies, including the absence of symlinks in the managed paths in
-   scope. Check the files and then verify the live Codex process separately.
-   Use the target's app server to verify hooks in the current thread when it
-   is already open. Verify that Codex loaded the intended instructions, the
-   required providers are available, and the local automation registrations
-   agree with the target's pre-update inventory.
-   From the reviewed checkout, run
-   `python3 -B scripts/check-public-guidance.py --runtime-home "$HOME/.codex"`
-   to compare installed instruction files and prompt settings with source.
-   Verify a provider's local MCP initialization and any required authentication
-   separately from config discovery.
-4. Report per Mac the source revision, installer result, matching managed
-   files, any remaining symlinks, pending native approvals and recovery
-   reference. A failed verification leaves that Mac pending. Continue
-   independent checks on the other targets and retain private evidence locally.
+`field=cwd` means the hook rejected the working directory in the event
+before applying its policy. `Stop` receives the thread directory when the
+turn ends, even when the turn only used an app connector. A projectless
+thread can use an app-created folder under `~/Documents/Codex/`. That
+folder has its own admission result, separate from a trusted Dots checkout.
+On macOS, Stop accepts an owned, physical workspace under
+`~/Documents/Codex/YYYY-MM-DD/<folder>` as event metadata only.
+This does not give tools access to the folder.
 
-## Verify ongoing updates
+For a linked Git checkout, repeat both probes with the tool's working
+directory set to the worktree root. For a Desktop-only source under
+`~/dev` or `~/Dev`, the source must be explicitly trusted, the worktree
+name must match the source directory, and Git's metadata must point back
+to that worktree. Explicit distrust of the worktree still blocks it.
+Never trust all of `~/.codex` to clear a working-directory error.
 
-Use the [instruction-only update procedure](../docs/installation.md#instruction-only-updates)
-for an eligible sealed installation. Send mixed releases through a reviewed
-full update. A target-local updater uses the active sealed package, exact
-reviewed bindings and a clean deployment checkout at the accepted revision.
-Retain the repository, exact-head review, required-check and drift safeguards.
-
-After setup or a manual cutover, run the existing scheduled updater once on
-each Mac where it is provisioned. Verify its exit status and read back the
-installed revision and hosted `main`. Record an actual successful application
-separately from a current-status result. The Studio LaunchAgent and its
-private state belong to Studio. Use manual managed updates on a new Mac until
-the target's updater is provisioned and verified.
-
-## Optional Aikido integration
-
-If the target uses Aikido's 1Password environment file, install the
-[1Password CLI](https://www.1password.dev/cli/get-started) on that Mac with
-`brew install 1password-cli`. Verify `op --version` on the target. The launcher
-expects `op` by default. The mise inventory installs `op-beta` under a separate
-name.
-
-Use a reviewed, self-contained provider for the target architecture. Review
-its dependency audit before selecting the protected package. If an existing
-registration points to the retired Configs launcher, follow the
-[managed Aikido migration](../docs/installation.md#migrate-the-legacy-aikido-launcher).
-Record the old toolchain and package reference before changing the selector.
-Verify MCP initialization and tool discovery, then authenticate separately
-if the target's approved workflow needs access.
-
-## Repository QA
-
-The synced instructions include the [project baselines](instructions/project-baselines.md),
-[CODESTYLE](instructions/CODESTYLE.md) and [validator contracts](instructions/validator-contracts.md).
-The [Dots validation guide](../docs/validation.md) lists the local checks and
-their prerequisites. Verify CI, secret scanning, CodeQL, coverage uploads and
-dependency checks in each repository. Require a check only after it passes
-on real PRs from the expected publisher. GitHub settings are repository-owned
-and stay outside the Mac installation.
+For project work, reopen the thread in the intended checkout and review
+trust for that exact path on this Mac. For ordinary Git commands, use the
+tool's working-directory option. If a projectless thread still hits the
+warning, capture the event name, full error, selected path, installed Dots
+revision and Desktop build. Use a fresh trusted project thread for work
+that needs managed hooks while the projectless path is investigated.

@@ -221,6 +221,9 @@ def desktop_check_environment(state, digest):
 
 
 INSTALLATION_EXPORTS = frozenset({
+    'PUBLIC_CONFIG', 'PACKAGED_PUBLIC_CONFIG', 'STUDIO_SHARED_PATHS', 'verify_desktop_signature',
+    'newly_admitted_projects', 'case_variant_of_trusted_project', 'reconcile_studio_shared',
+    'studio_shared_defaults', 'prepared_desktop_text',
     'BRAID_STORE_PREFIX', 'COPY_DIRECTORIES', 'FIRST_ADOPTION', 'FORMATTING_REVIEW_BASELINE',
     'FORMATTING_REVIEW_INVENTORY_DIGESTS', 'HELPER_ADOPTION', 'HOOK_RELEASE_PLAN', 'INSTRUCTION_PROMPTS',
     'LOCAL_DESKTOP_PATHS', 'LOCAL_DESKTOP_PLUGINS', 'LOCAL_PACKAGE_BINDINGS', 'MACHINE_POLICY',
@@ -277,17 +280,17 @@ def component(name, digest):
     return implementation
 
 
-_storage = component('installation_storage', '0fe4475d24abc5cbc2da0e584f4de6e26e654f5347bc577bf758265f5191c079')
-_desktop = component('installation_desktop', 'cd9c28daa111c07c6cd735ebf024b403ac5f49b857acc62e3aa9c85b173a8361')
-_policy = component('installation_policy', 'c32227e08186582540fac7e5624cb5106c3fa79436700c570ed8b974f5f9db1a')
-_projects = component('installation_projects', '87d312c80ac715645b02f4803f9a1e5652d121e4dcbb8cbbd89a9c71d9fa84aa')
+_storage = component('installation_storage', 'e803c6b644ef031dd8a2a312a5b477c3afffdc41e98706828587c01abb24bfba')
+_desktop = component('installation_desktop', 'a0d78348ed41751d5998f39f6eab575fb1259d331a3d1c10255cdb9e8672a2d5')
+_policy = component('installation_policy', 'fd0d7a5fd9c6247438c716ccd892a9a2692f98dd74bfdcf9fdde6aaaea65d5eb')
+_projects = component('installation_projects', '4439defa738d0e000934581a7b607f0521e2c7ce359f74ad92cdd27d6210b9db')
 _adoption = component('installation_adoption', '9ac960fb7f0e14751eab48c9b3166565ac01a7b81e4140c8b07af98e39f8f6e5')
-_assembly = component('installation_assembly', '402861cc08aec22c7239fe059397abbd3a57eed3c31774cc87623773ffcb1c0d')
-_preparation = component('installation_preparation', '9f39b916cb7a422709225572969ce0a430170a5fae74bcf82d36cc7bbbe69bdd')
-_publication = component('installation_publication', 'e80ce74f87d6df68e854189134ea2c65cdf5dfb70f88c21111f73439d21b9285')
+_assembly = component('installation_assembly', '6810d3c6df1dec5e10eeca63e3f28b6dac8240ca45b05b132b41b62754051a1a')
+_preparation = component('installation_preparation', '3533070aec5bc0756e2ca59b27eb63105d3e15adb029a713411438415a12d26a')
+_publication = component('installation_publication', '036bf33c4946377ddc8baa4eb723acb7f0aa5d6a2754cf9b486dbfdd9335c7dd')
 _rollback = component('installation_rollback', '1b2a460541efc4383de69c3823f8e0cbb2b01bba896ae7d80f54b7cc87ac5a90')
-_review = component('installation_review', '9d54a837fa24e6bb8409e9a1dfcea96d415c9c2423210637d0225ac22c7a2026')
-_commands = component('installation_commands', '4ec0a2f5ef09d90a4682713f36228e22cc7be7be0cfaea1dc74cb31fc9f1709a')
+_review = component('installation_review', 'cb39cf0d0e3bf8cf971a57f72ea7907e5f32a330139bdc54b3b20a9d934ebf22')
+_commands = component('installation_commands', '5385217215cc9c4ebce45c06b941d249c501f2bce56b45c27ef7d6712dc76f39')
 _generation = component('installation_generation', '07eb7e9b751916d324e2b31610f6df0e8ed045b64fb2647d24831f2ebe09cde3')
 
 write = _storage.write
@@ -423,6 +426,19 @@ packaged_source_files = _generation.packaged_source_files
 repair_usage_directory = _generation.repair_usage_directory
 
 
+PUBLIC_CONFIG = 'codex/config.toml'
+PACKAGED_PUBLIC_CONFIG = 'codex/templates/desktop-source.toml'
+STUDIO_SHARED_PATHS = (('review_model',), ('project_doc_fallback_filenames',))
+verify_bundled_projection = _projects.verify_bundled_projection
+verify_desktop_signature = _adoption.verify_desktop_signature
+newly_admitted_projects = _desktop.newly_admitted_projects
+case_variant_of_trusted_project = _desktop.case_variant_of_trusted_project
+reconcile_studio_shared = _desktop.reconcile_studio_shared
+studio_shared_defaults = _desktop.studio_shared_defaults
+prepared_desktop_text = _preparation.prepared_desktop_text
+allowed_staging_policy = _preparation.allowed_staging_policy
+
+
 def main():
     args = argument_parser().parse_args()
     try:
@@ -430,6 +446,10 @@ def main():
     except (KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError) as error:
         print(json.dumps({'schema_version': 1, 'status': 'blocked', 'reason': str(error)}))
         return 1
+    if args.mode == 'machine' and args.operation in {'prepare', 'prepare-policy-update', 'prepare-hooks'}:
+        print('Before applying, review changed hooks and check which private checkouts need trust '
+              'in ChatGPT Desktop on this Mac. After applying, complete any local approvals and run '
+              'both fresh-session checks in codex/SYNC.md.', file=sys.stderr)
     print(json.dumps(result))
     return 0
 

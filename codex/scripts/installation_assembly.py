@@ -157,7 +157,7 @@ def excluded_projects(native_only, local_policy, project_review):
     if local_policy:
         excluded.update(local_policy[0].get('native_only_projects', []))
     if project_review is not None:
-        excluded.update(project_review['additional_projects'])
+        excluded.update(api.newly_admitted_projects(project_review, local_policy[1]['projects']))
     return excluded
 
 
@@ -226,8 +226,10 @@ def stage_assembly_source(args, state, source):
     payload = state / 'payload'
     payload.mkdir(mode=0o700)
     packaged_files = api.packaged_source_files(source['files'])
+    if any(row['path'] == api.PACKAGED_PUBLIC_CONFIG for row in packaged_files):
+        raise ValueError('Reserved packaged Desktop source path already exists in Git')
     for row, raw in zip(packaged_files, api.source_blobs(api.ROOT, packaged_files)):
-        target = payload / row['path']
+        target = payload / (api.PACKAGED_PUBLIC_CONFIG if row['path'] == api.PUBLIC_CONFIG else row['path'])
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         api.write(target, raw, 0o700 if row['mode'] & 0o111 else 0o600)
     if source != api.source_candidate(api.ROOT, args.source_revision):
@@ -274,7 +276,7 @@ def render_assembly(args, target, generator, bindings, transition):
     binding_bytes, effective_bindings = bindings
     effective_path = target.state / 'effective-bindings.json'
     api.write(effective_path, json.dumps(effective_bindings).encode())
-    generated = generator.render(effective_path)
+    generated = generator.render(effective_path, public_path=target.payload / api.PACKAGED_PUBLIC_CONFIG, target_home=target.home)
     if api.SCOPE.read_regular(args.bindings) != binding_bytes:
         raise ValueError('Private bindings changed during generation')
     if transition and hashlib.sha256(binding_bytes).hexdigest() != transition['bindings_sha256']:
@@ -282,11 +284,11 @@ def render_assembly(args, target, generator, bindings, transition):
     return generated
 
 
-def stage_machine_policy(args, payload, review, selection, generated, approved, desktop_review):
+def stage_machine_policy(args, payload, review, selection, generated, approved, desktop_review, generator):
     if review.adoption is None and not selection.local_policy:
         return
     launcher = payload / 'codex/scripts/aikido-mcp.sh' if selection.aikido_review is not None else None
-    template = api.read_json(payload / 'codex/templates/policy-bundle.json')['config']
+    template = generator.load_bundle(public_path=payload / api.PACKAGED_PUBLIC_CONFIG)['config']
     generated['config'], machine = api.selected_machine_policy(
         generated['config'], template, review.observed, selection.local_policy, approved,
         review.project_review, review.native_only, desktop_review=desktop_review, aikido_launcher=launcher)
@@ -305,7 +307,8 @@ def check_generated_policy(args, generated, payload, project_review, previous, a
         studio = project_review.get('studio', {})
         api.verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'],
                                   studio_catalogs=studio.get('catalogs'),
-                                  braid_retirement='braid_retirement' in studio, aikido_launcher=aikido_launcher)
+                                  braid_retirement='braid_retirement' in studio, aikido_launcher=aikido_launcher,
+                                  studio_shared=studio.get('reconcile_shared_defaults', False))
 
 
 def stage_controls(payload, home, generated):
@@ -411,7 +414,7 @@ def generate_assembly(args, target, review, selection, bindings, desktop_review)
     generator = assembly_generator(payload, review)
     approved = relocate_assembly(bindings[1], target, review.adoption, selection.local_policy)
     generated = render_assembly(args, target, generator, bindings, review.transition)
-    launcher = stage_machine_policy(args, payload, review, selection, generated, approved, desktop_review)
+    launcher = stage_machine_policy(args, payload, review, selection, generated, approved, desktop_review, generator)
     check_generated_policy(args, generated, payload, review.project_review, selection.previous, launcher)
     stage_controls(payload, target.home, generated)
     manifest = stage_manifest(args, target, review, selection)

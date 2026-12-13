@@ -58,6 +58,8 @@ def previous_baseline(old, home, state, previous, plan):
     if hashlib.sha256(original.encode()).hexdigest() != plan['before']['config.toml']['sha256']:
         raise ValueError('Previous policy backup changed')
     baseline = old.update_desktop_text(old.SCOPE.read_regular(old.ROOT / 'codex/config.toml').decode(), original)
+    if hasattr(old, 'prepared_desktop_text'):
+        baseline = old.prepared_desktop_text(state, baseline)
     if hashlib.sha256(baseline.encode()).hexdigest() != previous['expected_config_sha256']:
         raise ValueError('Previous policy baseline changed')
     return compat, tomllib.loads(baseline)

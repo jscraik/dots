@@ -318,14 +318,16 @@ enabled = false
         self.assertTrue(backup.is_relative_to(fixture.home))
         self.assertEqual(backup.read_bytes(), previous.encode())
 
-    def test_canonical_snapshot_requires_both_instruction_fallbacks(self):
+    def test_canonical_snapshot_requires_canonical_fallbacks(self):
         fixture = self.fixture
         config = (fixture.codex / 'config.toml').read_text()
         command = [sys.executable, '-B', str(fixture.codex / 'scripts/validate-codex-config.py'), '--config-stdin']
         key = 'project_doc_fallback_filenames'
+        canonical = ['AGENT.md', 'CONTRIBUTING.md', 'CODESTYLE.md', 'ARCHITECTURE.md', 'ALGORITHM.md']
+        self.assertEqual(tomllib.loads(config)[key], canonical)
         line = next(line for line in config.splitlines() if line.startswith(key + ' = '))
-        for fallbacks, status in ((['AGENT.md', 'CONTRIBUTING.md'], 0), (['AGENT.md'], 65),
-                                  (['CONTRIBUTING.md'], 65)):
+        for fallbacks, status in ((canonical, 0), (canonical[:2], 65), (canonical[::-1], 65),
+                                  ([*canonical, 'README.md'], 65)):
             with self.subTest(fallbacks=fallbacks):
                 candidate = config.replace(line, f'{key} = {json.dumps(fallbacks)}', 1)
                 result = subprocess.run(command, input=candidate, env=fixture.env, cwd=fixture.repo,

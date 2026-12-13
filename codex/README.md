@@ -67,10 +67,9 @@ profiles are retired. Their standalone files and projection entries are removed;
 `docs` and the six OSS profiles remain. Historical reports are not installation
 instructions and must not be used to restore the retired profiles.
 
-The terminal CLI is pinned through mise to `npm:@openai/codex@0.153.4`, matching
-the Desktop runtime checked on 2026-09-05. Avoid a second npm-global Codex copy:
-it can shadow the mise package. Verify the resolved executable with
-`codex --version` after installation.
+On Intel and Apple silicon Macs, open Codex in ChatGPT Desktop. The app
+supplies its own runtime. Follow the [Mac sync guide](SYNC.md) to verify
+the installed app and check hooks in a fresh Desktop session.
 
 Shell environment inheritance starts from `all`, then applies the explicit
 `include_only` allowlist and default secret exclusions. `inherit = "none"`
@@ -150,10 +149,9 @@ reasoning and verbosity defaults, compaction prompt path, and Desktop commit, PR
 PR-watch instructions. Other runtime-only state is removed by reconciliation
 and remains recoverable in the reported backup. Desktop-owned Computer Use
 plugin tables, including disabled consent and nested settings, are preserved.
-The ordered `project_doc_fallback_filenames` list is also managed. Keep
-`AGENT.md` and `CONTRIBUTING.md` as the canonical fallback names; architecture,
-vocabulary, and changelog documents remain selectively loaded references,
-not instruction fallbacks. Make intentional configuration changes in the repository first.
+When `AGENTS.md` is absent, Codex checks the managed fallback names in order:
+`AGENT.md`, `CONTRIBUTING.md`, `CODESTYLE.md`, `ARCHITECTURE.md`, and
+`ALGORITHM.md`. Make intentional configuration changes in the repository first.
 The `workspace-net` and `readonly-net` profile descriptions also follow the
 canonical labels. This label synchronization does not change filesystem roots,
 network access, profile selection, or approval policy.

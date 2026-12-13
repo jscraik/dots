@@ -72,8 +72,15 @@ class DescriptionTest(unittest.TestCase):
         self.body.parent.mkdir()
         self.call("git", "add", CHECK, TEMPLATE, "prek.toml", "scripts/check-python-shape.py")
 
-    def call(self, *args, ok=True):
-        result = subprocess.run(args, cwd=self.root, env=self.env, text=True,
+    def test_push_from_subdirectory(self):
+        self.body.write_text(DRAFT)
+        self.call(sys.executable, self.root / CHECK, "review", cwd=self.body.parent)
+        self.call("git", "commit", "-m", "test: record candidate")
+        self.env["PRE_COMMIT_TO_REF"] = self.call("git", "rev-parse", "HEAD").strip()
+        self.call(sys.executable, self.root / CHECK, "push", cwd=self.body.parent)
+
+    def call(self, *args, ok=True, cwd=None):
+        result = subprocess.run(args, cwd=cwd or self.root, env=self.env, text=True,
                                 capture_output=True, timeout=30, check=False)
         self.assertEqual(result.returncode == 0, ok, result.stderr + result.stdout)
         return result.stdout if ok else result.stdout + result.stderr

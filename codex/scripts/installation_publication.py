@@ -103,9 +103,10 @@ def original_config(target, plan, config_recovery):
     return config_before, original
 
 
-def publication_config(canonical, original, plan, repair):
+def publication_config(state, canonical, original, plan, repair):
     merged = api.update_desktop_text(canonical.decode(),
         canonical.decode() if original is None else original.decode())
+    merged = api.prepared_desktop_text(state, merged)
     if merged is None or not api.same({'kind': 'file', 'sha256': hashlib.sha256(
             merged.encode()).hexdigest(), 'size': len(merged.encode())}, plan['expected']['config.toml']):
         raise ValueError('Prepared canonical policy or Desktop state changed')
@@ -142,7 +143,7 @@ class ConfigExchange:
 
     def publish(self, plan, recovery, canonical, files):
         config_before, original = original_config(self.target, plan, recovery)
-        merged = publication_config(canonical, original, plan, files.repair)
+        merged = publication_config(self.state, canonical, original, plan, files.repair)
         if original != merged.encode():
             self.write_config(original, merged, canonical, config_before, files.repair)
         elif self.retained is not None:

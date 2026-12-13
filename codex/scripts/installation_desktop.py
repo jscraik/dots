@@ -135,8 +135,9 @@ def machine_desktop_review():
 def reviewed_native_hook_changes(previous, observed, changes, compat, home):
     old_states = previous.get('hooks', {}).get('state', {})
     new_states = observed.get('hooks', {}).get('state', {})
-    if not old_states and (compat.get(observed, ('hooks', 'state'))['present']
-                           or ('hooks', 'state') in changes):
+    if ('hooks', 'state') in changes and compat.consent_removals(old_states, new_states):
+        return changes
+    if not old_states and (compat.get(observed, ('hooks', 'state'))['present'] or ('hooks', 'state') in changes):
         compat.validate_native_consent(new_states, str(Path(home) / '.codex/hooks.json'))
         changes = {path: row for path, row in changes.items() if path[:2] != ('hooks', 'state')}
         changes[('hooks', 'state')] = {'path': ['hooks', 'state'],
@@ -240,9 +241,10 @@ def reviewed_retirement_state(proof, review, compat):
     observed = compat.get(tomllib.loads(review['observed']), path)
     if not compat.equal(installed, accepted):
         raise ValueError('Desktop review does not start from the pinned retirement consent')
-    if not compat.equal(accepted, observed) and observed not in (
-            {'present': False}, {'present': True, 'value': {}}):
-        raise ValueError('Studio retirement consent can only be carried unchanged or fully revoked')
+    if (not compat.equal(accepted, observed) and observed not in (
+            {'present': False}, {'present': True, 'value': {}})
+            and not compat.consent_removals(accepted.get('value'), observed.get('value'))):
+        raise ValueError('Studio retirement consent cannot add or change existing approvals')
     return dict(proof, hooks_state=observed.get('value'))
 
 
@@ -376,3 +378,37 @@ def normalized_desktop_update(original, canonical):
         selected = tomllib.loads(api.update_desktop_text(canonical, transition['observed_config']))
         changes = machine.transition_changes(changes, selected, compat, TRANSITION_PRESERVED_PATHS)
     return machine.normalize_changes(original, canonical, changes, compat)
+
+
+def case_variant_of_trusted_project(path, existing, projects):
+    return (path != existing and str(path).casefold() == str(existing).casefold()
+            and projects.get(str(existing)) == {'trust_level': 'trusted'}
+            and api.SCOPE.physical(path).samefile(api.SCOPE.physical(existing)))
+
+
+def newly_admitted_projects(review, previous_projects):
+    additions = review['additional_projects']
+    if not review.get('studio', {}).get('reconcile_shared_defaults'):
+        return additions
+    return [name for name in additions if not any(
+        case_variant_of_trusted_project(Path(name), Path(existing), previous_projects)
+        for existing in previous_projects)]
+
+
+def studio_shared_defaults(root):
+    packaged = root / api.PACKAGED_PUBLIC_CONFIG
+    return tomllib.loads(api.SCOPE.read_regular(packaged if packaged.is_file() else root / api.PUBLIC_CONFIG).decode())
+
+
+def reconcile_studio_shared(expected, observed, defaults, compat):
+    reviewer = observed.get('review_model')
+    if (not isinstance(defaults.get('review_model'), str)
+            or reviewer not in (expected.get('review_model'), defaults['review_model'], observed.get('model'))
+            or not isinstance(reviewer, str)):
+        raise ValueError('Studio review model differs from the predecessor, signed policy and current model')
+    fallback = ('project_doc_fallback_filenames',)
+    actual = compat.get(observed, fallback)
+    if not any(compat.equal(actual, compat.get(config, fallback)) for config in (expected, defaults)):
+        raise ValueError('Studio project fallback differs from the predecessor and signed policy')
+    for path in api.STUDIO_SHARED_PATHS:
+        compat.put(observed, path, compat.get(expected, path))

@@ -16,25 +16,22 @@ MARKER = ROOT / 'codex/.deployment.json'
 _MACOS_TEMP_PARENT = Path('/private/var/folders')
 # Bind the helpers that can run before the checkout or installed tree is verified.
 _BOOTSTRAP = {
-    'installation_transition': 'aad0198c761ed552398970f852b2797f7fb93b9873fb64d8ae4aeffb3e1bc709',
+    'installation_transition': 'bfd2de3544b7ac1a0ee9251a1efc5bdeda5ff26d43a90f53ac9050e153ce8c82',
     'installation_copy': '48e982a80365103ce11da5b7f2a010ae385cb96bda915cf33bbc222511d02380',
     'installation_helper': 'f81173a097c159a889a17400878c3fc1b25fe5f604b970a5caa8c8f5ebf3f734',
-    'installation_machine': '1b7551d5fc3835e11e3c970ad0ca0672c55b86bd0c968fb9684a5fbf31e4f9de',
-    'installation_rename': '892e7745f7f82cea4a49ce6c8d7cd7d6ac5eabb696c60c5e9ecaefd2dcabdd96',
+    'installation_machine': '871945d47222bb586a2643569a13fe61aee9e1860cc97e2ffee3e52c2632d371',
+    'installation_rename': 'e0d7c81d04d928b82a7fa62eaa12d2dd2b12e432f4c415036488cb4e3da3a3b7',
     'installation_source': '533c89fdea5071387cc14569a3c97579d9eccae423aaffe5511b9869f92e2258',
-    'deployment_repository': 'a9a71ac97ec44a8a6f4e657e872c5a6727252f47ac2d0f2277abbe93539dc898',
+    'deployment_repository': 'e0168bfb094f3007386c5ebe466fe2b39ceb10eb375b82ce83205edf4131f856',
     'deployment_package': '81d0e4c5d6c8b4ab43dc3005c2f68d7de60685dbed2295af1fd90d39bc5dc72f',
     'deployment_environment': '15225fa81d50c7c89377b7e98a09afd5df75ddefe102f8d481f23d1993597d5b',
 }
 
-
 def package_source_path(name):
     return _load_sibling('deployment_package').package_source_path(name)
 
-
 def _checked(stage, field, operation, *args, **kwargs):
     return _load_sibling('deployment_environment')._checked(stage, field, operation, *args, **kwargs)
-
 
 def unique(pairs):
     result = {}
@@ -43,7 +40,6 @@ def unique(pairs):
             raise ValueError('Duplicate deployment field')
         result[key] = value
     return result
-
 
 def physical(path):
     path = Path(path)
@@ -54,7 +50,6 @@ def physical(path):
             raise ValueError('Deployment control paths cannot contain symlinks')
     return path
 
-
 def _default_read_limit(path):
     # Only content-addressed adapter payloads receive the larger default.
     packaged_braid = (path.name == 'braid' and path.parent.name.startswith('braid-')
@@ -63,10 +58,8 @@ def _default_read_limit(path):
                       and path.parent.parent.name == 'hooks')
     return (64 if packaged_braid else 16) * 1024 * 1024
 
-
 def _input_readback(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
-
 
 def _read_open_regular(fd, limit):
     before = os.fstat(fd)
@@ -80,7 +73,6 @@ def _read_open_regular(fd, limit):
     if len(data) > limit or _input_readback(before) != _input_readback(after):
         raise ValueError('Deployment input changed while reading')
     return data
-
 
 def read_regular(path, limit=None):
     path = physical(path)
@@ -108,42 +100,32 @@ def _load_sibling(name):
     exec(compile(raw, str(path), 'exec'), module.__dict__)
     return module
 
-
 def fingerprint(root):
     return _load_sibling('deployment_package').fingerprint(root, physical, read_regular)
-
 
 def directory_modes(root):
     return _load_sibling('deployment_package').directory_modes(root, physical)
 
-
 def target_home(value, mode):
     return _load_sibling('deployment_package').target_home(value, mode, physical)
-
 
 def validate_inventory(data, projection):
     _load_sibling('deployment_package').validate_inventory(data, projection)
 
-
 def validate_marker_shape(data):
     _load_sibling('deployment_package').validate_marker_shape(data)
-
 
 def identity(files):
     return hashlib.sha256(json.dumps(files, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
-
 def usage_directory_parents(home, backup):
     return _load_sibling('deployment_usage').directory_parents(home, backup, physical)
-
 
 def usage_directory_pair(home, proof):
     return _load_sibling('deployment_usage').directory_pair(home, proof, physical)
 
-
 def usage_target_parents(home, link):
     return _load_sibling('deployment_usage').target_parents(home, link, physical)
-
 
 def exchange_usage_directory(home, proof):
     return _load_sibling('deployment_usage').exchange_directory(home, proof, physical)
@@ -151,17 +133,14 @@ def exchange_usage_directory(home, proof):
 
 _ROLLBACK_ADMISSION = None
 
-
 def _read_retained_json(path):
     return json.loads(read_regular(path), object_pairs_hook=unique)
-
 
 def _require_retained_state(home, state, data, proof):
     usage = _load_sibling('deployment_usage')
     checks = usage.RetainedChecks(ROOT / 'codex/.policy-transition.json', _read_retained_json,
                                   usage_directory_pair, _ROLLBACK_ADMISSION)
     usage.require_retained_state(home, state, data, proof, checks)
-
 
 def context(*, retained_usage_repair=None):
     global ROOT, MARKER
@@ -188,7 +167,6 @@ def _read_policy(package_digest):
 @functools.lru_cache(maxsize=1)
 def _macos_temp_path():
     return _load_sibling('deployment_environment').macos_temp_path(subprocess)
-
 
 def native_temp_roots(data, policy):
     selected = policy.get('default_permissions')
@@ -277,7 +255,7 @@ def _event_directory_identity(directory):
 def _repository():
     return _load_sibling('deployment_repository').Repository(
         require_repository_path, read_regular, _load_sibling('deployment_events'),
-        _event_directory_identity, require_repository_identity, _write_contained_receipt)
+        _event_directory_identity, require_repository_identity, _write_contained_receipt, native_only_path, physical)
 
 
 def create_readiness_project(data):
@@ -291,8 +269,7 @@ def create_readiness_repository(worktree):
 
 
 def body_repair_project(data):
-    digest = _machine_policy_digest(data)
-    return _read_sealed_machine_policy(digest).get('body_repair_project', {}) if digest is not None else {}
+    return readiness_project(data, "body_repair_project")
 
 
 def body_repair_binding(worktree):
@@ -301,8 +278,12 @@ def body_repair_binding(worktree):
 
 
 def hosted_readiness_project(data):
+    return readiness_project(data, 'hosted_readiness_project')
+
+
+def readiness_project(data, name):
     digest = _machine_policy_digest(data)
-    return _read_sealed_machine_policy(digest).get('hosted_readiness_project', {}) if digest else {}
+    return _read_sealed_machine_policy(digest).get(name, {}) if digest else {}
 
 
 def hosted_readiness_binding(worktree):
@@ -316,22 +297,24 @@ def _managed_source_grant(data, create_readiness, body_repair, hosted_readiness)
     return next((lookup(data) for selected, lookup in choices if selected), {})
 
 
-def _require_managed_source(repository, is_root, data, grant):
+def _require_managed_source(repository, is_root, data, grant, desktop):
     _load_sibling('deployment_repository').require_managed_source(
         repository, is_root, data, grant, _read_policy(data['package_digest']), trusted_project_roots,
-        helper_project_roots, native_only_path, _load_sibling('deployment_events').source_is_trusted)
+        helper_project_roots, native_only_path, _load_sibling('deployment_events').source_is_trusted, desktop)
 
 
 def _require_managed_event_directory(value, *, data, create_readiness=False, body_repair=False,
-                                     hosted_readiness=False):
+                                     hosted_readiness=False, desktop_event=False):
     """Admit a managed Git worktree only as an event working directory."""
     events = _load_sibling('deployment_events')
     grant = functools.partial(_managed_source_grant, data, create_readiness, body_repair, hosted_readiness)
+    readiness = create_readiness or body_repair or hosted_readiness
+    desktop = functools.partial(_repository().admit_source, Path(value).absolute(), data, readiness, desktop_event)
     return events.admit_managed_event(
         value, data, events.WorktreeFilesystem(physical, read_regular, _event_directory_identity),
         lambda path: require_path(path, data=data),
         lambda path, resolved: native_only_path(path, resolved, data),
-        functools.partial(_require_managed_source, data=data, grant=grant))
+        functools.partial(_require_managed_source, data=data, grant=grant, desktop=desktop))
 
 
 def hook_event_directory(data):
@@ -351,10 +334,24 @@ def trusted_desktop_checkout(path, root, home):
     return _load_sibling('deployment_repository').trusted_desktop_checkout(path, root, home, physical)
 
 
-def require_event_directory(value, *, data, hook_cwd=False, desktop_cwd=False):
-    """Recognise Desktop trust for event directories without granting output access."""
+def require_desktop_worktree_source(repository, worktree, home):
+    return _repository().require_desktop_worktree_source(repository, worktree, home)
+
+def require_stop_event_directory(path, data):
+    helper = _load_sibling('deployment_repository')
+    if helper.stop_workspace(path, data):
+        return helper.require_stop_event_directory(path, data, physical)
+    return require_event_directory(path, data=data, hook_cwd=True, desktop_cwd=True)
+
+def desktop_test_wrapper(cwd, data):
+    return _repository().desktop_test_wrapper(_require_managed_event_directory, cwd, data)
+
+
+def require_event_directory(value, *, data, hook_cwd=False, desktop_cwd=False, stop_event=False):
+    if stop_event:
+        return require_stop_event_directory(Path(value), data)
     try:
-        return _require_managed_event_directory(value, data=data)
+        return _require_managed_event_directory(value, data=data, desktop_event=desktop_cwd)
     except ValueError:
         if data['mode'] != 'machine':
             raise

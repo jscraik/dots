@@ -14,6 +14,20 @@ GEN = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GEN)
 
 
+class DesktopLayerTests(unittest.TestCase):
+    def test_only_one_versioned_user_layer_can_supply_the_write_version(self):
+        path = ROOT / 'scripts/desktop-account-settings.py'
+        spec = importlib.util.spec_from_file_location('desktop_settings', path)
+        writer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(writer)
+        user = {'name': {'type': 'user'}, 'version': 'current'}
+        other = {'name': {'type': 'project'}, 'version': 'other'}
+        self.assertEqual(writer.user_version({'layers': [other, user]}), 'current')
+        for layers in (None, [None], [other], [user, user], [dict(user, version='')]):
+            with self.subTest(layers=layers), self.assertRaises(ValueError):
+                writer.user_version({'layers': layers})
+
+
 class PolicyGenerationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -55,6 +69,31 @@ class PolicyGenerationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.render()
 
+    def test_portable_permissions_require_the_target_account(self):
+        slots = GEN.read_json(ROOT / 'codex/templates/policy-provenance.json')['permission_path_slots']
+        for path, token in slots.items():
+            self.bindings[token.removeprefix('@local:')] = str(self.path.parent / path[2:])
+        self.path.write_text(json.dumps(self.bindings))
+        shared_path = ROOT / 'codex/config.toml'
+        source = shared_path.read_bytes()
+        rendered = GEN.render(self.path, target_home=self.path.parent)['config']
+        effective = tomllib.loads(rendered)
+        edits, native = GEN.account_edits(source, rendered, self.path.parent, slots)
+        writes = {row['keyPath']: row['value'] for row in edits}
+        self.assertEqual(tomllib.loads(source.decode()) | writes, native)
+        self.assertNotIn('features', writes)
+        absolute_edits, absolute = GEN.account_edits(source, rendered, self.path.parent, slots,
+                                                   absolute_paths=True)
+        self.assertEqual(absolute, effective)
+        self.assertIn('permissions', {row['keyPath'] for row in absolute_edits})
+        for name in ('workspace-net', 'readonly-net'):
+            shared = tomllib.loads(source.decode())['permissions'][name]['filesystem']
+            self.assertEqual(effective['permissions'][name]['filesystem'][str(self.path.parent / '.codex/.env')],
+                             shared['~/.codex/.env'])
+        with self.assertRaisesRegex(ValueError, 'account-relative permission path'):
+            GEN.render(self.path, target_home=self.path.parent / 'another-account')
+        self.assertEqual(shared_path.read_bytes(), source)
+
     def test_additional_trust_is_explicit_and_leaves_other_policy_unchanged(self):
         before = self.render()
         self.bindings['additional_trusted_projects'] = []
@@ -66,6 +105,20 @@ class PolicyGenerationTests(unittest.TestCase):
         self.assertEqual(parsed, tomllib.loads(before['config']))
         self.assertEqual({k: v for k, v in after.items() if k != 'config'},
                          {k: v for k, v in before.items() if k != 'config'})
+
+    def test_private_template_cannot_override_a_shared_leaf(self):
+        with self.assertRaisesRegex(ValueError, 'collides'):
+            GEN.config_template({'features': {'hooks': True}}, {'features': {'hooks': False}}, {})
+
+    def test_reject_ambiguous_or_unreferenced_account_paths(self):
+        cases = [
+            ({'~/../other': '@local:value_0004'}, 'Invalid account-relative'),
+            ({'~/one': '@local:value_0004', '~/two': '@local:value_0004'}, 'Duplicate account-relative'),
+            ({'~/unused': '@local:value_0004'}, 'no shared permission path'),
+        ]
+        for slots, reason in cases:
+            with self.subTest(slots=slots), self.assertRaisesRegex(ValueError, reason):
+                GEN.config_template({}, {}, slots)
 
     def test_additional_trust_rejects_ambiguous_or_policy_shaped_inputs(self):
         existing = next(iter(tomllib.loads(self.render()['config'])['projects']))
@@ -174,6 +227,18 @@ class PolicyGenerationTests(unittest.TestCase):
         })
         with self.assertRaises(ValueError):
             self.render()
+
+    def test_cli_rejects_missing_binding_without_exposing_input(self):
+        self.bindings.pop(next(iter(self.bindings)))
+        self.path.write_text(json.dumps(self.bindings))
+        before = self.path.read_bytes()
+        result = subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/generate-codex-policy.py'),
+                                 '--bindings', str(self.path)], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, '')
+        self.assertEqual(result.stderr, 'Policy generation refused; inspect inputs locally.\n')
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 
     def test_cli_no_values_or_runtime_writes(self):
         self.render()

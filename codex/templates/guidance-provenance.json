@@ -494,8 +494,8 @@
       "path": "codex/SYNC.md",
       "origin": "local Dots specification",
       "decision": "Route provision and update work through the existing installer while preserving machine-local configuration and consent.",
-      "candidate_sha256": "c4e6d5825f0fbc328fc6c9edb838ca366962d62a792d5c6aaec3ab0b63b3a36c",
-      "transformation": "Document native ChatGPT Desktop installation and verification, reviewed release selection, target preparation, managed copies, readback and recovery. Identify the 1Password CLI executable required for Aikido's credential file."
+      "candidate_sha256": "19637d8b915b525efd5d1132c690d708ef0a014fd271530790d6bbe84a227692",
+      "transformation": "Describe the Desktop setup and fresh-thread hook check. Route workstation copies and installer recovery to their owning guides."
     },
     {
       "path": "codex/instructions/migration-scope.md",
@@ -514,19 +514,19 @@
       "path": "scripts/check-public-guidance.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "a0af20aefe69181db6694ca54dd2ec27049de4ba29daadafd4abf844b84b71a6"
+      "candidate_sha256": "45b4b9076b10cb64089de2c9fb45353e007ac308d6c692962c40b04589860c58"
     },
     {
       "path": "scripts/public_guidance_source.py",
       "origin": "Extracted from scripts/check-public-guidance.py",
       "decision": "Keep provenance, CommonMark pointers and reviewed Git inventory in the source validator",
-      "candidate_sha256": "978fe6c57b5425391a89b89150367a79c745e644fd7246f56936c97388c4e7f3"
+      "candidate_sha256": "8bc69e93a0a4ced0631765bdb63d11f90b252f9ab16ac59c6ebb6574ccdfa568"
     },
     {
       "path": "tests/test_public_controls.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "35e5a9a862854b6ba3d047dfa37d66f7fabbcd32232e09d9ac73f0a08a43afc3",
+      "candidate_sha256": "282097318a0f8aa5c7a4dc1c40469ee424bdf57372fdd5a38319b6a70192b548",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {
@@ -546,7 +546,7 @@
       "path": "codex/instructions/PULL_REQUEST_TEMPLATE.md",
       "origin": "tracked Dots pull request guidance",
       "decision": "Keep the shared PR guidance in the public instruction inventory",
-      "candidate_sha256": "af0748131ab7053315312c72179d8d5c46c50c5503689c03cde49b7d09294272"
+      "candidate_sha256": "e4d3e8c6c2922700e70777fda0d50328af4572a404781a1125473151faec6073"
     }
   ]
 }

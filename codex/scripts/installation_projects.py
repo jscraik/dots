@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import tomllib
 from pathlib import Path
@@ -12,10 +13,92 @@ from pathlib import Path
 api = None
 
 
+def bundled_plugin_names(document):
+    entries = document.get('plugins')
+    if not isinstance(entries, list) or any(type(row) is not dict or type(row.get('name')) is not str
+            or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*', row['name']) for row in entries):
+        raise ValueError('Invalid bundled catalog plugin inventory')
+    names = {row['name'] for row in entries}
+    if len(names) != len(entries):
+        raise ValueError('Duplicate bundled catalog plugin')
+    return names
+
+
+def bundled_catalog_entries(root):
+    entries = {}
+    for path in (root, *root.rglob('*')):
+        info = path.lstat()
+        relative = path.relative_to(root).as_posix()
+        entry = {'mode': stat.S_IMODE(info.st_mode)}
+        if stat.S_ISREG(info.st_mode):
+            entry['sha256'] = hashlib.sha256(api.SCOPE.read_regular(path)).hexdigest()
+        elif not stat.S_ISDIR(info.st_mode):
+            raise ValueError('Desktop marketplace contains a link or special file')
+        entries[relative] = entry
+    return entries
+
+
+def verify_bundled_projection(signed, cache):
+    manifest = '.agents/plugins/marketplace.json'
+    before, after = (api.read_json(root / manifest) for root in (signed, cache))
+    allowed, selected = bundled_plugin_names(before), bundled_plugin_names(after)
+    omitted = allowed - selected
+    if omitted - {'deep-research', 'plan'}:
+        raise ValueError('Desktop cache omits an unreviewed signed plugin')
+    filtered = [row for row in before['plugins'] if row['name'] in selected]
+    if json.dumps(after, sort_keys=True) != json.dumps(before | {'plugins': filtered}, sort_keys=True):
+        raise ValueError('Desktop cache changes signed marketplace plugin declarations')
+    compare_catalog_files(signed, cache, omitted, manifest)
+
+
+def compare_catalog_files(signed, cache, omitted, manifest):
+    removed = {f'plugins/{name}' for name in omitted}
+    expected, actual = (bundled_catalog_entries(root) for root in (signed, cache))
+    prefixes = tuple(path + '/' for path in removed)
+    expected = {path: row for path, row in expected.items() if path not in removed and not path.startswith(prefixes)}
+    ignore_bundled_metadata(expected, actual, signed, cache, manifest)
+    if actual != expected:
+        raise ValueError('Desktop cache changes signed marketplace files or modes')
+
+
+def ignore_bundled_metadata(expected, actual, signed, cache, manifest):
+    if '.bundle-id' not in actual:
+        expected.pop('.bundle-id', None)
+    generated = actual.pop('.materialization-key', None)
+    if generated is not None and ('sha256' not in generated or generated['mode'] & 0o111):
+        raise ValueError('Desktop materialization metadata must be non-executable')
+    if actual[manifest]['mode'] != expected[manifest]['mode']:
+        raise ValueError('Desktop marketplace manifest mode differs from signed source')
+    actual[manifest] = expected[manifest]
+    check_visualization(expected, actual, signed, cache)
+
+
+def check_visualization(expected, actual, signed, cache):
+    visualize = 'plugins/visualize/.codex-plugin/plugin.json'
+    if visualize in expected and visualize in actual and expected[visualize] != actual[visualize]:
+        original, projected = (api.read_json(root / visualize) for root in (signed, cache))
+        allowed = original | {'bundledContentVariant': 'live-disabled'}
+        if (actual[visualize]['mode'] == expected[visualize]['mode']
+                and json.dumps(projected, sort_keys=True) == json.dumps(allowed, sort_keys=True)):
+            actual[visualize] = expected[visualize]
+
+
 def verify_studio_bundled_catalog(home, revision):
-    """Require Codex's native catalog to match the tree signed by OpenAI."""
+    """Verify the pinned cache against the signed app or its filtered projection."""
     identity = api.module('studio_bundled_catalog', api.ROOT / 'codex/scripts/marketplace_identity.py')
-    before = identity.verify_marketplace_revision(api.SIGNED_BUNDLED_CATALOG, revision)
+    cache = home / api.NATIVE_BUNDLED_CATALOG
+    before = identity.marketplace_tree_revision(api.SIGNED_BUNDLED_CATALOG)
+    verify_app_signature()
+    cached = identity.verify_marketplace_revision(cache, revision)
+    if before != revision:
+        verify_bundled_projection(api.SIGNED_BUNDLED_CATALOG, cache)
+    if identity.marketplace_tree_revision(api.SIGNED_BUNDLED_CATALOG) != before:
+        raise ValueError('Signed Studio bundled catalog changed during verification')
+    if identity.verify_marketplace_revision(cache, revision) != cached:
+        raise ValueError('Desktop bundled marketplace changed during verification')
+
+
+def verify_app_signature():
     result = subprocess.run([
         '/usr/bin/codesign', '--verify', '--strict',
         '-R=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2" and identifier "com.openai.codex"',
@@ -23,9 +106,6 @@ def verify_studio_bundled_catalog(home, revision):
     ], capture_output=True, check=False, timeout=30)
     if result.returncode:
         raise ValueError('Studio bundled marketplace requires a verified signed ChatGPT app')
-    if identity.verify_marketplace_revision(api.SIGNED_BUNDLED_CATALOG, revision) != before:
-        raise ValueError('Signed Studio bundled catalog changed during verification')
-    identity.verify_marketplace_revision(home / api.NATIVE_BUNDLED_CATALOG, revision)
 
 
 def manifest_identities(manifest):
@@ -70,7 +150,7 @@ def studio_reviewed_hook_toggles(home, installed, observed, retirement, compat, 
     after = compat.get(observed, path)
     if not compat.equal(before, api.retirement_state_value(retirement)):
         raise ValueError('Studio trust review must start from the pinned hook consent')
-    if compat.equal(before, after):
+    if compat.equal(before, after) or compat.consent_removals(before.get('value'), after.get('value')):
         return after
     old, new = before.get('value'), after.get('value')
     if type(old) is not dict or type(new) is not dict or old.keys() != new.keys():
@@ -100,6 +180,8 @@ def studio_config_delta(expected, observed, studio, home, *, mode, retired=False
     normalized = copy.deepcopy(observed)
     machine.normalize_studio_hooks(expected, normalized, studio, retired, compat)
     normalize_studio_catalogs(expected, observed, normalized, studio['catalogs'], home, mode, compat, machine)
+    if studio.get('reconcile_shared_defaults'):
+        api.reconcile_studio_shared(expected, normalized, api.studio_shared_defaults(api.ROOT), compat)
     changes = machine.studio_changes(expected, normalized, compat, api.STUDIO_DESKTOP_PATHS, api.STUDIO_NODE_ENV)
     if ([row['path'] for row in changes] != studio['desktop_paths']
             or not compat.equal(expected, normalized)):
@@ -187,6 +269,7 @@ def verify_aikido_toolchain(review, toolchain, *, rollback=False):
 def validate_project_proof(proof, reference):
     pins = {'reference_sha256', 'plan_sha256', 'observed_config_sha256', 'bindings_sha256'}
     if (type(proof) is not dict
+            or 'studio' in proof and type(proof['studio']) is not dict
             or set(proof) - {'reviewed_source_tree', 'studio', 'create_readiness_project',
                              'body_repair_project', 'hosted_readiness_project', 'hook_event_directory',
                              'aikido_launcher'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
@@ -256,21 +339,23 @@ def validate_project_entries(home, expected, proof, package):
     return projects
 
 
-def reject_workspace_aliases(projects, workspace_paths):
+def reject_workspace_aliases(projects, workspace_paths, proof):
     old_workspaces = [Path(name) for name in projects if Path(name).is_absolute() and Path(name).is_dir()]
     for path in workspace_paths:
-        if any(path.samefile(existing) for existing in old_workspaces):
+        aliases = [existing for existing in old_workspaces if path.samefile(existing)]
+        if aliases and not (proof.get('studio', {}).get('reconcile_shared_defaults') is True
+                and all(api.case_variant_of_trusted_project(path, existing, projects) for existing in aliases)):
             raise ValueError('Reviewed project trust cannot replace or alias an existing entry')
         old_workspaces.append(path)
 
 
 def apply_project_entries(home, expected, proof, package, marker, workspace_paths):
     projects = validate_project_entries(home, expected, proof, package)
-    reject_workspace_aliases(projects, workspace_paths)
+    reject_workspace_aliases(projects, workspace_paths, proof)
     additions = proof['additional_projects']
     if 'hook_event_directory' in proof:
         policy = api.read_json(package / api.MACHINE_POLICY)
-        api.add_reviewed_native_projects(policy, projects, additions)
+        api.add_reviewed_native_projects(policy, projects, api.newly_admitted_projects(proof, projects))
         selected_projects = projects | {name: {'trust_level': 'trusted'} for name in additions}
         api.validate_hook_event_directory(marker, proof['hook_event_directory'], selected_projects, policy)
     projects.update({name: {'trust_level': 'trusted'} for name in additions})
