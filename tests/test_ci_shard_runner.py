@@ -62,6 +62,16 @@ class ShardRunnerTests(unittest.TestCase):
             groups, [["preflight", "medium"], ["slow"], ["untimed", "fast"]]
         )
         run_ci_tests.verify_assignment(cases, groups)
+        reserved = run_ci_tests.assignment(cases, 3, weights, ["preflight"], 12)
+        self.assertEqual(reserved[0], ["preflight"])
+        run_ci_tests.verify_assignment(cases, reserved)
+
+    def test_related_long_cases_spread_without_stranding_short_cases(self):
+        weights = {"pre": 27, "other": 33, "hooks.a": 26, "hooks.b": 24, "hooks.c": 1}
+        catalog = list(weights)
+        groups = run_ci_tests.assignment(catalog, 3, weights, ["pre"])
+        self.assertEqual(groups, [["pre", "hooks.b"], ["other"], ["hooks.a", "hooks.c"]])
+        run_ci_tests.verify_assignment(catalog, groups)
 
     def test_duplicate_plan_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "exactly once"):

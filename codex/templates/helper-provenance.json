@@ -1155,9 +1155,10 @@
         "Isolate the fsmonitor test from inherited Git repository overrides and verify the monitor can run.",
         "Cover shared, distinct and absent workflow run identities in the readiness gate.",
         "Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance.",
-        "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence."
+        "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence.",
+        "Reuse an isolated pinned parser per reply matrix and cross-check the first empty and nonempty result per mode against the normal launcher."
       ],
-      "candidate_sha256": "590824a90d6f5c42f7140e5daa298a0de269319d0a3b31128fb4a68bc95aa060"
+      "candidate_sha256": "faf621a3267e60d3926f279ecce9ac1bae0c82c489d622fe1e1fcf305839ff26"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",

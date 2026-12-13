@@ -180,6 +180,7 @@
 !/scripts/check-source.py
 !/scripts/check-python-shape.py
 !/scripts/python-shape-pre-push.sh
+!/scripts/check_ci_coverage.py
 !/scripts/run_ci_tests.py
 !/scripts/check-typescript-shape.mjs
 !/scripts/check-project-docs.py
@@ -339,6 +340,7 @@
 !/codex/scripts/desktop_repair.py
 !/tests/test_desktop_compatibility.py
 !/tests/test_installation_route.py
+!/tests/test_ci_coverage.py
 !/tests/test_ci_supply_chain.py
 !/tests/test_ci_shard_runner.py
 !/tests/test_deployment_temp.py
@@ -451,6 +453,7 @@
 !/tests/fixtures/configs-contract/scripts/prepare-worktree.sh
 !/tests/fixtures/configs-contract/scripts/setup-git-hooks.js
 !/tests/helper_fixture.py
+!/tests/test_helper_contracts.py
 !/tests/test_helper_dependencies.py
 
 # Reviewed helper closure and inert source-consumer regressions.

@@ -8,7 +8,7 @@ executors:
 
 jobs:
   validate:
-    parallelism: &validation_shards 3
+    parallelism: &validation_shards 5
     executor: validation-linux
     steps:
       - checkout
@@ -150,7 +150,7 @@ jobs:
       - attach_workspace:
           at: /tmp/dots-validation-workspace
       - run:
-          name: Combine exact-SHA coverage and require 90% of Python statements
+          name: Combine all shards and block coverage regressions against main
           environment:
             DOTS_COVERAGE_SHARDS: *validation_shards
           command: |
@@ -159,7 +159,6 @@ jobs:
             /tmp/dots-coverage-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r requirements/codex-coverage-ci.lock
             mkdir -p .tmp/ci-coverage-report
             /tmp/dots-coverage-venv/bin/python -B - \<<'PY'
-            import json
             import os
             from pathlib import Path
             import subprocess
@@ -194,14 +193,15 @@ jobs:
             coverage.combine(inputs, strict=True, keep=True)
             report = Path(".tmp/ci-coverage-report/coverage.json")
             coverage.json_report(morfs=sources, outfile=str(report))
-            totals = json.loads(report.read_text())["totals"]
-            executed, statements = totals["covered_lines"], totals["num_statements"]
-            if not statements:
-                raise SystemExit("Coverage report contains no executable statements")
-            print(f"Python line coverage: {executed}/{statements} ({100 * executed / statements:.2f}%)")
-            if 100 * executed < 90 * statements:
-                raise SystemExit("Python line coverage is below 90%")
             PY
+            if [ "$CIRCLE_BRANCH" = main ]; then
+              baseline=--publish-main
+            else
+              baseline="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+              [[ "$baseline" =~ ^[0-9a-f]{40}$ ]]
+            fi
+            /tmp/dots-coverage-venv/bin/python -B scripts/check_ci_coverage.py \
+              .tmp/ci-coverage-report/coverage.json "$baseline"
       - store_artifacts:
           path: .tmp/ci-coverage-report
           destination: coverage

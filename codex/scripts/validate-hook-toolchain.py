@@ -46,8 +46,7 @@ def protected_version(digest):
     for parent in (root, *root.parents):
         if not stat.S_ISDIR(protected(parent).st_mode):
             raise ValueError('Toolchain version must be a physical protected directory')
-    for path in root.rglob("*"):
-        check_payload_entry(path, root)
+    verify_contents(root)
     for name in ("python3", "jq", "gh"):
         executable = root / "bin" / name
         if not executable.is_file() or not os.access(executable, os.X_OK):
@@ -55,14 +54,35 @@ def protected_version(digest):
     return root / "bin"
 
 
-def check_payload_entry(path, root):
-    info = protected(path)
+def directory_names(directory):
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        return os.listdir(fd)
+    finally:
+        os.close(fd)
+
+
+def verify_contents(root):
+    """Enumerate once per directory, using the protected lstat for descent."""
+    pending = [root]
+    while pending:
+        directory = pending.pop()
+        for name in directory_names(directory):
+            path = directory / name
+            info = protected(path)
+            if stat.S_ISDIR(info.st_mode):
+                pending.append(path)
+            else:
+                verify_leaf(root, path, info)
+
+
+def verify_leaf(root, path, info):
     if stat.S_ISLNK(info.st_mode):
         if not path.resolve(strict=True).is_relative_to(root):
             raise ValueError("Hook toolchain link leaves its protected payload")
-    elif not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+    elif not stat.S_ISREG(info.st_mode):
         raise ValueError("Hook toolchain contains a special file")
-    elif stat.S_ISREG(info.st_mode) and info.st_nlink != 1:
+    elif info.st_nlink != 1:
         raise ValueError("Hook toolchain contains a shared file")
 
 
@@ -169,7 +189,7 @@ def unique_binding_keys(pairs):
 
 def run_cli(args):
     if args == ['--identity']:
-        print(json.dumps(identity(), sort_keys=True))
+        print(json.dumps(identity(), sort_keys=True), flush=True)
     elif args == ['--aikido-mcp']:
         print(runtime_aikido())
     elif len(args) == 3 and args[0] == '--aikido-transition':

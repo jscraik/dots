@@ -50,7 +50,7 @@ def preflight(catalog: list[str]) -> list[str]:
     return ordered
 
 
-def read_timings() -> tuple[dict[str, int], str]:
+def read_timings() -> tuple[dict[str, int], str, int]:
     manifest = json.loads(TIMINGS.read_text())
     values = manifest["milliseconds"]
     if not valid_timings(values):
@@ -58,7 +58,10 @@ def read_timings() -> tuple[dict[str, int], str]:
     catalog_digest = manifest["catalog_sha256"]
     if not isinstance(catalog_digest, str) or len(catalog_digest) != 64:
         raise ValueError("Expected an ordered test catalog digest")
-    return values, catalog_digest
+    reserve = manifest.get("shard_zero_reserve_milliseconds", 0)
+    if type(reserve) is not int or reserve < 0:
+        raise ValueError("Expected a nonnegative shard zero reserve")
+    return values, catalog_digest, reserve
 
 
 def valid_timings(values: object) -> bool:
@@ -85,32 +88,56 @@ def catalog_digest(catalog: list[str]) -> str:
 
 
 def assignment(
-    catalog: list[str], total: int, weights: dict[str, int], first: list[str]
+    catalog: list[str],
+    total: int,
+    weights: dict[str, int],
+    first: list[str],
+    reserve: int = 0,
 ) -> list[list[str]]:
-    prefix = set(first)
-    remaining = [case for case in catalog if case not in prefix]
+    remaining = [case for case in catalog if case not in first]
     if not 1 <= total <= len(remaining):
         raise ValueError("Invalid or empty CI partition")
     groups = [first.copy(), *([] for _ in range(total - 1))]
-    locations = least_loaded(remaining, first, weights, total)
+    locations = least_loaded(remaining, first, weights, total, reserve)
     for case in remaining:
         groups[locations[case]].append(case)
     return groups
 
 
 def least_loaded(
-    remaining: list[str], first: list[str], weights: dict[str, int], total: int
+    remaining: list[str],
+    first: list[str],
+    weights: dict[str, int],
+    total: int,
+    reserve: int,
 ) -> dict[str, int]:
     fallback = median_high(weights.values())
     loads = [sum(weights.get(case, fallback) for case in first)] + [0] * (total - 1)
+    loads[0] += reserve
+    return place_cases(remaining, weights, loads, fallback)
+
+
+def place_cases(
+    remaining: list[str], weights: dict[str, int], loads: list[int], fallback: int
+) -> dict[str, int]:
     locations = {}
-    for case in sorted(
-        remaining, key=lambda name: (-weights.get(name, fallback), name)
-    ):
-        node = min(range(total), key=lambda index: (loads[index], index))
-        loads[node] += weights.get(case, fallback)
+    module_loads: dict[str, list[int]] = {}
+    ordered = sorted(remaining, key=lambda name: (-weights.get(name, fallback), name))
+    for case in ordered:
+        duration = weights.get(case, fallback)
+        module = case.partition(".")[0]
+        related = module_loads.setdefault(module, [0] * len(loads))
+        node = select_node(loads, related, duration)
+        loads[node] += duration
+        related[node] += duration
         locations[case] = node
     return locations
+
+
+def select_node(loads: list[int], related: list[int], duration: int) -> int:
+    # Shared fixtures can slow down together. Cap the penalty at one case
+    # so short cases can still fill gaps in the overall load.
+    return min(range(len(loads)), key=lambda i: loads[i] + min(related[i], duration))
 
 
 def verify_assignment(catalog: list[str], groups: list[list[str]]) -> None:
@@ -171,8 +198,8 @@ def main() -> int:
 def plan_or_run(node: int, total: int, *, show_plan: bool) -> int:
     discovered = list(cases(unittest.defaultTestLoader.discover("tests")))
     catalog = [case.id() for case in discovered]
-    weights, expected = read_timings()
-    groups = assignment(catalog, total, weights, preflight(catalog))
+    weights, expected, reserve = read_timings()
+    groups = assignment(catalog, total, weights, preflight(catalog), reserve)
     verify_assignment(catalog, groups)
     if show_plan:
         print_plan(catalog, groups)
