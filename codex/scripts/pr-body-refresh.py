@@ -341,7 +341,7 @@ def _refresh_result(args: argparse.Namespace, receipt: dict[str, object], sectio
 def _execute_snapshot(args: argparse.Namespace) -> dict[str, object]:
     """Validate fixed inputs before sending the approved body file."""
     root = args.repo_root.expanduser().resolve()
-    template = getattr(args, "_template_snapshot", root / ".github" / "PULL_REQUEST_TEMPLATE.md")
+    template = getattr(args, "_template_snapshot", root / _snapshot_module().template_name(args.repo))
     body = args.body_file.expanduser().resolve()
     if not body.is_file():
         raise RefreshBlocked(f"--body-file must name a regular file: {body}")
@@ -358,7 +358,7 @@ def require_scoped_repair_destination(root, args, receipt, template_path):
     if not re.fullmatch(r"[0-9a-f]{40}", ref):
         raise RefreshBlocked("Scoped repair requires the exact hosted head")
     _snapshot_module().ensure_tracked_template_matches(
-        root, ref, template_path, run_command, _fixture_resource, RefreshBlocked)
+        root, ref, template_path, run_command, _fixture_resource, RefreshBlocked, args.repo)
     return f"{host}/{args.repo}"
 
 

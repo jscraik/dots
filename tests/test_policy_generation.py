@@ -48,6 +48,15 @@ class PolicyGenerationTests(unittest.TestCase):
         self.assertEqual(root['approval_policy'], 'on-request')
         self.assertEqual(root['approvals_reviewer'], 'auto_review')
         self.assertTrue(root['features']['hooks'])
+        self.assertEqual(root['model'], 'gpt-6.3-astra')
+        self.assertEqual(root['model_reasoning_effort'], 'medium')
+        desktop = root['desktop']
+        self.assertIs(desktop['git-create-pull-request-as-draft'], True)
+        self.assertIs(desktop['git-pr-watch-auto-merge'], False)
+        self.assertEqual(desktop['git-branch-prefix'], 'codex/')
+        shared = tomllib.loads((ROOT / 'codex/config.toml').read_text())['desktop']
+        for key in ('git-commit-instructions', 'git-pr-instructions', 'git-pr-watch-instructions'):
+            self.assertEqual(desktop[key], shared[key])
         self.assertNotIn('hooks', root)
         for name in GEN.NAMES:
             if name.startswith('oss-'):

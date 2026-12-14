@@ -331,7 +331,7 @@ FIFO and host-only beta Environment procedures are documented separately in
 Amend, hook bypasses, force operations, pushes, and GitHub mutations retain
 their independent rules and approval boundaries. PR creation and updates also
 require the existing current `pr-readiness/v1` receipt. See
-[`docs/adr/0001-native-git-1password-signing.md`](../docs/adr/0001-native-git-1password-signing.md)
+[Git and release governance](instructions/agents/16-git-and-release.md)
 and [`instructions/1Password.md`](instructions/1Password.md).
 
 Canonical policy remains under `codex/`. Policy activation requires projection

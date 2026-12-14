@@ -1,10 +1,5 @@
 # Agent Governance Doc Set
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 Use this index when a task changes repo governance, approval flow, testing gates, release controls, or audit evidence.
 
 ## Table of Contents
@@ -50,22 +45,11 @@ Use this index when a task changes repo governance, approval flow, testing gates
 
 ## Direct-work and review governance
 
-Direct Work is the normal path. A named bounded outcome authorizes reversible
-local implementation and focused validation; it does not require a role
-ceremony, per-step approval, or artifact fan-out.
-
-Use [07a-role-governance.md](./07a-role-governance.md) and
-[07b-agent-governance.md](./07b-agent-governance.md) only when a task has an
-explicit multi-agent or independent-review requirement. A selected artifact
-contract is exceptional and must identify its owning writer and validator.
-
-The optional artifact controls are in
-[07b-agent-governance.md](./07b-agent-governance.md). Select only those required
-by the repository's named deliverable; ordinary completion needs no artifact.
+Use [work modes](../../AGENTS.md#work-modes) to decide whether delegation applies.
+For independent review use [07a](07a-role-governance.md). For dispatch, handoff
+and any explicitly required artifacts use [07b](07b-agent-governance.md).
 
 ## Resolved local defaults
 
-- Single-threaded communication wins in this repository.
-  - Keep the human-facing interaction low-branching and easy to follow.
-- Internal execution may use bounded parallelism only when Jamie explicitly
-  requests it or an independent-review requirement makes it necessary.
+Keep human-facing communication single-threaded. Use the active repository's
+writer limit and [isolation rules](15-parallel-sessions.md) for concurrent work.

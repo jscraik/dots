@@ -480,49 +480,19 @@ prefix_rule(
     match = ["gh repo transfer owner/repo target-owner"],
 )
 prefix_rule(
-    pattern = ["gh", "repo", "delete"],
-    decision = "forbidden",
-    justification = "Prevent accidental repository deletion via GitHub CLI",
-    match = ["gh repo delete owner/repo"],
-)
-prefix_rule(
-    pattern = ["gh", "project", "delete"],
-    decision = "forbidden",
-    justification = "Prevent accidental GitHub project deletion via GitHub CLI",
-    match = ["gh project delete 123"],
-)
-prefix_rule(
     pattern = ["gh", "api", ["-X", "--method"], "DELETE"],
     decision = "forbidden",
     justification = "Block destructive GitHub API calls through gh api",
-    match = ["gh api -X DELETE /repos/owner/repo"],
+    match = ["gh api -X DELETE /repos/owner/repo", "gh api --method DELETE /repos/owner/repo"],
 )
 
 
 # Additional GitHub destructive safeguards
 prefix_rule(
-    pattern = ["gh", "api", "-X", "DELETE"],
-    decision = "forbidden",
-    justification = "Block destructive GitHub API calls where method is set explicitly via -X DELETE",
-    match = ["gh api -X DELETE /repos/owner/repo"],
-)
-prefix_rule(
-    pattern = ["gh", "api", "--method", "DELETE"],
-    decision = "forbidden",
-    justification = "Block destructive GitHub API calls where method is set explicitly via --method DELETE",
-    match = ["gh api --method DELETE /repos/owner/repo"],
-)
-prefix_rule(
     pattern = ["gh", "project", "item-delete"],
     decision = "forbidden",
     justification = "Prevent accidental deletion of items inside GitHub projects",
     match = ["gh project item-delete 123 456"],
-)
-prefix_rule(
-    pattern = ["gh", "issue", "delete"],
-    decision = "forbidden",
-    justification = "Prevent accidental issue deletion via GitHub CLI",
-    match = ["gh issue delete 42"],
 )
 prefix_rule(
     pattern = ["gh", "api", ["--method=DELETE"]],
@@ -531,15 +501,6 @@ prefix_rule(
     match = ["gh api --method=DELETE /repos/owner/repo"],
 )
 
-
-
-# Repository settings mutations should require explicit confirmation
-prefix_rule(
-    pattern = ["gh", "repo", "edit"],
-    decision = "prompt",
-    justification = "Repository settings changes can have irreversible operational impact; require explicit confirmation.",
-    match = ["gh repo edit owner/repo --visibility private"],
-)
 
 # GitHub API write transitions (POST/PATCH) are high-risk; require explicit confirmation
 prefix_rule(
@@ -554,8 +515,6 @@ prefix_rule(
     justification = "gh api write operations can change sensitive GitHub settings and should be confirmed.",
     match = ["gh api --method PATCH /repos/owner/repo", "gh api --method POST /repos/owner/repo/branches/main/protection"],
 )
-
-
 
 # Project-field and membership mutations should require explicit confirmation
 prefix_rule(
@@ -585,13 +544,13 @@ prefix_rule(
     pattern = ["gh", ["repo", "project", "issue", "label", "secret", "variable", "environment"], "delete"],
     decision = "forbidden",
     justification = "Prevent accidental deletions via common GitHub CLI delete subcommands",
-    match = ["gh project delete 123", "gh issue delete 42"],
+    match = ["gh project delete 123", "gh issue delete 42", "gh repo delete owner/repo", "gh variable delete NAME"],
 )
 
 # GitHub mutations remain approval-gated. More restrictive destructive rules
 # above and the PR-readiness hook still take precedence.
 prefix_rule(
-    pattern = ["gh", "issue", ["create", "edit", "comment", "close", "reopen", "delete"]],
+    pattern = ["gh", "issue", ["create", "edit", "comment", "close", "reopen"]],
     decision = "prompt",
     justification = "GitHub issue remote mutations require approval.",
     match = ["gh issue create --body-file /tmp/body.md", "gh issue comment 123 --body-file /tmp/comment.md"],
@@ -624,9 +583,9 @@ prefix_rule(
     ],
 )
 prefix_rule(
-    pattern = ["gh", ["repo", "secret", "variable", "environment"], ["edit", "set", "delete"]],
+    pattern = ["gh", ["repo", "secret", "variable", "environment"], ["edit", "set"]],
     decision = "prompt",
     justification = "GitHub repository settings, credentials, variables, and environments are remote mutations and require approval.",
-    match = ["gh repo edit owner/repo", "gh secret set TOKEN", "gh variable delete NAME"],
+    match = ["gh repo edit owner/repo", "gh secret set TOKEN", "gh repo edit owner/repo --visibility private"],
     not_match = ["gh repo view owner/repo", "gh secret list"],
 )

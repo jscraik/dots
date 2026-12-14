@@ -1,10 +1,5 @@
 # Parallel Codex Sessions
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Use conditions](#use-conditions)
@@ -13,9 +8,8 @@
 
 ## Use conditions
 
-Follow the delegation admission rule in [AGENTS.md](../../AGENTS.md). Useful
-parallel work alone is not admission. Otherwise keep one owner and one active
-implementation path.
+Use [work modes](../../AGENTS.md#work-modes) for admission and
+[dispatch](07b-agent-governance.md#dispatch-contract) for ownership.
 
 ## Isolation
 

@@ -93,13 +93,38 @@ def sections(text):
 def fields(lines):
     result = {}
     for line in lines:
-        match = re.match(r"^- \*\*(.+?):\*\*\s*(.*)$", line)
-        if match:
-            name, value = match.groups()
-            if name in result:
-                raise ValueError(f"Duplicate field {name}")
-            result[name] = value
+        match = re.fullmatch(r"- ([^:]+):\s*(.*)", line)
+        if not match or match[1] == "Command":
+            continue
+        name, value = match.groups()
+        if name in result:
+            raise ValueError(f"Duplicate field {name}")
+        result[name] = value
     return result
+
+
+def layout(lines):
+    """Keep field and checkbox order, permitting consecutive command evidence."""
+    result = []
+    for line in lines:
+        if re.match(r"^- \[[ xX]\] ", line):
+            result.append(("checkbox", line[6:]))
+        elif line.startswith("- ") and ":" in line:
+            item = ("field", line.partition(":")[0])
+            if item != ("field", "- Command") or result[-1:] != [item]:
+                result.append(item)
+    return result
+
+
+def check_section(name, lines, source):
+    if not lines or EMPTY.fullmatch(" ".join(lines)):
+        raise ValueError(f"Complete the {name} section")
+    supplied = fields(lines)
+    if layout(lines) != layout(source):
+        raise ValueError(f"Preserve the {name} fields and checklist in order")
+    for label, value in supplied.items():
+        if EMPTY.fullmatch(value.strip()):
+            raise ValueError(f"Complete {name} / {label}")
 
 
 def evidence(lines):
@@ -129,14 +154,8 @@ def validate(body, template):
     actual = sections(body)
     required = required_sections(template)
     for name, source in required.items():
-        lines = actual.get(name, [])
-        if not lines or EMPTY.fullmatch(" ".join(lines)):
-            raise ValueError(f"Complete the {name} section")
-        supplied = fields(lines)
-        for label in fields(source):
-            if EMPTY.fullmatch(supplied.get(label, "").strip()):
-                raise ValueError(f"Complete {name} / {label}")
-    if [name for name in actual if name in required] != list(required):
+        check_section(name, actual.get(name, []), source)
+    if list(actual) != list(required):
         raise ValueError("Follow the template section order")
     evidence(actual["Evidence"])
 

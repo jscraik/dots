@@ -47,6 +47,5 @@
 
 ## Enforcement
 
-- Use the active repository's contract in [CODESTYLE.md](../CODESTYLE.md#enforcement-model); a passing aggregate covers its unchanged components.
 - For component-system work, include Storybook/accessibility checks when configured in the touched project.
 - Treat skipped component or accessibility checks as a limitation.

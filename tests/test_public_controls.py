@@ -1,5 +1,7 @@
 """Prove command/managed constraints, instruction pointers and local-only state."""
 
+import ast
+import itertools
 import fcntl
 import importlib.util
 import json
@@ -207,6 +209,26 @@ class PublicControlsTests(unittest.TestCase):
 
 
 class PublicGuidanceTests(unittest.TestCase):
+    def test_command_prefixes_have_one_owner(self):
+        decisions = {}
+        for source in (ROOT / "codex/templates/rules").glob("*.rules"):
+            for statement in ast.parse(source.read_text()).body:
+                if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+                    continue
+                rule = {arg.arg: ast.literal_eval(arg.value) for arg in statement.value.keywords}
+                parts = [part if isinstance(part, list) else [part] for part in rule["pattern"]]
+                for prefix in itertools.product(*parts):
+                    self.assertNotIn(prefix, decisions, (prefix, source, statement.lineno))
+                    decisions[prefix] = rule["decision"]
+        for kind in ("repo", "issue", "project", "variable", "secret", "environment"):
+            self.assertEqual(decisions["gh", kind, "delete"], "forbidden")
+        for prefix in [("sudo", "rm", "-rf"), ("gh", "api", "-X", "DELETE"),
+                       ("gh", "api", "--method", "DELETE")]:
+            self.assertEqual(decisions[prefix], "forbidden")
+        self.assertEqual(decisions["gh", "repo", "edit"], "prompt")
+        self.assertEqual(decisions["gh", "pr", "merge"], "prompt")
+        self.assertEqual(decisions["gh", "pr", "view"], "allow")
+
     def test_desktop_instruction_overlay_preserves_canonical_anchor(self):
         spec = importlib.util.spec_from_file_location(
             "fixture_desktop_compatibility", ROOT / "codex/scripts/desktop_compatibility.py")

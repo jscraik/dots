@@ -61,14 +61,11 @@ live-cutover readiness. Do not run the imported installer against a real home.
 
 ## Full policy generation candidate
 
-`scripts/generate-codex-policy.py` now renders the complete accepted root
-configuration and seven standalone profiles. The reviewed JSON template stores
-the parsed policy, including approval, permissions, profile isolation, hook
-enablement and delivery instructions. Whole-string local slots separate machine
-paths, private endpoint and application identities, and personal Desktop state.
-Persisted hook trust is deliberately excluded. Source revision and file digests
-are in `codex/templates/policy-provenance.json`. JSON is the source format for
-this candidate; generated output is TOML. Comments are not reproduced.
+The [shared TOML](../codex/config.toml) owns portable settings, including Desktop
+Git instructions. [The generator](../scripts/generate-codex-policy.py) combines
+them with account slots and seven profiles from the [policy bundle](../codex/templates/policy-bundle.json).
+[Policy provenance](../codex/templates/policy-provenance.json) records the original
+inputs and permission path mappings. Persisted hook trust stays local.
 
 Run the synthetic, local-only generation check:
 
