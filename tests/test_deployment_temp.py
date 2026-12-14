@@ -161,6 +161,48 @@ class DeploymentTempTests(unittest.TestCase):
                 SCOPE.require_path(target, output=True, data=self.data)
         self.assertEqual(sentinel.read_bytes(), b'local session')
 
+    def test_event_indexes_projects_once_and_refreshes_native_identity_at_final_check(self):
+        usage = self.home / '.codex/usage-data'
+        usage.mkdir(parents=True)
+        for number in range(20):
+            (usage / f'log-{number}').touch()
+        self.policy['projects'] = {str(self.home / 'project'): {'trust_level': 'trusted'}}
+        native = self.home / 'native'
+        native.mkdir()
+        self.check_event_indexes(native)
+        native.rmdir()
+        native.symlink_to(usage, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, 'native-only project'):
+            self.check_event_indexes(native)
+
+    def check_event_indexes(self, native):
+        resources = SCOPE._load_sibling('deployment_resources')
+        with (mock.patch.object(SCOPE, 'context', return_value=self.data) as verify,
+              mock.patch.object(SCOPE, 'native_only_roots', return_value=(native,)),
+              mock.patch.object(resources, 'trusted_roots', wraps=resources.trusted_roots) as trusted,
+              mock.patch.object(resources, 'nearest_root_identity', wraps=resources.nearest_root_identity) as identity,
+              mock.patch.dict(os.environ, {'HOME': str(self.home), 'TMPDIR': str(self.temp)}, clear=True)):
+            self.assertEqual(SCOPE.admit_event({}), self.home)
+        self.assertEqual(verify.call_count, 2)
+        self.assertEqual(trusted.call_count, 1)
+        self.assertEqual(identity.call_count, 2)
+
+    def test_final_check_rejects_directory_replacement_at_same_native_path(self):
+        native = self.home / 'native'
+        native.mkdir()
+
+        def contexts():
+            yield self.data
+            native.rename(self.home / 'moved')
+            native.mkdir()
+            yield self.data
+
+        with (mock.patch.object(SCOPE, 'context', side_effect=contexts()),
+              mock.patch.object(SCOPE, 'native_only_roots', return_value=(native,)),
+              mock.patch.dict(os.environ, {'HOME': str(self.home)}, clear=True),
+              self.assertRaisesRegex(ValueError, 'Native project identity changed')):
+            SCOPE.admit_event({})
+
     def test_bulk_admission_checks_every_leaf_without_repeated_root_resolution(self):
         usage = self.home / '.codex/usage-data'
         usage.mkdir(parents=True)
@@ -265,6 +307,14 @@ class DeploymentTempPrimitiveTests(unittest.TestCase):
                 with self.subTest(value=value, parent=parent):
                     path, root = Path(value), Path(parent)
                     self.assertEqual(SCOPE._within(path, root), path.is_relative_to(root))
+
+    def test_verified_helper_is_loaded_once_across_calls(self):
+        SCOPE._load_sibling.cache_clear()
+        self.addCleanup(SCOPE._load_sibling.cache_clear)
+        with mock.patch.object(SCOPE, 'read_regular', wraps=SCOPE.read_regular) as reader:
+            first = SCOPE._load_sibling('deployment_environment')
+            self.assertIs(first, SCOPE._load_sibling('deployment_environment'))
+        reader.assert_called_once()
 
     def test_sibling_loader_rejects_a_symlink_hidden_by_parent_traversal(self):
         SCOPE._load_sibling.cache_clear()
