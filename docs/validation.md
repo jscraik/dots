@@ -532,14 +532,32 @@ python3 -I -B scripts/agent-ownership.py release task-b
 ```
 
 Acceptance checks tracked diffs and nonignored untracked file names and metadata.
-Review actual content separately. If anything changes, the outgoing writer runs
-`python3 -I -B scripts/agent-ownership.py cancel task-a` to withdraw the offer,
-checks the candidate and offers it again. Cancellation retains the original writer.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:296a948ed76753e02989f0fb59880d090627189542ad766084c2b443cc8bbc8a -->
+
+Review actual content separately. If only staged or unstaged work or untracked
+files changed, the outgoing writer runs
+`python3 -I -B scripts/agent-ownership.py cancel task-a`, reviews the candidate,
+and offers it again. Cancellation retains the original writer.
+
+If the branch or HEAD changed, the outgoing writer cancels the offer and runs
+`python3 -I -B scripts/agent-ownership.py release task-a` in the owning checkout.
+Review the changed candidate and make a fresh claim before offering it again.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Release after the commit. Recheck the candidate and claim again for a new
 commit. Never clear another writer's reservation based on elapsed time.
-Follow the [handoff procedure](../codex/instructions/agents/07b-agent-governance.md#dispatch-contract)
-for unavailable owners. Keep other machines and independent clones on
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:30a5328ae8aafffd59c0dbe7c9e8a3043f825217acdd18514ce9c28a145805ed -->
+
+Follow the [recovery procedure](../codex/AGENTS.md#recover-an-unavailable-writer-in-dots)
+for unavailable owners.
+
+<!-- /coderabbit-ai-generated:v1 -->
+Keep other machines and independent clones on
 separate branches with one designated publisher per branch.
 
 The pre-commit guard checks staged paths, including both sides of renames,

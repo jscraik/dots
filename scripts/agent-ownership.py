@@ -111,6 +111,24 @@ def transfer(record, args):
     return dict(record, next=args.successor, snapshot=snapshot())
 
 
+def recovery_status(path: Path, record: dict | None) -> dict | None:
+    if record is None:
+        return None
+    # Each atomic save replaces the file, even for a claim with identical fields.
+    info = path.lstat()
+    return {"claim": record, "revision": [info.st_dev, info.st_ino, info.st_ctime_ns]}
+
+
+def recover(path: Path, record: dict | None, args: argparse.Namespace) -> None:
+    """Allow an authorised operator to clear the reservation they inspected."""
+    if record is None:
+        raise ValueError("no assignment to recover")
+    if recovery_status(path, record) != args.expected:
+        raise ValueError(
+            "assignment changed; inspect status and confirm authority again"
+        )
+
+
 def update(record, args):
     if record is None:
         if args.action != "claim":
@@ -180,17 +198,32 @@ def guard(record):
     check_paths(record, paths.split("\0")[:-1])
 
 
+def check_assignment(record, args) -> None:
+    require_owner(record, args.task)
+    require_current(record)
+    check_paths(record, args.paths)
+
+
+def persist_update(path, record, args):
+    if args.action == "recover":
+        recover(path, record, args)
+        record = None
+    else:
+        record = update(record, args)
+    save(path, record)
+    return record
+
+
 def dispatch(path, args):
     record = read_record(path)
     if args.action == "guard":
         return guard(record)
     if args.action == "check":
-        require_owner(record, args.task)
-        require_current(record)
-        check_paths(record, args.paths)
+        check_assignment(record, args)
+    elif args.action == "status" and args.recovery:
+        record = recovery_status(path, record)
     elif args.action != "status":
-        record = update(record, args)
-        save(path, record)
+        record = persist_update(path, record, args)
     print(json.dumps(record, sort_keys=True))
 
 
@@ -201,7 +234,6 @@ def task_name(value):
 
 
 ACTIONS = (
-    "status",
     "guard",
     "claim",
     "check",
@@ -212,12 +244,30 @@ ACTIONS = (
 )
 
 
+def add_recovery_command(commands: argparse._SubParsersAction) -> None:
+    status = commands.add_parser("status")
+    status.add_argument(
+        "--recovery", action="store_true", help="include a recovery revision"
+    )
+    command = commands.add_parser("recover", help="clear an unavailable writer's claim")
+    command.add_argument(
+        "--confirm-authorized-no-writer",
+        action="store_true",
+        required=True,
+        help="attest that Jamie authorised recovery and you verified no writer remains",
+    )
+    command.add_argument(
+        "expected", type=json.loads, help="inspected status --recovery JSON"
+    )
+
+
 def arguments():
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest="action", required=True)
+    add_recovery_command(commands)
     for action in ACTIONS:
         command = commands.add_parser(action)
-        if action not in {"status", "guard"}:
+        if action != "guard":
             command.add_argument("task", type=task_name)
         if action in {"claim", "check"}:
             command.add_argument("paths", nargs="+")

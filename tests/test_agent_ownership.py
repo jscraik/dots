@@ -85,6 +85,31 @@ class OwnershipTests(unittest.TestCase):
         self.cli("cancel", "a")
         self.cli("release", "a")
 
+    def test_recover_unavailable_writer(self):
+        other = self.root / "linked"
+        self.git("worktree", "add", "-qb", "other", other)
+        self.cli("claim", "alpha", "src", cwd=other)
+        active = self.cli("status", "--recovery")
+        self.cli("release", "alpha", cwd=other)
+        self.cli("claim", "alpha", "src", cwd=other)
+        current = self.cli("status", "--recovery")
+        self.assertEqual(active["claim"], current["claim"])
+        recover = ("recover", "--confirm-authorized-no-writer")
+        self.cli(*recover, json.dumps(active), ok=False)
+        self.cli("offer", "alpha", "beta", cwd=other)
+        self.git("worktree", "remove", other)
+        pending = self.cli("status", "--recovery")
+        missing_confirmation = self.start("recover", json.dumps(pending))
+        missing_confirmation.communicate(timeout=15)
+        self.assertEqual(missing_confirmation.returncode, 2)
+        self.cli("release", "alpha", ok=False)
+        self.cli("accept", "beta", ok=False)
+        self.cli(*recover, json.dumps(current), ok=False)
+        self.assertEqual(self.cli("status", "--recovery"), pending)
+        self.assertIsNone(self.cli(*recover, json.dumps(pending)))
+        self.cli("claim", "beta", "docs")
+        self.cli("check", "beta", "docs")
+
     def test_staged_paths_and_stale_head(self):
         self.cli("guard")
         self.cli("claim", "a", "src")
