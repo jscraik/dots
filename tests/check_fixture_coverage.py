@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import coverage
-from coverage_fixture import ROOT, fixture_installer, fixture_python_shim
+from coverage_fixture import ROOT, fixture_installer, fixture_python_no_bytecode, fixture_python_shim
 
 
 MODULE = Path(__file__).with_name("coverage_fixture.py")
@@ -70,6 +70,35 @@ class FixtureCoverageCheck(unittest.TestCase):
         data.read()
         self.assertEqual(data.measured_files(), {RELATIVE_SCRIPT.as_posix()})
         return set(data.lines(RELATIVE_SCRIPT.as_posix()))
+
+    def direct_command(self):
+        with patch.dict(os.environ, DOTS_FIXTURE_COVERAGE_FILE=str(self.data)):
+            with patch("coverage_fixture.__file__", str(self.launcher)):
+                return fixture_python_no_bytecode(self.repo)
+
+    def test_direct_script_keeps_flags_arguments_and_coverage(self):
+        source = (
+            "import sys\n"
+            "assert sys.flags.dont_write_bytecode and not sys.flags.isolated and not sys.flags.no_site\n"
+            "print(sys.argv[1:])\n"
+            "raise SystemExit(17)\n"
+        )
+        self.script.write_text(source)
+        (self.launcher.parents[1] / RELATIVE_SCRIPT).write_text(source)
+        result = self.run_command(self.direct_command(), str(self.script), "two words", "--check")
+        self.assertEqual((result.returncode, result.stderr), (17, ""))
+        self.assertEqual(result.stdout, "['two words', '--check']\n")
+        self.assertEqual(self.measured_lines(), set(range(1, 5)))
+
+    def test_direct_modified_script_runs_natively_without_credit(self):
+        self.script.write_text("import sys\nassert sys.flags.dont_write_bytecode\nraise SystemExit(19)\n")
+        result = self.run_command(self.direct_command(), str(self.script))
+        self.assertEqual(result.returncode, 19, result.stderr)
+        self.assertFalse(list(self.data.parent.iterdir()))
+
+    def test_direct_without_coverage_uses_native_command(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(fixture_python_no_bytecode(self.repo), [sys.executable, "-B"])
 
     def test_records_executed_isolated_source_without_changing_exit_status(self):
         args = ["-I", "-S", "-B", str(self.script), "marker"]

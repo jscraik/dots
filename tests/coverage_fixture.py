@@ -31,6 +31,11 @@ def fixture_python(repo: Path) -> list[str]:
     return launcher(repo, "dispatch", BOOTSTRAP_FLAGS)
 
 
+def fixture_python_no_bytecode(repo: Path) -> list[str]:
+    """Start fixed -B commands with their final flags, without a bootstrap exec."""
+    return launcher(repo, "direct", ["-B"])
+
+
 def fixture_installer(repo: Path) -> list[str]:
     """Start once with the installer's actual flags, including after exec."""
     return [*launcher(repo, "installer", ["-B"]), str(repo / "scripts/install-codex.py")]
@@ -39,7 +44,7 @@ def fixture_installer(repo: Path) -> list[str]:
 def launcher(repo: Path, mode: str, flags: list[str]) -> list[str]:
     data = os.environ.get("DOTS_FIXTURE_COVERAGE_FILE")
     if data is None:
-        return [sys.executable, "-B"] if mode == "installer" else [sys.executable]
+        return [sys.executable] if mode == "dispatch" else [sys.executable, *flags]
     spec = importlib.util.find_spec("coverage")
     if spec is None or not spec.origin or not Path(data).is_absolute():
         raise RuntimeError("Fixture coverage needs the pinned package and an absolute data path")
@@ -94,11 +99,11 @@ def fixture_script(repo: Path, args: list[str], index: int) -> bool:
     return "tests" not in relative.parts and same_source(path, ROOT / relative)
 
 
-def dispatch(repo: Path, package: str, data: str, args: list[str]) -> None:
+def dispatch(repo: Path, package: str, data: str, args: list[str], active_flags: list[str]) -> None:
     index = script_index(args)
     unittest_module = args[index:index + 2] == ["-m", "unittest"] and Path.cwd().resolve() == repo
     if unittest_module or fixture_script(repo, args, index):
-        if args[:index] == BOOTSTRAP_FLAGS:
+        if args[:index] == active_flags:
             measure(repo, package, data, args[index:])
             return
         args = [
@@ -227,7 +232,9 @@ def write_data(coverage, data: str, lines: dict[str, set[int]]) -> None:
 if __name__ == "__main__":
     mode, repository, coverage_package, data_file, *arguments = sys.argv[1:]
     if mode == "dispatch":
-        dispatch(Path(repository), coverage_package, data_file, arguments)
+        dispatch(Path(repository), coverage_package, data_file, arguments, BOOTSTRAP_FLAGS)
+    elif mode == "direct":
+        dispatch(Path(repository), coverage_package, data_file, ["-B", *arguments], ["-B"])
     elif mode == "installer":
         run_installer(Path(repository), coverage_package, data_file, arguments)
     elif mode == "measure":

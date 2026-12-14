@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from coverage_fixture import fixture_python
+from coverage_fixture import fixture_python_no_bytecode
 
 ROOT = Path(__file__).resolve().parents[1]
 BRAID_FIXTURE = b'#!/bin/sh\nprintf \'{"continue":true}\\n\'\n'
@@ -130,7 +130,7 @@ class GovernancePortTests(unittest.TestCase):
         return source, runtime / 'hooks.json'
 
     def publish(self, source, target, *args):
-        return subprocess.run([*fixture_python(self.repo), '-B', str(self.codex / 'scripts/project-codex-hooks.py'),
+        return subprocess.run([*fixture_python_no_bytecode(self.repo), str(self.codex / 'scripts/project-codex-hooks.py'),
                                '--source', str(source), '--target', str(target), *args],
                               env=self.env, capture_output=True, text=True, timeout=15, check=False)
 
@@ -232,7 +232,7 @@ class GovernancePortTests(unittest.TestCase):
         self.assertFalse(outside.exists())
 
     def validate(self, text=None):
-        command = [*fixture_python(self.repo), '-B', str(self.codex / 'scripts/validate-codex-config.py')]
+        command = [*fixture_python_no_bytecode(self.repo), str(self.codex / 'scripts/validate-codex-config.py')]
         if text is not None:
             command.append('--config-stdin')
         return subprocess.run(command, input=text, env=self.env, capture_output=True,
@@ -344,7 +344,7 @@ class GovernancePortTests(unittest.TestCase):
         runtime = target.parent / 'config.toml'
         runtime.write_text(runtime.read_text().replace('approval_policy = "on-request"',
                                                       'approval_policy = "never"', 1))
-        result = subprocess.run([*fixture_python(self.repo), '-B', str(self.codex / 'scripts/repair-runtime-config-drift.py'),
+        result = subprocess.run([*fixture_python_no_bytecode(self.repo), str(self.codex / 'scripts/repair-runtime-config-drift.py'),
             '--config-path', str(runtime), '--repair', '--json'], env=self.env,
             capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -361,7 +361,7 @@ class GovernancePortTests(unittest.TestCase):
     def test_live_home_without_explicit_scope_rejected(self):
         env = dict(self.env)
         env.pop('DOTS_TEST_HOME')
-        result = subprocess.run([*fixture_python(self.repo), '-B', str(self.codex / 'scripts/validate-codex-config.py')],
+        result = subprocess.run([*fixture_python_no_bytecode(self.repo), str(self.codex / 'scripts/validate-codex-config.py')],
                                 env=env, capture_output=True, text=True, timeout=10, check=False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('disposable', result.stderr)
@@ -383,7 +383,7 @@ class GovernancePortTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=Path('/tmp').resolve()) as other:
             external = Path(other) / 'hooks.json'
             external.write_bytes(source.read_bytes())
-            result = subprocess.run([*fixture_python(self.repo), '-B', str(self.codex / 'scripts/project-codex-hooks.py'),
+            result = subprocess.run([*fixture_python_no_bytecode(self.repo), str(self.codex / 'scripts/project-codex-hooks.py'),
                                     '--source', str(external), '--without-braid'], env=self.env,
                                    capture_output=True, text=True, timeout=10, check=False)
             self.assertNotEqual(result.returncode, 0)

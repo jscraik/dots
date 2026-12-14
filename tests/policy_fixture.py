@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import tomllib
 
-from coverage_fixture import fixture_python
+from coverage_fixture import fixture_python_no_bytecode
 from hook_fixture import ROOT, HookFixture
 
 SPEC = importlib.util.spec_from_file_location('controls', ROOT / 'scripts/generate-codex-controls.py')
@@ -58,7 +58,7 @@ class PolicyFixture(HookFixture):
             cwd=self.repo, text=True, capture_output=True, timeout=120, check=False)
 
     def script(self, name, *arguments):
-        command = ['bash'] if name.endswith('.sh') else [*fixture_python(self.repo), '-B']
+        command = ['bash'] if name.endswith('.sh') else fixture_python_no_bytecode(self.repo)
         return subprocess.run([*command, str(self.codex / 'scripts' / name), *arguments],
             env=self.env, cwd=self.repo, text=True, capture_output=True, timeout=45, check=False)
 
