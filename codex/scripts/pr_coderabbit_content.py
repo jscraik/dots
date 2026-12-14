@@ -415,6 +415,15 @@ def _checks(body, metadata, status_text):
     return metadata.replace(checks_region, "")
 
 
+def _validate_control(child):
+    """Accept only known action labels with non-empty, unchecked options."""
+    title, options = _wrapper(child)
+    labels = {"Generate docstrings", "Generate unit tests", "Generate unit tests (beta)"}
+    lines = [line for line in options.splitlines() if line.strip()]
+    if title not in labels or not lines or not all(map(_checkbox, lines)):
+        raise ValueError("invalid review metadata")
+
+
 def _controls(body, metadata):
     if "<!-- finishing_touch_checkbox_start -->" in body:
         controls_region, controls = _block(body, "finishing_touch_checkbox")
@@ -425,9 +434,7 @@ def _controls(body, metadata):
             or not (children or gap == custom_control)):
             raise ValueError("invalid review metadata")
         for child in children:
-            title, options = _wrapper(child)
-            if title not in {"Generate docstrings", "Generate unit tests (beta)"} or not all(_checkbox(line) for line in options.splitlines() if line.strip()):
-                raise ValueError("invalid review metadata")
+            _validate_control(child)
         metadata = metadata.replace(controls_region, "")
     return metadata
 
