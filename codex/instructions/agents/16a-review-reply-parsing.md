@@ -263,7 +263,14 @@ top-level verdict byte for byte, apart from trailing whitespace and the exact
 same-PR, same-head notice. Count the first compact publication in the native
 check join only when it follows the full review within five seconds. Later
 display edits cannot move the completion boundary or hide changed content.
-Retain both the full and compact source bodies. The Dots #67 dependency note
+For a full review without a separate top-level verdict, allow one later
+authenticated CodeRabbit edit that removes the recent review block and
+adds passing pre-merge checks to a single original review. Require all
+original rows, unchanged details, byte-identical surrounding text and
+successful parsing with both tables. Only `Passed.` and `Validation passed.`
+qualify as explanations for added rows. Other prose needs separate evidence.
+Reject unclassified findings. Only the full review supplies the verdict and
+native check timing. Retain both source bodies. The Dots #67 dependency note
 qualifies as informational only for its inspected head, selected file, and exact
 text digest. GitHub's formal decision and unresolved threads remain independent
 requirements.

@@ -291,6 +291,51 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertIsNone(self.candidate(body=bad)[0])
 
+    def test_checks_refresh_needs_the_original_authenticated_review(self):
+        before, rest = self.body.split("<!-- recent_review_start -->")
+        after = rest.split("<!-- recent_review_end -->")[1]
+        extra = f"| Validation | ![Passed]({ASSETS}pre-merge-checks-passed.svg) | Validation passed. |"
+        refreshed = (before + after).replace("</sup> 1", "</sup> 2").replace(
+            "Contract preserved. |", "Contract preserved. |\n" + extra)
+        history = copy.deepcopy(self.history)
+        edits = history["userContentEdits"]
+        original = edits["nodes"][0]
+        stamp = "2026-11-01T10:04:00Z"
+        latest = {**original, "id": "UCE_checks", "diff": refreshed,
+                  **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), stamp)}
+        edits["nodes"].insert(0, latest)
+        edits["totalCount"] += 1
+        history.update(body=refreshed, updatedAt=stamp, lastEditedAt=stamp)
+        with patch.dict(self.entry, {"updated_at": stamp}):
+            result, error = self.candidate(body=refreshed, history=history)
+            self.assertIsNone(error)
+            self.assertIsNotNone(result)
+            proof = result["completion_evidence"]
+            self.assertEqual(proof["summary_body"], refreshed)
+            self.assertEqual(proof["rich_summary_body"], self.body)
+            self.assertEqual(proof["publication_edit_id"], original["id"])
+            self.assertEqual(proof["completed_at"], original["editedAt"])
+            for changed in (refreshed + "Finding", refreshed.replace("Safety", "Other"),
+                            refreshed.replace("![Passed]", "![Failed]"), refreshed.replace("A bounded", "New"),
+                            refreshed.replace("Validation passed.", "Review incomplete"),
+                            refreshed.replace("Contract preserved. |", "A new concern remains. |"),
+                            refreshed.replace("**Explanation**\nContract preserved.", "**Explanation**\nNew concern."),
+                            refreshed.replace("Validation passed.", "A new concern remains."),
+                            refreshed.replace(extra + "\n", "").replace("</sup> 2", "</sup> 1")):
+                self.assertIsNone(self.candidate(body=changed, history=history)[0])
+            for field, value in (("diff", self.body.replace("No actionable", "Two actionable")),
+                                 ("editor", {"login": "owner", "__typename": "User"})):
+                with patch.dict(original, {field: value}):
+                    self.assertIsNone(self.candidate(body=refreshed, history=history)[0])
+            late = {**self.check, "completed_at": stamp}
+            self.assertIsNone(self.candidate(body=refreshed, history=history, checks=[late])[0])
+            middle = "2026-11-01T10:03:00Z"
+            edits["nodes"].insert(1, {**original, "id": "UCE_intermediate",
+                                      **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), middle)})
+            edits["totalCount"] += 1
+            interim = {**self.check, "completed_at": middle}
+            self.assertIsNone(self.candidate(body=refreshed, history=history, checks=[interim])[0])
+
     def test_compact_rerun_requires_unchanged_authenticated_rich_revision(self):
         verdict = "No actionable comments were generated in the recent review."
         recent, _ = self.body.split("<!-- recent_review_start -->", 1)[1].split("<!-- recent_review_end -->")

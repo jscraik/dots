@@ -14,6 +14,8 @@ _NEXT = object()
 
 _SKIP = object()
 
+_DISPLAY_MARKERS = ('<!-- recent_review_status_start -->', '<!-- pre_merge_checks_walkthrough_start -->')
+
 
 def coderabbit_completion_review(root: Path, pr: dict[str, Any], head: str, inline: list[dict[str, Any]], entries: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, str | None]:
     """Normalise an authenticated automatic review summary, never a chat reply."""
@@ -54,7 +56,7 @@ class CoderabbitCompletionReviewContext:
     def parse_summary(self):
         self.adapter = api._coderabbit_summary_adapter()
         self.structured = self.adapter.structured_summary(self.body, self.slug, self.pr['number'], self.head)
-        if self.structured is None and '<!-- recent_review_status_start -->' in self.body and ('<!-- recent_review_start -->' not in self.body):
+        if self.structured is None and '<!-- recent_review_start -->' not in self.body and any(m in self.body for m in _DISPLAY_MARKERS):
             native = api._coderabbit_native_sources(self.root, self.slug, self.head, self.entry)
             self.structured = self.adapter.compact_summary(self.body, native[1], self.slug, self.pr['number'], self.head)
             if self.structured is not None:
