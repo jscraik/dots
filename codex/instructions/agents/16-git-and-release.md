@@ -333,7 +333,9 @@ or activation authority.
   truncated/deleted history, changed sources and ambiguous matches. A contiguous
   same-run refresh may add or remove only the validated approval-policy metadata;
   all other review text must remain byte-identical and clearance retains the
-  original terminal revision's time. Native UI pending metadata may say the
+  original terminal revision's time. A subsequent display-only checks refresh
+  must meet the [review parsing rules](16a-review-reply-parsing.md) and cannot
+  establish a verdict or publication time. Native UI pending metadata may say the
   commit is unavailable only when the official App check independently binds
   the exact repository, PR, head and base. In-progress summaries can retain an older
   no-actionable statement and cannot supply completion. Re-read native sources.
