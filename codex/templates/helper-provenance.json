@@ -820,7 +820,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "95454ccb0cf069d972ee5ca2279723dccda9faae520903be936be4a4d6e5fcb0"
+      "candidate_sha256": "de824b54f6bdd7f5010e47210a7deb6414e11b47c66a72c497cabb92b0b5ffb5"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -924,7 +924,7 @@
       "transformations": [
         "Separate rabbit completion from the PR readiness entry point."
       ],
-      "candidate_sha256": "226b7ea8a55d73ab8ff122496139ab7878941358aad32cda22889f6089ce17cb"
+      "candidate_sha256": "18652a5faaa9675ca0efb4a53d7c2b721dfda549bdb1d5a40821dc8fe0f2cb7f"
     },
     {
       "path": "codex/scripts/pr_gate_reports.py",
@@ -1038,7 +1038,7 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "0ede15265fb1ea7b2c691bd28b0eb70d5461fe3810f28155407a86ff889e0c51"
+      "candidate_sha256": "b27c19f39df8ada45188e3472524e393b16afd5eaedfb380b62cf35ce3e8933f"
     },
     {
       "path": "codex/scripts/pr_coderabbit_content.py",
@@ -1128,7 +1128,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "2b16aece2796e79a6b957b8c68b111c0d8d2a97b78b709e3157fd96835468e0c"
+      "candidate_sha256": "9514390f942f0004ff2d309c4ade368b987da5717e667082e2649f6c7e68774a"
     },
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",
