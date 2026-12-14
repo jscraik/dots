@@ -345,19 +345,6 @@ with the same validation environment on PATH for both Git hooks. Use top-level
 section headings and direct bullet items. Quoted examples and code blocks
 do not satisfy required fields.
 
-
-For pull requests that use the shared format, start with the
-[five-section template](../codex/instructions/PULL_REQUEST_TEMPLATE.md). Apply the
-target repository’s own template when it has one. PR Writer helps turn the
-change and its evidence into a concise description. Use the target repository’s
-documented checks and receipt commands to establish readiness.
-
-The public [jscraik/.github repository](https://github.com/jscraik/.github) is the
-intended destination for a copy of the shared template as a GitHub account
-default. Publishing a copy there is a separate step. If a repository’s
-validator reads a template from its own Git tree, keep a tracked local copy and
-verify it against that validator before adopting the shared format.
-
 Use [Git and release governance](../codex/instructions/agents/16-git-and-release.md)
 as the source for Git operations, readiness receipts and review requirements
 when using PR Shepherd on Dots. Apply the policy from the trusted base when the
@@ -520,3 +507,61 @@ keeps the `validate` and `secret-scan` jobs, the small digest-pinned secret-scan
 container, checksum verification and both secret scans. Hosted timing must confirm that validation
 finishes within the job limit; local partition checks do not establish hosted
 or Linux runtime acceptance.
+
+## Local writer ownership
+
+For delegated writes or competing sessions in Dots, run from the checkout
+root on a named branch. One local Git repository has one writer across linked
+worktrees. Reviewers need no reservation. Use the actual task and paths.
+
+```sh
+python3 -I -B scripts/agent-ownership.py status
+python3 -I -B scripts/agent-ownership.py claim task-a scripts/example.py tests/test_example.py
+python3 -I -B scripts/agent-ownership.py check task-a scripts/example.py
+```
+
+Check before editing and after resuming. A conflict or busy lock means stop
+and inspect the owner. A handoff freezes writes until the successor accepts
+in the same checkout at the same branch and HEAD.
+
+```sh
+python3 -I -B scripts/agent-ownership.py offer task-a task-b
+python3 -I -B scripts/agent-ownership.py accept task-b
+python3 -I -B scripts/agent-ownership.py check task-b tests/test_example.py
+python3 -I -B scripts/agent-ownership.py release task-b
+```
+
+Acceptance checks tracked diffs and nonignored untracked names and metadata.
+Review content separately. If work changes during handoff, the original writer
+runs `python3 -I -B scripts/agent-ownership.py cancel task-a` and reviews it before
+offering again. If the branch or HEAD changed, cancel any pending offer,
+release in the owning checkout and claim the new candidate. Release after each
+commit. Use separate branches and one publisher across independent clones.
+
+The pre-commit guard checks staged paths, including both sides of renames,
+while a claim exists. Ordinary commits without a claim keep their normal gates.
+This cooperative check cannot authenticate a task, intercept editor writes,
+or lock another clone. The common Git directory holds local state.
+Run `python3 -B -m unittest discover -s tests -p test_agent_ownership.py -v`
+to exercise conflicting claims and transfers in disposable repositories.
+
+### Recover an unavailable writer
+
+From another worktree of the same clone, inspect the exact reservation.
+
+```sh
+assignment=$(python3 -I -B scripts/agent-ownership.py status --recovery)
+printf '%s\n' "$assignment"
+```
+
+Record Jamie's explicit reassignment of this reservation in the task worklog
+and how you verified that the owner and all delegated writers stopped.
+Elapsed time grants no authority. Only then run the following command.
+
+```sh
+python3 -I -B scripts/agent-ownership.py recover --confirm-authorized-no-writer "$assignment"
+```
+
+The flag attests to both checks. The CLI cannot verify them. Recovery clears
+the matching reservation and pending offer. If it changed, repeat both checks.
+Review the candidate and make a fresh claim before writing.

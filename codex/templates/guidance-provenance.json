@@ -63,7 +63,8 @@
       "source_sha256": "189bf13ff06073b4c0557586e2c83cd0c3e0555505b75b6eb0fa2eba5a8a1167",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "a585e460ed0ebcc2f5730faf05b4f140d3d4b0ace270c2723899716e7d4126f6"
+      "candidate_sha256": "a94d186841ef57b4e461370120ca1285fe4d313b152dc95890f3294f9ff0be8e",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/README.md",
@@ -77,7 +78,8 @@
       "source_sha256": "55333c9c0eb7bdeaf3187acdca78d23894dacc4551d73727abb02529e0939f4a",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "1d266654bd4ac4fa8547e390c8cb0cabfd30ceb78df04b4983a5a3882d6070a3"
+      "candidate_sha256": "17bb37c108014393cd23ce658b6adb4c3577ee6b33c88ad43226038159afc655",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/agents/01-instruction-map.md",
@@ -86,7 +88,8 @@
       "deferred_context_pointers": [
         "../../../.codex/skills/"
       ],
-      "candidate_sha256": "3a87396329211ed147bca44461d7a347c192c74327526a1964658865be6ee550"
+      "candidate_sha256": "b40eb8b13fe6b2a5d4c64ed00e28b183f816f9ed8edc17e0234da4b8c319ccb2",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/agents/02-tooling-policy.md",
@@ -107,99 +110,112 @@
       "source_sha256": "42c3e2c8b5a350d20115c193bed40be37b14964db1b87564f274377f6d10bf13",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "31628093734b3954eefa2ccd9ecf6fbd9616408b1e7a635795464bb63426e5d6"
+      "candidate_sha256": "11257b8459880d633281c2f09b37d89e51e13668d593b1b898d4b4b033154eae",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/agents/06-security-and-governance.md",
       "source_sha256": "704f38b9103181b2351e0ad0de281e5ac96394f4c27ba721bfd283052c7b395a",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "f833cb22b4a2cc7ca076dca94041aa8556a30df501cefebb7e93416a3acc33bc"
+      "candidate_sha256": "c7fd42a8dd21ca7c0208467412abde1250adeb181e6fba5f19f2c23f840a86ae",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/agents/07a-role-governance.md",
       "source_sha256": "3cc676f5ef59d59fef711749dfc92ece1b881549ca4183bda9ac56a3d7b0b745",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "02a2349b6246346e67917737623f8801ed6a3dfe59ae494fe94d4e506ed043cd"
+      "candidate_sha256": "8325060342e7f7e4ba406eea9419822c14d9ba3c1581c9c3fbf5d3ee88013e74",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/agents/07b-agent-governance.md",
       "source_sha256": "12ddfdc788032c6e84b5270896dd170da12d2722f2c8e3ae5634135749e2499c",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "5cf5b1ef450fb8edf937b8586ee5a8a247cdbbee381ee6a359bbefbc35a2595f"
+      "candidate_sha256": "e336f47bf60e1b3f83d3d00397a4090bd9d67fb5f2703d6ea74cbe6092cfd140",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/agents/08-release-and-change-control.md",
       "source_sha256": "b12de5d9b4cfbcbdf5d6c083dbe6c8ab5a9b2cf714a3efd83010e6038fc19d2c",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "f60edf6e649d1aa2ad8d8e85c4bea0e153416e9994cebdac8ac4e8c004d21830"
+      "candidate_sha256": "87916d4c1647038c24ed02fcf072c36605f56c75d2a10250b771d368303a19aa",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/agents/09-audit-trail-policy.md",
       "source_sha256": "add9261f43d60ada069bcbc32018fa8de513b639ed86872089260a601db8d05f",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "a773bf4acb5ba4e7b719a8c4c8aee17710a512468f3262640262f2512187a2e9"
+      "candidate_sha256": "add9261f43d60ada069bcbc32018fa8de513b639ed86872089260a601db8d05f",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/agents/10-agent-testing-gates.md",
       "source_sha256": "31189d0b77220092c6d3cd2a0216377d906dc085c4bb1db2acccd616eb8dcf4c",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "4c8dfe93a20ff4a54693173f2c6efaedef7792bf6ebdfa7d342d96449d21f4f0"
+      "candidate_sha256": "4ae4474498a409f629df99bbbe7bb8a02b7473bd7e673645da4a5321d61fecf7",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/agents/15-parallel-sessions.md",
       "source_sha256": "7ca358457bff6188e986fa29ad808a57a2f58bdb071503fe2d6b1c0ab85eede7",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "dd0fe6d10d238ed44d4f9000ab89be904b37c5e4eecc44f1cf94879b64f0d601"
+      "candidate_sha256": "d2ebca2153bb3e42ca24d27bc01d96ff1f657826e31626aa441f23781e8cc201",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/agents/16-git-and-release.md",
       "source_sha256": "dfd4f91164e826bd903b05a2e90d2d83767a8df26a532525089e3498c2e23d94",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "bbd881b0c5f3ff3ec45def9029d9fd265f77aa39be06deaa0ced173762d4f227",
-      "transformation": "Qualify Daybreak security, document normalized Codex squash attribution, and admit verified rate limits for thread reconciliation."
+      "candidate_sha256": "c363f0c9c229d08121736e9d97944d22a5aa6f081c58e47a220bc0d635d7de50",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/agents/16a-review-reply-parsing.md",
       "source_sha256": "6a70ee53b038854a08a07dec9284f60f7c71d9f63373b1f2ff0cb304a69e8f70",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "01577b782954ce6013f3741d64fe55483dcb71f04c459e2d31a2c5f55295380f"
+      "candidate_sha256": "ebb2e5c69b3de4772c69f709748979ee1d3da7cb3b407006666dc2b560d240ec",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/agents/17-external-integrations.md",
       "source_sha256": "8b9f8c230afc5c973b88a031727fa88273dd97e413549f0467adadf0a3d5c1d6",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "d201673c03ee23cf5b01ffa7692481f8234ab7a2c613532a2c351f34fc063c68"
+      "candidate_sha256": "8b9f8c230afc5c973b88a031727fa88273dd97e413549f0467adadf0a3d5c1d6",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/agents/18-codex-platform-readiness.md",
       "source_sha256": "2cd6c218ec77fe3f05654d872fe488966aef798084646c71c1f13c6f7b808cb1",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "08517b77be3865f17f27fbe1f931de7a01ffed60714414d7ad8ec2520707ce7a"
+      "candidate_sha256": "ea167e1f2cfa713f681a0524bd95d59892492b32058443f8653c680e2c94e03a",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/agents/README.md",
       "source_sha256": "a5b6fbe42f836db4a5be2e5558c0105eace35201f145e1603b69e946ffeb767f",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "30e1e1724f3996c425335bc3521470c32965e4d984a071c311a235f196012139"
+      "candidate_sha256": "dddd48db7b477e69475cc22e2bc5d39943a2592d429306228173544d012b2729",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/codestyle/01-foundations.md",
       "source_sha256": "a27fcf48da3081597c3b924d1b4e96d19fd2f0e455fe2ac7518835808ab9245c",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "1138f5f05910fa308ea629ad7d492fd7025397d94ae4874504cec07ce1cbdf72"
+      "candidate_sha256": "6ce5db27a7713431a1ff979b44402ab565de420d579eb1f333d8fd68de239d91",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/codestyle/02-javascript-ui.md",
@@ -241,28 +257,32 @@
       "source_sha256": "eb80c6ac81175c922f167ced1cf7f7c397f68d5056b8cdb43090ba2e962d27f6",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "c63dd59ee72b15490fd381c7385e66d7c56884ed170d6c4fcfb77e5c55d6cf90"
+      "candidate_sha256": "1f5b3eb99d9b6281340f57e98495ea339c292fd401d964f08e5f80eb3d0dfdf3",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/codestyle/08-typescript.md",
       "source_sha256": "106320d06502a333b002767bd2777510345a8d1c977eb8865de60292db924900",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "1a067bc1dcd38190fb37513819d71cbdd25a830ac60480fbd0dc52eb8b1b52f5"
+      "candidate_sha256": "943f020c3ce1f44cc82f33de32c9270b23e90ebe4055b70c440397879d3a8096",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/codestyle/09-web.md",
       "source_sha256": "e30da232c053eddb64c7852cb222401acca8141237c31685ad5415463df31805",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "52918990ceb49bbd13fc4b5470782cec469d173368debbd1e7022d26531e9b11"
+      "candidate_sha256": "03536e3f2fd06e3dbd52a9e8baa41751ebf5b8789f3c543228cf8b1b032a0486",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/codestyle/10-shell-bash-zsh.md",
       "source_sha256": "1eb2b99e8573e2f4442c1e4b383b2c541cf56d450e6defb55d34a8aba8f122d6",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "159659219aa444c26dada19ccf19fb6e38031a5527aab6fa96d5c4882ab4d8cf"
+      "candidate_sha256": "c5cdea43e1b204c397de938e3cda2aa2c0c8f9b147f22db765680d38f87c8156",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/codestyle/11-package-managers-pnpm-npm.md",
@@ -276,7 +296,8 @@
       "source_sha256": "417000c4cefc7029b9f3d1e88f35861e5c7d0a1c6027d51aed4fe9534cd28278",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "712d2cc773e18175c902c3f4a64da51ecb29232190e46f0c3da0d6cbecdd2b77"
+      "candidate_sha256": "dd7417e8b417d8b79bf8cae8800250e2c9cbec1d040400aaf1f6b14b4febef85",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/codestyle/13-git-workflow.md",
@@ -353,14 +374,15 @@
       "source_sha256": "1de5a96e4e93a94cab7cf1f9f912590eb56410819449991f1f285c1fc7740f9f",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "1de5a96e4e93a94cab7cf1f9f912590eb56410819449991f1f285c1fc7740f9f"
+      "candidate_sha256": "76f9bc1ae316d39648e7d55139fe2454a07732832f9301aa9cc7d5331406a884"
     },
     {
       "path": "codex/instructions/managed-configuration.md",
       "source_sha256": "1bfd0fdffd8bcb17fd6fb3aae74119aa221ac8f46698651b5aed87edab61bd42",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "f1b592e2036a1bc58aada262c01b1ad374b18144ddac0e0594d3a988accb2048"
+      "candidate_sha256": "e925443c5313d90419e3fa45a37be1bbde5eb4e2ecd832eaff65169488d30886",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/review-repair-evidence.md",
@@ -377,7 +399,8 @@
       "source_sha256": "f6f0d2ed5cb959f601eca9686b3cdea91ca4fc18012eae3646efacd3a577eb18",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "9eb2de7b92390b2af70cb9001a63d7ac115c543bd37d956352cb81ccea6c4224"
+      "candidate_sha256": "3e8775bc05725cda5cda89c95ade9c21db1bc06a62e512ca5780ae6f30f7e2c9",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/validator-contracts.md",
@@ -391,8 +414,8 @@
       "source_sha256": "39ca20607bbb86d18065cc5348eba916c0cad9156b4ea6875ad6a0f41b9a61c8",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "1c14d3d1e4ec62ea8e8b09d166046801acf564cfb35ffa99351269ec9c22c166",
-      "transformation": "Describe rule projection, configuration-layer scope and persistent approval ownership."
+      "candidate_sha256": "06ee2e01645598d3d9b9d8b8f48ae6f16cd93a4ab3be49a693ac3aff9f95a039",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/AGENTS.md",
@@ -401,7 +424,7 @@
       "deferred_context_pointers": [
         "../scripts/build-log-summary.md"
       ],
-      "candidate_sha256": "c295caf73c8db80083f89c802ef4363e7618bcb7448f29b3ed78391b2c8bb21f",
+      "candidate_sha256": "eb9aaf0c4098d7051617836d00bb04b979433d56a1e434ee49cecc0737e7629b",
       "transformation": "State installation authority separately from each machine's verified active or rollback state."
     },
     {
@@ -432,7 +455,8 @@
       "source_path": "codex/rules/guard.rules",
       "source_sha256": "b52f0415f07bb78a1e79fc26903c71cd84e34f4d017d7a078e5b9b08839f6c20",
       "decision": "Unchanged policy; whole-string fixture paths for the two authentication canaries",
-      "candidate_sha256": "b52f0415f07bb78a1e79fc26903c71cd84e34f4d017d7a078e5b9b08839f6c20"
+      "candidate_sha256": "998f081ca4bba5c9775f8a6dd453666686295c232739b5c60a428114ca61d6fa",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/templates/rules/pr.rules",
@@ -446,8 +470,8 @@
       "source_path": "codex/rules/project.rules",
       "source_sha256": "b0098f64eedf83176fea8961dc3742a6b6b0350337243184fcff879019430d15",
       "decision": "Unchanged policy; whole-string fixture paths for the two authentication canaries",
-      "candidate_sha256": "105107218482da443297c921ebdf951303aa8e2cc236ee495967ac3fafd0a4db",
-      "transformation": "Direct project-scoped allowances to the trusted project configuration."
+      "candidate_sha256": "c8f2f086bd1e751ce9fe462616c23ebd84367eb602744df67b072586bfd94a2f",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/rules/workflow-guardrails.md",
@@ -455,7 +479,8 @@
       "source_sha256": "11ab1cdcf7f8f24803621a1de7a43dc2d74c93a019e935c9b5102cf1ce47b70f",
       "decision": "Unchanged policy; whole-string fixture paths for the two authentication canaries",
       "deferred_context_pointers": [],
-      "candidate_sha256": "11ab1cdcf7f8f24803621a1de7a43dc2d74c93a019e935c9b5102cf1ce47b70f"
+      "candidate_sha256": "b0f5762d37bc1e9a308071b8956e7eaccff73e8c28a2638810fa78e5ad9c3a2c",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/templates/requirements.toml",
@@ -487,8 +512,8 @@
       "path": "AGENTS.md",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
-      "candidate_sha256": "4fb429fb41de49419c5242b4c7901fb200688346c59af9ed52b043c5520eceee",
-      "transformation": "State installation authority separately from each machine's verified active or rollback state. Route GitHub clones through checkout verification, local checks and the Codex sync specification."
+      "candidate_sha256": "ab62d205c3b8fae22b0fd78ee3eea6ef85516531ed902d4417bf2d44b827596c",
+      "transformation": "Keep shared workflow guidance and document isolated Desktop receipt and recovery tests."
     },
     {
       "path": "codex/SYNC.md",
@@ -526,8 +551,8 @@
       "path": "tests/test_public_controls.py",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "282097318a0f8aa5c7a4dc1c40469ee424bdf57372fdd5a38319b6a70192b548",
-      "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
+      "candidate_sha256": "7c87f30f03d7131bea1af216b2b4596c723d2593b265e1756c6178550d7643df",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
       "path": "codex/instructions/codestyle/22-workstation-toolchains.md",
@@ -546,7 +571,8 @@
       "path": "codex/instructions/PULL_REQUEST_TEMPLATE.md",
       "origin": "tracked Dots pull request guidance",
       "decision": "Keep the shared PR guidance in the public instruction inventory",
-      "candidate_sha256": "e4d3e8c6c2922700e70777fda0d50328af4572a404781a1125473151faec6073"
+      "candidate_sha256": "d32e78be41ed2925802772e57bf84614e05914691dc39773512e37a005e56708",
+      "transformation": "Mirror jscraik/.github at c908f00ac231a288ac48dc989107828d71c34006."
     }
   ]
 }

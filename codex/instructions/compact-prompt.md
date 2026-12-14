@@ -5,14 +5,8 @@ Summarise the conversation as an execution handoff for the next turn. Preserve o
 - Objective, scope, and completion contract: current request, still-active earlier requests, acceptance criteria, remaining work, and stop condition. Parent objective status separately from the status of the current child task.
 - Authority and decisions: accepted, proposed, rejected, or superseded choices; active instruction paths; approvals still needed. Newest user steering is subject to active higher-priority instructions and controls.
 - Working state: observed cwd, branch, relevant files, running commands, and collision risks. Separate `pre_existing_user_changes:` from `codex_changes:`; omit unobserved metadata.
-- Ownership and handoff: create or update the task-local worklog, preserving its
-  owner task, canonical checkout, branch/HEAD, owned paths and shared Git
-  operations. Record outgoing relinquishment and incoming acceptance only when
-  ownership actually transfers; when the same writer continues, preserve
-  ownership unchanged. If the outgoing owner is unavailable, reassign only
-  with Jamie's explicit authorization and verification that no writer remains.
-  Record that decision and the incoming writer's acceptance.
-  Carry authorized operations and destinations separately from pending executor approvals.
+- Preserve the [ownership and handoff record](agents/07b-agent-governance.md#dispatch-contract).
+  Continuation retains the writer. Transfer requires explicit release and acceptance.
 - Progress checkpoint: last completed command, result and observation time; any running command, blocker and next action. An active task flag alone does not establish progress or authorize a replacement writer.
 - Evidence: exact commands and useful results. Use `Command: (cwd=<absolute cwd>) <exact command> -> pass|fail|blocked (<reason>)`. Keep local, runtime, hosted, and review claims distinct.
   Preserve freshness and source where they affect the next action; retain and compress every lane whose state changes the completion claim.

@@ -35,15 +35,14 @@ not authorise a cutover.
   aggregate commands retained in the library remain Configs requirements;
   dots tests do not replace them. Missing dependencies block only that lane.
 - For installation or recovery work, use the [installation reference](docs/installation.md).
-- PR writing uses the shared structure in
-  [codex/instructions/PULL_REQUEST_TEMPLATE.md](codex/instructions/PULL_REQUEST_TEMPLATE.md)
-  for the [local description check](CONTRIBUTING.md#prepare-the-pr-before-committing).
-  The configured prek hooks verify the reviewed body before commit and push.
-  Keep the [GitHub template](.github/PULL_REQUEST_TEMPLATE.md) identical to the
-  shared source. Check the saved hosted description separately.
-  When drafting, reviewing, or repairing a Dependabot or Codex Security PR,
-  follow the [provider PR workflow](codex/instructions/agents/16-git-and-release.md#provider-generated-pr-descriptions).
-- Preserve task-local ownership and validation evidence.
+- Follow [the PR workflow](CONTRIBUTING.md#prepare-the-pr-before-committing)
+  and [provider rules](codex/instructions/agents/16-git-and-release.md#provider-generated-pr-descriptions).
+- Before delegated writes or overlapping sessions, reserve the single writer
+  using [local ownership](docs/validation.md#local-writer-ownership).
+- For `jscraik/dots` targeting `main`, use signed commits and squash only.
+  Verify the live branch rules and required checks. Local review and signing
+  requirements still apply when GitHub allows fewer approvals or unsigned commits.
+  A draft, a watch request or an available merge button grants no merge authority.
 - Use one implementation writer. Sensitive policy changes need a bounded
   independent review. Reviews and local tests do not grant publication or
   activation authority.
