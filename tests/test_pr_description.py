@@ -38,14 +38,15 @@ class MarkdownTest(unittest.TestCase):
             if directory.is_dir():
                 self.assertFalse(any(p.stem.casefold() == "pull_request_template" for p in directory.iterdir()))
         blob = subprocess.check_output(["git", "hash-object", TEMPLATE], cwd=ROOT, text=True)
-        self.assertEqual(blob.strip(), "c24546b64451ec9ff8e837abaf9a7d143061f47e")
+        self.assertEqual(blob.strip(), "50506d1f07c1f5dde72d7b73683337a003c8d5b8")
         module.validate(DRAFT, template)
         module.validate(DRAFT.replace("[ ]", "[x]"), template)
         module.validate(DRAFT.replace("- Command:", "- Command: `ruff check` -> pass\n- Command:"), template)
         module.validate("> ## Evidence\n> Example only\n\n" + DRAFT, template)
         for invalid in (DRAFT.replace("## Summary", "## Summary\n- Command: `git status` -> pass"),
                         DRAFT.replace("The branch is dedicated", "Something else"),
-                        DRAFT.replace("- Problem:", "- Change:"),
+                        DRAFT.replace("- Problem and who it affects:", "- Problem:"),
+                        DRAFT.replace("- Change and intended outcome:", "- Problem and who it affects:"),
                         DRAFT.replace("- Before: Tested the CLI.", "- Before:"),
                         "".join("    " + line for line in DRAFT.splitlines(True)),
                         DRAFT.replace("## Evidence", "### Evidence"),
