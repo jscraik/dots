@@ -111,20 +111,65 @@ def matches_alias(ancestor, resolved, key, missing):
     return not missing or directory_identity(ancestor / suffix[0]) is None
 
 
-def under_native_root(path, resolved, roots):
-    resolved_roots = tuple(root.resolve() for root in roots)
-    if any(within(path, root) or within(resolved, physical)
-           for root, physical in zip(roots, resolved_roots)):
-        return True
-    if not roots:
-        return False
-    # Existing ancestors can expose a filesystem alias even for a missing output.
-    ancestors = (resolved, *resolved.parents)
-    for root in dict.fromkeys((*roots, *resolved_roots)):
-        key, missing = nearest_root_identity(root)
-        if any(matches_alias(ancestor, resolved, key, missing) for ancestor in ancestors):
+class NativeBoundary:
+    """Index fixed roots only. Each request still checks its own ancestors and exceptions."""
+
+    def __init__(self, roots):
+        self.pairs = tuple((root, root.resolve()) for root in roots)
+        self.aliases = {}
+        for root in dict.fromkeys(item for pair in self.pairs for item in pair):
+            key, missing = nearest_root_identity(root)
+            self.aliases.setdefault(key, []).append(missing)
+
+    def contains(self, path, resolved):
+        if any(within(path, root) or within(resolved, physical) for root, physical in self.pairs):
             return True
-    return False
+        if not self.aliases:
+            return False
+        for ancestor in (resolved, *resolved.parents):
+            key = directory_identity(ancestor)
+            if any(matches_alias(ancestor, resolved, key, missing) for missing in self.aliases.get(key, ())):
+                return True
+        return False
+
+
+def under_native_root(path, resolved, roots):
+    return NativeBoundary(roots).contains(path, resolved)
+
+
+class EventBoundaries:
+    """Keep project selection local to one scan or one independent final verification."""
+
+    def __init__(self, native_roots):
+        self.native_roots = native_roots
+        self.indexes = {}
+        self.projects = None
+        self.resolutions = {}
+
+    def native(self, path, resolved, data):
+        roots = self.native_roots(data, requested=path, resolved=resolved)
+        return self.index(roots).contains(path, resolved)
+
+    def helpers(self, policy, data):
+        if self.projects is None:
+            self.resolutions = {root: root.resolve() for root in trusted_roots(policy)}
+            self.projects = tuple(root for root, path in self.resolutions.items()
+                                  if not self.native(root, path, data))
+        return self.projects
+
+    def verify(self, final):
+        # Inputs are not all outputs. Also recheck roots used only during input admission.
+        if any(root.resolve() != path for root, path in self.resolutions.items()):
+            raise ValueError('Project alias changed during admission')
+        for roots, initial in self.indexes.items():
+            current = final.index(roots)
+            if initial.pairs != current.pairs or initial.aliases != current.aliases:
+                raise ValueError('Native project identity changed during admission')
+
+    def index(self, roots):
+        if roots not in self.indexes:
+            self.indexes[roots] = NativeBoundary(roots)
+        return self.indexes[roots]
 
 
 def policy_roots(home, mode, values):
