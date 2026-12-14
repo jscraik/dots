@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from policy_fixture import PolicyFixture
+from test_governance_port import initialise_fixture_repository
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('preview_core_fixture', ROOT / 'scripts/preview-codex.py')
@@ -37,8 +38,7 @@ class ProjectionCoreTests(unittest.TestCase):
         generated.write_bytes(PREVIEW.render(ROOT / 'tests/fixtures/codex-machine.json'))
         self.env = {'PATH': os.environ['PATH'], 'HOME': str(self.home),
                     'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
-        subprocess.run(['git', 'init', '-q', str(self.repo)], env=self.env, check=True,
-                       capture_output=True, timeout=20)
+        initialise_fixture_repository(self.repo, self.env['PATH'])
 
     def run_projector(self, *args):
         return subprocess.run(['/bin/bash', '-p',
