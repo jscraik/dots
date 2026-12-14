@@ -12,7 +12,7 @@ PREFIX = Path("/opt/dots-hook-tools")
 
 
 def protected(path):
-    info = path.lstat()
+    info = os.lstat(path)
     if info.st_uid != 0 or (not stat.S_ISLNK(info.st_mode) and info.st_mode & 0o022):
         raise ValueError("Hook toolchain has writable or non-root resources")
     return info
@@ -67,18 +67,20 @@ def verify_contents(root):
     pending = [root]
     while pending:
         directory = pending.pop()
+        # Only directories and links need Path operations during this walk.
+        prefix = os.fspath(directory) + os.sep
         for name in directory_names(directory):
-            path = directory / name
+            path = prefix + name
             info = protected(path)
             if stat.S_ISDIR(info.st_mode):
-                pending.append(path)
+                pending.append(Path(path))
             else:
                 verify_leaf(root, path, info)
 
 
 def verify_leaf(root, path, info):
     if stat.S_ISLNK(info.st_mode):
-        if not path.resolve(strict=True).is_relative_to(root):
+        if not Path(path).resolve(strict=True).is_relative_to(root):
             raise ValueError("Hook toolchain link leaves its protected payload")
     elif not stat.S_ISREG(info.st_mode):
         raise ValueError("Hook toolchain contains a special file")

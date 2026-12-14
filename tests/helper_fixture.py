@@ -12,7 +12,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from time import monotonic
 
-from coverage_fixture import fixture_python
+from coverage_fixture import fixture_python_no_bytecode
 from policy_fixture import ROOT, PolicyFixture
 
 
@@ -203,7 +203,7 @@ class HelperFixture(PolicyFixture):
             raise AssertionError(result.stdout + result.stderr)
 
     def helper(self, name, *arguments, timeout=90, extra_env=None):
-        command = ["bash"] if name.endswith(".sh") else [*fixture_python(self.repo), "-B"]
+        command = ["bash"] if name.endswith(".sh") else fixture_python_no_bytecode(self.repo)
         return subprocess.run(
             [*command, str(self.codex / "scripts" / name), *arguments],
             cwd=self.codex,
@@ -217,8 +217,7 @@ class HelperFixture(PolicyFixture):
     def accepted_tests(self, pattern, timeout=120):
         return subprocess.run(
             [
-                *fixture_python(self.repo),
-                "-B",
+                *fixture_python_no_bytecode(self.repo),
                 "-m",
                 "unittest",
                 "discover",
@@ -278,7 +277,7 @@ class HelperFixture(PolicyFixture):
         scratch = tempfile.mkdtemp(prefix="batch-", dir=self.temp)
         env = env | {"TMPDIR": scratch}
         result = subprocess.run(
-            [*fixture_python(self.repo), "-B", "-m", "unittest", "-v", *cases],
+            [*fixture_python_no_bytecode(self.repo), "-m", "unittest", "-v", *cases],
             cwd=self.repo, env=env, capture_output=True, text=True, check=False,
             timeout=max(0, deadline - monotonic()),
         )
