@@ -23,6 +23,11 @@ uses the already-declared `markdown-it-py==4.3.0`. For the full test suite, use
 pins the validator used for readiness receipt schema parity. The schema
 validator is a test dependency.
 
+Governance and projection tests initialise a template-free Git repository
+once per worker for a given search path. Each fixture gets independent files
+from the empty repository snapshot. The initial Git command has a 30-second
+timeout. Tests that exercise Git operations still run those commands directly.
+
 Without the separately administered `/opt/dots-hook-tools` installation, local
 installation-route operator tests report an explicit skipped prerequisite.
 Component tests still run; skipped operator tests do not prove installation or

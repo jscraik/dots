@@ -9,6 +9,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -51,6 +52,47 @@ DEPENDENCIES = ('scripts/validate-codex-config.py', 'scripts/config_permission_p
                 'model-catalogs/oss-local-qwen35.json',
                 'model-catalogs/oss-inspect-gemma4-12b-mlx.json',
                 'model-catalogs/oss-security-h4rithd-coder.json')
+
+
+@lru_cache(maxsize=1)
+def empty_git_snapshot(search_path):
+    """Keep only immutable bytes from a fresh, template-free repository."""
+    with tempfile.TemporaryDirectory(dir=Path('/tmp').resolve()) as home:
+        env = dict(PATH=search_path, HOME=home, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1')
+        subprocess.run(['git', 'init', '-q', '--template=', home], env=env, cwd=home,
+                       capture_output=True, check=True, timeout=30)
+        root = Path(home) / '.git'
+        return tuple((path.relative_to(root), None if path.is_dir() else path.read_bytes())
+                     for path in sorted(root.rglob('*')))
+
+
+def initialise_fixture_repository(repo, search_path):
+    """Materialise independent Git metadata without sharing files between tests."""
+    root = repo / '.git'
+    root.mkdir()
+    for relative, data in empty_git_snapshot(search_path):
+        target = root / relative
+        if data is None:
+            target.mkdir()
+        else:
+            target.write_bytes(data)
+
+
+class GitFixtureTests(unittest.TestCase):
+    def test_repositories_are_independent(self):
+        with tempfile.TemporaryDirectory(dir=Path('/tmp').resolve()) as home:
+            first, second = Path(home) / 'first', Path(home) / 'second'
+            for repo in (first, second):
+                repo.mkdir()
+            initialise_fixture_repository(first, os.defpath)
+            (first / ".git/HEAD").write_text("ref: refs/heads/changed-by-test\n")
+            (first / '.git/index').write_bytes(b'broken')
+            with mock.patch.object(subprocess, 'run', side_effect=AssertionError('Repeated Git initialisation')):
+                initialise_fixture_repository(second, os.defpath)
+            self.assertFalse((second / '.git/index').exists())
+            self.assertNotEqual((first / '.git/HEAD').read_bytes(), (second / '.git/HEAD').read_bytes())
+            env = dict(PATH=os.defpath, HOME=home, GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
+            subprocess.run(['git', 'status', '--porcelain'], cwd=second, env=env, check=True, timeout=15)
 
 
 class GovernancePortTests(unittest.TestCase):
@@ -108,8 +150,7 @@ class GovernancePortTests(unittest.TestCase):
         self.env = {'PATH': os.environ['PATH'], 'HOME': str(self.home),
                     'DOTS_TEST_HOME': str(self.home), 'GIT_CONFIG_GLOBAL': os.devnull,
                     'GIT_CONFIG_NOSYSTEM': '1', 'PYTHONDONTWRITEBYTECODE': '1'}
-        subprocess.run(['git', 'init', '-q', str(self.repo)], env=self.env, check=True,
-                       capture_output=True, timeout=10)
+        initialise_fixture_repository(self.repo, self.env['PATH'])
 
     def runtime_fixture(self):
         runtime = self.home / '.codex'
