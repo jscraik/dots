@@ -12,6 +12,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 CHECK = "scripts/check-pr-description.py"
 TEMPLATE = "codex/instructions/PULL_REQUEST_TEMPLATE.md"
+
+
 def example_draft():
     lines = []
     for line in (ROOT / TEMPLATE).read_text().splitlines():
@@ -32,8 +34,9 @@ class MarkdownTest(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         template = (ROOT / TEMPLATE).read_text()
-        self.assertEqual((ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_bytes(),
-                         (ROOT / TEMPLATE).read_bytes())
+        for directory in (ROOT / ".github", ROOT, ROOT / "docs"):
+            if directory.is_dir():
+                self.assertFalse(any(p.stem.casefold() == "pull_request_template" for p in directory.iterdir()))
         blob = subprocess.check_output(["git", "hash-object", TEMPLATE], cwd=ROOT, text=True)
         self.assertEqual(blob.strip(), "c24546b64451ec9ff8e837abaf9a7d143061f47e")
         module.validate(DRAFT, template)

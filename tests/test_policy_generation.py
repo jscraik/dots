@@ -48,6 +48,8 @@ class PolicyGenerationTests(unittest.TestCase):
         self.assertEqual(root['approval_policy'], 'on-request')
         self.assertEqual(root['approvals_reviewer'], 'auto_review')
         self.assertTrue(root['features']['hooks'])
+        self.assertEqual(root['model'], 'gpt-6.3-astra')
+        self.assertEqual(root['model_reasoning_effort'], 'medium')
         desktop = root['desktop']
         self.assertIs(desktop['git-create-pull-request-as-draft'], True)
         self.assertIs(desktop['git-pr-watch-auto-merge'], False)

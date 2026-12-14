@@ -14,8 +14,7 @@ baseline; its safeguards apply only to the selected authorized workflow.
 ## Git authority and signing
 
 - Native Git uses 1Password's official `op-ssh-sign` program for commit
-  signatures. The accepted source architecture is recorded in
-  `docs/adr/0001-native-git-1password-signing.md`. Direct Work may stage only
+  signatures. Direct Work may stage only
   explicitly owned paths and create a normal signed commit on the current
   non-protected task branch with `git commit`. On macOS, request the bounded
   host-capable execution path for that exact normal commit directly; do not
@@ -432,9 +431,10 @@ the criteria below for both writing and review.
   every PR. Provider authorship never gives review credit or waives checks.
 
 When the producer cannot write the evidence section, use the guarded body-only
-repair route above. The shared `codex/instructions/PULL_REQUEST_TEMPLATE.md`
-is authoring guidance. Its presence alone does not cause the helper to detect
-a GitHub template. Before template-free repair, the helper checks both the
+repair route above. Dots inherits the account template.
+Its helper requires the [offline copy](../PULL_REQUEST_TEMPLATE.md) and
+checks scoped repairs against the exact commit. Other repositories use
+their own template when present. Before template-free repair, the helper checks both the
 candidate tree and the hosted default branch commit for tracked templates.
 A tracked repository template requires the applicable structure validation or
 blocks the unsupported alternate path.

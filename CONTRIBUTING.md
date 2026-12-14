@@ -6,14 +6,16 @@ Use the [validation environment](docs/validation.md#local-checks) for review
 and both hooks. Check that `python3 -I -B -c "import markdown_it"` succeeds
 in the same PATH that Git uses. The validator uses the pinned CommonMark parser.
 
-Use the validation environment in [the local checks](docs/validation.md#local-checks) for both Git hooks. In a new Dots checkout
-with no other hook manager, run `prek install` after reviewing `prek.toml`.
-Keep the description in this worktree's ignored `.tmp/pr-description.md`.
-Start from [the GitHub template](.github/PULL_REQUEST_TEMPLATE.md).
-Both this file and the [portable copy](codex/instructions/PULL_REQUEST_TEMPLATE.md)
-mirror [jscraik/.github](https://github.com/jscraik/.github/blob/c908f00ac231a288ac48dc989107828d71c34006/.github/PULL_REQUEST_TEMPLATE.md).
-Update both from the same approved account revision and refresh the upstream
-blob pin in the parity test. Run `python3 -m pytest tests/test_pr_description.py`.
+In a new Dots checkout with no other hook manager, review `prek.toml` and
+run `prek install`. Keep the description in `.tmp/pr-description.md`.
+
+GitHub inherits the [account template](https://github.com/jscraik/.github/blob/c908f00ac231a288ac48dc989107828d71c34006/.github/PULL_REQUEST_TEMPLATE.md).
+Local validation, installed instructions and Dots PR repairs use the
+[single offline copy](codex/instructions/PULL_REQUEST_TEMPLATE.md).
+Keep GitHub template locations free of overrides. When the account template
+changes, update this link, the offline copy and the blob pin in
+`tests/test_pr_description.py` together. Run `python3 -m pytest tests/test_pr_description.py`.
+
 Use the staged tree identity for pre-commit evidence. Resolve the final head
 before publication and verify the saved body against that commit.
 Fill every field, including the summary and reviewer focus, and record

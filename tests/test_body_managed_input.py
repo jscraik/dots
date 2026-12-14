@@ -62,6 +62,39 @@ class ManagedBodyInputTests(unittest.TestCase):
                 helper.execute(args)
             template.unlink()
             template.write_bytes(saved_template)
+            portable = root / 'codex/instructions/PULL_REQUEST_TEMPLATE.md'
+            portable.parent.mkdir(parents=True)
+            args.repo = slug.return_value = 'jscraik/dots'
+            with self.assertRaises(helper.RefreshBlocked):
+                helper.execute(args)
+            template.rename(portable)
+            self.assertEqual(helper.execute(args)['template_sections'], ['Problem', 'Testing'])
+            hosted.assert_not_called()
+            inventory = mock.Mock(returncode=0, stdout='codex/instructions/PULL_REQUEST_TEMPLATE.md\0')
+            proof = {'head_sha': 'a' * 40, 'url': 'https://github.com/jscraik/dots/pull/1'}
+            execute_snapshot = helper._execute_snapshot
+
+            def scoped_snapshot(snapshot):
+                snapshot._scoped_repository = args.repo
+                return execute_snapshot(snapshot)
+
+            def verify(content):
+                with (mock.patch.object(helper, 'run_command') as run,
+                      mock.patch.object(helper, '_execute_snapshot', scoped_snapshot),
+                      mock.patch.object(helper, '_body_update_receipt', return_value=proof)):
+                    run.side_effect = [inventory, mock.Mock(returncode=0, stdout=content)]
+                    self.assertEqual(helper.execute(args)['action'], 'dry_run')
+                    self.assertEqual(run.call_args.args[0][-1], proof['head_sha'] + ':' + relative)
+
+            relative = portable.relative_to(root).as_posix()
+            verify(portable.read_text())
+            with self.assertRaises(helper.RefreshBlocked):
+                verify('changed')
+            inventory.stdout = '.github/PULL_REQUEST_TEMPLATE.md\0'
+            with self.assertRaises(helper.RefreshBlocked):
+                verify(portable.read_text())
+            portable.rename(template)
+            args.repo = slug.return_value = 'fixture/project'
             marker = root / '.git'
             original = marker.read_bytes()
             def replace_identity(_root):

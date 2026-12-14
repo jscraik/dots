@@ -88,7 +88,7 @@
       "deferred_context_pointers": [
         "../../../.codex/skills/"
       ],
-      "candidate_sha256": "6c240e3dfbe6cb80d29921af8d0cadf1c44b3024bf5cff0ff79cfa9d91e47afa",
+      "candidate_sha256": "d1f5f41fe1af426b3ecaffc034ddf7175f075ec924c99969c32518f54af05fdb",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
@@ -174,7 +174,7 @@
       "source_sha256": "dfd4f91164e826bd903b05a2e90d2d83767a8df26a532525089e3498c2e23d94",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "763f95c63a731093556393195124029dd75b657b0d76ac8a171b6eb23712cd0b",
+      "candidate_sha256": "c363f0c9c229d08121736e9d97944d22a5aa6f081c58e47a220bc0d635d7de50",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {

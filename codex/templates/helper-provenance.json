@@ -151,13 +151,13 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Bind body update receipt consumption to its explicit repository and PR."
       ],
-      "candidate_sha256": "0a21da3142ccf82a452f153686d1afc4964162e918a657efee4a1d105563cbc0"
+      "candidate_sha256": "298210aeceb7ae6183699fe1e4284efe621bf31d87c31d511e193a08c9169b2e"
     },
     {
       "path": "codex/scripts/pr_body_snapshot.py",
       "origin": "extracted from codex/scripts/pr-body-refresh.py",
       "transformations": ["Preserve the protected repository read, immutable update inputs and template tree identity checks."],
-      "candidate_sha256": "cf859b8555bf9456d3a32b57f159914ee86527b81ab174eb142f7e75601ecff4"
+      "candidate_sha256": "d3aab8795c9cc8145115ef1071d0513a9e87bfcc939c58e3107f3fcaa2ee0f25"
     },
     {
       "path": "codex/scripts/pr_body_template.py",

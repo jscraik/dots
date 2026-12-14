@@ -345,19 +345,6 @@ with the same validation environment on PATH for both Git hooks. Use top-level
 section headings and direct bullet items. Quoted examples and code blocks
 do not satisfy required fields.
 
-
-For pull requests that use the shared format, start with the
-[five-section template](../codex/instructions/PULL_REQUEST_TEMPLATE.md). Apply the
-target repository’s own template when it has one. PR Writer helps turn the
-change and its evidence into a concise description. Use the target repository’s
-documented checks and receipt commands to establish readiness.
-
-The public [jscraik/.github repository](https://github.com/jscraik/.github) is the
-intended destination for a copy of the shared template as a GitHub account
-default. Publishing a copy there is a separate step. If a repository’s
-validator reads a template from its own Git tree, keep a tracked local copy and
-verify it against that validator before adopting the shared format.
-
 Use [Git and release governance](../codex/instructions/agents/16-git-and-release.md)
 as the source for Git operations, readiness receipts and review requirements
 when using PR Shepherd on Dots. Apply the policy from the trusted base when the

@@ -1,5 +1,5 @@
 # Shared ChatGPT Desktop settings. Project trust, per-Mac grants and hook consent are local.
-model = "gpt-6.2-sol"
+model = "gpt-6.3-astra"
 model_provider = "openai"
 review_model = "gpt-5.6-sol"
 plan_mode_reasoning_effort = "low"

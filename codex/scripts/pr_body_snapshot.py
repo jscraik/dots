@@ -78,11 +78,21 @@ def _read_template(scope: Any, root: Path, template: Path, blocked: Blocked) -> 
     return raw
 
 
+PORTABLE_TEMPLATE = "codex/instructions/PULL_REQUEST_TEMPLATE.md"
+
+
+def template_name(repo: str) -> str:
+    if repo.casefold() == "jscraik/dots":
+        return PORTABLE_TEMPLATE
+    return ".github/PULL_REQUEST_TEMPLATE.md"
+
+
 def _copy_template(
-    root: Path, destination: Path, scope: Any, output: OutputPath, blocked: Blocked,
+    root: Path, destination: Path, scope: Any, output: OutputPath, blocked: Blocked, repo: str,
 ) -> Path:
-    template = root / ".github" / "PULL_REQUEST_TEMPLATE.md"
-    if template.exists():
+    name = template_name(repo)
+    template = root / name
+    if name == PORTABLE_TEMPLATE or template.exists():
         raw = _read_template(scope, root, template, blocked)
         _write_private_copy(destination, raw, output)
     return destination
@@ -108,7 +118,7 @@ def _snapshot_for_update(
     _write_private_copy(body, content, output)
     copied = _scoped_snapshot_arguments(args, root, scope, identity, blocked)
     copied.body_file = body
-    copied._template_snapshot = _copy_template(root, directory / "template.md", scope, output, blocked)
+    copied._template_snapshot = _copy_template(root, directory / "template.md", scope, output, blocked, copied.repo)
     return copied
 
 
@@ -128,11 +138,14 @@ def with_validated_inputs(
 
 def ensure_tracked_template_matches(
     root: Path, head: str, template: Path, run_command: Callable,
-    resource: Callable[[Path], Path], blocked: Blocked,
+    resource: Callable[[Path], Path], blocked: Blocked, repo: str,
 ) -> None:
     """Keep the managed route's template bound to the exact candidate tree."""
+    name = template_name(repo)
+    if name == PORTABLE_TEMPLATE:
+        require_no_local_template(root, head, run_command, blocked)
     tracked = run_command(
-        ["git", "--no-replace-objects", "show", f"{head}:.github/PULL_REQUEST_TEMPLATE.md"], root,
+        ["git", "--no-replace-objects", "show", f"{head}:{name}"], root,
     )
     content = resource(template).read_text(encoding="utf-8")
     if tracked.returncode or tracked.stdout != content:
@@ -195,7 +208,7 @@ def repository_default_tree_oid(
 
 def require_no_template_paths(paths: list[str], blocked: Blocked) -> None:
     for name in paths:
-        if name == "codex/instructions/PULL_REQUEST_TEMPLATE.md":
+        if name == PORTABLE_TEMPLATE:
             continue  # Shared policy is outside GitHub's template locations.
         if any(part == "pull_request_template" or part.startswith("pull_request_template.")
                for part in name.lower().split("/")):
