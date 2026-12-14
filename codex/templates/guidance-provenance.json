@@ -88,7 +88,7 @@
       "deferred_context_pointers": [
         "../../../.codex/skills/"
       ],
-      "candidate_sha256": "c8d0ae61256af48082e2ebbd5dfcc426d14fd038cf37db1af562dad52bf6282f",
+      "candidate_sha256": "b40eb8b13fe6b2a5d4c64ed00e28b183f816f9ed8edc17e0234da4b8c319ccb2",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
@@ -424,7 +424,7 @@
       "deferred_context_pointers": [
         "../scripts/build-log-summary.md"
       ],
-      "candidate_sha256": "096b71ffc95069ef560d0cb6c72a869c74b9504211be1fb8a6b96b9e9986ffce",
+      "candidate_sha256": "eb9aaf0c4098d7051617836d00bb04b979433d56a1e434ee49cecc0737e7629b",
       "transformation": "State installation authority separately from each machine's verified active or rollback state."
     },
     {

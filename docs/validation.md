@@ -531,34 +531,12 @@ python3 -I -B scripts/agent-ownership.py check task-b tests/test_example.py
 python3 -I -B scripts/agent-ownership.py release task-b
 ```
 
-Acceptance checks tracked diffs and nonignored untracked file names and metadata.
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:296a948ed76753e02989f0fb59880d090627189542ad766084c2b443cc8bbc8a -->
-
-Review actual content separately. If only staged or unstaged work or untracked
-files changed, the outgoing writer runs
-`python3 -I -B scripts/agent-ownership.py cancel task-a`, reviews the candidate,
-and offers it again. Cancellation retains the original writer.
-
-If the branch or HEAD changed, the outgoing writer cancels the offer and runs
-`python3 -I -B scripts/agent-ownership.py release task-a` in the owning checkout.
-Review the changed candidate and make a fresh claim before offering it again.
-
-<!-- /coderabbit-ai-generated:v1 -->
-
-Release after the commit. Recheck the candidate and claim again for a new
-commit. Never clear another writer's reservation based on elapsed time.
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:30a5328ae8aafffd59c0dbe7c9e8a3043f825217acdd18514ce9c28a145805ed -->
-
-Follow the [recovery procedure](../codex/AGENTS.md#recover-an-unavailable-writer-in-dots)
-for unavailable owners.
-
-<!-- /coderabbit-ai-generated:v1 -->
-Keep other machines and independent clones on
-separate branches with one designated publisher per branch.
+Acceptance checks tracked diffs and nonignored untracked names and metadata.
+Review content separately. If work changes during handoff, the original writer
+runs `python3 -I -B scripts/agent-ownership.py cancel task-a` and reviews it before
+offering again. If the branch or HEAD changed, cancel any pending offer,
+release in the owning checkout and claim the new candidate. Release after each
+commit. Use separate branches and one publisher across independent clones.
 
 The pre-commit guard checks staged paths, including both sides of renames,
 while a claim exists. Ordinary commits without a claim keep their normal gates.
@@ -566,3 +544,24 @@ This cooperative check cannot authenticate a task, intercept editor writes,
 or lock another clone. The common Git directory holds local state.
 Run `python3 -B -m unittest discover -s tests -p test_agent_ownership.py -v`
 to exercise conflicting claims and transfers in disposable repositories.
+
+### Recover an unavailable writer
+
+From another worktree of the same clone, inspect the exact reservation.
+
+```sh
+assignment=$(python3 -I -B scripts/agent-ownership.py status --recovery)
+printf '%s\n' "$assignment"
+```
+
+Record Jamie's explicit reassignment of this reservation in the task worklog
+and how you verified that the owner and all delegated writers stopped.
+Elapsed time grants no authority. Only then run the following command.
+
+```sh
+python3 -I -B scripts/agent-ownership.py recover --confirm-authorized-no-writer "$assignment"
+```
+
+The flag attests to both checks. The CLI cannot verify them. Recovery clears
+the matching reservation and pending offer. If it changed, repeat both checks.
+Review the candidate and make a fresh claim before writing.

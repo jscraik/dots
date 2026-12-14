@@ -57,37 +57,7 @@ Never edit a projected copy to change shared policy.
   a regression case. Check sibling consumers before changing a shared rule.
   Do not turn task feedback into a wider project without authority.
 
-<!-- coderabbit-ai-generated:v1 -->
-
-<!-- coderabbit-ai-generated-section:v1:9f4a165c65e80e295501d853a72b42733f5d59c106b3ea7fbf2ec703b647bbd9 -->
-
-### Recover an unavailable writer in Dots
-
-From a remaining worktree of the same local repository, capture and inspect the
-reservation:
-
-```sh
-assignment=$(python3 -I -B scripts/agent-ownership.py status --recovery)
-printf '%s\n' "$assignment"
-```
-
-Record Jamie's approval for that reservation and how you verified that the
-owner and its delegated writers have stopped in the task-local worklog. Then run:
-
-```sh
-python3 -I -B scripts/agent-ownership.py recover --confirm-authorized-no-writer "$assignment"
-```
-
-The flag attests that you completed both steps; the CLI cannot verify
-Jamie's approval or whether another writer has stopped. Recovery clears the
-matching reservation and any pending offer. If the reservation changed,
-inspect it and confirm authority again. Review the candidate and obtain a
-[fresh claim](https://github.com/jscraik/dots/blob/main/docs/validation.md#local-writer-ownership) before writing.
-Elapsed time never clears a writer.
-
 ## Evidence and readiness boundaries
-
-<!-- /coderabbit-ai-generated:v1 -->
 
 - Verify current source and runtime evidence. Run focused checks first, then
   required gates. Report exact commands, pass, fail or blocked, cause and limits.
