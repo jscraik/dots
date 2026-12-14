@@ -203,7 +203,7 @@ class HookToolchainTests(unittest.TestCase):
             'spec = importlib.util.spec_from_file_location("validator", sys.argv.pop(1))\n'
             'module = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(module)\n'
             'module.PREFIX = Path(sys.argv.pop(1))\n'
-            'module.protected = Path.lstat\n'
+            'module.protected = module.os.lstat\n'
             'module.main()\n'
         )
         return subprocess.run(
@@ -608,6 +608,32 @@ class HookToolchainTests(unittest.TestCase):
                 legacy = {name: value for name, value in plan.items() if name != 'hook_toolchain'}
                 self.assertEqual(installer.load_plan(state, store(legacy), verified_context=context), legacy)
 
+    def test_protected_walk_rechecks_regular_files_on_every_pass(self):
+        validator = self.load_toolchain_module('validate-hook-toolchain')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            leaf = root / 'file with spaces'
+            leaf.write_bytes(b'payload')
+            valid = SimpleNamespace(st_uid=0, st_mode=stat.S_IFREG | 0o644, st_nlink=1)
+            with mock.patch.object(validator.os, 'lstat', return_value=valid) as lookup:
+                validator.verify_contents(root)
+                lookup.assert_called_once_with(str(leaf))
+                self.check_changed_leaf(validator, root, lookup, valid)
+
+    def check_changed_leaf(self, validator, root, lookup, valid):
+        for change, reason in (
+            (dict(st_uid=1), 'non-root'),
+            (dict(st_mode=stat.S_IFREG | 0o666), 'writable'),
+            (dict(st_mode=stat.S_IFIFO | 0o600), 'special file'),
+            (dict(st_nlink=2), 'shared file'),
+        ):
+            lookup.return_value = SimpleNamespace(**(vars(valid) | change))
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, reason):
+                validator.verify_contents(root)
+        lookup.side_effect = PermissionError('lookup failed')
+        with self.assertRaisesRegex(PermissionError, 'lookup failed'):
+            validator.verify_contents(root)
+
     def assert_protected_walks(self, validator, payload):
         with mock.patch.object(validator, 'directory_names', wraps=validator.directory_names) as listed:
             identity = validator.identity()
@@ -642,9 +668,7 @@ class HookToolchainTests(unittest.TestCase):
             digest = publisher.digest(publisher.inventory(payload))
             payload = payload.rename(prefix / digest)
             (prefix / 'current').symlink_to(payload.name)
-            def protected(path):
-                return path.lstat()
-            with mock.patch.object(validator, 'PREFIX', prefix), mock.patch.object(validator, 'protected', side_effect=protected):
+            with mock.patch.object(validator, 'PREFIX', prefix), mock.patch.object(validator, 'protected', side_effect=os.lstat):
                 identity = self.assert_protected_walks(validator, payload)
                 self.assertEqual(identity['payload_sha256'], digest)
                 (payload / 'bin/jq').write_text('#!/bin/sh\nexit 1\n')
@@ -687,7 +711,7 @@ class HookToolchainTests(unittest.TestCase):
             payload = payload.rename(prefix / digest)
             (prefix / 'current').symlink_to(payload.name)
             with mock.patch.object(validator, 'PREFIX', prefix), \
-                    mock.patch.object(validator, 'protected', side_effect=lambda path: path.lstat()):
+                    mock.patch.object(validator, 'protected', side_effect=os.lstat):
                 self.assertEqual(validator.runtime_aikido(), payload / 'bin/aikido-mcp')
                 (payload / 'bin/aikido-mcp').write_text('#!/bin/sh\nexit 1\n')
                 with self.assertRaisesRegex(ValueError, 'contents or selection changed'):
