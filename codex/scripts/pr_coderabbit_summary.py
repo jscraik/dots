@@ -316,7 +316,9 @@ def _verify_output(review_url, output):
     for step in ("Prepare review scope", "Prepare repository workspace", "Run analysis checks", "Generate review feedback", "Publish review results"):
         expected += r"\| " + step + r" \| Completed \| " + duration + r" \|\n"
     expected += r"\| Time taken \| \| " + duration + r" \|"
-    expected += r"(?:\n\| Recorded elapsed \| \| " + duration + r" \|\n\n" + re.escape(_ELAPSED_HELP) + r")?"
+    # Some completed runs end at the duration row. Only the known help text may follow.
+    help_text = r"(?:\n\n" + re.escape(_ELAPSED_HELP) + r")?"
+    expected += r"(?:\n\| Recorded elapsed \| \| " + duration + r" \|" + help_text + r")?"
     if re.fullmatch(expected, output["summary"]) is None:
         raise ValueError("inconsistent review evidence")
 

@@ -135,6 +135,19 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         picture = f'<picture><img src="{ASSETS}review-stack-buttons-v1/explain-change.svg" alt="Explain Change →" height="32"></picture>'
         self.assertIsNotNone(self.candidate(body=self.body.replace('>Explain Change →</a>', '>' + picture + '</a>'))[0])
 
+    def test_elapsed_row_without_help_requires_complete_native_steps(self):
+        summary = self.check["output"]["summary"] + "\n| Recorded elapsed | | 2m 54s 581ms |"
+        check = {**self.check, "output": {**self.check["output"], "summary": summary}}
+        result, error = self.candidate(checks=[check])
+        self.assertIsNone(error)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["completion_evidence"]["check_run_id"], check["id"])
+        for bad in (summary + "\nUnresolved finding", summary.replace("Completed |", "Failed |"),
+                    summary.replace("2m 54s 581ms", "unknown"), summary + "\n| Recorded elapsed | | 2s |"):
+            with self.subTest(bad=bad):
+                changed = {**check, "output": {**check["output"], "summary": bad}}
+                self.assertIsNone(self.candidate(checks=[changed])[0])
+
     def test_native_completed_check_can_include_exact_elapsed_telemetry(self):
         footer = (
             "\n| Recorded elapsed | | 6m 22s 275ms |\n\n"
