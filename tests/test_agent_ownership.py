@@ -4,9 +4,10 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
+
+from coverage_fixture import fixture_python
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/agent-ownership.py"
@@ -28,7 +29,7 @@ class OwnershipTests(unittest.TestCase):
 
     def start(self, *args, cwd=None):
         return subprocess.Popen(
-            [sys.executable, "-I", "-B", SCRIPT, *args],
+            [*fixture_python(SCRIPT.parents[1]), "-I", "-B", str(SCRIPT), *args],
             cwd=cwd or self.root, env=self.env, text=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
