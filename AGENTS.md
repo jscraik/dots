@@ -56,10 +56,10 @@ receipt rejection and rollback. The second uses the installed ChatGPT Desktop
 bundle on macOS with disposable settings.
 
 ```sh
-uv run --frozen --isolated --with-requirements requirements/codex-validation-ci.lock --with-requirements requirements/codex-coverage-ci.lock python -B -m unittest discover -s tests -p test_installation_route.py -k test_desktop_receipt -k test_first_install_omits_selected_project_trust_and_unset_desktop_devices -k test_studio_combined_update_interruption_rerun_and_rollback -k test_managed_worktree_of_allowed_project_is_admitted -v
+uv run --frozen --isolated --with-requirements requirements/codex-validation-ci.lock --with-requirements requirements/codex-coverage-ci.lock python -B -m unittest discover -s tests -p test_installation_route.py -k DesktopProposalPublicationTests -k test_first_install_omits_selected_project_trust_and_unset_desktop_devices -k test_studio_combined_update_interruption_rerun_and_rollback -k test_managed_worktree_of_allowed_project_is_admitted -v
 uv run --frozen --isolated --with-requirements requirements/codex-validation-ci.lock --with-requirements requirements/codex-coverage-ci.lock bash scripts/test-app-codex.sh -p test_hook_discovery.py -k test_account_settings_survive_restart_and_reject_stale_updates -v
 ```
 
-Require six installer tests and one Desktop test to pass with no skips.
+Require all installer and Desktop tests to pass with no skips.
 For an authorised live install, also follow [both new-chat checks](codex/SYNC.md#desktop-hook-verification).
 Keep the original plan digest and compare approvals and helper roots locally.

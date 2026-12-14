@@ -1094,13 +1094,16 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         runtime, state = self.root / '.codex', self.root / 'state'
         runtime.mkdir()
         state.mkdir()
+        config = runtime / 'config.toml'
+        config.write_bytes(b'model = "fixture"\n')
         target, unchanged, source = runtime / 'AGENTS.md', runtime / 'README.md', self.root / 'source.md'
         target.write_bytes(b'previous')
         unchanged.write_bytes(b'unchanged')
         source.write_bytes(b'canonical')
-        before = {path.name: installer.describe(path) for path in (target, unchanged, runtime / 'config.toml')}
+        before = {path.name: installer.describe(path) for path in (target, unchanged, config)}
         expected = {target.name: installer.semantic(installer.describe(source)),
-                    unchanged.name: installer.semantic(before[unchanged.name])}
+                    unchanged.name: installer.semantic(before[unchanged.name]),
+                    config.name: installer.semantic(before[config.name])}
         plan = {'home': str(self.root), 'before': before, 'expected': expected}
         repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
         row = {'name': target.name, 'source': source.name}
@@ -1112,7 +1115,7 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         with (mock.patch.object(installer._publication, 'verify_hook_recovery'),
               mock.patch.multiple(installer, load_plan=mock.Mock(return_value=plan),
                 load_result=mock.Mock(return_value=result), verify_hook_toolchain=mock.DEFAULT,
-                reviewed_desktop=mock.Mock(return_value=None), projector=mock.DEFAULT,
+                projector=mock.DEFAULT,
                 module=mock.DEFAULT,
                 managed_copy_rows=mock.Mock(return_value=(target.name, unchanged.name)))):
             self.assertEqual(installer.check(state, 'digest')['status'], 'applied')
