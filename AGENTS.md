@@ -39,7 +39,10 @@ not authorise a cutover.
   and [provider rules](codex/instructions/agents/16-git-and-release.md#provider-generated-pr-descriptions).
 - Before delegated writes or overlapping sessions, reserve the single writer
   using [local ownership](docs/validation.md#local-writer-ownership).
-- Preserve task-local ownership and validation evidence.
+- For `jscraik/dots` targeting `main`, use signed commits and squash only.
+  Verify the live branch rules and required checks. Local review and signing
+  requirements still apply when GitHub allows fewer approvals or unsigned commits.
+  A draft, a watch request or an available merge button grants no merge authority.
 - Use one implementation writer. Sensitive policy changes need a bounded
   independent review. Reviews and local tests do not grant publication or
   activation authority.

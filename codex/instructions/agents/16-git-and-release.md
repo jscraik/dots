@@ -1,10 +1,5 @@
 # Git and Release Governance
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 Read before Git mutations, PR delivery, thread reconciliation or merge-readiness
 claims. This reference owns the detailed procedures routed from the global
 baseline; its safeguards apply only to the selected authorized workflow.

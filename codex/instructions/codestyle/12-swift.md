@@ -22,15 +22,7 @@
 
 ## Domain value types
 
-- Validate untrusted input before domain logic uses it. Preserve the owning
-  schema, external identifier format and wire contract; derive types from an
-  existing schema instead of manually duplicating its contract.
-- Use branded identifiers or validating value types when they prevent a concrete
-  mix-up or enforce a domain invariant. Ordinary primitives and typed records
-  are appropriate when explicit constraints and units make their use clear.
-- Validate ranges, finiteness and other required invariants at the boundary,
-  regardless of the chosen representation. Static annotations and casts do not
-  perform runtime validation. Do not add a dependency solely for a type-style rule.
+- Apply the [shared input validation rules](01-foundations.md#input-validation).
 
 ## Concurrency
 
@@ -52,7 +44,6 @@
 
 ## Enforcement
 
-- Use the active repository's contract in [CODESTYLE.md](../CODESTYLE.md#enforcement-model); a passing aggregate covers its unchanged components.
 - Swift projects SHOULD also run native gates where available:
   - `swift test`
   - `xcodebuild test` (or project-defined equivalent)

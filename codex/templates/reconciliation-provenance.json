@@ -65,18 +65,18 @@
     {
       "path": "codex/instructions/agents/16-git-and-release.md",
       "prior_candidate_sha256": "6831a23a8697fba882b6561d7e528f0842f4aeded557ddac580ff3b0283f5068",
-      "candidate_sha256": "bbd881b0c5f3ff3ec45def9029d9fd265f77aa39be06deaa0ced173762d4f227",
+      "candidate_sha256": "763f95c63a731093556393195124029dd75b657b0d76ac8a171b6eb23712cd0b",
       "transformation": "Qualify Daybreak security, document normalized Codex squash attribution, and admit verified rate limits for thread reconciliation."
     },
     {
       "path": "codex/instructions/agents/16a-review-reply-parsing.md",
       "prior_candidate_sha256": "3161d0862dfd778f43b309e4f862371fe24988b2fb05f3a8963c98a3148e4d07",
-      "candidate_sha256": "01577b782954ce6013f3741d64fe55483dcb71f04c459e2d31a2c5f55295380f"
+      "candidate_sha256": "ebb2e5c69b3de4772c69f709748979ee1d3da7cb3b407006666dc2b560d240ec"
     },
     {
       "path": "codex/instructions/managed-configuration.md",
       "prior_candidate_sha256": "b39b3ac55c2d63e0d3da516255a102f5150a654f07b3ea3d6aa0dbb060081259",
-      "candidate_sha256": "f1b592e2036a1bc58aada262c01b1ad374b18144ddac0e0594d3a988accb2048"
+      "candidate_sha256": "e925443c5313d90419e3fa45a37be1bbde5eb4e2ecd832eaff65169488d30886"
     },
     {
       "path": "codex/instructions/migration-scope.md",

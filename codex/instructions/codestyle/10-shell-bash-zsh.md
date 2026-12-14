@@ -39,6 +39,5 @@
 
 ## Enforcement
 
-- Use the active repository's contract in [CODESTYLE.md](../CODESTYLE.md#enforcement-model); a passing aggregate covers its unchanged components.
 - Check syntax using the intended shell. Use configured [ShellCheck](https://www.shellcheck.net/) for supported dialects and test behavior with disposable inputs. Use executable command forms in documentation.
 - Explain justified shell or lint exceptions where they occur. Destructive commands still require the owning authority.

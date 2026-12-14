@@ -390,7 +390,7 @@
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance.",
         "Direct workstation users to ChatGPT Desktop and its bundled runtime."
       ],
-      "candidate_sha256": "5ad4a5bc993eba9b2e2f7c118f21cce61439e7fa502d7c1a8fe0190ce547df6a"
+      "candidate_sha256": "d9b24ef21c28bab8e804ef02c48f70460c4f227519e7ca10fb42c0190fdb509f"
     },
     {
       "path": "codex/hooks/README.md",

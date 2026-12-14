@@ -7,11 +7,10 @@ diagnosing an existing home.
 
 ## Source and runtime ownership
 
-- Edit policy in the [policy bundle](https://github.com/jscraik/dots/blob/main/codex/templates/policy-bundle.json). The
-  generator applies target-local bindings, and the
-  [projection map](https://github.com/jscraik/dots/blob/main/codex/templates/projection-map.json) identifies the installed
-  surfaces. The [policy reference](https://github.com/jscraik/dots/blob/main/docs/policy-reference.md) describes
-  those boundaries.
+- Edit portable settings in [codex/config.toml](https://github.com/jscraik/dots/blob/main/codex/config.toml).
+  See [policy generation](https://github.com/jscraik/dots/blob/main/docs/policy-reference.md#full-policy-generation-candidate)
+  for account bindings and profiles. The [projection map](https://github.com/jscraik/dots/blob/main/codex/templates/projection-map.json)
+  identifies installed surfaces.
 - The installer publishes files and physical directories from a sealed
   package. The installed home contains a `.dots-package.json` reference to
   that package. Check it against the installation receipt and verify the live
