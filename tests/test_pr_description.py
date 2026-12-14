@@ -12,24 +12,18 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 CHECK = "scripts/check-pr-description.py"
 TEMPLATE = "codex/instructions/PULL_REQUEST_TEMPLATE.md"
-DRAFT = """## Summary
-Reject incomplete drafts before committing.
-## Impact and risk
-- **Boundaries:** Dots worktree only.
-- **Merge risk and recovery:** Revert the hook configuration.
-## Evidence
-- **Behaviour:** Empty drafts now fail.
-- **Validation:** Tested the CLI.
-- Command: `git diff --check` -> pass
-- **Limitations:** Local repository only.
-## Reviewer focus
-Check stale drafts after staging.
-## Readiness
-- **Receipts:** No publication requested.
-- **Guarded body refresh:** No remote changes requested.
-- **Hosted checks and independent review:** Pending publication.
-- **Unresolved findings:** Awaiting review.
-"""
+def example_draft():
+    lines = []
+    for line in (ROOT / TEMPLATE).read_text().splitlines():
+        if line.startswith("- Command:"):
+            line += " `git diff --check` -> pass"
+        elif line.startswith("- ") and line.endswith(":"):
+            line += " Tested the CLI."
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+DRAFT = example_draft()
 
 
 class MarkdownTest(unittest.TestCase):
@@ -40,9 +34,17 @@ class MarkdownTest(unittest.TestCase):
         template = (ROOT / TEMPLATE).read_text()
         self.assertEqual((ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_bytes(),
                          (ROOT / TEMPLATE).read_bytes())
+        blob = subprocess.check_output(["git", "hash-object", TEMPLATE], cwd=ROOT, text=True)
+        self.assertEqual(blob.strip(), "c24546b64451ec9ff8e837abaf9a7d143061f47e")
         module.validate(DRAFT, template)
+        module.validate(DRAFT.replace("[ ]", "[x]"), template)
+        module.validate(DRAFT.replace("- Command:", "- Command: `ruff check` -> pass\n- Command:"), template)
         module.validate("> ## Evidence\n> Example only\n\n" + DRAFT, template)
-        for invalid in ("".join("    " + line for line in DRAFT.splitlines(True)),
+        for invalid in (DRAFT.replace("## Summary", "## Summary\n- Command: `git status` -> pass"),
+                        DRAFT.replace("The branch is dedicated", "Something else"),
+                        DRAFT.replace("- Problem:", "- Change:"),
+                        DRAFT.replace("- Before: Tested the CLI.", "- Before:"),
+                        "".join("    " + line for line in DRAFT.splitlines(True)),
                         DRAFT.replace("## Evidence", "### Evidence"),
                         DRAFT.replace("- Command:", "> - Command:"),
                         DRAFT.replace("## Summary", "## Summary\n## Summary"),
@@ -65,12 +67,12 @@ class DescriptionTest(unittest.TestCase):
         self.prepare()
 
     def prepare(self):
-        for relative in (CHECK, TEMPLATE, "prek.toml", "scripts/check-python-shape.py"):
+        for relative in (CHECK, TEMPLATE, "prek.toml", "scripts/agent-ownership.py", "scripts/check-python-shape.py"):
             (self.root / relative).parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(ROOT / relative, self.root / relative)
         self.body = self.root / ".tmp/pr-description.md"
         self.body.parent.mkdir()
-        self.call("git", "add", CHECK, TEMPLATE, "prek.toml", "scripts/check-python-shape.py")
+        self.call("git", "add", CHECK, TEMPLATE, "prek.toml", "scripts/agent-ownership.py", "scripts/check-python-shape.py")
 
     def test_push_from_subdirectory(self):
         self.body.write_text(DRAFT)
@@ -88,7 +90,7 @@ class DescriptionTest(unittest.TestCase):
     def test_unfinished(self):
         self.call(sys.executable, CHECK, "review", ok=False)
         for body in ("", (ROOT / TEMPLATE).read_text(), DRAFT.replace("Tested the CLI.", "<!-- todo -->"),
-                     DRAFT.replace("## Summary", "## Other"), DRAFT.replace("Empty drafts now fail.", "TBD"),
+                     DRAFT.replace("## Summary", "## Other"), DRAFT.replace("Tested the CLI.", "TBD"),
                      DRAFT.replace("Command:", "Skipped:"), "```\n" + DRAFT + "```",
                      DRAFT + "\n## Summary\nDuplicate", DRAFT.replace(" -> pass", " -> blocked"),
                      DRAFT.replace("git diff --check", "  "), DRAFT.replace("pass", "blocked ( )"),
@@ -109,7 +111,7 @@ class DescriptionTest(unittest.TestCase):
                      DRAFT.replace("## Reviewer focus", "## Reviewer focus\n## Extra"),
                      DRAFT.replace("## Readiness", "## Evidence\n## Readiness"),
                      DRAFT.replace("Tested the CLI.", "<!-- empty -->"),
-                     DRAFT.replace("- **Behaviour:**", "    - **Behaviour:**")):
+                     DRAFT.replace("- Before:", "    - Before:")):
             with self.subTest(body=body):
                 self.body.write_text(body)
                 self.call(sys.executable, CHECK, "review", ok=False)
@@ -119,7 +121,7 @@ class DescriptionTest(unittest.TestCase):
     def test_review(self):
         self.body.write_text(DRAFT)
         self.call(sys.executable, CHECK, "commit", ok=False)
-        (self.root / TEMPLATE).write_text("## Evidence\n## Extra\n")
+        (self.root / TEMPLATE).write_text((ROOT / TEMPLATE).read_text() + "\n## Extra\n")
         self.call(sys.executable, CHECK, "review")
         self.call(sys.executable, CHECK, "commit")
         self.body.write_text(DRAFT + "Additional evidence\n")
@@ -163,6 +165,6 @@ class DescriptionTest(unittest.TestCase):
         self.assertIn("PR description blocked", self.call("git", "push", remote, "HEAD", ok=False))
         self.assertEqual(self.call("git", "ls-remote", remote), "")
         self.body.write_text(DRAFT)
-        (self.root / TEMPLATE).write_text("## Evidence\n## Extra\n")
+        (self.root / TEMPLATE).write_text((ROOT / TEMPLATE).read_text() + "\n## Extra\n")
         self.call("git", "add", TEMPLATE)
         self.call("git", "push", remote, "HEAD")

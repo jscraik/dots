@@ -520,3 +520,44 @@ keeps the `validate` and `secret-scan` jobs, the small digest-pinned secret-scan
 container, checksum verification and both secret scans. Hosted timing must confirm that validation
 finishes within the job limit; local partition checks do not establish hosted
 or Linux runtime acceptance.
+
+## Local writer ownership
+
+For delegated writes or competing sessions in Dots, run from the checkout
+root on a named branch. One local Git repository has one writer across linked
+worktrees. Reviewers need no reservation. Use the actual task and paths.
+
+```sh
+python3 -I -B scripts/agent-ownership.py status
+python3 -I -B scripts/agent-ownership.py claim task-a scripts/example.py tests/test_example.py
+python3 -I -B scripts/agent-ownership.py check task-a scripts/example.py
+```
+
+Check before editing and after resuming. A conflict or busy lock means stop
+and inspect the owner. A handoff freezes writes until the successor accepts
+in the same checkout at the same branch and HEAD.
+
+```sh
+python3 -I -B scripts/agent-ownership.py offer task-a task-b
+python3 -I -B scripts/agent-ownership.py accept task-b
+python3 -I -B scripts/agent-ownership.py check task-b tests/test_example.py
+python3 -I -B scripts/agent-ownership.py release task-b
+```
+
+Acceptance checks tracked diffs and nonignored untracked file names and metadata.
+Review actual content separately. If anything changes, the outgoing writer runs
+`python3 -I -B scripts/agent-ownership.py cancel task-a` to withdraw the offer,
+checks the candidate and offers it again. Cancellation retains the original writer.
+
+Release after the commit. Recheck the candidate and claim again for a new
+commit. Never clear another writer's reservation based on elapsed time.
+Follow the [handoff procedure](../codex/instructions/agents/07b-agent-governance.md#dispatch-contract)
+for unavailable owners. Keep other machines and independent clones on
+separate branches with one designated publisher per branch.
+
+The pre-commit guard checks staged paths, including both sides of renames,
+while a claim exists. Ordinary commits without a claim keep their normal gates.
+This cooperative check cannot authenticate a task, intercept editor writes,
+or lock another clone. The common Git directory holds local state.
+Run `python3 -B -m unittest discover -s tests -p test_agent_ownership.py -v`
+to exercise conflicting claims and transfers in disposable repositories.

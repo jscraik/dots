@@ -14,32 +14,25 @@
 
 ## When to delegate
 
-Follow the delegation admission rule in [AGENTS.md](../../AGENTS.md).
-Admitted lanes must avoid competing for the same files, state, or decision. Keep Direct Work
-single-threaded by default. Bounded independent delegation and a risk-selected
-review swarm are Direct Work QA outside Workforce; only persistent or
-background multi-agent coordination requires explicit Workforce admission.
-The session collector is advisory context only and never an admission,
-readiness, or lifecycle gate.
+[Work modes](../../AGENTS.md#work-modes) decides when to delegate.
+Use [parallel sessions](15-parallel-sessions.md) for isolation and integration.
+The coordinator retains the decision and checks every return against the candidate.
 
 ## Dispatch contract
 
-Before dispatching, verify the target path and give the subagent a bounded
-outcome, authority, and return format. Do not assume a role registry, a hidden
-Desktop feature flag, or target-repository commands exist. A task that needs
-live repository context should run the repository's documented discovery and
-validation commands rather than generic controller commands.
-
-Before a writer handoff, create or update the task-local worklog using the
-ownership and checkpoint fields from [the global baseline](../../AGENTS.md#durable-steering-uptake).
-Name the single writer for each path and shared Git operation. Record explicit
-relinquishment and acceptance when ownership transfers. If the outgoing writer
-is unavailable, do not reassign ownership solely because no writer appears
-active: proceed only after Jamie explicitly authorizes reassignment, verify that
-no writer remains active, and record the decision and incoming writer's
-acceptance. A stalled or silent task alone does not release ownership.
-Carry current authorization separately from executor approvals, and verify the
-checkout and HEAD before continuing. Read-only reviewers own no mutations.
+1. Verify inputs and identify the checkout, branch, HEAD and relevant dirty diff.
+   Assign one outcome, allowed operations, paths, proof and stop condition.
+2. Use the narrowest supported access. Reviewers inspect only. Use disposable
+   targets for tests. Give an implementer only the assigned writes. A role,
+   permission profile or task ID cannot grant publication or installation.
+   If the host cannot isolate a writer, keep implementation with the coordinator.
+3. Before competing writes, record `owner_task`, `checkout`, `branch`, `head`,
+   `owned_paths` and `shared_git_operations` in the task-local worklog.
+   Record the last command, result, observation time, running work, blocker
+   and next action. Keep user authority and tool approval separate.
+4. On transfer, freeze writes, record relinquishment and obtain acceptance
+   on the same candidate. Follow [reassignment rules](../../AGENTS.md#durable-steering-uptake)
+   if the owner is unavailable. Resuming the same task retains ownership.
 
 Each return must identify the candidate/base, result, findings or blocker,
 command evidence, and what the evidence does and does not prove. A blocker

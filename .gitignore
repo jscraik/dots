@@ -506,3 +506,6 @@
 !/tests/test_pr_description.py
 !/ruff.toml
 !/requirements/codex-validation-ci.in
+
+!/scripts/agent-ownership.py
+!/tests/test_agent_ownership.py

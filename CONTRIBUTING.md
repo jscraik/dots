@@ -10,8 +10,12 @@ Use the validation environment in [the local checks](docs/validation.md#local-ch
 with no other hook manager, run `prek install` after reviewing `prek.toml`.
 Keep the description in this worktree's ignored `.tmp/pr-description.md`.
 Start from [the GitHub template](.github/PULL_REQUEST_TEMPLATE.md).
-When updating the [shared source](codex/instructions/PULL_REQUEST_TEMPLATE.md),
-copy it to the GitHub path and run `python3 -m pytest tests/test_pr_description.py`.
+Both this file and the [portable copy](codex/instructions/PULL_REQUEST_TEMPLATE.md)
+mirror [jscraik/.github](https://github.com/jscraik/.github/blob/c908f00ac231a288ac48dc989107828d71c34006/.github/PULL_REQUEST_TEMPLATE.md).
+Update both from the same approved account revision and refresh the upstream
+blob pin in the parity test. Run `python3 -m pytest tests/test_pr_description.py`.
+Use the staged tree identity for pre-commit evidence. Resolve the final head
+before publication and verify the saved body against that commit.
 Fill every field, including the summary and reviewer focus, and record
 each check as in ``- Command: `git diff --cached --check` -> pass`` using
 the observed result. Distinguish pending hosted checks from local evidence.

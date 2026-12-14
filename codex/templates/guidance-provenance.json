@@ -128,7 +128,7 @@
       "source_sha256": "12ddfdc788032c6e84b5270896dd170da12d2722f2c8e3ae5634135749e2499c",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "5cf5b1ef450fb8edf937b8586ee5a8a247cdbbee381ee6a359bbefbc35a2595f"
+      "candidate_sha256": "81d21d011954c29a7b1ce02f9006486283f1cfa3884d652fa8fe548da275da4d"
     },
     {
       "path": "codex/instructions/agents/08-release-and-change-control.md",
@@ -353,7 +353,7 @@
       "source_sha256": "1de5a96e4e93a94cab7cf1f9f912590eb56410819449991f1f285c1fc7740f9f",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "1de5a96e4e93a94cab7cf1f9f912590eb56410819449991f1f285c1fc7740f9f"
+      "candidate_sha256": "76f9bc1ae316d39648e7d55139fe2454a07732832f9301aa9cc7d5331406a884"
     },
     {
       "path": "codex/instructions/managed-configuration.md",
@@ -401,7 +401,7 @@
       "deferred_context_pointers": [
         "../scripts/build-log-summary.md"
       ],
-      "candidate_sha256": "c295caf73c8db80083f89c802ef4363e7618bcb7448f29b3ed78391b2c8bb21f",
+      "candidate_sha256": "eb9aaf0c4098d7051617836d00bb04b979433d56a1e434ee49cecc0737e7629b",
       "transformation": "State installation authority separately from each machine's verified active or rollback state."
     },
     {
@@ -487,7 +487,7 @@
       "path": "AGENTS.md",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
-      "candidate_sha256": "bc2e948bff12780465a177f115ad4c902fed213eb19d1ef5559cc3565cf94751",
+      "candidate_sha256": "04b14e4b1d47f536ddd89a811c8f1edee33f0934084dd472938a7833497824ef",
       "transformation": "State installation authority separately from each machine's verified active or rollback state. Route GitHub clones through checkout verification, local checks and the Codex sync specification."
     },
     {
@@ -546,7 +546,8 @@
       "path": "codex/instructions/PULL_REQUEST_TEMPLATE.md",
       "origin": "tracked Dots pull request guidance",
       "decision": "Keep the shared PR guidance in the public instruction inventory",
-      "candidate_sha256": "e4d3e8c6c2922700e70777fda0d50328af4572a404781a1125473151faec6073"
+      "candidate_sha256": "d32e78be41ed2925802772e57bf84614e05914691dc39773512e37a005e56708",
+      "transformation": "Mirror jscraik/.github at c908f00ac231a288ac48dc989107828d71c34006."
     }
   ]
 }
