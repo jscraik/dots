@@ -84,7 +84,7 @@ def read_regular(path, limit=None):
         os.close(fd)
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _load_sibling(name):
     # The dispatcher passes hooks/../scripts. Keep sibling resolution tied to
     # the physical scope file used to bind the installed package.
@@ -159,8 +159,7 @@ def context(*, retained_usage_repair=None):
 
 @functools.lru_cache(maxsize=16)
 def _read_policy(package_digest):
-    # The digest has already passed context validation. Dynamic aliases remain
-    # checked per path; immutable policy need not be reparsed for every leaf.
+    # Cache only immutable policy keyed by the verified package digest.
     return tomllib.loads(read_regular(ROOT / 'codex/config.toml').decode())
 
 
@@ -234,10 +233,10 @@ def helper_project_roots(policy, data):
             if not native_only_path(root, root.resolve(), data))
 
 
-def resource_roots(data):
+def resource_roots(data, *, projects=helper_project_roots):
     policy = _read_policy(data['package_digest'])
     return _load_sibling('deployment_resources').resource_roots(
-        data, ROOT, policy, lambda: native_temp_roots(data, policy), lambda: helper_project_roots(policy, data))
+        data, ROOT, policy, lambda: native_temp_roots(data, policy), lambda: projects(policy, data))
 
 
 def _within(path, root):
@@ -447,19 +446,19 @@ def _write_contained_receipt(path, raw, recheck):
         _close_temporary_receipt(descriptor, temporary)
 
 
-def _resource_output_roots(resources, path, resolved, home, data, resolve_root):
+def _resource_output_roots(resources, path, resolved, home, data, resolve_root, *, projects=helper_project_roots):
     resources.require_output_boundary(path, resolved, data, ROOT, resolve_root)
     policy = _read_policy(data['package_digest'])
     return resources.output_roots(path, resolved, home, lambda: native_temp_roots(data, policy),
-                                  lambda: helper_project_roots(policy, data), resolve_root)
+                                  lambda: projects(policy, data), resolve_root)
 
-
-def require_path(value, *, output=False, data=None, _root_resolver=None, _resolved_outputs=None):
+def require_path(value, *, output=False, data=None, _root_resolver=None, _resolved_outputs=None, _bounds=None):
     data = context() if data is None else data
+    projects = _bounds.helpers if _bounds else helper_project_roots
     return _load_sibling('deployment_environment').require_path(
         value, output, data, _root_resolver, _resolved_outputs, _load_sibling('deployment_resources'),
-        resource_roots, native_only_path, _resource_output_roots)
-
+        functools.partial(resource_roots, projects=projects), _bounds.native if _bounds else native_only_path,
+        functools.partial(_resource_output_roots, projects=projects))
 
 def protected_aikido_binary():
     """Resolve the versioned provider from the sealed protected inventory."""
@@ -478,19 +477,23 @@ def require_provider_input(value, role, data=None, _aikido_resolver=None):
         value, role, data, physical, resolver, require_path)
 
 
-def require_environment(data=None):
+def require_environment(data=None, *, check_path=require_path):
     data = context() if data is None else data
-    _load_sibling('deployment_environment').require_environment(data, require_path, _load_sibling('deployment_resources'))
+    _load_sibling('deployment_environment').require_environment(data, check_path, _load_sibling('deployment_resources'))
 
 
 def admit_event(event, *, cwd_scope=None):
     data = _checked('deployment', 'context', context)
-    _checked('environment', 'configuration', require_environment, data)
-    _checked('deployment', 'policy_roots', resource_roots, data)
+    scan, final = (_load_sibling('deployment_resources').EventBoundaries(native_only_roots) for _ in range(2))
+    check_path = functools.partial(require_path, _bounds=scan)
+    _checked('environment', 'configuration', require_environment, data, check_path=check_path)
+    _checked('deployment', 'policy_roots', resource_roots, data, projects=scan.helpers)
     events = _load_sibling('deployment_events')
-    operations = events.EventResources(_checked, require_path, require_event_directory)
-    return _load_sibling('deployment_environment').admit_event(
-        event, cwd_scope, data, events, operations, context, native_only_roots, native_only_path)
+    operations = events.EventResources(_checked, check_path, require_event_directory)
+    home = _load_sibling('deployment_environment').admit_event(
+        event, cwd_scope, data, events, operations, context, native_only_roots, final.native)
+    _checked('deployment', 'final_context', scan.verify, final)
+    return home
 
 
 if __name__ == '__main__':
