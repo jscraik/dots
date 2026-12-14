@@ -286,11 +286,11 @@ _desktop = component('installation_desktop', 'a0d78348ed41751d5998f39f6eab575fb1
 _policy = component('installation_policy', '00d75ca71751f8081d6703eef6073de5fbc881aa58c5cb8895929e3bfbafddf1')
 _projects = component('installation_projects', 'ec2161d99cbe004af0bb154dcc2482d7897f42f7706b982fa4c62b1d85cacfec')
 _adoption = component('installation_adoption', '9ac960fb7f0e14751eab48c9b3166565ac01a7b81e4140c8b07af98e39f8f6e5')
-_assembly = component('installation_assembly', '4d574e9a24cb575c649341d65ab0e2b805153989052ecdb74c60098273104bf0')
+_assembly = component('installation_assembly', '5a70e96108c0a15d4e8ad1b317d30c613fe7d3c9f103633cd878a84583b808ec')
 _preparation = component('installation_preparation', '3533070aec5bc0756e2ca59b27eb63105d3e15adb029a713411438415a12d26a')
 _publication = component('installation_publication', 'ce8d999706964ae3c942c6261958b0b22815914d74e2a49695c3032ea79322f4')
 _rollback = component('installation_rollback', '1b2a460541efc4383de69c3823f8e0cbb2b01bba896ae7d80f54b7cc87ac5a90')
-_review = component('installation_review', '3678e6d0ef556f18d09daa416f16f1872fd52644b9994f61d87503365bfbd187')
+_review = component('installation_review', '8d3b940f55d7d841094a161e08d701c9d5e6436e1420a4c757613c2722f012d7')
 _commands = component('installation_commands', 'e5658b1c61891e5858af1393225b968080d128f2f8314e9bde68f27b7a8236f9')
 _generation = component('installation_generation', '07eb7e9b751916d324e2b31610f6df0e8ed045b64fb2647d24831f2ebe09cde3')
 

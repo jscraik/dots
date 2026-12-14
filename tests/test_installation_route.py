@@ -32,6 +32,12 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         live = signed | {'review_model': 'session-model', 'model': 'session-model'}
         installer.reconcile_studio_shared(expected, live, signed, compat)
         self.assertEqual(live, expected | {'model': 'session-model'})
+        previous = expected | {'desktop': {'git-pr-instructions': 'local'}}
+        shared = signed | {'desktop': {'git-pr-instructions': 'shared'}}
+        rendered = signed | {'desktop': dict(previous['desktop'])}
+        with mock.patch.object(installer, 'studio_shared_defaults', return_value=shared):
+            installer._review.normalize_shared_policy(previous, rendered, self.root, compat)
+        self.assertEqual(rendered, previous)
         with self.assertRaisesRegex(ValueError, 'review model'):
             installer.reconcile_studio_shared(expected, live | {'review_model': 'unapproved'}, signed, compat)
         with self.assertRaisesRegex(ValueError, 'project fallback'):
@@ -3114,10 +3120,14 @@ raise SystemExit(module.main())
         revised = policy_fixture | {'desktop': policy_fixture['desktop'] | {'git-pr-instructions': 'Reviewed text'}}
         with mock.patch.object(installer, 'studio_shared_defaults', return_value=revised):
             installer.verify_instruction_policy({'config': GEN.toml_document(revised)}, adopted_state,
+                                                self.payload, studio_catalogs=catalogs, studio_shared=True,
+                                                use_shared_pr_instructions=True)
+            installer.verify_instruction_policy({'config': GEN.toml_document(policy_fixture)}, adopted_state,
                                                 self.payload, studio_catalogs=catalogs, studio_shared=True)
             with self.assertRaisesRegex(ValueError, 'differs from signed shared policy'):
                 installer.verify_instruction_policy({'config': GEN.toml_document(policy_fixture)}, adopted_state,
-                                                    self.payload, studio_catalogs=catalogs, studio_shared=True)
+                                                    self.payload, studio_catalogs=catalogs, studio_shared=True,
+                                                    use_shared_pr_instructions=True)
         policy_fixture['project_doc_max_bytes'] += 1
         with self.assertRaisesRegex(ValueError, 'Rendered policy changed'):
             installer.verify_instruction_policy({'config': GEN.toml_document(policy_fixture)},

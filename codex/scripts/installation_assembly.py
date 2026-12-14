@@ -308,7 +308,8 @@ def check_generated_policy(args, generated, payload, project_review, previous, a
         api.verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'],
                                   studio_catalogs=studio.get('catalogs'),
                                   braid_retirement='braid_retirement' in studio, aikido_launcher=aikido_launcher,
-                                  studio_shared=studio.get('reconcile_shared_defaults', False))
+                                  studio_shared=studio.get('reconcile_shared_defaults', False),
+                                  use_shared_pr_instructions=studio.get('use_shared_pr_instructions') is True)
 
 
 def stage_controls(payload, home, generated):
