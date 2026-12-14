@@ -660,6 +660,20 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             'Context: ...ndependent reviews.  ## Free allowance  The '
             '`ROBIN_CLOUDFLARE_API_TOKEN` and `ROBIN...\n\n(THE_CC)'))
 
+    def test_stable_unit_test_controls_preserve_native_binding(self):
+        controls = self.observed_placeholder_controls().replace("Generate unit tests (beta)", "Generate unit tests")
+        body = self.body + controls
+        result, error = self.candidate(body=body)
+        self.assertIsNone(error)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["completion_evidence"]["summary_body"], body)
+        empty = details("Finishing Touches", details("Generate unit tests", ""))
+        for invalid in (controls.replace("[ ]", "[x]"), controls.replace("Generate unit tests", "Generate tests"),
+                        section("finishing_touch_checkbox", empty), controls.replace("Create a new PR", "Finding")):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(self.candidate(body=self.body + invalid)[0])
+        self.assertIsNone(self.candidate(body=body, checks=[])[0])
+
     def observed_placeholder_controls(self):
         return section("finishing_touch_checkbox", details("Finishing Touches",
             details("Generate unit tests (beta)", '\n'.join(
