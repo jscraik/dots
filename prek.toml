@@ -41,3 +41,12 @@ language = "system"
 stages = ["pre-push"]
 pass_filenames = false
 always_run = true
+
+[[repos.hooks]]
+id = "agent-ownership"
+name = "Check staged paths against an active Dots writer assignment"
+entry = "python3 -I -B scripts/agent-ownership.py guard"
+language = "system"
+stages = ["pre-commit"]
+pass_filenames = false
+always_run = true

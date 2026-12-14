@@ -1,10 +1,5 @@
 # Canonical Command Rules
 
-> Public library port. Read [migration scope](migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [Loaded layers](#loaded-layers)
@@ -38,29 +33,12 @@ check covers only the selected rules and command arguments.
 
 ## Changes and authority
 
-Keep one-off approvals out of permanent rules. A recurring exception needs a
-bounded consumer, justification, positive and negative examples, and regression
-coverage. Dots seals its installed `default.rules`. Make persistent changes
-through the reviewed templates and installer. In an unmanaged Codex home,
-the TUI records saved command approvals in the user-layer `default.rules`.
-Keep the authentication canaries limited to their fixed output.
-Command rules do not replace task authorization, runtime hooks, or
-`requirements.toml` configuration constraints.
+Change persistent permissions through the reviewed templates and installer.
+Keep one-off approvals out of the sealed user rules. Before adding an exception,
+verify the actual consumer needs escalation and test matching and rejected commands.
+Preserve the two fixed-output authentication canaries.
 
-Package script names select repository-controlled commands. A name alone
-cannot establish that a script is safe to run outside the sandbox. Verify
-the owning project's script and task authority. Both `pnpm check` and
-`pnpm run check` currently select the same named validation allowance.
-Unlisted `run` scripts use the sandbox and approval policy. Before keeping
-or adding a lasting exception, identify a workflow that needs escalation
-and verify it first in the sandbox.
-
-Arbitrary Python, `find`, `fd`, `rg`, `cat`, `head`, `tail`, `jq`, `less`, `date` and Git
-`diff`/`log`/`show` fall back to sandbox and approval policy: their prefixes
-cannot prove safe arguments. Removing an allowance is not a blanket denial.
-The retained positional `.env` prompt is defense in depth, not a secret-reading
-firewall. Task authority and filesystem protections still apply to all readers.
-Single-file `cat` exceptions are removed because they also accepted trailing
-secret paths. Ordinary `rg --files` remains a useful discovery command within
-the sandbox. The routing validator parses active
-CommonMark links, including reference links, while ignoring code and comments.
+Inspect package scripts before running them. A permitted command name says
+nothing about its side effects. File readers and arbitrary arguments still need
+filesystem protections. Command decisions cannot grant task authority or
+replace runtime hooks and managed constraints.

@@ -1,10 +1,5 @@
 # CodeRabbit Review-Reply Parsing
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 Read only when PR readiness evaluates an authenticated CodeRabbit chat reply
 for a current-head no-findings verdict. Ordinary Git mutations do not need
 this parser contract.

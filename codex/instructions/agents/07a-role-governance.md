@@ -1,10 +1,5 @@
 # Independent Review Governance
 
-> Public library port. Read [migration scope](../migration-scope.md) before using
-> retained Configs commands or installation recipes. Source-specific
-> checks remain Configs requirements; this candidate grants no activation.
-
-
 ## Table of Contents
 
 - [When this applies](#when-this-applies)
@@ -13,21 +8,13 @@
 
 ## When this applies
 
-Use an independent reviewer only when Jamie requests a review, a repository
-contract requires it, or one reviewer cannot cover a material risk surface.
-Direct Work does not require proposer, reviewer, and approver roles.
+Apply [work modes](../../AGENTS.md#work-modes) and the repository's review triggers.
 
 ## Boundaries
 
-- Give every reviewer a candidate, base, bounded files or behavior, and a
-  concrete question.
-- A reviewer may inspect and report. The owning task retains implementation,
-  validation, and hosted-state authority unless its selected contract says
-  otherwise.
-- Do not require an artifact, role registry, or session-collector output unless
-  the selected review contract explicitly names it.
-- Missing hosted evidence blocks only the hosted claim it would prove; it does
-  not block local diagnosis or a focused patch.
+Use the [dispatch contract](07b-agent-governance.md#dispatch-contract).
+Give the reviewer a concrete question and base. The coordinator retains
+implementation, validation and hosted-state authority.
 
 ## Review return
 
