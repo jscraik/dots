@@ -49,13 +49,44 @@ def _approval_notice(body, slug, number, head):
     return body.replace(slot, "<!-- recent_review_status_start -->", 1)
 
 
+def _passing_checks(body):
+    region, checks = _block(body, "pre_merge_checks_walkthrough")
+    title, content = _wrapper(checks)
+    table, details = _details(content)
+    names = _CONTENT._table(title, table)
+    rows = [line.split("|") for line in table.splitlines() if line.strip()][2:]
+    return region, dict(zip(names, (row[3].strip() for row in rows))), details
+
+
+def _only_added_passes(old, new):
+    # Neither changed prose nor a new narrative is a machine verdict.
+    added = new.keys() - old.keys()
+    return (old.items() <= new.items() and bool(added)
+            and all(new[name] in {"Passed.", "Validation passed."} for name in added))
+
+
+def _checks_refresh(body, original, slug, number, head):
+    """Compare the exact display outside the checks and validate both tables."""
+    if "<!-- pre_merge_checks_walkthrough_start -->" not in body or "recent_review_" in body:
+        return False
+    recent, _ = _block(original, "recent_review")
+    previous, names, details = _passing_checks(original)
+    current, refreshed, latest = _passing_checks(body)
+    if details != latest or not _only_added_passes(names, refreshed):
+        return False
+    # Reuse the full parser for status, explanation and finding validation.
+    updated = original.replace(previous, current, 1)
+    return (body == updated.replace(recent, "", 1)
+            and structured_summary(updated, slug, number, head) is not None)
+
+
 def _compact_matches(body: str, original: str, slug: str, number: int, head: str) -> bool:
-    """Allow a display-only edit with the original top-level verdict intact."""
+    """Classify a display edit pending authentication and native timing."""
     start, end = "<!-- recent_review_start -->", "<!-- recent_review_end -->"
     if any(marker in body or original.count(marker) != 1 for marker in (start, end)):
         return False
     if "<!-- recent_review_status_start -->" not in original:
-        return False
+        return _checks_refresh(body, original, slug, number, head)
     begin = original.index(start)
     if not original.rstrip().endswith(end):
         return False
@@ -233,10 +264,12 @@ def _pending(nodes, run_line, structured, slug, head):
 
 
 def _publication_edits(versions, rich_edits, rich_body, completed):
-    # A validated metadata-only refresh can corroborate publication time,
-    # never move the original completion boundary for intervening findings.
-    # Keep the five-second bound around each authenticated stable revision.
+    # A later checks refresh cannot establish the original publication time.
     publication_edits = [(node, _time(node["editedAt"])) for node in rich_edits]
+    if rich_body is not None and "<!-- recent_review_status_start -->" not in rich_body:
+        if len(rich_edits) != 1 or len(versions) != 2 or _time(versions[0]["editedAt"]) <= completed:
+            raise ValueError("ambiguous checks refresh")
+        return publication_edits
     if rich_body is not None:
         first_compact = versions[-len(rich_edits) - 1]
         compact_time = _time(first_compact["editedAt"])

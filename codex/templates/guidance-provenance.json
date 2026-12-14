@@ -174,7 +174,7 @@
       "source_sha256": "dfd4f91164e826bd903b05a2e90d2d83767a8df26a532525089e3498c2e23d94",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "c363f0c9c229d08121736e9d97944d22a5aa6f081c58e47a220bc0d635d7de50",
+      "candidate_sha256": "95718b87b70629337e994b9a70d692bc65c96ab028f50c66355f78e2f2dc3ae6",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
@@ -182,7 +182,7 @@
       "source_sha256": "6a70ee53b038854a08a07dec9284f60f7c71d9f63373b1f2ff0cb304a69e8f70",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "ebb2e5c69b3de4772c69f709748979ee1d3da7cb3b407006666dc2b560d240ec",
+      "candidate_sha256": "565324727a3b046c5c56d51f245064c88e0ad6e733e5879aef4ab1ffa3f0e069",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
