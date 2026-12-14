@@ -7,11 +7,13 @@ import os
 import pwd
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -19,6 +21,13 @@ from unittest import mock
 from coverage_fixture import fixture_installer
 from policy_fixture import PolicyFixture
 from test_governance_port import ROOT, GEN, IDENTITY
+
+
+def write_registrations(db, settings):
+    db.execute('CREATE TABLE settings(scope TEXT,key TEXT,value TEXT)')
+    db.executemany("INSERT INTO settings VALUES ('global', ?, ?)",
+                   [(key, json.dumps(value)) for key, value in settings.items()])
+    db.commit()
 
 
 class DesktopProposalPublicationTests(unittest.TestCase):
@@ -32,17 +41,20 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         live = signed | {'review_model': 'session-model', 'model': 'session-model'}
         installer.reconcile_studio_shared(expected, live, signed, compat)
         self.assertEqual(live, expected | {'model': 'session-model'})
+        self.check_local_prompt(installer, expected, signed, compat)
+        with self.assertRaisesRegex(ValueError, 'review model'):
+            installer.reconcile_studio_shared(expected, live | {'review_model': 'unapproved'}, signed, compat)
+        with self.assertRaisesRegex(ValueError, 'project fallback'):
+            installer.reconcile_studio_shared(
+                expected, live | {'project_doc_fallback_filenames': ['UNREVIEWED.md']}, signed, compat)
+
+    def check_local_prompt(self, installer, expected, signed, compat):
         previous = expected | {'desktop': {'git-pr-instructions': 'local'}}
         shared = signed | {'desktop': {'git-pr-instructions': 'shared'}}
         rendered = signed | {'desktop': dict(previous['desktop'])}
         with mock.patch.object(installer, 'studio_shared_defaults', return_value=shared):
             installer._review.normalize_shared_policy(previous, rendered, self.root, compat)
         self.assertEqual(rendered, previous)
-        with self.assertRaisesRegex(ValueError, 'review model'):
-            installer.reconcile_studio_shared(expected, live | {'review_model': 'unapproved'}, signed, compat)
-        with self.assertRaisesRegex(ValueError, 'project fallback'):
-            installer.reconcile_studio_shared(
-                expected, live | {'project_doc_fallback_filenames': ['UNREVIEWED.md']}, signed, compat)
 
     def test_studio_projection_rejects_unsigned_catalog_changes(self):
         manifest = '.agents/plugins/marketplace.json'
@@ -220,10 +232,7 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         self.installer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.installer)
 
-    def test_desktop_receipt_registration_sources(self):
-        import sqlite3
-        from contextlib import closing
-
+    def registration_fixture(self):
         commands = self.installer._commands
         runtime = self.root / '.codex'
         runtime.mkdir()
@@ -234,9 +243,24 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         observed = baseline + f'[projects."{output.parent}"]\ntrust_level = "trusted"\n'
         settings = {commands.PROJECTLESS: ['fresh'], commands.ASSIGNED: {},
                     commands.OUTPUTS: {'fresh': str(output)}}
-        fallback = runtime / '.codex-global-state.json'
-        fallback.write_text(json.dumps(settings))
-        count = commands.temporary_count
+        return runtime, baseline, observed, settings
+
+    def check_registration_database(self, runtime, baseline, observed, settings):
+        count = self.installer._commands.temporary_count
+        database = runtime / '.codex-global-state.sqlite'
+        with closing(sqlite3.connect(database)) as db:
+            write_registrations(db, settings)
+            (runtime / '.codex-global-state.json').write_text('{}')
+            self.assertEqual(count(runtime, baseline, observed), 1)
+            db.execute("INSERT INTO settings VALUES ('global', ?, '{}')", (self.installer._commands.OUTPUTS,))
+            db.commit()
+            with self.assertRaisesRegex(ValueError, 'Ambiguous'):
+                count(runtime, baseline, observed)
+
+    def test_desktop_receipt_registration_sources(self):
+        runtime, baseline, observed, settings = self.registration_fixture()
+        (runtime / '.codex-global-state.json').write_text(json.dumps(settings))
+        count = self.installer._commands.temporary_count
         self.assertEqual(count(runtime, baseline, observed), 1)
         for change in (observed.replace('fixture', 'different'), observed + 'helper = true\n',
                        observed.replace('example', 'other'), observed.replace('trusted', 'untrusted')):
@@ -247,17 +271,7 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Cannot verify'):
             count(runtime, baseline, observed)
         database.unlink()
-        with closing(sqlite3.connect(database)) as db:
-            db.execute('CREATE TABLE settings(scope TEXT,key TEXT,value TEXT)')
-            db.executemany("INSERT INTO settings VALUES ('global', ?, ?)",
-                           [(key, json.dumps(value)) for key, value in settings.items()])
-            db.commit()
-            fallback.write_text('{}')
-            self.assertEqual(count(runtime, baseline, observed), 1)
-            db.execute("INSERT INTO settings VALUES ('global', ?, '{}')", (commands.OUTPUTS,))
-            db.commit()
-            with self.assertRaisesRegex(ValueError, 'Ambiguous'):
-                count(runtime, baseline, observed)
+        self.check_registration_database(runtime, baseline, observed, settings)
 
     def test_desktop_receipt_rejects_assigned_or_ambiguous_outputs(self):
         commands = self.installer._commands
@@ -278,19 +292,22 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         shutil.copyfile(ROOT / 'codex/scripts/validate-codex-config.py',
                         repair.SCRIPT_DIR / 'validate-codex-config.py')
         for deployed, config, rules in ((None, 30, 15), (object(), 120, 120)):
-            with (mock.patch.object(admission, 'deployment_module', return_value=deployed),
-                  mock.patch.object(repair, 'deployment_module', return_value=deployed),
-                  mock.patch.object(subprocess, 'run') as run):
-                run.return_value.returncode = 0
+            self.check_validator_deadlines(admission, repair, deployed, config, rules)
+
+    def check_validator_deadlines(self, admission, repair, deployed, config, rules):
+        with (mock.patch.object(admission, 'deployment_module', return_value=deployed),
+              mock.patch.object(repair, 'deployment_module', return_value=deployed),
+              mock.patch.object(subprocess, 'run') as run):
+            run.return_value.returncode = 0
+            admission.validate_canonical(ROOT)
+            repair._validate_runtime_snapshot('model = "fixture"')
+            self.assertEqual([call.kwargs['timeout'] for call in run.call_args_list],
+                             [config, 15, rules, config])
+            run.side_effect = subprocess.TimeoutExpired('validator', config)
+            with self.assertRaises(repair.SnapshotValidationUnavailable):
+                repair._validate_canonical_snapshot('model = "fixture"')
+            with self.assertRaises(subprocess.TimeoutExpired):
                 admission.validate_canonical(ROOT)
-                repair._validate_runtime_snapshot('model = "fixture"')
-                self.assertEqual([call.kwargs['timeout'] for call in run.call_args_list],
-                                 [config, 15, rules, config])
-                run.side_effect = subprocess.TimeoutExpired('validator', config)
-                with self.assertRaises(repair.SnapshotValidationUnavailable):
-                    repair._validate_canonical_snapshot('model = "fixture"')
-                with self.assertRaises(subprocess.TimeoutExpired):
-                    admission.validate_canonical(ROOT)
 
     def test_first_install_requires_unchanged_absence_for_recovery(self):
         plan = {'before': {'config.toml': {'kind': 'absent'}}}
@@ -2930,22 +2947,22 @@ raise SystemExit(module.main())
         (sessions / 'fixture.jsonl').write_text('synthetic session')
         return proof, live
 
+    def register_temporary_outputs(self, output):
+        database = self.runtime / '.codex-global-state.sqlite'
+        settings = {'projectless-thread-ids': ['fresh'], 'thread-project-assignments': {},
+                    'electron-owner-value:thread-projectless-output-directories:fixture': {'fresh': str(output)}}
+        with closing(sqlite3.connect(database)) as db:
+            write_registrations(db, settings)
+        return database
+
     def check_temporary_receipt(self, digest, original):
-        import sqlite3
         project = self.home / 'Documents/Codex/2026-12-14/receipt-test'
         (project / 'outputs').mkdir(parents=True, mode=0o700)
         config = self.runtime / 'config.toml'
         changed = tomllib.loads(original.decode())
         changed['projects'][str(project)] = {'trust_level': 'trusted'}
         config.write_text(GEN.toml_document(changed))
-        database = self.runtime / '.codex-global-state.sqlite'
-        with sqlite3.connect(database) as db:
-            db.execute('CREATE TABLE settings(scope TEXT,key TEXT,value TEXT)')
-            db.executemany("INSERT INTO settings VALUES ('global', ?, ?)", [
-                ('projectless-thread-ids', '["fresh"]'), ('thread-project-assignments', '{}'),
-                ('electron-owner-value:thread-projectless-output-directories:fixture',
-                 json.dumps({'fresh': str(project / 'outputs')}))])
-        db.close()
+        database = self.register_temporary_outputs(project / 'outputs')
         self.assertEqual(self.success(self.operation('check', digest))['temporary_projects'], 1)
         config.write_text(config.read_text() + '\nextra = true\n')
         self.assertNotEqual(self.operation('check', digest).returncode, 0)
