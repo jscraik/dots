@@ -32,6 +32,8 @@ STUDIO_PREFERENCE_PATHS = (
     ('desktop', 'autoInstallUpdatesWhenIdle'), ('desktop', 'toys-audio-visualizer-enabled'),
     ('desktop', 'git-pull-request-merge-method'),
     ('desktop', 'worktree-upstream-refresh-mode'),
+    ('desktop', 'conversationDetailMode'), ('desktop', 'daybreak-enabled'),
+    ('plugins', 'no-ai-slop@no-ai-slop-private'), ('marketplaces', 'no-ai-slop-private'),
 )
 STUDIO_DESKTOP_PATHS = STUDIO_MODEL_PATHS + (
     ('mcp_servers', 'node_repl'), ('plugins', 'computer-history@openai-bundled'),
@@ -45,7 +47,8 @@ NATIVE_BUNDLED_CATALOG = Path('.codex/.tmp/bundled-marketplaces/openai-bundled')
 
 def studio_baseline_preferences(compat):
     return tuple(path for path in dict.fromkeys((*compat.PATHS, *api.STUDIO_INSTRUCTION_PATHS, *STUDIO_PREFERENCE_PATHS))
-                 if path in STUDIO_MODEL_PATHS or (path[0] == 'desktop' and path not in LOCAL_DESKTOP_PATHS))
+                 if path in STUDIO_MODEL_PATHS or path in STUDIO_PREFERENCE_PATHS
+                 or (path[0] == 'desktop' and path not in LOCAL_DESKTOP_PATHS))
 
 
 def installation_projection(mapping):

@@ -632,9 +632,27 @@ retired identity and plugin consent record. List only the changed
 8. `["desktop", "autoInstallUpdatesWhenIdle"]`
 9. `["desktop", "toys-audio-visualizer-enabled"]`
 10. `["desktop", "git-pull-request-merge-method"]`
+11. `["desktop", "worktree-upstream-refresh-mode"]`
+12. `["desktop", "conversationDetailMode"]` for steps with commands or prose
+13. `["desktop", "daybreak-enabled"]` for the local account
+14. The existing private No AI Slop plugin's enabled flag
+15. Its local marketplace at `~/.local/share/no-ai-slop-private`
+
+To replace an older local PR prompt with the signed Dots instructions,
+set `use_shared_pr_instructions` to `true` in the Studio proof alongside
+`reconcile_shared_defaults`. Review any pending local prompt change separately.
+Omitting this selection keeps the existing local override and conflict check.
+
+The last two entries preserve an existing local installation. Check the
+source directory on Studio before review. No plugin files or private
+account identifiers belong in the shared TOML.
 
 The exact observed config digest binds their values. The existing Node REPL launcher and its other
-environment variables must match the applied baseline.
+environment variables must match the applied baseline. Desktop may add its
+audio settings together once. Both `SKY_ENABLE_AUDIO` and
+`NODE_REPL_ENABLE_AUDIO` must be `1` and `SKY_AUDIO_MODEL_ALLOWLIST` must
+be `["gpt-6.3-astra"]`. Existing values stay pinned. This review preserves
+the observed registration without enabling audio on a new installation.
 The three Desktop instruction settings must be text. They stay in the private
 reviewed overlay and retain their previous canonical values as conflict checks.
 The idle-update and audio-visualizer preferences must be explicit booleans.

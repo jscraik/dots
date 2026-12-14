@@ -487,14 +487,14 @@
       "path": "AGENTS.md",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
-      "candidate_sha256": "bc2e948bff12780465a177f115ad4c902fed213eb19d1ef5559cc3565cf94751",
+      "candidate_sha256": "c17770aaf01ae5c678bd9c522fe236d1b3e7ee2534fa884fad6cd7bea2cc281b",
       "transformation": "State installation authority separately from each machine's verified active or rollback state. Route GitHub clones through checkout verification, local checks and the Codex sync specification."
     },
     {
       "path": "codex/SYNC.md",
       "origin": "local Dots specification",
       "decision": "Route provision and update work through the existing installer while preserving machine-local configuration and consent.",
-      "candidate_sha256": "19637d8b915b525efd5d1132c690d708ef0a014fd271530790d6bbe84a227692",
+      "candidate_sha256": "0037a9049548d05a2c14e816435398dc033198fe0c0a657c1461057b94793fb5",
       "transformation": "Describe the Desktop setup and fresh-thread hook check. Route workstation copies and installer recovery to their owning guides."
     },
     {

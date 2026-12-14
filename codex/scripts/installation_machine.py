@@ -81,6 +81,8 @@ def apply_review(policy, expected, project_review, desktop_review):
     additions = project_review['additional_projects']
     expected['projects'].update({name: {'trust_level': 'trusted'} for name in additions})
     policy['project_review'] = project_review
+    if project_review.get('studio', {}).get('use_shared_pr_instructions') is True:
+        policy['desktop'] = [row for row in policy['desktop'] if row['path'] != ['desktop', 'git-pr-instructions']]
     for key in ('create_readiness_project', 'body_repair_project', 'hosted_readiness_project', 'hook_event_directory'):
         if key in project_review:
             policy[key] = project_review[key]
@@ -322,10 +324,14 @@ def validate_toggles(old, new, active, source, compat):
 
 def validate_studio_selection(studio):
     if (type(studio) is not dict or type(studio.get('reconcile_shared_defaults', False)) is not bool
-            or set(studio) - {'braid_retirement', 'reconcile_shared_defaults'} != {'desktop_paths', 'catalogs', 'retire_legacy_notifier'}
+            or set(studio) - {'braid_retirement', 'reconcile_shared_defaults', 'use_shared_pr_instructions'}
+            != {'desktop_paths', 'catalogs', 'retire_legacy_notifier'}
             or type(studio['retire_legacy_notifier']) is not bool
             or type(studio['desktop_paths']) is not list):
         raise ValueError('Invalid Studio combined review selection')
+    if 'use_shared_pr_instructions' in studio and (studio['use_shared_pr_instructions'] is not True
+            or not studio.get('reconcile_shared_defaults') or ['desktop', 'git-pr-instructions'] in studio['desktop_paths']):
+        raise ValueError('Shared PR instructions require shared review without a local edit')
 
 
 def normalize_studio_hooks(expected, normalized, studio, retired, compat):
@@ -371,6 +377,20 @@ def validate_catalog_location(name, source, selection, live, home, mode, bundled
         raise ValueError('Studio marketplace selection requires a SHA-256 content pin')
 
 
+def reviewed_repl_env(old, new):
+    """Admit Desktop's complete audio registration once, keeping existing values pinned."""
+    audio = {
+        'SKY_ENABLE_AUDIO': '1',
+        'NODE_REPL_ENABLE_AUDIO': '1',
+        'SKY_AUDIO_MODEL_ALLOWLIST': '["gpt-6.3-astra"]',
+    }
+    if type(old) is not dict or type(new) is not dict:
+        raise ValueError('Studio node_repl review requires Desktop environment tables')
+    if old.keys().isdisjoint(audio) and all(new.get(k) == v for k, v in audio.items()):
+        return {key: value for key, value in new.items() if key not in audio}
+    return new
+
+
 def validate_repl(before, live, compat, allowed):
     old_repl, new_repl = before.get('value'), live['value']
     if (type(old_repl) is not dict or type(new_repl) is not dict
@@ -378,7 +398,8 @@ def validate_repl(before, live, compat, allowed):
                                 {k: v for k, v in new_repl.items() if k != 'env'})):
         raise ValueError('Studio node_repl review admits only the existing launcher environment')
     old_env, new_env = old_repl.get('env'), new_repl.get('env')
-    if (type(old_env) is not dict or type(new_env) is not dict or old_env.keys() != new_env.keys()
+    new_env = reviewed_repl_env(old_env, new_env)
+    if (old_env.keys() != new_env.keys()
             or any(type(value) is not str or k not in allowed and value != old_env[k]
                    for k, value in new_env.items())):
         raise ValueError('Studio node_repl review admits only the known Desktop environment values')
@@ -390,18 +411,29 @@ def validate_setting(path, before, live, compat, allowed):
     compat.validate_desktop_change(path, live)
     if path == ('mcp_servers', 'node_repl'):
         validate_repl(before, live, compat, allowed)
+    if path == ('desktop', 'conversationDetailMode') and live['value'] not in ('STEPS_PROSE', 'STEPS_COMMANDS'):
+        raise ValueError('Unknown Desktop conversation detail mode')
     if path[0] == 'plugins' and (type(live['value']) is not dict
             or set(live['value']) != {'enabled'} or type(live['value']['enabled']) is not bool):
-        raise ValueError('Studio Computer History preference needs an explicit enabled boolean')
+        raise ValueError('Studio plugin preference needs an explicit enabled boolean')
 
 
-def studio_changes(expected, normalized, compat, paths, allowed):
+def validate_private_marketplace(home, value):
+    source = home / '.local/share/no-ai-slop-private'
+    if (value != {'source_type': 'local', 'source': str(source)}
+            or not source.is_dir() or source.resolve() != source):
+        raise ValueError('Studio private marketplace must match the local installation')
+
+
+def studio_changes(expected, normalized, compat, paths, allowed, home):
     changes = []
     for path in paths:
         before, live = compat.get(expected, path), compat.get(normalized, path)
         if compat.equal(before, live):
             continue
         validate_setting(path, before, live, compat, allowed)
+        if path == ('marketplaces', 'no-ai-slop-private'):
+            validate_private_marketplace(home, live['value'])
         changes.append({'path': list(path), 'after': live})
         compat.put(normalized, path, before)
     return changes

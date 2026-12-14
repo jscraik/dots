@@ -182,7 +182,7 @@ def studio_config_delta(expected, observed, studio, home, *, mode, retired=False
     normalize_studio_catalogs(expected, observed, normalized, studio['catalogs'], home, mode, compat, machine)
     if studio.get('reconcile_shared_defaults'):
         api.reconcile_studio_shared(expected, normalized, api.studio_shared_defaults(api.ROOT), compat)
-    changes = machine.studio_changes(expected, normalized, compat, api.STUDIO_DESKTOP_PATHS, api.STUDIO_NODE_ENV)
+    changes = machine.studio_changes(expected, normalized, compat, api.STUDIO_DESKTOP_PATHS, api.STUDIO_NODE_ENV, home)
     if ([row['path'] for row in changes] != studio['desktop_paths']
             or not compat.equal(expected, normalized)):
         raise ValueError('Studio config differs from the exact selected Desktop and trust changes')

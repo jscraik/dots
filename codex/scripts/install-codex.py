@@ -169,7 +169,8 @@ def projector(state, *args, lock_fd=None):
     command = [system_executable('bash'), '-p', str(ROOT / 'scripts/link-configs.sh'), *args,
                '--scope', 'codex', '--codex-home', str(Path(context['home']) / '.codex')]
     result = subprocess.run(command, env=env, cwd=ROOT, capture_output=True, text=True,
-        timeout=120, check=False, pass_fds=() if lock_fd is None else (lock_fd,))
+        timeout=480 if context['mode'] == 'machine' else 120,
+        check=False, pass_fds=() if lock_fd is None else (lock_fd,))
     if result.returncode:
         projector_failure(state, result)
 
@@ -223,7 +224,7 @@ def desktop_check_environment(state, digest):
 INSTALLATION_EXPORTS = frozenset({
     'PUBLIC_CONFIG', 'PACKAGED_PUBLIC_CONFIG', 'STUDIO_SHARED_PATHS', 'verify_desktop_signature',
     'newly_admitted_projects', 'case_variant_of_trusted_project', 'reconcile_studio_shared',
-    'studio_shared_defaults', 'prepared_desktop_text',
+    'studio_shared_defaults', 'prepared_desktop_text', 'desktop_review_baseline', 'temporary_review',
     'BRAID_STORE_PREFIX', 'COPY_DIRECTORIES', 'FIRST_ADOPTION', 'FORMATTING_REVIEW_BASELINE',
     'FORMATTING_REVIEW_INVENTORY_DIGESTS', 'HELPER_ADOPTION', 'HOOK_RELEASE_PLAN', 'INSTRUCTION_PROMPTS',
     'LOCAL_DESKTOP_PATHS', 'LOCAL_DESKTOP_PLUGINS', 'LOCAL_PACKAGE_BINDINGS', 'MACHINE_POLICY',
@@ -282,15 +283,15 @@ def component(name, digest):
 
 _storage = component('installation_storage', 'e803c6b644ef031dd8a2a312a5b477c3afffdc41e98706828587c01abb24bfba')
 _desktop = component('installation_desktop', 'a0d78348ed41751d5998f39f6eab575fb1259d331a3d1c10255cdb9e8672a2d5')
-_policy = component('installation_policy', 'fd0d7a5fd9c6247438c716ccd892a9a2692f98dd74bfdcf9fdde6aaaea65d5eb')
-_projects = component('installation_projects', '4439defa738d0e000934581a7b607f0521e2c7ce359f74ad92cdd27d6210b9db')
+_policy = component('installation_policy', '00d75ca71751f8081d6703eef6073de5fbc881aa58c5cb8895929e3bfbafddf1')
+_projects = component('installation_projects', 'ec2161d99cbe004af0bb154dcc2482d7897f42f7706b982fa4c62b1d85cacfec')
 _adoption = component('installation_adoption', '9ac960fb7f0e14751eab48c9b3166565ac01a7b81e4140c8b07af98e39f8f6e5')
-_assembly = component('installation_assembly', '6810d3c6df1dec5e10eeca63e3f28b6dac8240ca45b05b132b41b62754051a1a')
+_assembly = component('installation_assembly', '4d574e9a24cb575c649341d65ab0e2b805153989052ecdb74c60098273104bf0')
 _preparation = component('installation_preparation', '3533070aec5bc0756e2ca59b27eb63105d3e15adb029a713411438415a12d26a')
-_publication = component('installation_publication', '036bf33c4946377ddc8baa4eb723acb7f0aa5d6a2754cf9b486dbfdd9335c7dd')
+_publication = component('installation_publication', 'ce8d999706964ae3c942c6261958b0b22815914d74e2a49695c3032ea79322f4')
 _rollback = component('installation_rollback', '1b2a460541efc4383de69c3823f8e0cbb2b01bba896ae7d80f54b7cc87ac5a90')
-_review = component('installation_review', 'cb39cf0d0e3bf8cf971a57f72ea7907e5f32a330139bdc54b3b20a9d934ebf22')
-_commands = component('installation_commands', '5385217215cc9c4ebce45c06b941d249c501f2bce56b45c27ef7d6712dc76f39')
+_review = component('installation_review', '3678e6d0ef556f18d09daa416f16f1872fd52644b9994f61d87503365bfbd187')
+_commands = component('installation_commands', 'e5658b1c61891e5858af1393225b968080d128f2f8314e9bde68f27b7a8236f9')
 _generation = component('installation_generation', '07eb7e9b751916d324e2b31610f6df0e8ed045b64fb2647d24831f2ebe09cde3')
 
 write = _storage.write
@@ -390,6 +391,8 @@ load_result = _preparation.load_result
 publish_desktop_review = _preparation.publish_desktop_review
 prepare_desktop_review = _preparation.prepare_desktop_review
 reviewed_desktop = _preparation.reviewed_desktop
+desktop_review_baseline = _preparation.desktop_review_baseline
+temporary_review = _commands.temporary_review
 verify_config_recovery = _preparation.verify_config_recovery
 
 apply = _publication.apply

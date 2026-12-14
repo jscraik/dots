@@ -436,7 +436,7 @@ def check_public_config(payload, files, generated):
 
 def normalize_shared_policy(old, new, payload, compat):
     shared = api.studio_shared_defaults(payload)
-    for path in api.STUDIO_SHARED_PATHS:
+    for path in (*api.STUDIO_SHARED_PATHS, ('desktop', 'git-pr-instructions')):
         if not compat.equal(compat.get(new, path), compat.get(shared, path)):
             raise ValueError('Rendered Studio setting differs from signed shared policy')
         compat.put(new, path, compat.get(old, path))

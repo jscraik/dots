@@ -349,16 +349,26 @@ def check_recovery(state, runtime, plan, result, review):
     api.verify_parked_copies(state, runtime, plan, api.managed_copy_rows(admission), require_forward_journals=True)
 
 
+def check_review(state, digest, plan, review_digest):
+    if review_digest:
+        return api.reviewed_desktop(state, digest, plan, review_digest), review_digest
+    review = api.temporary_review(state, plan)
+    return review, ('temporary-' + hashlib.sha256(review['observed'].encode()).hexdigest() if review else None)
+
+
 def check(state, digest, review_digest=None):
     plan = api.load_plan(state, digest)
     api.verify_hook_toolchain(plan)
     result = api.load_result(state, plan, require_config_evidence=True)
     runtime = Path(plan['home']) / '.codex'
-    review = api.reviewed_desktop(state, digest, plan, review_digest)
+    review, review_digest = check_review(state, digest, plan, review_digest)
     check_applied_records(result, plan, runtime, review)
     check_projection(state, review_digest, review)
     check_recovery(state, runtime, plan, result, review)
+    if (review or {}).get('temporary_projects') and api.temporary_review(state, plan) != review:
+        raise ValueError('Temporary Desktop project changed during verification')
     return {'schema_version': 1, 'status': 'applied', 'plan_digest': digest,
+        'temporary_projects': (review or {}).get('temporary_projects', 0),
         'retained_generation_path': (result.get('retained_generation_path')
             if plan['before']['config.toml']['kind'] != 'absent' else None)}
 

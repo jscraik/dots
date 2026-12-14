@@ -402,7 +402,9 @@ def prepare_child(target):
     env = api.clean_environment(home, payload, toolchain=toolchain)
     (home / 'tmp').mkdir(mode=0o700, exist_ok=True)
     result = subprocess.run(api.protected_python_command(payload / 'scripts/install-codex.py',
-        'prepare', '--state-dir', state, toolchain=toolchain), env=env, cwd=payload, capture_output=True, text=True, timeout=120, check=False)
+        'prepare', '--state-dir', state, toolchain=toolchain), env=env, cwd=payload, capture_output=True,
+        # Native staging and verification surround a projector that can itself take 120 seconds.
+        text=True, timeout=600, check=False)
     if result.returncode:
         api.save(state / 'diagnostic.json', {'stdout': result.stdout, 'stderr': result.stderr})
         raise ValueError('Preparation refused; see the private diagnostic')
