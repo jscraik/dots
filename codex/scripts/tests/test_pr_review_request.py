@@ -1250,6 +1250,14 @@ class InspectionTests(unittest.TestCase):
                 return self.reinspection_source(Path.cwd(), args, HEAD, list(items))
 
             self.assertEqual(select(prior), review)
+            with patch.object(args, "repo", "JSCraik/Configs"):
+                self.assertEqual(select(prior), review)
+            with patch.object(args, "reinspect_source", source.replace("configs", "Configs")):
+                self.assertEqual(select(prior), review)
+            for invalid in (source.replace("configs", "other"), source.replace("/7#", "/8#"),
+                            source.replace("review-10", "review-11"), source.replace("/pull/", "/PULL/")):
+                with self.subTest(source=invalid), patch.object(args, "reinspect_source", invalid), self.assertRaises(ValueError):
+                    select(prior)
             for edit in ({"lastEditedAt": review["submitted_at"]}, {"body": "changed"}, {"id": "PRR_11"}):
                 with self.subTest(edit=edit), self.assertRaises(ValueError):
                     response.stdout = json.dumps({"data": {"node": {**node, **edit}}})
@@ -1259,6 +1267,8 @@ class InspectionTests(unittest.TestCase):
             self.assertIn("CodeRabbit", GATE.outstanding_bot_concerns([review], [], [], HEAD))
             for change in (
                 {"id": 11}, {"html_url": source + "1"}, {"pull_request_url": url},
+                {"pull_request_url": review["pull_request_url"].replace("configs", "other")},
+                {"pull_request_url": review["pull_request_url"].replace("pulls/7", "pulls/8")},
                 {"user": {**bot, "id": 8}}, {"user": {**bot, "type": "User"}},
                 {"state": "DISMISSED"}, {"commit_id": base}, {"submitted_at": None},
                 {"submitted_at": prior["created_at"]}, {"updated_at": "2026-10-16T22:17:00Z"},

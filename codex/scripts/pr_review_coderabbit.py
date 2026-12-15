@@ -81,6 +81,15 @@ def _failed_table(body: str) -> bool:
             and all(rows[2][1:5]))
 
 
+def _repository_url(value: str, prefix: str, repo: str, suffix: str) -> bool:
+    """Only the ASCII owner and repository can differ in case."""
+    if not isinstance(value, str) or not value.isascii() or not value.startswith(prefix):
+        return False
+    start = len(prefix)
+    end = start + len(repo)
+    return value[start:end].lower() == repo.lower() and value[end:] == suffix
+
+
 class ReinspectionTarget(NamedTuple):
     url: str
     issue_prefix: str
@@ -243,7 +252,8 @@ class CodeRabbitEvidence:
             raise ValueError(REINSPECTION_SOURCE_ERROR)
         inline = source.casefold().startswith(inline_prefix.casefold())
         review_prefix = url + "#pullrequestreview-"
-        formal = source.startswith(review_prefix)
+        formal = _repository_url(source[:len(review_prefix)], "https://github.com/", args.repo,
+                                 f"/pull/{args.pr}#pullrequestreview-")
         prefix = review_prefix if formal else inline_prefix if inline else issue_prefix
         suffix = source[len(prefix):]
         if not source.casefold().startswith(prefix.casefold()) or re.fullmatch(r"[1-9][0-9]*", suffix) is None:
@@ -264,8 +274,10 @@ class CodeRabbitEvidence:
         return (
             self._is_coderabbit_notice(item)
             and type(item.get("id")) is int and str(item["id"]) == target.suffix
-            and item.get("html_url") == target.source
-            and item.get("pull_request_url") == f"https://api.github.com/repos/{args.repo}/pulls/{args.pr}"
+            and _repository_url(item.get("html_url"), "https://github.com/", args.repo,
+                                f"/pull/{args.pr}#pullrequestreview-{target.suffix}")
+            and _repository_url(item.get("pull_request_url"), "https://api.github.com/repos/", args.repo,
+                                f"/pulls/{args.pr}")
             and item.get("state") == "COMMENTED" and item.get("commit_id") == head
             and self.gate._review_sha(item) == head
             and item.get("updated_at", item.get("submitted_at")) == item.get("submitted_at")
