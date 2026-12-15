@@ -22,7 +22,7 @@ _BOOTSTRAP = {
     'installation_machine': 'bef1f3a78e03cee5a207257051f1dfa392a36b534dc7989da1f9a0d49be8fc13',
     'installation_rename': 'e0d7c81d04d928b82a7fa62eaa12d2dd2b12e432f4c415036488cb4e3da3a3b7',
     'installation_source': '533c89fdea5071387cc14569a3c97579d9eccae423aaffe5511b9869f92e2258',
-    'deployment_repository': 'e0168bfb094f3007386c5ebe466fe2b39ceb10eb375b82ce83205edf4131f856',
+    'deployment_repository': '7e81a7c760ee51da5dcf9c2ec1ce9f65b83f5bd413c6cdbdf351522ca357f8cc',
     'deployment_package': '81d0e4c5d6c8b4ab43dc3005c2f68d7de60685dbed2295af1fd90d39bc5dc72f',
     'deployment_environment': '15225fa81d50c7c89377b7e98a09afd5df75ddefe102f8d481f23d1993597d5b',
 }
@@ -277,7 +277,7 @@ def body_repair_binding(worktree):
 
 
 def hosted_readiness_project(data):
-    return readiness_project(data, 'hosted_readiness_project')
+    return _load_sibling('deployment_repository').hosted_project(readiness_project(data, 'hosted_readiness_project'))
 
 
 def readiness_project(data, name):
