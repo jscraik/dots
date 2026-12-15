@@ -464,9 +464,11 @@ class PrReadinessTests(unittest.TestCase):
             with self.subTest(changes=changes):
                 result = MODULE.phase_checks_lane(snapshot({**execution, **changes}), head, "review_reconciliation")
                 self.assertEqual(result["status"], "blocked")
-        for state, expected in (("UNKNOWN", "blocked"), ("FAILURE", "fail")):
+        for state, expected in (("UNKNOWN", "blocked"), ("FAILURE", "pass")):
             pr = snapshot(extra=({"__typename": "StatusContext", "context": "lint", "state": state},))
             self.assertEqual(MODULE.phase_checks_lane(pr, head, "review_reconciliation")["status"], expected)
+            if state == "FAILURE":
+                self.assertEqual(MODULE.phase_checks_lane(pr, head, "update")["status"], "fail")
         missing = snapshot()
         missing["requiredCheckEvidence"].pop()
         result = MODULE.phase_checks_lane(missing, head, "review_reconciliation")
@@ -5775,8 +5777,22 @@ class PrReadinessTests(unittest.TestCase):
             inspection = MODULE.phase_checks_lane({**pr, "statusCheckRollup": rollup}, head, "review_inspection")
             self.assertEqual(inspection["status"], "pass")
             self.assertFalse(inspection["details"]["acceptance_claims_proven"])
-            for phase in ("review_reconciliation", "update"):
-                self.assertNotEqual(MODULE.phase_checks_lane({**pr, "statusCheckRollup": rollup}, head, phase)["status"], "pass")
+            snapshot = {**pr, "statusCheckRollup": rollup}
+            outcome = MODULE.phase_checks_lane(snapshot, head, "review_reconciliation")
+            self.assertEqual(outcome["status"] == "pass", bool(rollup and rollup[0] and rollup[0].get("conclusion") == "FAILURE"))
+            self.assertNotEqual(MODULE.phase_checks_lane(snapshot, head, "update")["status"], "pass")
+        failed = required_check_pr([{"name": "lint", "state": "FAILURE"}], head)
+        result = MODULE.phase_checks_lane(failed, head, "review_reconciliation")
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(result["details"]["ci_status"], "fail")
+        self.assertTrue(result["details"]["failures"])
+        self.assertFalse(result["details"]["acceptance_claims_proven"])
+        self.assertEqual(result["details"]["policy_digest"], failed["requiredCheckPolicy"]["digest"])
+        self.assertEqual(MODULE.phase_checks_lane(failed, head, "update")["status"], "fail")
+        for change in ({"headRefOid": "b" * 40}, {"requiredCheckPolicy": None},
+                       {"requiredCheckEvidence": []}, {"statusCheckRollup": []},
+                       {"statusCheckRollup": [{"name": "unknown", "state": "UNKNOWN"}]}):
+            self.assertNotEqual(MODULE.phase_checks_lane(failed | change, head, "review_reconciliation")["status"], "pass")
         self.assertEqual(MODULE.phase_checks_lane(pr, "b" * 40, "review_inspection")["status"], "blocked")
 
     def test_non_create_recheck_queries_and_binds_the_explicit_pr(self) -> None:
@@ -5859,6 +5875,7 @@ class PrReadinessTests(unittest.TestCase):
         hosted_pr.assert_called_once_with(Path.cwd())
 
     def test_review_receipt_consumption_allows_pending_ci_but_rechecks_identity(self) -> None:
+        self.check_read_only_inspection()
         head = "a" * 40
         pr = {**required_check_pr([{"name": "test", "status": "IN_PROGRESS"}], head),
               "number": 7, "state": "OPEN", "url": "https://github.com/o/r/pull/7"}
@@ -5884,7 +5901,7 @@ class PrReadinessTests(unittest.TestCase):
                     outcome = MODULE.recheck_hosted_state(
                         Path.cwd(), phase, head, **identity
                     )
-                    if phase == "review_inspection":
+                    if phase == "review_inspection" or (changed and changed[0].get("conclusion") == "FAILURE"):
                         self.assertIsNone(outcome)
                     else:
                         self.assertIn("hosted checks changed", outcome)
@@ -5905,6 +5922,66 @@ class PrReadinessTests(unittest.TestCase):
                         **identity,
                     ),
                 )
+
+    def check_read_only_inspection(self):
+        root, head, base = Path.cwd(), 'a' * 40, 'b' * 40
+        args = MODULE.argparse.Namespace(repo_root=root, base='main', remote='origin',
+            phase='review_inspection', scope_file=root / 'scope.txt', review_waiver_file=None,
+            write_receipt=False, check_receipt=False)
+        pr = {'number': 7, 'state': 'OPEN', 'url': 'https://github.com/o/r/pull/7',
+              'headRefOid': head, 'baseRefName': 'main', 'baseRefOid': base}
+        with self.inspection_checkout(root, head, base), self.inspection_lanes(root, pr) as dirty:
+            self.check_inspection_report(args)
+            self.check_inspection_receipt(args, dirty)
+            self.check_inspection_rejections(args, dirty, pr)
+
+    @contextmanager
+    def inspection_checkout(self, root, head, base):
+        with (
+            patch.object(MODULE, 'resolve_root', return_value=root),
+            patch.object(MODULE, 'current_worktree', return_value=('codex/test', head, 'main', '.git', '.git')),
+            patch.object(MODULE, 'git', return_value=base),
+            patch.object(MODULE, 'remote_sha', side_effect=lambda root, remote, ref: base if ref == 'main' else head),
+            patch.object(MODULE, 'run_command', return_value=subprocess.CompletedProcess([], 0, '', '')),
+        ):
+            yield
+
+    @contextmanager
+    def inspection_lanes(self, root, pr):
+        with (
+            patch.object(MODULE, 'dirty_lane', return_value=MODULE.lane('fail', 'local edits')) as dirty,
+            patch.object(MODULE, 'worktree_lane', return_value=MODULE.lane('pass', 'registered')),
+            patch.object(MODULE, 'parse_scope', return_value=(['source.py'], 'e' * 64)),
+            patch.object(MODULE, 'changed_paths', return_value=['source.py']),
+            patch.object(MODULE, 'gh_pr', return_value=(pr, None)),
+            patch.object(MODULE, 'phase_checks_lane', return_value=MODULE.lane('pass', 'observed')),
+            patch.object(MODULE, 'default_receipt', return_value=root / 'receipt.json'),
+        ):
+            yield dirty
+
+    def check_inspection_report(self, args):
+        report = MODULE.build_result(args)
+        self.assertEqual(report['status'], 'pass', report)
+        self.assertNotIn('receipt', report)
+        self.assertEqual(report['authority']['allowed_mutations'], [])
+        self.assertEqual(report['lanes']['reviews']['details']['allowed_mutations'], [])
+        self.assertTrue(MODULE.validate_receipt_schema(report))
+
+    def check_inspection_receipt(self, args, dirty):
+        args.write_receipt = True
+        self.assertEqual(MODULE.build_result(args)['status'], 'fail')
+        dirty.return_value = MODULE.lane('pass', 'clean')
+        receipt = MODULE.build_result(args)
+        self.assertIsNone(MODULE.validate_receipt_schema(receipt))
+        self.assertEqual(receipt['authority']['allowed_mutations'], ['review_request_comment'])
+
+    def check_inspection_rejections(self, args, dirty, pr):
+        args.write_receipt = False
+        dirty.return_value = MODULE.lane('blocked', 'inventory unavailable')
+        self.assertEqual(MODULE.build_result(args)['status'], 'blocked')
+        dirty.return_value = MODULE.lane('fail', 'local edits')
+        pr['headRefOid'] = 'c' * 40
+        self.assertNotEqual(MODULE.build_result(args)['status'], 'pass')
 
     def test_update_receipt_rechecks_current_hosted_checks_and_reviews(self) -> None:
         head = "a" * 40

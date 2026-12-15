@@ -72,6 +72,11 @@ def build_result(args: argparse.Namespace) -> dict[str, Any]:
 class BuildResultContext:
     def __init__(self, args):
         self.args = args
+        self.report_only = (
+            args.phase == 'review_inspection'
+            and not getattr(args, 'write_receipt', True)
+            and not getattr(args, 'check_receipt', True)
+        )
 
     def evaluate(self):
         self.initialize_result()
@@ -213,10 +218,17 @@ class BuildResultContext:
         else:
             self.result['lanes']['remote_ancestry'] = api.lane('pass', 'remote base and branch ancestry match current HEAD', remote_base_sha=self.remote_base, remote_head_sha=self.remote_head, head_sha=self.head_sha)
 
-    def check_workspace(self):
+    def workspace_status(self):
         dirty = api.dirty_lane(self.root)
+        if self.report_only and dirty['status'] == 'fail':
+            return api.lane('not_applicable', 'Local edits excluded from published-head inspection',
+                            observed=dirty)
+        return dirty
+
+    def check_workspace(self):
+        dirty = self.workspace_status()
         self.result["lanes"]["dirty_worktree"] = dirty
-        if dirty["status"] != "pass":
+        if dirty["status"] not in {"pass", "not_applicable"}:
             self.result["blockers"].append(api.blocker("dirty_worktree", dirty["evidence"]))
         boundary = api.worktree_lane(self.root)
         self.result["lanes"]["worktree_boundary"] = boundary
@@ -251,6 +263,19 @@ class BuildResultContext:
                 self.result['blockers'].append(api.blocker(name, value['evidence']))
         statuses = [value['status'] for value in self.result['lanes'].values()]
         self.result['status'] = 'fail' if 'fail' in statuses else 'blocked' if 'blocked' in statuses else 'pass'
+        if self.report_only:
+            return self.inspection_report()
         digest = self.result['lanes'].get('scope', {}).get('details', {}).get('scope_digest', '')
         self.result['receipt'] = {'path': str(api.default_receipt(self.root, self.git_dir)), 'scope_digest': digest}
+        return self.result
+
+    def inspection_report(self):
+        self.result['schema_version'] = 'pr-inspection/v1'
+        authority = self.result['authority']
+        authority['prohibited_mutations'].extend(authority['allowed_mutations'])
+        authority['allowed_mutations'] = []
+        reviews = self.result['lanes']['reviews']
+        if reviews['status'] == 'pass':
+            reviews['evidence'] = 'Published PR identity verified for read-only inspection'
+            reviews['details'].update(authority)
         return self.result

@@ -820,7 +820,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "a0da326c371bddbe9c8fe1dd016714ee51196c5bb31dd415fcda704f47297e64"
+      "candidate_sha256": "9b121499a07bfb0da8ea847e53a8a0041ccee13a3b423d1861f015e8269c7496"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -876,7 +876,7 @@
       "transformations": [
         "Separate checks from the PR readiness entry point."
       ],
-      "candidate_sha256": "35ef8c56e64252beb17f0f3fa10579f77a951376952f9587e3b6c2001380b222"
+      "candidate_sha256": "b4c07883d9cf61c63daa8098e3b59e584b2cd8134ac2900f83ccc07f8b4be97e"
     },
     {
       "path": "codex/scripts/pr_gate_review_identity.py",
@@ -996,7 +996,7 @@
       "transformations": [
         "Separate results from the PR readiness entry point."
       ],
-      "candidate_sha256": "8a446ac7bdcae237c78ca45fade9e42a4deb4fb6d078008deb8f4c1427731272"
+      "candidate_sha256": "ee04b9e41705d6e7b08f132b5986c7107d276a281ea4a949db71f52944b6a8c7"
     },
     {
       "path": "codex/scripts/pr_gate_freshness.py",
@@ -1158,7 +1158,7 @@
         "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence.",
         "Reuse an isolated pinned parser per reply matrix and cross-check the first empty and nonempty result per mode against the normal launcher."
       ],
-      "candidate_sha256": "e088ca95874a6298209a1f47f3469459def12925a1dd26ff817dd93312f282d2"
+      "candidate_sha256": "b9c9a42508d50666bea18f724c52282088fedb67d0921c3a94d524ad884e1594"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",
