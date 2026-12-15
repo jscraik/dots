@@ -1206,6 +1206,103 @@ class InspectionTests(unittest.TestCase):
                         Path.cwd(), args, HEAD, [prior, concern, changed]
                     )
 
+    def test_formal_warning_only_admits_a_fresh_inspection(self):
+        url = "https://github.com/jscraik/configs/pull/7"
+        source = url + "#pullrequestreview-10"
+        args = argparse.Namespace(repo="jscraik/configs", pr=7, reviewer="coderabbitai",
+                                  clarify=False, clarify_source=None, reinspect_source=source)
+        base = "b" * 40
+        actor = {"id": 93, "login": "jscraik"}
+        prior = {"html_url": url + "#issuecomment-9", "user": actor,
+                 "created_at": "2026-10-16T21:30:00Z", "updated_at": "2026-10-16T21:30:00Z",
+                 "body": MODULE.request_body("coderabbitai", HEAD, False)}
+        bot = {"login": "coderabbitai[bot]", "type": "Bot", "id": 136622811}
+        publication = "11111111-2222-4333-8444-555555555555"
+        body = (
+            "<!-- coderabbit-ai-generated:v1 -->\n\n\n\n<details>\n"
+            '<summary><strong>Pre-merge checks: <sup><picture><img src="https://storage.googleapis.com/'
+            'coderabbit_public_assets/pre-merge-checks-counter-failed-14-v2.svg" width="14" height="14" '
+            'align="middle" alt="Failed" title="Failed"></picture></sup> 1</strong></summary>\n'
+            "<dl>\n<dd>\n<br>\n\n| Check name | Status | Explanation | Resolution |\n| :-- | :-- | :-- | :-- |\n"
+            "| <code>Parity</code> | ![Warning](https://storage.googleapis.com/coderabbit_public_assets/"
+            "pre-merge-checks-warning.svg) | Missing docs | Add docs |\n\n</dd>\n</dl>\n</details>\n"
+            f"Reviewing files that changed from the base of the PR and between {base} and {HEAD}.\n"
+            "<!-- This is an auto-generated comment by CodeRabbit for review status -->\n\n"
+            f"<!-- coderabbit-review-publication v1 publication={publication} attempt={publication} batch=1/1 -->"
+        )
+        review = {"id": 10, "node_id": "PRR_10", "html_url": source, "commit_id": HEAD, "user": bot,
+                  "state": "COMMENTED", "pull_request_url": "https://api.github.com/repos/jscraik/configs/pulls/7",
+                  "submitted_at": "2026-10-16T22:16:00Z", "body": body}
+        node = {"id": "PRR_10", "url": source, "submittedAt": review["submitted_at"],
+                "state": "COMMENTED", "body": body, "lastEditedAt": None}
+        response = subprocess.CompletedProcess([], 0, json.dumps({"data": {"node": node}}))
+        pr = {"state": "OPEN", "headRefOid": HEAD, "baseRefName": "main",
+              "baseRefOid": base, "url": url, "reviews": [review]}
+        with (
+            patch.object(GATE, "run_command", return_value=response),
+            patch.object(MODULE, "authenticated_actor", return_value=actor),
+            patch.object(GATE, "gh_pr", return_value=(pr, None)),
+            patch.object(GATE, "reviews_lane", return_value={"details": {"outstanding_bot_concerns": ["CodeRabbit"]}}),
+            patch.object(GATE, "_codex_completion_snapshot", return_value=(True, None)),
+            patch.object(GATE, "review_comments", return_value=([], None)),
+        ):
+            def select(*items):
+                return self.reinspection_source(Path.cwd(), args, HEAD, list(items))
+
+            self.assertEqual(select(prior), review)
+            with patch.object(args, "repo", "JSCraik/Configs"):
+                self.assertEqual(select(prior), review)
+            with patch.object(args, "reinspect_source", source.replace("configs", "Configs")):
+                self.assertEqual(select(prior), review)
+            for invalid in (source.replace("configs", "other"), source.replace("/7#", "/8#"),
+                            source.replace("review-10", "review-11"), source.replace("/pull/", "/PULL/")):
+                with self.subTest(source=invalid), patch.object(args, "reinspect_source", invalid), self.assertRaises(ValueError):
+                    select(prior)
+            for edit in ({"lastEditedAt": review["submitted_at"]}, {"body": "changed"}, {"id": "PRR_11"}):
+                with self.subTest(edit=edit), self.assertRaises(ValueError):
+                    response.stdout = json.dumps({"data": {"node": {**node, **edit}}})
+                    select(prior)
+            response.stdout = json.dumps({"data": {"node": node}})
+            self.assertFalse(GATE._bot_review_is_acceptable(review, HEAD))
+            self.assertIn("CodeRabbit", GATE.outstanding_bot_concerns([review], [], [], HEAD))
+            for change in (
+                {"id": 11}, {"html_url": source + "1"}, {"pull_request_url": url},
+                {"pull_request_url": review["pull_request_url"].replace("configs", "other")},
+                {"pull_request_url": review["pull_request_url"].replace("pulls/7", "pulls/8")},
+                {"user": {**bot, "id": 8}}, {"user": {**bot, "type": "User"}},
+                {"state": "DISMISSED"}, {"commit_id": base}, {"submitted_at": None},
+                {"submitted_at": prior["created_at"]}, {"updated_at": "2026-10-16T22:17:00Z"},
+                {"body": body.replace(base, HEAD)}, {"body": body.replace("Warning", "Passed")},
+                {"body": body[:-4]}, {"body": body.replace(publication, "example")},
+                {"body": body.replace("| <code>", "> | <code>")}, {"body": body.replace("1/1", "1/2")},
+                {"body": body.replace("![Warning]", "Passed") + "\n> " + body},
+                {"body": body.replace(HEAD, base)}, {"body": f"No findings for {HEAD}."},
+            ):
+                candidate = {**review, **change}
+                pr["reviews"] = [candidate]
+                mirrored = {**node, "body": candidate["body"], "submittedAt": candidate["submitted_at"],
+                            "state": candidate["state"], "url": candidate["html_url"]}
+                response.stdout = json.dumps({"data": {"node": mirrored}})
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    select(prior)
+            response.stdout = json.dumps({"data": {"node": node}})
+            pr["reviews"] = [review, review]
+            with self.assertRaises(ValueError):
+                select(prior)
+            pr["reviews"] = [review]
+            with self.assertRaises(ValueError):
+                select()
+            later = {**prior, "html_url": url + "#issuecomment-11",
+                     "created_at": "2026-10-16T22:18:00Z", "updated_at": "2026-10-16T22:18:00Z"}
+            with self.assertRaises(ValueError):
+                select(prior, later)
+            later["body"] = GATE.reinspection_request_body(HEAD, source)
+            self.assertEqual(select(prior, later), review)
+            pr["reviews"].append({**review, "id": 12, "html_url": url + "#pullrequestreview-12",
+                                  "submitted_at": "2026-10-16T22:19:00Z", "body": f"No findings for {HEAD}."})
+            with self.assertRaises(ValueError):
+                select(prior)
+
     def test_reinspection_admits_only_a_later_authenticated_current_head_inline_concern(
         self,
     ) -> None:

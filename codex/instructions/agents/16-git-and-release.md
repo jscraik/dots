@@ -178,13 +178,20 @@ or activation authority.
   policy; verify included capacity and the existing paid-continuation boundary
   before consuming it. Request wording cannot enforce provider billing.
   If a later authenticated CodeRabbit concern leaves the same head outstanding,
-  use `--reinspect-source <issue-or-inline-comment-url>` for one fresh full inspection.
+  use `--reinspect-source <concern-url>` for one fresh full inspection.
   This route requires that exact PR's current-head bot concern to follow an
   authenticated original request and remain outstanding in the live review
   inventory. An inline source must be a uniquely identified authenticated
   CodeRabbit review comment, not a thread reply, on the exact PR, with both its
   original and current commit equal to the current head; it must follow all
-  other full-review requests. Each source check binds the PR base branch and
+  other full-review requests. A formal CodeRabbit review URL ending in
+  `#pullrequestreview-<id>` may identify a published pre-merge warning.
+  Require one matching GitHub review from the fixed bot identity, state
+  `COMMENTED`, the exact PR, a full base-to-head range and a submission
+  after every other full-review request. An edited summary cannot supply
+  that submission time. This permits one deduplicated inspection request
+  only. Passing checklist rows never replace independent clearance.
+  Each source check binds the PR base branch and
   commit to the inspection receipt, which is revalidated before a final source
   and duplicate check. The helper rechecks the source before posting,
   reuses an existing authenticated, unedited request only when it follows the
