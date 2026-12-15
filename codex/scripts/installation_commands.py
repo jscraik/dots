@@ -1,15 +1,124 @@
 """Managed installation commands."""
 import argparse
+import collections
+import contextlib
+import datetime
 import functools
 import hashlib
 import json
 import os
 import re
+import sqlite3
+import stat
 import subprocess
+import tomllib
 from pathlib import Path
 
 # Bound by the installer after it authenticates this module.
 api = None
+
+
+def desktop_map(raw):
+    value = json.loads(raw, object_pairs_hook=api.SCOPE.unique)
+    if type(value) is not dict:
+        raise ValueError('Expected a Desktop mapping')
+    return value
+
+
+OUTPUTS = 'thread-projectless-output-directories'
+PROJECTLESS = 'projectless-thread-ids'
+ASSIGNED = 'thread-project-assignments'
+
+
+def desktop_settings(runtime):
+    database = runtime / '.codex-global-state.sqlite'
+    try:
+        info = database.lstat()
+    except FileNotFoundError:
+        return desktop_map(api.SCOPE.read_regular(runtime / '.codex-global-state.json'))
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+        raise ValueError('Unsafe Desktop database')
+    try:
+        with contextlib.closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as db:
+            rows = read_settings(db)
+    except sqlite3.Error as error:
+        raise ValueError('Cannot verify Desktop project registrations') from error
+    return same_database(database, info, rows)
+
+
+def same_database(database, info, rows):
+    if not os.path.samestat(info, database.lstat()):
+        raise ValueError('Desktop database changed')
+    return rows
+
+
+def read_settings(db):
+    query = ("SELECT key, value FROM settings WHERE scope='global' AND "
+             "(key IN (?, ?, ?) OR key GLOB ?)")
+    settings = {}
+    for key, raw in db.execute(query, (PROJECTLESS, ASSIGNED, OUTPUTS, 'electron-owner-value:' + OUTPUTS + ':*')):
+        name = OUTPUTS if key.startswith('electron-owner-value:') else key
+        if name in settings or type(raw) is not str:
+            raise ValueError('Ambiguous Desktop project registration')
+        settings[name] = json.loads(raw, object_pairs_hook=api.SCOPE.unique)
+    return settings
+
+
+def projectless_outputs(runtime):
+    data = desktop_settings(runtime)
+    ids, assignments, outputs = (data.get(key) for key in (PROJECTLESS, ASSIGNED, OUTPUTS))
+    if (type(ids) is not list or not all(type(item) is str and item for item in ids)
+            or type(assignments) is not dict or type(outputs) is not dict
+            or not all(type(path) is str for path in outputs.values())):
+        raise ValueError('Incomplete Desktop project registration')
+    valid = set(ids) - assignments.keys()
+    counts = collections.Counter(outputs.values())
+    return {path for key, path in outputs.items() if key in valid and counts[path] == 1}
+
+
+def owned_directory(path):
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+        raise ValueError('Unsafe temporary Desktop project directory')
+
+
+def temporary_project(home, name, settings, outputs):
+    path = Path(name)
+    root = home / 'Documents/Codex'
+    if (settings != {'trust_level': 'trusted'} or path.parent.parent != root
+            or str(path) != name or '..' in path.parts or path.resolve(strict=True) != path
+            or str(path / 'outputs') not in outputs
+            or datetime.date.fromisoformat(path.parent.name).isoformat() != path.parent.name):
+        raise ValueError('Unverified temporary Desktop project')
+    for item in (home, root.parent, root, path.parent, path, path / 'outputs'):
+        owned_directory(item)
+
+
+def temporary_count(runtime, installed, observed):
+    expected, current = tomllib.loads(installed), tomllib.loads(observed)
+    projects = current.get('projects', {})
+    added = projects.keys() - expected.get('projects', {}).keys()
+    if not added:
+        raise ValueError('Installed state changed or is incomplete')
+    outputs = projectless_outputs(runtime)
+    for name in added:
+        temporary_project(runtime.parent, name, projects.pop(name), outputs)
+    if not projects and 'projects' not in expected:
+        del current['projects']
+    if json.dumps(current, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError('Installed state changed or is incomplete')
+    return len(added)
+
+
+def temporary_review(state, plan):
+    runtime = Path(plan['home']) / '.codex'
+    live = api.SCOPE.read_regular(runtime / 'config.toml')
+    expected = plan['expected']['config.toml']['sha256']
+    if hashlib.sha256(live).hexdigest() == expected:
+        return None
+    _, installed, _ = api.desktop_review_baseline(state, plan)
+    count = temporary_count(runtime, installed, live.decode())
+    return {'installed': installed, 'observed': live.decode(), 'temporary_projects': count}
 
 
 def validate_adoption_request(args):
@@ -161,7 +270,7 @@ def run_prepared_child(args, state, marker, payload, toolchain):
     if args.desktop_review_sha256:
         command.extend(('--desktop-review-sha256', args.desktop_review_sha256))
     result = subprocess.run(command,
-        env=env, cwd=payload, capture_output=True, text=True, timeout=150, check=False)
+        env=env, cwd=payload, capture_output=True, text=True, timeout=1200, check=False)
     if result.returncode:
         api.save(state / 'diagnostic.json', {'stdout': result.stdout, 'stderr': result.stderr})
         raise ValueError('Installation refused; inspect the private diagnostic')

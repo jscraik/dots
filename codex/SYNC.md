@@ -4,9 +4,10 @@ Use the same reviewed Dots revision on each Mac. ChatGPT Desktop supplies the
 Codex runtime. Each Mac keeps its own sign-in, project paths, plugin installs,
 automations and hook approvals.
 
-Studio verified the managed install from signed revision `ce7a186`, including
-local settings and both shell probes. Repeat the verification on each Mac
-and after each Desktop update.
+Use a clean checkout of the same reviewed commit on each Mac. Keep a private
+record of its revision, Desktop build, architecture, state directory and plan
+digest. Repeat [verification](#desktop-hook-verification) on each Mac and
+after each Desktop update. Never copy another Mac's receipt or consent.
 
 When using 1Password beta Environments, connect the environment on each Mac
 through 1Password. Check the runtime endpoint with `test -p "$HOME/.codex/.env"`.
@@ -87,12 +88,19 @@ git diff --name-status "$previous_revision" HEAD -- codex/config.toml codex/temp
    git verify-commit HEAD
    revision=$(git rev-parse HEAD)
    python=/opt/dots-hook-tools/current/bin/python3
-   state_dir="$HOME/.local/share/dots/desktop-$revision"
+   state_dir="$HOME/.local/share/dots/desktop-$revision-$(date +%Y%m%d%H%M%S)"
+   if test -f "$HOME/.codex/.dots-package.json"; then
+     jq -r '.state_dir' "$HOME/.codex/.dots-package.json"
+   fi
    ```
 
 5. Choose the preparation route for this Mac. Use the normal command below
-   for a fresh setup. For an existing unmanaged home, use the
+   for a fresh setup or an unchanged full managed installation. Follow the
+   printed pointer first on a managed Mac. Stop if the receipt is missing
+   or unreadable. For an existing unmanaged home or a previous adoption with
+   retained local rules, use this Mac's
    [adoption proof](../docs/installation.md#adopt-an-unmanaged-first-installation).
+   Include the previous plan and config evidence for an adopted update.
    For a managed home with local settings to reconcile, review the existing
    receipt and prepare the Mac's own
    [reviewed project trust proof](../docs/installation.md#instruction-only-updates)
@@ -107,24 +115,38 @@ git diff --name-status "$previous_revision" HEAD -- codex/config.toml codex/temp
    to recover the verified full predecessor before preparing. If preparation
    fails after that rollback, restore the hook release using the same receipts.
 
-   Set `bindings` to the absolute path of this Mac's private bindings JSON
-   and use a fresh `state_dir` before running:
+   Set `bindings` to this Mac's absolute private bindings JSON path.
+   Choose **one** route in the same Terminal session. Start with an empty
+   array for ordinary preparation. For a reviewed update or adoption, set
+   the corresponding absolute proof path and uncomment only its line.
 
    ```sh
+   review_args=()
+   # review_args=(--reviewed-project-trust "$review_file")
+   # review_args=(--first-install-adoption "$adoption_file")
    "$python" -I -B scripts/install-codex.py prepare --mode machine \
      --home "$HOME" --source-revision "$revision" --bindings "$bindings" \
-     --state-dir "$state_dir"
+     --state-dir "$state_dir" "${review_args[@]}"
    ```
+
+   Packaged configuration and static rule checks can each take up to 120
+   seconds. Let preparation finish. If it stops, inspect the private diagnostic
+   in that state directory. Confirm the active pointer before retrying with a
+   fresh directory. Keep the old receipt and leave all checks enabled.
 
 6. Require `status: prepared`. Review the private plan, record its
    `plan_digest`, and run apply and check from the same checkout. Both
    should report `status: applied`. Keep the rollback inputs for one
-   verified predecessor. Install selected plugins through Desktop.
+   verified predecessor. Before applying, set `plan_digest` to the returned
+   digest. Compare the full `prepared-desktop-config.toml` privately with
+   existing settings. Check project trust, helper roots, session storage,
+   service registrations, Desktop preferences and hook consent. If the live
+   file changes during review, start preparation again. Stop at any mismatch.
 
    ```sh
+   cmp codex/config.toml "$state_dir/payload/codex/templates/desktop-source.toml"
    "$python" -I -B scripts/install-codex.py apply --state-dir "$state_dir" --plan-digest "$plan_digest"
    "$python" -I -B scripts/install-codex.py check --state-dir "$state_dir" --plan-digest "$plan_digest"
-   cmp codex/config.toml "$state_dir/payload/codex/templates/desktop-source.toml"
    ```
 
 7. In Desktop, review trust for each intended private checkout. Review the
@@ -260,6 +282,26 @@ dispatcher checks the reviewed wrapper digest in `deployment_scope.py`.
 If the wrapper changes, review both files and run the admission tests
 before syncing the updated hooks. A successful run still needs the live
 thread probes above.
+
+### Verify a new projectless chat
+
+Run the strict check below and record `temporary_projects`. Open a fresh
+projectless Desktop chat. Ask it to create and read back `studio-check.txt`
+in its own outputs folder. End the turn, then run the same check from the
+original Terminal session without preparing, applying or approving anything.
+
+```sh
+"$python" -I -B scripts/install-codex.py check --state-dir "$state_dir" --plan-digest "$plan_digest"
+```
+
+Require `applied` twice. One unique new folder should increase
+`temporary_projects` by one, with unchanged approvals and helper roots.
+The check matches the owned folder to an unassigned thread in Desktop's
+SQLite records. It uses JSON only when the database is absent. If it fails,
+review the exact change. Never approve the parent or add a temporary folder
+to helper access. Check Stop separately in both chats. In a fresh Dots chat
+expect direct Git status to succeed and the compound probe to be denied
+before execution.
 
 ## Working-directory errors
 
