@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -53,12 +54,40 @@ REINSPECTION_CLEARED_ERROR = "the selected reinspection concern has already been
 FULL_REVIEW_INVOCATION = re.compile(r"\s*@coderabbitai\s+full\s+review(?:\s|$)", re.IGNORECASE)
 
 
+ASSETS = "https://storage.googleapis.com/coderabbit_public_assets/"
+FAILED_CHECK = (
+    '<summary><strong>Pre-merge checks: <sup><picture><img src="' + ASSETS
+    + 'pre-merge-checks-counter-failed-14-v2.svg" width="14" height="14" align="middle" '
+    'alt="Failed" title="Failed"></picture></sup> 1</strong></summary>'
+)
+UUID_PATTERN = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+PUBLICATION = re.compile(
+    r"<!-- This is an auto-generated comment by CodeRabbit for review status -->\n\n"
+    rf"<!-- coderabbit-review-publication v1 publication={UUID_PATTERN} attempt={UUID_PATTERN} batch=1/1 -->\n?\Z"
+)
+
+
+def _failed_table(body: str) -> bool:
+    header = "<!-- coderabbit-ai-generated:v1 -->\n\n\n\n<details>\n" + FAILED_CHECK + "\n<dl>\n<dd>\n<br>\n\n"
+    if not body.startswith(header):
+        return False
+    table, end, _ = body[len(header):].partition("\n\n</dd>\n</dl>\n</details>\n")
+    rows = [[cell.strip() for cell in line.split("|")] for line in table.splitlines()]
+    if not end or len(rows) != 3 or any(len(row) != 6 or row[0] or row[-1] for row in rows):
+        return False
+    return (rows[0][1:5] == ["Check name", "Status", "Explanation", "Resolution"]
+            and all(re.fullmatch(r":-+", cell) for cell in rows[1][1:5])
+            and rows[2][2] == f"![Warning]({ASSETS}pre-merge-checks-warning.svg)"
+            and all(rows[2][1:5]))
+
+
 class ReinspectionTarget(NamedTuple):
     url: str
     issue_prefix: str
     source: str
     inline: bool
     suffix: str
+    formal: bool = False
 
 
 class ReinspectionEvidence(NamedTuple):
@@ -213,11 +242,13 @@ class CodeRabbitEvidence:
         if not isinstance(source, str) or not self._allows_coderabbit_reinspection(args):
             raise ValueError(REINSPECTION_SOURCE_ERROR)
         inline = source.casefold().startswith(inline_prefix.casefold())
-        prefix = inline_prefix if inline else issue_prefix
+        review_prefix = url + "#pullrequestreview-"
+        formal = source.startswith(review_prefix)
+        prefix = review_prefix if formal else inline_prefix if inline else issue_prefix
         suffix = source[len(prefix):]
         if not source.casefold().startswith(prefix.casefold()) or re.fullmatch(r"[1-9][0-9]*", suffix) is None:
             raise ValueError(REINSPECTION_SOURCE_ERROR)
-        return ReinspectionTarget(url, issue_prefix, source, inline, suffix)
+        return ReinspectionTarget(url, issue_prefix, source, inline, suffix, formal)
 
     @staticmethod
     def _allows_coderabbit_reinspection(args: argparse.Namespace) -> bool:
@@ -228,6 +259,56 @@ class CodeRabbitEvidence:
         user = entry.get("user")
         return (isinstance(user, dict) and self.gate._review_login(entry) == "coderabbitai"
                 and user.get("type") == "Bot" and type(user.get("id")) is int and user["id"] > 0)
+
+    def _matches_formal_source(self, item: dict, target: ReinspectionTarget, args, head: str) -> bool:
+        return (
+            self._is_coderabbit_notice(item)
+            and type(item.get("id")) is int and str(item["id"]) == target.suffix
+            and item.get("html_url") == target.source
+            and item.get("pull_request_url") == f"https://api.github.com/repos/{args.repo}/pulls/{args.pr}"
+            and item.get("state") == "COMMENTED" and item.get("commit_id") == head
+            and self.gate._review_sha(item) == head
+            and item.get("updated_at", item.get("submitted_at")) == item.get("submitted_at")
+            and bool(self.gate._codex_event_time(item.get("submitted_at")))
+        )
+
+    @staticmethod
+    def _formal_warning(body: str, base: str, head: str) -> bool:
+        """Only a published, full-range warning can initiate another inspection."""
+        if not isinstance(body, str) or not body.startswith("<!-- coderabbit-ai-generated:v1 -->\n"):
+            return False
+        ranges = re.findall(r"^Reviewing files .*$", body, re.MULTILINE)
+        return (
+            ranges == [f"Reviewing files that changed from the base of the PR and between {base} and {head}."]
+            and _failed_table(body) and body.count("<!-- coderabbit-review-publication ") == 1
+            and PUBLICATION.search(body) is not None
+        )
+
+    def _unchanged_publication(self, root, review) -> bool:
+        node = review.get("node_id")
+        if not isinstance(node, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", node):
+            return False
+        query = "query($id:ID!){node(id:$id){... on PullRequestReview{id url body submittedAt lastEditedAt state}}}"
+        cmd = ["gh", "api", "graphql", "--hostname", "github.com", "-f", "query=" + query, "-f", "id=" + node]
+        result = self.gate.run_command(cmd, root, check=False)
+        expected = {"id": node, "url": review["html_url"], "body": review["body"], "state": "COMMENTED",
+                    "submittedAt": review["submitted_at"], "lastEditedAt": None}
+        return result.returncode == 0 and json.loads(result.stdout) == {"data": {"node": expected}}
+
+    def _formal_evidence(self, root, args, head, target, pr) -> ReinspectionEvidence:
+        matches = [r for r in pr["reviews"] if self.comment_matches(r, target.source) or str(r.get("id")) == target.suffix]
+        if len(matches) != 1 or not self._matches_formal_source(matches[0], target, args, head):
+            raise ValueError(REINSPECTION_CONCERN_ERROR)
+        review = matches[0]
+        if not self._formal_warning(review.get("body"), pr["baseRefOid"], head) or not self._unchanged_publication(root, review):
+            raise ValueError(REINSPECTION_CONCERN_ERROR)
+        if "CodeRabbit" not in self.gate.outstanding_bot_concerns([review], [], [], head):
+            raise ValueError(REINSPECTION_CONCERN_ERROR)
+        inline, error = self.gate.review_comments(root, args.pr)
+        if error:
+            raise ValueError(error)
+        submitted = self.gate._codex_event_time(review["submitted_at"])
+        return ReinspectionEvidence(review, inline, submitted, submitted)
 
     def _inline_reinspection_entry(self, entry: dict, target: ReinspectionTarget, args: argparse.Namespace, head: str) -> bool:
         api_url = f"https://api.github.com/repos/{args.repo}/pulls/{args.pr}"
@@ -300,7 +381,7 @@ class CodeRabbitEvidence:
             return
         if body in reusable:
             self._require_reusable_request(item, actor, target.issue_prefix, reusable, evidence.updated)
-        elif target.inline:
+        elif target.inline or target.formal:
             self._require_older_inline_request(item, target.issue_prefix, evidence.created)
 
     def _require_reusable_request(self, item: dict, actor: dict, prefix: str, bodies: set[str], updated: datetime) -> None:
@@ -368,17 +449,20 @@ class CodeRabbitEvidence:
         return [item for item in items if item == selected
                 or self.gate._bot_review_is_acceptable({**item, "state": "COMMENTED"}, head)]
 
+    def _selected_reviews(self, pr, head, selected):
+        return [item for item in pr["reviews"] if item == selected or self.gate._bot_review_is_acceptable(item, head)]
+
     def _require_uncleared_reinspection(
         self, pr: dict, entries: list[dict], head: str, evidence: ReinspectionEvidence,
-        inline: bool, completion: dict | None,
+        target: ReinspectionTarget, completion: dict | None,
     ) -> None:
         concern = evidence.entry
         if completion is not None and completion.get("html_url") == concern.get("html_url"):
             raise ValueError(REINSPECTION_CLEARED_ERROR)
         # Other concerns cannot reopen a specifically selected concern after clearance.
-        reviews = [item for item in pr["reviews"] if self.gate._bot_review_is_acceptable(item, head)]
-        inline_entries = self._selected_comment_evidence(evidence.inline, concern if inline else None, head)
-        comments = self._selected_comment_evidence(entries, None if inline else concern, head)
+        reviews = self._selected_reviews(pr, head, concern if target.formal else None)
+        inline_entries = self._selected_comment_evidence(evidence.inline, concern if target.inline else None, head)
+        comments = self._selected_comment_evidence(entries, None if target.inline or target.formal else concern, head)
         if completion is not None:
             comments.append(completion)
         if "CodeRabbit" not in self.gate.outstanding_bot_concerns(reviews, inline_entries, comments, head):
@@ -389,10 +473,11 @@ class CodeRabbitEvidence:
     ) -> dict:
         """Admit one new inspection for a later, still-outstanding CodeRabbit concern."""
         target = self._reinspection_target(args)
-        evidence = self._load_reinspection_evidence(root, args, head, entries, target)
-        actor = self.actor_reader(root)
-        self._require_reinspection_history(entries, actor, target, evidence, head)
-        pr = self._current_reinspection_pr(root, args, head, target, receipt_base)
+        pr = self._current_reinspection_pr(root, args, head, target, receipt_base) if target.formal else None
+        evidence = (self._formal_evidence(root, args, head, target, pr) if pr else
+                    self._load_reinspection_evidence(root, args, head, entries, target))
+        self._require_reinspection_history(entries, self.actor_reader(root), target, evidence, head)
+        pr = pr or self._current_reinspection_pr(root, args, head, target, receipt_base)
         completion = self._reinspection_completion_snapshot(root, args.repo, pr, head, evidence.inline, entries)
-        self._require_uncleared_reinspection(pr, entries, head, evidence, target.inline, completion)
+        self._require_uncleared_reinspection(pr, entries, head, evidence, target, completion)
         return evidence.entry

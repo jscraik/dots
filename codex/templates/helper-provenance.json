@@ -172,13 +172,13 @@
         "public local path literals",
         "fixture-only CLI and Path I/O admission"
       ],
-      "candidate_sha256": "f24d156b9a6fdf5eeac3f17f55f5564eb1fef144583feb9ee14818aa398190fd"
+      "candidate_sha256": "a693c26be91c82e58bd82d59d183b89a8271b544bd21101ab0e5495bd7468c11"
     },
     {
       "path": "codex/scripts/pr_review_coderabbit.py",
       "origin": "extracted from codex/scripts/pr-review-request.py",
       "transformations": ["Retain authenticated notice matching and source-bound inspection chronology separately from request publication."],
-      "candidate_sha256": "59395ef76d3ea25edc5ff14258e6d09bb8ecc2e7cb9f6e9715fd3ca8af333f82"
+      "candidate_sha256": "632cc56d10e66a97fd3e15ac0032d78caca0f5f6f34a9e057af3b3d231c70a48"
     },
     {
       "path": "codex/scripts/pr_review_codex.py",
@@ -628,7 +628,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "da19999b735bef4b05cd4ce72400ff7b28a38e5fddfbe4bba162649e2e3fb273"
+      "candidate_sha256": "ee8ed1ae66c37cd6bb0f32cffa82f0977c9b75fc92d00e8b7e6814eb55aff4cb"
     },
     {
       "path": "codex/scripts/tests/test_pr_post_merge_reconciliation.py",

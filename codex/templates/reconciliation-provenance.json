@@ -65,7 +65,7 @@
     {
       "path": "codex/instructions/agents/16-git-and-release.md",
       "prior_candidate_sha256": "6831a23a8697fba882b6561d7e528f0842f4aeded557ddac580ff3b0283f5068",
-      "candidate_sha256": "95718b87b70629337e994b9a70d692bc65c96ab028f50c66355f78e2f2dc3ae6",
+      "candidate_sha256": "3f8e6674fac1dc89222106f589cc47fe4c1316d9eecf513245ff75699f16b7dd",
       "transformation": "Qualify Daybreak security, document normalized Codex squash attribution, and admit verified rate limits for thread reconciliation."
     },
     {
@@ -105,7 +105,7 @@
     {
       "path": "codex/scripts/pr-review-request.py",
       "prior_candidate_sha256": "fa6e0acb662715f177204c584a96ce13e2ae71bd571dafeef4a3cb3878a35e19",
-      "candidate_sha256": "f24d156b9a6fdf5eeac3f17f55f5564eb1fef144583feb9ee14818aa398190fd"
+      "candidate_sha256": "a693c26be91c82e58bd82d59d183b89a8271b544bd21101ab0e5495bd7468c11"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
@@ -191,7 +191,7 @@
     {
       "path": "codex/scripts/tests/test_pr_review_request.py",
       "prior_candidate_sha256": "b2ee06b9e74579d2b0211e73fb9063d0ed491ca39e648fc01962ed2420a99e18",
-      "candidate_sha256": "da19999b735bef4b05cd4ce72400ff7b28a38e5fddfbe4bba162649e2e3fb273",
+      "candidate_sha256": "ee8ed1ae66c37cd6bb0f32cffa82f0977c9b75fc92d00e8b7e6814eb55aff4cb",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {

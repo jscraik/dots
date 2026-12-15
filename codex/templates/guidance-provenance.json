@@ -174,7 +174,7 @@
       "source_sha256": "dfd4f91164e826bd903b05a2e90d2d83767a8df26a532525089e3498c2e23d94",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "95718b87b70629337e994b9a70d692bc65c96ab028f50c66355f78e2f2dc3ae6",
+      "candidate_sha256": "3f8e6674fac1dc89222106f589cc47fe4c1316d9eecf513245ff75699f16b7dd",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {

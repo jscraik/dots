@@ -451,7 +451,7 @@ def _add_inspection_sources(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--retry-unavailable-source",
                         help="Authenticated current-head CodeRabbit rate-limit reply URL after one hour")
     parser.add_argument("--reinspect-source",
-                        help="Later outstanding CodeRabbit issue or inline review comment requiring a fresh inspection")
+                        help="Later outstanding CodeRabbit issue comment, inline comment or formal review warning")
     parser.add_argument("--retry-source",
                         help="Authenticated Codex service-failure URL after this head's exact request; one deduplicated retry")
 
