@@ -216,7 +216,8 @@ def check_assignment(record, args) -> None:
 
 
 def normalized(name):
-    return unicodedata.normalize("NFC", name.casefold())
+    decomposed = unicodedata.normalize("NFD", name)
+    return unicodedata.normalize("NFC", decomposed.casefold())
 
 
 def overlaps(left, right):

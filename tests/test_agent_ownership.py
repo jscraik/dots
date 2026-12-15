@@ -51,6 +51,12 @@ class OwnershipTests(unittest.TestCase):
     def test_linked_checkout_and_transfer(self):
         other = self.root / "linked"
         self.git("worktree", "add", "-qb", "other", other)
+        self.check_exclusive_transfer(other)
+        self.check_unicode_aliases(other)
+        self.check_isolated_assignments(other)
+        self.check_parallel_claims(other)
+
+    def check_exclusive_transfer(self, other):
         self.cli("claim", "alpha", "src")
         self.cli("claim", "beta", "docs", cwd=other, ok=False)
         self.cli("guard", cwd=other, ok=False)
@@ -64,7 +70,14 @@ class OwnershipTests(unittest.TestCase):
         self.cli("release", "alpha", ok=False)
         self.cli("release", "beta")
         self.assertIsNone(self.cli("status"))
-        self.check_isolated_assignments(other)
+
+    def check_unicode_aliases(self, other):
+        left, right = "\u03b1\u0345\u0301", "\u03b1\u0301\u0345"
+        claim = ("claim", "--isolated")
+        self.cli(*claim, "one", f"src/{left}", "--resource", left)
+        self.cli(*claim, "two", f"src/{right}/file", cwd=other, ok=False)
+        self.cli(*claim, "two", "docs", "--resource", right, cwd=other, ok=False)
+        self.cli("release", "one")
 
     def check_isolated_assignments(self, other):
         claim = ("claim", "--isolated")
@@ -72,21 +85,30 @@ class OwnershipTests(unittest.TestCase):
         self.cli(*claim, "two", "docs", cwd=other, ok=False)
         self.cli("release", "one")
         self.cli(*claim, "one", "src/pkg", "--resource", "pr-7")
+        self.check_conflicts(claim, other)
+        self.cli(*claim, "two", "src/pkg2", "--resource", "pr-8", cwd=other)
+        self.assertEqual(len(self.cli("status")["claims"]), 2)
+        self.cli("check", "two", "src/pkg2/file", "--resource", "pr-8", cwd=other)
+        self.cli("check", "two", "src/pkg2/file", "--resource", "pr-7", cwd=other, ok=False)
+        self.check_isolated_handoff(other)
+        self.check_isolated_recovery(other)
+
+    def check_conflicts(self, claim, other):
         self.cli(*claim, "two", "docs", ok=False)
         self.cli("claim", "two", "docs", cwd=other, ok=False)
         self.cli(*claim, "two", "docs", "--resource", "PR-7", cwd=other, ok=False)
         for path in ("src", "src/pkg", "SRC/pkg/test", "."):
             self.cli(*claim, "two", path, cwd=other, ok=False)
-        self.cli(*claim, "two", "src/pkg2", "--resource", "pr-8", cwd=other)
-        self.assertEqual(len(self.cli("status")["claims"]), 2)
-        self.cli("check", "two", "src/pkg2/file", "--resource", "pr-8", cwd=other)
-        self.cli("check", "two", "src/pkg2/file", "--resource", "pr-7", cwd=other, ok=False)
+
+    def check_isolated_handoff(self, other):
         self.cli("offer", "one", "two", ok=False)
         self.cli("offer", "one", "three")
         self.cli("guard", ok=False)
         self.cli("guard", cwd=other)
         self.cli("accept", "three")
         self.cli("status", "--recovery", ok=False)
+
+    def check_isolated_recovery(self, other):
         stale = self.cli("status", "--recovery", "--owner", "two")
         self.cli("offer", "three", "four")
         self.cli("recover", "--confirm-authorized-no-writer", json.dumps(stale), ok=False)
@@ -97,7 +119,6 @@ class OwnershipTests(unittest.TestCase):
         self.cli("check", "four", "src/pkg/a", "--resource", "pr-7")
         self.cli("release", "four")
         self.assertIsNone(self.cli("status"))
-        self.check_parallel_claims(other)
 
     def check_parallel_claims(self, other):
         jobs = [("a", "src", self.root), ("b", "docs", other)]
@@ -108,6 +129,9 @@ class OwnershipTests(unittest.TestCase):
             if proc.returncode:
                 self.assertIn("temporarily unavailable", err.lower(), (out, err))
                 self.cli("claim", "--isolated", name, path, cwd=root)
+        self.check_staged_guards(jobs, other)
+
+    def check_staged_guards(self, jobs, other):
         for name, path, root in jobs:
             self.cli("check", name, path, cwd=root)
             (root / path).write_text("change")

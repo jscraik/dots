@@ -1158,7 +1158,7 @@
         "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence.",
         "Reuse an isolated pinned parser per reply matrix and cross-check the first empty and nonempty result per mode against the normal launcher."
       ],
-      "candidate_sha256": "1a23df03dca8882f485f880d7e6d93769bbdbeac6c9c0fb0e7711282902fb038"
+      "candidate_sha256": "b9c9a42508d50666bea18f724c52282088fedb67d0921c3a94d524ad884e1594"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",
