@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -177,7 +178,9 @@ def _is_current_coderabbit_rate_limit(item: dict[str, Any], pr: dict[str, Any], 
         and item.get("coderabbitBase") == pr.get("baseRefOid")
         and item.get("coderabbitTitle") == "Review rate limited"
         and api._check_lifecycle(item) == "neutral"
-        and started is not None and completed is not None and started <= completed
+        # Allow GitHub's one-second quota inversion only with the exact timestamp join below.
+        and started is not None and completed is not None
+        and (started <= completed or started - completed == timedelta(seconds=1))
     )
 
 
