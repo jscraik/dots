@@ -751,10 +751,40 @@ class HelperDependencyTests(unittest.TestCase):
         (checkout / 'scripts').mkdir(parents=True)
         probe = checkout / 'scripts/validate_plan_graphs.sh'
         probe.write_text('touch validator-ran\n')
+        skills = checkout / 'utilities/skill-creator/scripts'
+        skills.mkdir(parents=True)
+        for name in ('quick_validate.py', 'skill_gate.py'):
+            (skills / name).touch()
+        git = fixture.bin / 'git'
+        git.write_text('#!/bin/bash\nif [[ "$1" == diff ]]; then touch diff-ran; fi\n'
+                       'exec /usr/bin/git "$@"\n')
+        git.chmod(0o755)
         result = fixture.helper('verify-work.sh', '--repo-root', str(checkout))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Desktop trust does not permit executing the checkout validator', result.stderr)
         self.assertFalse((checkout / 'validator-ran').exists())
+        self.assertFalse((checkout / 'diff-ran').exists())
+        self.assertIn('managed-commit-diff', result.stdout)
+        self.assertIn('managed-index-diff', result.stdout)
+        self.assertIn('unstaged-diff (Desktop trust', result.stdout)
+        self.assertNotIn('managed-worktree-diff', result.stdout)
+        fixture.assert_preserved(self)
+
+    def test_verification_uses_admitted_git_checkout(self):
+        fixture = self.fixture
+        checkout = fixture.home / 'project'
+        subprocess.run(['/usr/bin/git', 'init', '-q', str(checkout)],
+                       env=fixture.env, check=True, timeout=10)
+        (checkout / 'scripts').mkdir()
+        validator = checkout / 'scripts/validate_plan_graphs.sh'
+        validator.write_text('set -e\n[[ "$(git rev-parse --show-toplevel)" == "$(pwd -P)" ]]\n'
+                             '[[ "$(git rev-parse --git-path index)" == .git/index ]]\n')
+        result = fixture.helper('verify-work.sh', '--repo-root', str(checkout), extra_env={
+            'GIT_DIR': str(fixture.repo / '.git'), 'GIT_WORK_TREE': str(fixture.repo),
+            'GIT_INDEX_FILE': str(fixture.home / 'other-index'),
+        })
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('  - plan-graph-validation\n', result.stdout)
         fixture.assert_preserved(self)
 
     def test_full_hook_harness_and_fast_aggregate(self):

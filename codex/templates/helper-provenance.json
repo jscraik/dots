@@ -340,7 +340,7 @@
         "Original check selection and assertions retained; disposable admission and required helper inventory before execution",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "3f84a3306defb92783b81234151e75711e2b3e9e90f9ee12e6b095cc8f97385f"
+      "candidate_sha256": "f66d8e85f5b8b18ee4b0e2017c6f2d5dc2d2d2ccde76df37fa2abdf2729322b0"
     },
     {
       "path": "codex/scripts/codex-preflight.sh",
@@ -772,7 +772,7 @@
         "Shared disposable resource admission and missing-helper failure",
         "Add fixed packaged-context admission; retain default disposable admission and original checks."
       ],
-      "candidate_sha256": "c240f339fc52e05a9b1663946035e434e306a686af3923fccbfbb097ad833d29"
+      "candidate_sha256": "b962e7f8fe12bd7033e8615bc61d3159bc0af9ef0c3410d3a2329be4f2689e3e"
     },
     {
       "path": "codex/scripts/adapt-hook-fixture-event.py",

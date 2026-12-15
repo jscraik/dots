@@ -106,8 +106,8 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
               mock.patch.object(Path, 'cwd', return_value=worktree),
               mock.patch.object(helper, 'check_managed_diff') as diff):
             self.assertEqual(helper.verification_target(worktree, self.scope), 'desktop')
-            diff.assert_called_once_with(worktree)
-            diff.side_effect = lambda _: self.config.write_text(
+            diff.assert_called_once_with(worktree, include_worktree=False)
+            diff.side_effect = lambda *args, **kwargs: self.config.write_text(
                 trust + f'[projects."{worktree}"]\ntrust_level = "untrusted"\n')
             with self.assertRaises(ValueError):
                 helper.verification_target(worktree, self.scope)

@@ -12,6 +12,9 @@ fi
 
 set -euo pipefail
 
+# Match admission: Git and child validators must discover the checkout from cwd.
+unset -v "${!GIT_@}"
+
 dots_helper_dir="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 python3 -I -S -B "$dots_helper_dir/admit-hook-fixture.py" '{}' || exit $?
 
@@ -89,15 +92,18 @@ case "$target_mode" in
   ordinary|managed|desktop) ;;
   *) echo 'Unknown verification target' >&2; exit 2 ;;
 esac
-cd "$repo_root"
+CDPATH= cd -- "$repo_root"
 echo "[verify-work] repo root: $repo_root"
 repo_git_root="$(git rev-parse --show-toplevel 2>/dev/null || printf '%s' "$repo_root")"
 
 declare -a passed_checks=()
 declare -a failed_checks=()
 declare -a skipped_checks=()
-if [[ "$target_mode" != ordinary ]]; then
+if [[ "$target_mode" == managed ]]; then
   passed_checks+=("managed-worktree-diff")
+elif [[ "$target_mode" == desktop ]]; then
+  passed_checks+=("managed-commit-diff" "managed-index-diff")
+  skipped_checks+=("unstaged-diff (Desktop trust excludes working tree filters)")
 fi
 
 # run_check executes a named command, prints a header, and records the name in `passed_checks` on success or `failed_checks` on failure.
@@ -830,7 +836,9 @@ quick_validator="utilities/skill-creator/scripts/quick_validate.py"
 skill_gate="utilities/skill-creator/scripts/skill_gate.py"
 openclaw_guard="utilities/skill-creator/scripts/openclaw_skill_guard.py"
 
-if [[ -f "$quick_validator" && -f "$skill_gate" ]]; then
+if [[ "$target_mode" == desktop ]]; then
+  skip_check "skill-validations" "Desktop trust does not permit checkout validators"
+elif [[ -f "$quick_validator" && -f "$skill_gate" ]]; then
   skill_dirs=()
   while IFS= read -r line; do
     [[ -z "$line" ]] && continue

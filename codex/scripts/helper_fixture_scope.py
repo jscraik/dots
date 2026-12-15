@@ -137,8 +137,7 @@ def require_helper_paths(paths: list[str], policy_root: Path, deployed) -> None:
             raise ValueError("Missing migrated helper dependency: " + name)
 
 
-def check_managed_diff(root):
-    """Check both the committed candidate and local changes without external diff drivers."""
+def check_managed_diff(root: Path, *, include_worktree: bool) -> None:
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
     command = ['git', '-c', 'core.fsmonitor=false', '--no-pager']
     def git(*args, output=subprocess.PIPE):
@@ -149,7 +148,8 @@ def check_managed_diff(root):
     options = ['--check', '--no-ext-diff', '--no-textconv']
     git('diff-tree', '--root', '-m', '-r', *options, head, '--', output=sys.stderr)
     git('diff', *options, '--cached', head, '--', output=sys.stderr)
-    git('diff', *options, '--', output=sys.stderr)
+    if include_worktree:
+        git('diff', *options, '--', output=sys.stderr)
     if git('rev-parse', '--verify', 'HEAD').strip() != head:
         raise ValueError('Managed checkout changed during verification')
 
@@ -163,7 +163,7 @@ def verification_target(root, deployed):
     if root.parent.parent != base or root != Path.cwd() or root != root.resolve():
         raise ValueError('Run verification from the exact managed worktree root')
     mode = managed_mode(root, deployed, data)
-    check_managed_diff(root)
+    check_managed_diff(root, include_worktree=mode[0] == 'managed')
     if managed_mode(root, deployed, data) != mode:
         raise ValueError('Managed checkout identity changed during verification')
     return mode[0]
