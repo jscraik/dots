@@ -64,6 +64,59 @@ class OwnershipTests(unittest.TestCase):
         self.cli("release", "alpha", ok=False)
         self.cli("release", "beta")
         self.assertIsNone(self.cli("status"))
+        self.check_isolated_assignments(other)
+
+    def check_isolated_assignments(self, other):
+        claim = ("claim", "--isolated")
+        self.cli(*claim, "one", "linked/docs")
+        self.cli(*claim, "two", "docs", cwd=other, ok=False)
+        self.cli("release", "one")
+        self.cli(*claim, "one", "src/pkg", "--resource", "pr-7")
+        self.cli(*claim, "two", "docs", ok=False)
+        self.cli("claim", "two", "docs", cwd=other, ok=False)
+        self.cli(*claim, "two", "docs", "--resource", "PR-7", cwd=other, ok=False)
+        for path in ("src", "src/pkg", "SRC/pkg/test", "."):
+            self.cli(*claim, "two", path, cwd=other, ok=False)
+        self.cli(*claim, "two", "src/pkg2", "--resource", "pr-8", cwd=other)
+        self.assertEqual(len(self.cli("status")["claims"]), 2)
+        self.cli("check", "two", "src/pkg2/file", "--resource", "pr-8", cwd=other)
+        self.cli("check", "two", "src/pkg2/file", "--resource", "pr-7", cwd=other, ok=False)
+        self.cli("offer", "one", "two", ok=False)
+        self.cli("offer", "one", "three")
+        self.cli("guard", ok=False)
+        self.cli("guard", cwd=other)
+        self.cli("accept", "three")
+        self.cli("status", "--recovery", ok=False)
+        stale = self.cli("status", "--recovery", "--owner", "two")
+        self.cli("offer", "three", "four")
+        self.cli("recover", "--confirm-authorized-no-writer", json.dumps(stale), ok=False)
+        current = self.cli("status", "--recovery", "--owner", "two")
+        self.cli("recover", "--confirm-authorized-no-writer", json.dumps(current))
+        self.cli("guard", cwd=other, ok=False)
+        self.cli("accept", "four")
+        self.cli("check", "four", "src/pkg/a", "--resource", "pr-7")
+        self.cli("release", "four")
+        self.assertIsNone(self.cli("status"))
+        self.check_parallel_claims(other)
+
+    def check_parallel_claims(self, other):
+        jobs = [("a", "src", self.root), ("b", "docs", other)]
+        workers = [self.start("claim", "--isolated", name, path, cwd=root)
+                   for name, path, root in jobs]
+        for proc, (name, path, root) in zip(workers, jobs):
+            out, err = proc.communicate(timeout=15)
+            if proc.returncode:
+                self.assertIn("temporarily unavailable", err.lower(), (out, err))
+                self.cli("claim", "--isolated", name, path, cwd=root)
+        for name, path, root in jobs:
+            self.cli("check", name, path, cwd=root)
+            (root / path).write_text("change")
+            self.git("-C", root, "add", path)
+            self.cli("guard", cwd=root)
+        self.cli("release", "a")
+        self.cli("guard", cwd=other)
+        self.cli("release", "b", cwd=other)
+        self.assertIsNone(self.cli("status"))
 
     def test_pending_owner_and_dirty_handoff(self):
         self.cli("claim", "a", "src")

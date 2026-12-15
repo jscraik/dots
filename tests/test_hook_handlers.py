@@ -572,6 +572,17 @@ class HookHandlerTests(unittest.TestCase):
                 self.assertNotIn('GH_REPO or GH_HOST', reason)
 
     def test_raw_api_merges_require_target_bound_readiness(self):
+        for command in (
+            'gh api --method PATCH repos/example/repo -F delete_branch_on_merge=true',
+            'gh api -X PATCH /repos/example/repo --silent -F delete_branch_on_merge=true',
+        ):
+            with self.subTest(command=command):
+                output = self.output('pre-tool-use-dispatch.sh', {'tool_input': {'command': command}})
+                decision = output['hookSpecificOutput']
+                self.assertEqual(decision['permissionDecision'], 'deny')
+                self.assertIn('gh repo edit', decision['permissionDecisionReason'])
+                self.assertNotIn('compound', decision['permissionDecisionReason'])
+
         merge_commands = (
             'gh api -X PUT repos/example/repo/pulls/349/merge',
             'gh api --method=put repos/example/repo/pulls/349/merge',

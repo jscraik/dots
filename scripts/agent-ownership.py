@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 
@@ -154,11 +155,19 @@ def save(path, record):
     os.replace(out.name, path)
 
 
-def validate_record(data):
+def record_keys(data):
     keys = {"owner", "branch", "checkout", "head", "paths", "next"}
+    if isinstance(data, dict) and "resources" in data:
+        keys.add("resources")
+        if data["resources"] != []:
+            validate_paths(data["resources"])
     if isinstance(data, dict) and data.get("next") is not None:
         keys.add("snapshot")
-    if not isinstance(data, dict) or set(data) != keys:
+    return keys
+
+
+def validate_record(data):
+    if not isinstance(data, dict) or set(data) != record_keys(data):
         raise ValueError("invalid assignment fields")
     for key in ("owner", "branch", "checkout", "head"):
         if not isinstance(data[key], str) or not data[key].strip():
@@ -184,7 +193,9 @@ def read_record(path):
         return None
     with os.fdopen(fd) as stream:
         data = json.load(stream)
-    if data is not None:
+    if isinstance(data, dict) and set(data) == {"claims"}:
+        validate_group(data["claims"])
+    elif data is not None:
         validate_record(data)
     return data
 
@@ -204,27 +215,124 @@ def check_assignment(record, args) -> None:
     check_paths(record, args.paths)
 
 
-def persist_update(path, record, args):
-    if args.action == "recover":
-        recover(path, record, args)
-        record = None
-    else:
-        record = update(record, args)
-    save(path, record)
+def normalized(name):
+    return unicodedata.normalize("NFC", name.casefold())
+
+
+def overlaps(left, right):
+    a, b = Path(normalized(str(left))), Path(normalized(str(right)))
+    return a.is_relative_to(b) or b.is_relative_to(a)
+
+
+def conflicts(a, b):
+    if any(normalized(a[key]) == normalized(b[key]) for key in ("checkout", "branch")):
+        return True
+    if ({a["owner"], a["next"]} & {b["owner"], b["next"]}) - {None}:
+        return True
+    if set(map(normalized, a["resources"])) & set(map(normalized, b["resources"])):
+        return True
+    return any(
+        overlaps(x, y) or overlaps(Path(a["checkout"]) / x, Path(b["checkout"]) / y)
+        for x in a["paths"]
+        for y in b["paths"]
+    )
+
+
+def validate_group(records):
+    if not isinstance(records, list) or not records:
+        raise ValueError("invalid reservation group")
+    for index, item in enumerate(records):
+        validate_record(item)
+        if "resources" not in item:
+            raise ValueError("exclusive assignment in isolated group")
+        if any(conflicts(item, other) for other in records[:index]):
+            raise ValueError("overlapping checkout, branch, task, paths or resources")
+
+
+def select_record(records, owner):
+    if owner is None and len(records) == 1:
+        return records[0]
+    for record in records:
+        if record["owner"] == owner:
+            return record
+    raise ValueError("select an active assignment with status --owner TASK")
+
+
+def local_record(records):
+    checkout = str(Path.cwd().resolve())
+    return next((item for item in records if item["checkout"] == checkout), None)
+
+
+def status(path, state, records, args):
+    if not state or not (args.owner or args.recovery):
+        return state
+    record = select_record(records, args.owner)
+    return recovery_status(path, record) if args.recovery else record
+
+
+def new_claim(records, args):
+    record = claim(args.task, args.paths)
+    if args.isolated:
+        record["resources"] = args.resource
+    elif records or args.resource:
+        raise ValueError("exclusive claim requires an idle repository and no resources")
     return record
 
 
-def dispatch(path, args):
-    record = read_record(path)
-    if args.action == "guard":
-        return guard(record)
+def recover_selected(path, records, args):
+    if not isinstance(args.expected, dict) or args.expected.get("claim") not in records:
+        raise ValueError("no matching assignment to recover")
+    selected = args.expected["claim"]
+    recover(path, selected, args)
+    records.remove(selected)
+
+
+def transition(path, records, local, args):
+    if args.action == "claim":
+        result = new_claim(records, args)
+    elif args.action == "recover":
+        recover_selected(path, records, args)
+        return None
+    else:
+        result = update(local, args)
+        records.remove(local)
+    if result:
+        records.append(result)
+    return result
+
+
+def encode(records):
+    if not records:
+        return None
+    if len(records) == 1 and "resources" not in records[0]:
+        return records[0]
+    validate_group(records)
+    return {"claims": records}
+
+
+def operate(path, state, records, args):
+    if args.action == "status":
+        return status(path, state, records, args)
+    local = local_record(records)
     if args.action == "check":
-        check_assignment(record, args)
-    elif args.action == "status" and args.recovery:
-        record = recovery_status(path, record)
-    elif args.action != "status":
-        record = persist_update(path, record, args)
-    print(json.dumps(record, sort_keys=True))
+        check_assignment(local, args)
+        if not set(args.resource).issubset(local.get("resources", [])):
+            raise ValueError("outside assigned resources")
+        return local
+    result = transition(path, records, local, args)
+    save(path, encode(records))
+    return result
+
+
+def dispatch(path, args):
+    state = read_record(path)
+    records = state.get("claims", [state]) if state else []
+    if args.action == "guard":
+        local = local_record(records)
+        if records and local is None:
+            raise ValueError("checkout has no assignment")
+        return guard(local)
+    print(json.dumps(operate(path, state, records, args), sort_keys=True))
 
 
 def task_name(value):
@@ -244,11 +352,15 @@ ACTIONS = (
 )
 
 
-def add_recovery_command(commands: argparse._SubParsersAction) -> None:
+def add_status_command(commands: argparse._SubParsersAction) -> None:
     status = commands.add_parser("status")
+    status.add_argument("--owner", type=task_name)
     status.add_argument(
         "--recovery", action="store_true", help="include a recovery revision"
     )
+
+
+def add_recovery_command(commands: argparse._SubParsersAction) -> None:
     command = commands.add_parser("recover", help="clear an unavailable writer's claim")
     command.add_argument(
         "--confirm-authorized-no-writer",
@@ -261,18 +373,29 @@ def add_recovery_command(commands: argparse._SubParsersAction) -> None:
     )
 
 
+def add_options(command, action):
+    if action != "guard":
+        command.add_argument("task", type=task_name)
+    if action in {"claim", "check"}:
+        command.add_argument("paths", nargs="+")
+        command.add_argument("--resource", action="append", default=[], type=task_name)
+    if action == "claim":
+        command.add_argument(
+            "--isolated",
+            action="store_true",
+            help="share only disjoint resources in separate worktrees",
+        )
+    if action == "offer":
+        command.add_argument("successor", type=task_name)
+
+
 def arguments():
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest="action", required=True)
+    add_status_command(commands)
     add_recovery_command(commands)
     for action in ACTIONS:
-        command = commands.add_parser(action)
-        if action != "guard":
-            command.add_argument("task", type=task_name)
-        if action in {"claim", "check"}:
-            command.add_argument("paths", nargs="+")
-        if action == "offer":
-            command.add_argument("successor", type=task_name)
+        add_options(commands.add_parser(action), action)
     return cli.parse_args()
 
 

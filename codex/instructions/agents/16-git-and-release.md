@@ -44,6 +44,11 @@ baseline; its safeguards apply only to the selected authorized workflow.
   risk, or merge-condition changes. Force pushes, protected-branch pushes,
   bypasses, admin merges, branch deletion, and unverified review-state mutation
   remain outside that lifecycle authority.
+- Repository settings need their own explicit scope and execution approval.
+  Use `gh repo edit OWNER/REPO` for supported changes and read back the
+  setting. A PR receipt cannot approve a settings change. When GitHub already
+  handles branch cleanup, verify the setting and branch eligibility before
+  committing to cleanup. Manual deletion still requires separate authority.
 
 ### Commit and pull request content
 
@@ -60,6 +65,10 @@ template, preserve its sections, order, fields and checklist text. Fill its
 required testing and review fields with observed evidence and concrete reasons
 for blocked items. Use the repository's canonical checks for the candidate's
 scope.
+
+Prepare the description before committing. Use staged-tree evidence where
+the project supports it. Resolve the final commit and tested revision before
+publication, then verify the saved body and head. Keep private evidence local.
 
 ### Codex attribution in squash merges
 
@@ -126,12 +135,21 @@ or activation authority.
   claims, require the `--phase update` receipt. The projected
   `pr-readiness-guard.sh` enforces this on shell routes where rejection has
   been verified. Do not infer connector enforcement from a shell-hook result.
+- In a regular checkout, run
+  `python3 ~/.codex/scripts/pr-readiness.py --phase review_inspection --scope-file <scope-file>`
+  without receipt flags for a read-only report. Restricted workers still
+  require their bound receipt operation. Local edits are advisory for the report only.
+  It checks the committed diff and hosted identity and permits no messages.
+  Writing or consuming a receipt still requires a clean checkout.
 - Review inspection can proceed with pending, failed, missing or unknown CI;
   its receipt records the observed CI outcome and proves no acceptance or merge
   readiness. Current published identity and HEAD remain mandatory. Evidence-backed
-  thread reconciliation permits pending CI and an authenticated CodeRabbit
-  rate limit bound to the current PR, head and base. Failed, missing or unknown
-  checks still block reconciliation. Update receipts and merge readiness continue
+  thread reconciliation may proceed with known pending or failed CI, including
+  an authenticated CodeRabbit rate limit bound to the current PR, head and base.
+  Record the observed outcome. Reply or resolve only when evidence for that
+  finding supports the action. A failure contradicting the fix blocks resolution.
+  Missing or unknown checks and unauthenticated policy still block reconciliation.
+  Update receipts and merge readiness continue
   to require all current-head checks and final review gates to pass. Receipt
   consumption rechecks hosted identity, CI state and target-thread eligibility.
 - An explicitly authorised independent review request or verdict clarification

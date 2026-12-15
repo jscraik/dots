@@ -37,13 +37,15 @@ not authorise a cutover.
 - For installation or recovery work, use the [installation reference](docs/installation.md).
 - Follow [the PR workflow](CONTRIBUTING.md#prepare-the-pr-before-committing)
   and [provider rules](codex/instructions/agents/16-git-and-release.md#provider-generated-pr-descriptions).
-- Before delegated writes or overlapping sessions, reserve the single writer
+- Before delegated writes or overlapping sessions, reserve each writer
   using [local ownership](docs/validation.md#local-writer-ownership).
 - For `jscraik/dots` targeting `main`, use signed commits and squash only.
   Verify the live branch rules and required checks. Local review and signing
   requirements still apply when GitHub allows fewer approvals or unsigned commits.
   A draft, a watch request or an available merge button grants no merge authority.
-- Use one implementation writer. Sensitive policy changes need a bounded
+- Use one writer per resource. Parallel writers require isolated worktrees,
+  distinct branches and disjoint reservations. Serialise shared Git operations.
+  Sensitive policy changes need a bounded
   independent review. Reviews and local tests do not grant publication or
   activation authority.
 

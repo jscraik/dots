@@ -174,7 +174,7 @@
       "source_sha256": "dfd4f91164e826bd903b05a2e90d2d83767a8df26a532525089e3498c2e23d94",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "3f8e6674fac1dc89222106f589cc47fe4c1316d9eecf513245ff75699f16b7dd",
+      "candidate_sha256": "cfc186ff8da0cd09ba34a9f88561f6c0d5b71139a6d2adb76470d21e97355bad",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
@@ -512,7 +512,7 @@
       "path": "AGENTS.md",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
-      "candidate_sha256": "ab62d205c3b8fae22b0fd78ee3eea6ef85516531ed902d4417bf2d44b827596c",
+      "candidate_sha256": "d9ecc305fb5d36659e6bc92856b042c80605840247ae6ed432578a1772348da6",
       "transformation": "Keep shared workflow guidance and document isolated Desktop receipt and recovery tests."
     },
     {
