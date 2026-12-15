@@ -518,6 +518,7 @@ linked worktrees. Reviewers need no reservation. Use the actual task and paths.
 python3 -I -B scripts/agent-ownership.py status
 python3 -I -B scripts/agent-ownership.py claim task-a scripts/example.py tests/test_example.py
 python3 -I -B scripts/agent-ownership.py check task-a scripts/example.py
+python3 -I -B scripts/agent-ownership.py release task-a
 ```
 
 For concurrent edits every writer must opt in with `--isolated`. Use separate
@@ -539,12 +540,22 @@ python3 -I -B scripts/agent-ownership.py check task-b docs/example.md
 
 Check before editing and after resuming. A conflict or busy lock means stop
 and inspect the owner. A handoff freezes writes until the successor accepts
-in the same checkout at the same branch and HEAD.
+in the same checkout at the same branch and HEAD. In the first worktree,
+hand off the isolated claim to a new owner, `task-c`. The successor inherits
+the original paths and resources.
 
 ```sh
-python3 -I -B scripts/agent-ownership.py offer task-a task-b
-python3 -I -B scripts/agent-ownership.py accept task-b
-python3 -I -B scripts/agent-ownership.py check task-b tests/test_example.py
+python3 -I -B scripts/agent-ownership.py offer task-a task-c
+python3 -I -B scripts/agent-ownership.py accept task-c
+python3 -I -B scripts/agent-ownership.py check task-c src/file.py --resource git-common
+python3 -I -B scripts/agent-ownership.py release task-c
+```
+
+In the second worktree, verify that the handoff left `task-b` in place,
+then release it when finished.
+
+```sh
+python3 -I -B scripts/agent-ownership.py check task-b docs/example.md
 python3 -I -B scripts/agent-ownership.py release task-b
 ```
 
