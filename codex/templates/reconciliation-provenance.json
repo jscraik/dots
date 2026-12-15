@@ -208,7 +208,8 @@
     {
       "path": "tests/test_helper_dependencies.py",
       "prior_candidate_sha256": "f8c74a3d7d96e5791162b6abdf902c1705a78226deb56347f56a2a09096384b9",
-      "candidate_sha256": "8d7fc657b84640709fee0dbea5c0c5faca448677e066108bb88b0ab602b80c14"
+      "candidate_sha256": "0aef6cf196cd31d6220dea633e812a3dcd9f87bc8858b020164e0b9adf97552e",
+      "transformation": "Verify that Desktop-only trust cannot run validators from the checkout."
     },
     {
       "path": "tests/test_hook_handlers.py",

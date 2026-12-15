@@ -741,6 +741,22 @@ class HelperDependencyTests(unittest.TestCase):
         self.assertEqual(isolated.returncode, 0, isolated.stdout + isolated.stderr)
         fixture.assert_preserved(self)
 
+    def test_desktop_verification_refuses_checkout_commands(self):
+        fixture = self.fixture
+        # Exercise the shell consumer independently of the deployment trust tests.
+        helper = fixture.codex / 'scripts/helper_fixture_scope.py'
+        helper.write_text(helper.read_text().replace(
+            'print(verification_target(Path(root), deployed))', 'print("desktop")'))
+        checkout = fixture.home / 'project'
+        (checkout / 'scripts').mkdir(parents=True)
+        probe = checkout / 'scripts/validate_plan_graphs.sh'
+        probe.write_text('touch validator-ran\n')
+        result = fixture.helper('verify-work.sh', '--repo-root', str(checkout))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Desktop trust does not permit executing the checkout validator', result.stderr)
+        self.assertFalse((checkout / 'validator-ran').exists())
+        fixture.assert_preserved(self)
+
     def test_full_hook_harness_and_fast_aggregate(self):
         fixture = self.fixture
         fixture.prepare_governance_inputs()

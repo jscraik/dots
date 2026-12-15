@@ -84,7 +84,11 @@ if [[ -z "$repo_root" ]]; then
   repo_root="$script_repo_root"
 fi
 
-python3 "$dots_helper_dir/helper_fixture_scope.py" --verify-bundle "$repo_root" || exit $?
+target_mode="$(python3 -I -S -B "$dots_helper_dir/helper_fixture_scope.py" --verify-work "$repo_root")" || exit $?
+case "$target_mode" in
+  ordinary|managed|desktop) ;;
+  *) echo 'Unknown verification target' >&2; exit 2 ;;
+esac
 cd "$repo_root"
 echo "[verify-work] repo root: $repo_root"
 repo_git_root="$(git rev-parse --show-toplevel 2>/dev/null || printf '%s' "$repo_root")"
@@ -92,6 +96,9 @@ repo_git_root="$(git rev-parse --show-toplevel 2>/dev/null || printf '%s' "$repo
 declare -a passed_checks=()
 declare -a failed_checks=()
 declare -a skipped_checks=()
+if [[ "$target_mode" != ordinary ]]; then
+  passed_checks+=("managed-worktree-diff")
+fi
 
 # run_check executes a named command, prints a header, and records the name in `passed_checks` on success or `failed_checks` on failure.
 run_check() {
@@ -99,6 +106,11 @@ run_check() {
   shift
   echo
   echo "==> $name"
+  if [[ "$target_mode" == desktop ]]; then
+    echo "Desktop trust does not permit executing the checkout validator: $name" >&2
+    failed_checks+=("$name")
+    return
+  fi
   if "$@"; then
     passed_checks+=("$name")
   else
@@ -615,7 +627,7 @@ fi
 if [[ "$fast_mode" -eq 1 && "$persist_fast_governance" -eq 0 ]]; then
   if [[ -z "$fast_mode_governance_dir" ]]; then
     fast_mode_governance_dir="${repo_root}/.tmp/verify-work-governance"
-    mkdir -p "$fast_mode_governance_dir"
+    if [[ "$target_mode" == ordinary ]]; then mkdir -p "$fast_mode_governance_dir"; fi
   fi
   public_api_output="${fast_mode_governance_dir}/public-api-classification.json"
   fast_mode_temp_reports+=("docs/hooks-governance/public-api-classification.json -> ${public_api_output}")
@@ -660,7 +672,7 @@ fi
 if [[ "$fast_mode" -eq 1 && "$persist_fast_governance" -eq 0 ]]; then
   if [[ -z "$fast_mode_governance_dir" ]]; then
     fast_mode_governance_dir="${repo_root}/.tmp/verify-work-governance"
-    mkdir -p "$fast_mode_governance_dir"
+    if [[ "$target_mode" == ordinary ]]; then mkdir -p "$fast_mode_governance_dir"; fi
   fi
   docstring_ratchet_output="${fast_mode_governance_dir}/docstring-ratchet-report.json"
   fast_mode_temp_reports+=("docs/hooks-governance/docstring-ratchet-report.json -> ${docstring_ratchet_output}")
@@ -772,7 +784,7 @@ fi
 if [[ "$fast_mode" -eq 1 && "$persist_fast_governance" -eq 0 ]]; then
   if [[ -z "$fast_mode_governance_dir" ]]; then
     fast_mode_governance_dir="${repo_root}/.tmp/verify-work-governance"
-    mkdir -p "$fast_mode_governance_dir"
+    if [[ "$target_mode" == ordinary ]]; then mkdir -p "$fast_mode_governance_dir"; fi
   fi
   rollout_check_output="${fast_mode_governance_dir}/rollout-check-report.json"
   fast_mode_temp_reports+=("docs/hooks-governance/rollout-check-report.json -> ${rollout_check_output}")

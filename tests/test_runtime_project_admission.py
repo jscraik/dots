@@ -97,6 +97,22 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         require(source, worktree, self.home)
 
+    def verify_desktop_mode(self, worktree, trust):
+        path = Path(__file__).resolve().parents[1] / 'codex/scripts/helper_fixture_scope.py'
+        spec = importlib.util.spec_from_file_location('verification', path)
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        with (mock.patch.object(self.scope, 'context', return_value=self.data),
+              mock.patch.object(Path, 'cwd', return_value=worktree),
+              mock.patch.object(helper, 'check_managed_diff') as diff):
+            self.assertEqual(helper.verification_target(worktree, self.scope), 'desktop')
+            diff.assert_called_once_with(worktree)
+            diff.side_effect = lambda _: self.config.write_text(
+                trust + f'[projects."{worktree}"]\ntrust_level = "untrusted"\n')
+            with self.assertRaises(ValueError):
+                helper.verification_target(worktree, self.scope)
+            self.config.write_text(trust)
+
     def test_linked_desktop_checkout_requires_trust_and_matching_git_metadata(self):
         source = self.home / 'dev/dots'
         worktree = self.home / '.codex/worktrees/example/dots'
@@ -121,6 +137,7 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
                 check(worktree, data=self.data, desktop_cwd=True)
             self.config.write_text(trust)
             self.assertEqual(check(worktree, data=self.data, desktop_cwd=True), worktree)
+            self.verify_desktop_mode(worktree, trust)
             wrapper = worktree / 'scripts/test-app-codex.sh'
             wrapper.parent.mkdir()
             wrapper.write_bytes((Path(__file__).resolve().parents[1] / 'scripts/test-app-codex.sh').read_bytes())
