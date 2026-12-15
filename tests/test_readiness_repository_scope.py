@@ -127,7 +127,35 @@ class ReadinessRepositoryTests(unittest.TestCase):
         SCOPE.write_repository_receipt(self.root, self.receipt, b'{"status":"blocked"}')
         self.assertEqual(SCOPE.repository_read(self.root, self.receipt), b'{"status":"blocked"}')
 
+    def check_grant_shapes(self):
+        entries = SCOPE._load_sibling('deployment_repository').readiness_entries
+        row = {'path': str(self.source), 'repository': 'owner/example'}
+        for key in ('create_readiness_project', 'body_repair_project'):
+            self.assertEqual(entries(row, key), [row])
+            for invalid in ([], [row, row], [row, None]):
+                with self.assertRaises(ValueError):
+                    entries(invalid, key)
+        with self.assertRaises(ValueError):
+            entries([row], 'hosted_readiness_project')
+        with mock.patch.object(SCOPE, 'readiness_project', return_value=[row]):
+            with self.assertRaisesRegex(ValueError, 'Hosted readiness requires one checkout'):
+                SCOPE.hosted_readiness_binding(self.root)
+
+    def check_linked_source(self):
+        first = {'path': str(self.source.parent / 'other'), 'repository': 'owner/other'}
+        second = {'path': str(self.source), 'repository': 'owner/.github'}
+        with mock.patch.object(SCOPE, 'native_only_path', side_effect=lambda p, r, d: p == self.source):
+            with mock.patch.object(SCOPE, 'create_readiness_project', return_value=[first, second]):
+                self.assertEqual(SCOPE.create_readiness_repository(self.root), 'owner/.github')
+                with self.assertRaises(ValueError):
+                    SCOPE.repository_read(self.root, self.scope, hosted_readiness=True)
+            with mock.patch.object(SCOPE, 'create_readiness_project', return_value=[first]):
+                with self.assertRaises(ValueError):
+                    SCOPE.create_readiness_repository(self.root)
+
     def test_create_grant_admits_only_exact_checkout_and_receipt_resources(self):
+        self.check_grant_shapes()
+        self.check_linked_source()
         native_parent = self.source.parent
 
         def native_only(path, resolved, _):
@@ -173,10 +201,18 @@ class ReadinessRepositoryTests(unittest.TestCase):
 
     def test_body_repair_grant_is_read_only_and_operation_specific(self):
         origin = {'path': str(self.source), 'repository': 'owner/website'}
+        sibling = {'path': str(self.source.parent / 'sibling'), 'repository': 'owner/other'}
         with mock.patch.object(SCOPE, 'native_only_path', side_effect=lambda path, resolved, _: (
                 path.is_relative_to(self.source.parent) or resolved.is_relative_to(self.source.parent)
         )), mock.patch.object(SCOPE, 'body_repair_project', return_value=origin):
             self.assertEqual(SCOPE.body_repair_binding(self.root), 'owner/website')
+            with mock.patch.object(SCOPE, 'body_repair_project', return_value=[sibling, origin]):
+                self.assertEqual(SCOPE.body_repair_binding(self.root), 'owner/website')
+                with self.assertRaises(ValueError):
+                    SCOPE.require_repository_path(self.root, self.receipt, output=True, body_repair=True)
+            with mock.patch.object(SCOPE, 'body_repair_project', return_value=[sibling]):
+                with self.assertRaises(ValueError):
+                    SCOPE.repository_read(self.root, self.scope, body_repair=True)
             self.assertEqual(SCOPE.repository_read(self.root, self.scope, body_repair=True),
                              b'src/example.py\n')
             with self.assertRaises(ValueError):

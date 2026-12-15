@@ -334,8 +334,9 @@ def validate_project_entries(home, expected, proof, package):
     for key, label in (('create_readiness_project', 'Create readiness'), ('body_repair_project', 'Body repair'),
                        ('hosted_readiness_project', 'Hosted readiness')):
         if key in proof:
-            validate_exact_readiness_project(home, proof[key], projects,
-                                             api.read_json(package / api.MACHINE_POLICY), label=label)
+            for entry in api.SCOPE._load_sibling('deployment_repository').readiness_entries(proof[key], key):
+                validate_exact_readiness_project(home, entry, projects,
+                                                 api.read_json(package / api.MACHINE_POLICY), label=label)
     return projects
 
 
