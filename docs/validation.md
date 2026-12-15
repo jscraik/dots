@@ -529,6 +529,10 @@ shared Git operations and `--resource pr-42` for publication on PR 42.
 Repeat `--resource` for each shared target. The CLI checks declared names,
 not implicit dependencies. Keep an exclusive claim if isolation is uncertain.
 
+Before either claim, check `python3 -I -B scripts/agent-ownership.py claim --help`
+from each checkout. Both branches must support grouped claims and list
+`--isolated` and `--resource`. If either uses the older exclusive-only script,
+keep one exclusive writer until both branches support grouped claims.
 Run the first pair in one worktree and the second pair in another.
 
 ```sh
