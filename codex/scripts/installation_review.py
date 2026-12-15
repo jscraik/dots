@@ -333,7 +333,7 @@ def rendered_instruction_pair(name, text, previous_payload, payload, compat, aik
 
 
 def verify_instruction_policy(generated, previous, payload, *, project_additions=(), studio_catalogs=None,
-                              braid_retirement=False, aikido_launcher=None, studio_shared=False):
+                              braid_retirement=False, aikido_launcher=None, studio_shared=False, use_shared_pr_instructions=False):
     """Block changed private bindings outside the guidance delta."""
     compat = api.module('installed_instruction_delta', api.ROOT / 'codex/scripts/desktop_compatibility.py')
     previous_payload = previous / 'payload'
@@ -342,7 +342,7 @@ def verify_instruction_policy(generated, previous, payload, *, project_additions
         if name == 'config':
             normalize_instruction_config(old, new, compat, studio_catalogs, project_additions, aikido_launcher)
         if studio_shared and name == 'config':
-            normalize_shared_policy(old, new, payload, compat)
+            normalize_shared_policy(old, new, payload, compat, use_shared_pr_instructions)
         if braid_retirement:
             normalize_retired_features(previous_payload, name, old, new, compat)
         if not compat.equal(old, new):
@@ -434,9 +434,12 @@ def check_public_config(payload, files, generated):
             raise ValueError('Packaged shared config differs from the reviewed Git source')
 
 
-def normalize_shared_policy(old, new, payload, compat):
+def normalize_shared_policy(old, new, payload, compat, use_shared_pr_instructions=False):
     shared = api.studio_shared_defaults(payload)
-    for path in api.STUDIO_SHARED_PATHS:
+    paths = api.STUDIO_SHARED_PATHS
+    if use_shared_pr_instructions:
+        paths = (*paths, ('desktop', 'git-pr-instructions'))
+    for path in paths:
         if not compat.equal(compat.get(new, path), compat.get(shared, path)):
             raise ValueError('Rendered Studio setting differs from signed shared policy')
         compat.put(new, path, compat.get(old, path))

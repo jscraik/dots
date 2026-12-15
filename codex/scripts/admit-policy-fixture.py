@@ -126,7 +126,7 @@ def validate_row(repo, home, row, deployed):
 def validate_canonical(repo):
     canonical = (repo / 'codex/config.toml').read_bytes()
     result = subprocess.run([sys.executable, '-B', str(repo / 'codex/scripts/validate-codex-config.py'),
-        '--config-stdin'], input=canonical, capture_output=True, timeout=30, check=False)
+        '--config-stdin'], input=canonical, capture_output=True, timeout=120 if deployment_module() is not None else 30)
     if result.returncode:
         raise ValueError('Canonical governance rejected projection: ' + result.stderr.decode() + result.stdout.decode())
     result = subprocess.run([sys.executable, '-B', str(repo / 'codex/scripts/project-codex-hooks.py'),
@@ -134,7 +134,7 @@ def validate_canonical(repo):
     if result.returncode:
         raise ValueError('Canonical hook manifest rejected projection: ' + result.stderr.decode())
     result = subprocess.run([sys.executable, '-B', str(repo / 'codex/scripts/validate-execpolicy-rules.py'),
-        '--static-only'], capture_output=True, timeout=15, check=False)
+        '--static-only'], capture_output=True, timeout=120 if deployment_module() is not None else 15)
     if result.returncode:
         raise ValueError('Canonical controls rejected projection: ' + result.stderr.decode() + result.stdout.decode())
     return canonical

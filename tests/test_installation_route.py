@@ -7,11 +7,13 @@ import os
 import pwd
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -19,6 +21,13 @@ from unittest import mock
 from coverage_fixture import fixture_installer
 from policy_fixture import PolicyFixture
 from test_governance_port import ROOT, GEN, IDENTITY
+
+
+def write_registrations(db, settings):
+    db.execute('CREATE TABLE settings(scope TEXT,key TEXT,value TEXT)')
+    db.executemany("INSERT INTO settings VALUES ('global', ?, ?)",
+                   [(key, json.dumps(value)) for key, value in settings.items()])
+    db.commit()
 
 
 class DesktopProposalPublicationTests(unittest.TestCase):
@@ -32,11 +41,20 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         live = signed | {'review_model': 'session-model', 'model': 'session-model'}
         installer.reconcile_studio_shared(expected, live, signed, compat)
         self.assertEqual(live, expected | {'model': 'session-model'})
+        self.check_local_prompt(installer, expected, signed, compat)
         with self.assertRaisesRegex(ValueError, 'review model'):
             installer.reconcile_studio_shared(expected, live | {'review_model': 'unapproved'}, signed, compat)
         with self.assertRaisesRegex(ValueError, 'project fallback'):
             installer.reconcile_studio_shared(
                 expected, live | {'project_doc_fallback_filenames': ['UNREVIEWED.md']}, signed, compat)
+
+    def check_local_prompt(self, installer, expected, signed, compat):
+        previous = expected | {'desktop': {'git-pr-instructions': 'local'}}
+        shared = signed | {'desktop': {'git-pr-instructions': 'shared'}}
+        rendered = signed | {'desktop': dict(previous['desktop'])}
+        with mock.patch.object(installer, 'studio_shared_defaults', return_value=shared):
+            installer._review.normalize_shared_policy(previous, rendered, self.root, compat)
+        self.assertEqual(rendered, previous)
 
     def test_studio_projection_rejects_unsigned_catalog_changes(self):
         manifest = '.agents/plugins/marketplace.json'
@@ -213,6 +231,83 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('proposal_publication', ROOT / 'codex/scripts/install-codex.py')
         self.installer = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.installer)
+
+    def registration_fixture(self):
+        commands = self.installer._commands
+        runtime = self.root / '.codex'
+        runtime.mkdir()
+        output = self.root / 'Documents/Codex/2026-12-14/example/outputs'
+        output.mkdir(parents=True)
+        (output.parent.parent / 'other/outputs').mkdir(parents=True)
+        baseline = 'model = "fixture"\n'
+        observed = baseline + f'[projects."{output.parent}"]\ntrust_level = "trusted"\n'
+        settings = {commands.PROJECTLESS: ['fresh'], commands.ASSIGNED: {},
+                    commands.OUTPUTS: {'fresh': str(output)}}
+        return runtime, baseline, observed, settings
+
+    def check_registration_database(self, runtime, baseline, observed, settings):
+        count = self.installer._commands.temporary_count
+        database = runtime / '.codex-global-state.sqlite'
+        with closing(sqlite3.connect(database)) as db:
+            write_registrations(db, settings)
+            (runtime / '.codex-global-state.json').write_text('{}')
+            self.assertEqual(count(runtime, baseline, observed), 1)
+            db.execute("INSERT INTO settings VALUES ('global', ?, '{}')", (self.installer._commands.OUTPUTS,))
+            db.commit()
+            with self.assertRaisesRegex(ValueError, 'Ambiguous'):
+                count(runtime, baseline, observed)
+
+    def test_desktop_receipt_registration_sources(self):
+        runtime, baseline, observed, settings = self.registration_fixture()
+        (runtime / '.codex-global-state.json').write_text(json.dumps(settings))
+        count = self.installer._commands.temporary_count
+        self.assertEqual(count(runtime, baseline, observed), 1)
+        for change in (observed.replace('fixture', 'different'), observed + 'helper = true\n',
+                       observed.replace('example', 'other'), observed.replace('trusted', 'untrusted')):
+            with self.assertRaises(ValueError):
+                count(runtime, baseline, change)
+        database = runtime / '.codex-global-state.sqlite'
+        database.write_bytes(b'invalid database')
+        with self.assertRaisesRegex(ValueError, 'Cannot verify'):
+            count(runtime, baseline, observed)
+        database.unlink()
+        self.check_registration_database(runtime, baseline, observed, settings)
+
+    def test_desktop_receipt_rejects_assigned_or_ambiguous_outputs(self):
+        commands = self.installer._commands
+        data = {commands.PROJECTLESS: ['fresh'], commands.ASSIGNED: {'fresh': 'checkout'},
+                commands.OUTPUTS: {'fresh': 'outputs'}}
+        with mock.patch.object(commands, 'desktop_settings', return_value=data):
+            self.assertEqual(commands.projectless_outputs(self.root), set())
+            data[commands.ASSIGNED] = {}
+            data[commands.OUTPUTS]['other'] = 'outputs'
+            self.assertEqual(commands.projectless_outputs(self.root), set())
+            del data[commands.PROJECTLESS]
+            with self.assertRaisesRegex(ValueError, 'Incomplete'):
+                commands.projectless_outputs(self.root)
+
+    def test_desktop_receipt_validator_deadlines(self):
+        admission = self.installer.module('admission', ROOT / 'codex/scripts/admit-policy-fixture.py')
+        repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
+        shutil.copyfile(ROOT / 'codex/scripts/validate-codex-config.py',
+                        repair.SCRIPT_DIR / 'validate-codex-config.py')
+        for deployed, config, rules in ((None, 30, 15), (object(), 120, 120)):
+            self.check_validator_deadlines(admission, repair, deployed, config, rules)
+
+    def check_validator_deadlines(self, admission, repair, deployed, config, rules):
+        with (mock.patch.object(admission, 'deployment_module', return_value=deployed),
+              mock.patch.object(repair, 'deployment_module', return_value=deployed),
+              mock.patch.object(subprocess, 'run') as run):
+            run.return_value.returncode = 0
+            admission.validate_canonical(ROOT)
+            repair._validate_runtime_snapshot('model = "fixture"')
+            self.assertEqual([call.kwargs['timeout'] for call in run.call_args_list],
+                             [config, 15, rules, config])
+            run.side_effect = subprocess.TimeoutExpired('validator', config)
+            with self.assertRaises(repair.SnapshotValidationUnavailable):
+                repair._validate_canonical_snapshot('model = "fixture"')
+            with self.assertRaises(subprocess.TimeoutExpired):
+                admission.validate_canonical(ROOT)
 
     def test_first_install_requires_unchanged_absence_for_recovery(self):
         plan = {'before': {'config.toml': {'kind': 'absent'}}}
@@ -1016,13 +1111,16 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         runtime, state = self.root / '.codex', self.root / 'state'
         runtime.mkdir()
         state.mkdir()
+        config = runtime / 'config.toml'
+        config.write_bytes(b'model = "fixture"\n')
         target, unchanged, source = runtime / 'AGENTS.md', runtime / 'README.md', self.root / 'source.md'
         target.write_bytes(b'previous')
         unchanged.write_bytes(b'unchanged')
         source.write_bytes(b'canonical')
-        before = {path.name: installer.describe(path) for path in (target, unchanged, runtime / 'config.toml')}
+        before = {path.name: installer.describe(path) for path in (target, unchanged, config)}
         expected = {target.name: installer.semantic(installer.describe(source)),
-                    unchanged.name: installer.semantic(before[unchanged.name])}
+                    unchanged.name: installer.semantic(before[unchanged.name]),
+                    config.name: installer.semantic(before[config.name])}
         plan = {'home': str(self.root), 'before': before, 'expected': expected}
         repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
         row = {'name': target.name, 'source': source.name}
@@ -1034,7 +1132,7 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         with (mock.patch.object(installer._publication, 'verify_hook_recovery'),
               mock.patch.multiple(installer, load_plan=mock.Mock(return_value=plan),
                 load_result=mock.Mock(return_value=result), verify_hook_toolchain=mock.DEFAULT,
-                reviewed_desktop=mock.Mock(return_value=None), projector=mock.DEFAULT,
+                projector=mock.DEFAULT,
                 module=mock.DEFAULT,
                 managed_copy_rows=mock.Mock(return_value=(target.name, unchanged.name)))):
             self.assertEqual(installer.check(state, 'digest')['status'], 'applied')
@@ -2849,6 +2947,28 @@ raise SystemExit(module.main())
         (sessions / 'fixture.jsonl').write_text('synthetic session')
         return proof, live
 
+    def register_temporary_outputs(self, output):
+        database = self.runtime / '.codex-global-state.sqlite'
+        settings = {'projectless-thread-ids': ['fresh'], 'thread-project-assignments': {},
+                    'electron-owner-value:thread-projectless-output-directories:fixture': {'fresh': str(output)}}
+        with closing(sqlite3.connect(database)) as db:
+            write_registrations(db, settings)
+        return database
+
+    def check_temporary_receipt(self, digest, original):
+        project = self.home / 'Documents/Codex/2026-12-14/receipt-test'
+        (project / 'outputs').mkdir(parents=True, mode=0o700)
+        config = self.runtime / 'config.toml'
+        changed = tomllib.loads(original.decode())
+        changed['projects'][str(project)] = {'trust_level': 'trusted'}
+        config.write_text(GEN.toml_document(changed))
+        database = self.register_temporary_outputs(project / 'outputs')
+        self.assertEqual(self.success(self.operation('check', digest))['temporary_projects'], 1)
+        config.write_text(config.read_text() + '\nextra = true\n')
+        self.assertNotEqual(self.operation('check', digest).returncode, 0)
+        config.write_bytes(original)
+        database.unlink()
+
     def test_studio_combined_update_interruption_rerun_and_rollback(self):
         overlay, live = self.helper_overlay_fixture()
         helper_state = self.state
@@ -2894,6 +3014,9 @@ raise SystemExit(module.main())
         observed['model_reasoning_effort'] = 'low' if observed['model_reasoning_effort'] != 'low' else 'high'
         observed['mcp_servers']['node_repl']['env']['BROWSER_USE_CODEX_APP_VERSION'] = '2.0'
         observed['mcp_servers']['node_repl']['env']['NODE_REPL_TRUSTED_SERVICES'] = 'fixture-new'
+        audio = {'SKY_ENABLE_AUDIO': '1', 'NODE_REPL_ENABLE_AUDIO': '1',
+                 'SKY_AUDIO_MODEL_ALLOWLIST': '["gpt-6.3-astra"]'}
+        observed['mcp_servers']['node_repl']['env'].update(audio)
         observed['notify'] = ['/fixture/SkyComputerUseClient', 'turn-ended']
         observed['plugins']['computer-history@openai-bundled'] = {'enabled': False}
         desktop_instructions = {
@@ -2907,7 +3030,13 @@ raise SystemExit(module.main())
             'toys-audio-visualizer-enabled': True,
             'git-pull-request-merge-method': 'squash',
         }
+        desktop_preferences.update({'conversationDetailMode': 'STEPS_PROSE',
+                                    'daybreak-enabled': {'accountId': 'fixture', 'userId': 'user', 'enabled': False}})
         observed['desktop'].update(desktop_preferences)
+        private = self.home / '.local/share/no-ai-slop-private'
+        private.mkdir(parents=True, exist_ok=True)
+        observed['marketplaces']['no-ai-slop-private'] = {'source_type': 'local', 'source': str(private)}
+        observed['plugins']['no-ai-slop@no-ai-slop-private'] = {'enabled': True}
         old_catalog = Path(observed['marketplaces']['openai-bundled']['source'])
         signed_catalog = self.home / '.codex/.tmp/bundled-marketplaces/openai-bundled'
         signed_catalog.parent.mkdir(parents=True, exist_ok=True)
@@ -2943,7 +3072,9 @@ raise SystemExit(module.main())
             'studio': {'catalogs': catalogs, 'retire_legacy_notifier': True,
                        'desktop_paths': [['model'], ['model_reasoning_effort'], ['mcp_servers', 'node_repl'],
                                          ['plugins', 'computer-history@openai-bundled'],
-                                         *[['desktop', name] for name in desktop_instructions | desktop_preferences]]},
+                                         *[['desktop', name] for name in desktop_instructions | desktop_preferences],
+                                         ['plugins', 'no-ai-slop@no-ai-slop-private'],
+                                         ['marketplaces', 'no-ai-slop-private']]},
         }
         self.state = self.home / 'installation/studio-update'
         self.payload = self.state / 'payload'
@@ -2955,6 +3086,27 @@ raise SystemExit(module.main())
         self.assertNotEqual(refusal.returncode, 0)
         self.assertIn('Reviewed project additions must be explicit and unique', refusal.stdout)
         self.assertFalse(self.state.exists())
+        altered = tomllib.loads(observed_bytes.decode())
+        altered['marketplaces']['no-ai-slop-private']['source'] = str(self.home)
+        config.write_text(GEN.toml_document(altered))
+        trust_proof.write_text(json.dumps(proof | {'observed_config_sha256': sha(config)}))
+        refusal = self.run_cli(*args)
+        self.assertNotEqual(refusal.returncode, 0)
+        self.assertIn('private marketplace', refusal.stdout)
+        self.assertFalse(self.state.exists())
+        for change in ({'SKY_ENABLE_AUDIO': '0'}, {'EXTRA': '1'},
+                       {'SKY_AUDIO_MODEL_ALLOWLIST': '["other"]'}, {'NODE_REPL_ENABLE_AUDIO': None}):
+            altered = tomllib.loads(observed_bytes.decode())
+            env = altered['mcp_servers']['node_repl']['env']
+            env.update(change)
+            if None in change.values():
+                del env['NODE_REPL_ENABLE_AUDIO']
+            config.write_text(GEN.toml_document(altered))
+            trust_proof.write_text(json.dumps(proof | {'observed_config_sha256': sha(config)}))
+            refusal = self.run_cli(*args)
+            self.assertNotEqual(refusal.returncode, 0)
+            self.assertIn('known Desktop environment values', refusal.stdout)
+            self.assertFalse(self.state.exists())
         consent = tomllib.loads(observed_bytes.decode())
         consent.setdefault('hooks', {})['state'] = {
             str(self.runtime / 'hooks.json') + ':pre_tool_use:0:0': {'trusted_hash': 'sha256:' + 'a' * 64},
@@ -2985,6 +3137,17 @@ raise SystemExit(module.main())
         installer = self.import_installer(self.payload)
         installer.verify_instruction_policy({'config': GEN.toml_document(policy_fixture)},
                                             adopted_state, self.payload, studio_catalogs=catalogs)
+        revised = policy_fixture | {'desktop': policy_fixture['desktop'] | {'git-pr-instructions': 'Reviewed text'}}
+        with mock.patch.object(installer, 'studio_shared_defaults', return_value=revised):
+            installer.verify_instruction_policy({'config': GEN.toml_document(revised)}, adopted_state,
+                                                self.payload, studio_catalogs=catalogs, studio_shared=True,
+                                                use_shared_pr_instructions=True)
+            installer.verify_instruction_policy({'config': GEN.toml_document(policy_fixture)}, adopted_state,
+                                                self.payload, studio_catalogs=catalogs, studio_shared=True)
+            with self.assertRaisesRegex(ValueError, 'differs from signed shared policy'):
+                installer.verify_instruction_policy({'config': GEN.toml_document(policy_fixture)}, adopted_state,
+                                                    self.payload, studio_catalogs=catalogs, studio_shared=True,
+                                                    use_shared_pr_instructions=True)
         policy_fixture['project_doc_max_bytes'] += 1
         with self.assertRaisesRegex(ValueError, 'Rendered policy changed'):
             installer.verify_instruction_policy({'config': GEN.toml_document(policy_fixture)},
@@ -3057,6 +3220,17 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
                 {'path': ['model'], 'after': {'present': True, 'value': approved_model}},
                 {'path': ['desktop', prompt], 'after': next_prompt}]},
         )
+        machine = installer.SCOPE._load_sibling('installation_machine')
+        shared = proof['studio'] | {'reconcile_shared_defaults': True, 'use_shared_pr_instructions': True}
+        with self.assertRaisesRegex(ValueError, 'without a local edit'):
+            machine.validate_studio_selection(shared)
+        shared['desktop_paths'] = []
+        machine.validate_studio_selection(shared)
+        selection = {'desktop': list(local_policy['desktop'])}
+        machine.apply_review(selection, {'projects': {}}, {'additional_projects': [], 'studio': shared}, {})
+        self.assertEqual(selection['desktop'], [row for row in local_policy['desktop']
+                                                if row['path'] != ['desktop', prompt]])
+        self.assertLess(len(selection['desktop']), len(local_policy['desktop']))
         refreshed_model = next(row for row in refreshed['desktop'] if row['path'] == ['model'])
         self.assertEqual(refreshed_model['after'], {'present': True, 'value': approved_model})
         self.assertEqual(refreshed_model['before'], model_row['before'])
@@ -3064,7 +3238,10 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertEqual(refreshed_prompt['before'], compat.get(converged, ('desktop', prompt)))
         self.assertEqual(refreshed_prompt['after'], next_prompt)
         installed_raw = config.read_bytes()
-        removed = ('code-review-local-instructions', *desktop_preferences)
+        self.assertEqual(installed['marketplaces']['no-ai-slop-private'], observed['marketplaces']['no-ai-slop-private'])
+        self.assertEqual(installed['plugins']['no-ai-slop@no-ai-slop-private'], {'enabled': True})
+        removed = ('code-review-local-instructions', 'autoInstallUpdatesWhenIdle',
+                   'toys-audio-visualizer-enabled', 'git-pull-request-merge-method')
         reset = installed | {'desktop': {key: value for key, value in installed['desktop'].items()
                                         if key not in removed}}
         changed = installed | {'desktop': installed['desktop'] | {'autoInstallUpdatesWhenIdle': True}}
@@ -3081,6 +3258,7 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.assertEqual(proposal['changed_paths'], [['desktop', key] for key in removed])
         self.assertEqual(tomllib.loads(config.read_text()), reset)
         config.write_bytes(installed_raw)
+        self.check_temporary_receipt(combined, installed_raw)
         canonical_conflicts = (
             parsed_canonical | {'model': 'fixture-conflicting-canonical-model'},
             parsed_canonical | {'desktop': parsed_canonical['desktop'] | {
@@ -4984,6 +5162,17 @@ with installer.renameable_directories(state, staged, target):
             text=True, capture_output=True, timeout=30, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout), {}, result.stderr)
+        for command, decision in (("gh api --method GET 'repos/example/repo/pulls?state=all' --jq '.[]|.number'", None),
+                                  ('gh pr merge 93 --repo example/repo', 'deny')):
+            event = self.fixture.payload | {'cwd': str(worktree), 'tool_name': 'Bash',
+                                            'tool_input': {'command': command, 'workdir': str(worktree)}}
+            result = subprocess.run(['bash', str(self.runtime / 'hooks/pre-tool-use-dispatch.sh')],
+                input=json.dumps(event), env=self.installed_env(), cwd=self.payload,
+                text=True, capture_output=True, timeout=30, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            response = json.loads(result.stdout).get('hookSpecificOutput', {})
+            self.assertNotIn('handler failed', response.get('permissionDecisionReason', ''))
+            self.assertEqual(response.get('permissionDecision'), decision)
         denied_command = self.fixture.payload | {
             'cwd': str(worktree),
             'tool_input': {'command': 'git commit --no-verify -m probe'},

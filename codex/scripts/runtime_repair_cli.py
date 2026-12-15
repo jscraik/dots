@@ -151,7 +151,15 @@ class RepairRequest:
         plan = installer.load_plan(state, digest)
         if installer.load_result(state, plan)['status'] != 'applied':
             raise ValueError('Desktop review requires an applied installation')
-        review = installer.reviewed_desktop(state, digest, plan, review_digest)
+        return self.registration_text(installer, state, digest, plan, review_digest)
+
+    def registration_text(self, installer, state, digest, plan, review_digest):
+        if review_digest == 'temporary-' + hashlib.sha256(self.raw).hexdigest():
+            review = installer.temporary_review(state, plan)
+            if not review:
+                raise ValueError('Missing temporary Desktop project')
+        else:
+            review = installer.reviewed_desktop(state, digest, plan, review_digest)
         if self.raw != review['observed'].encode():
             raise ValueError('Desktop registration changed after review')
         return review['installed']

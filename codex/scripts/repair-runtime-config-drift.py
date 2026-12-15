@@ -123,7 +123,8 @@ def _validate_snapshot(text: str, *, option: str, label: str) -> None:
     try:
         result = subprocess.run(
             _protected_python_command(SCRIPT_DIR / 'validate-codex-config.py', option),
-            input=text, encoding='utf-8', capture_output=True, timeout=30, check=False)
+            input=text, encoding='utf-8', capture_output=True,
+            timeout=120 if deployment_module() is not None else 30, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise SnapshotValidationUnavailable(
             f'{label} snapshot validation unavailable; no publication performed') from exc
@@ -407,7 +408,7 @@ _policy = _component('runtime_repair_policy', '7079f2135d8150bb4bea50a338cfbb966
 _toml = _component('runtime_repair_toml', '88fce9e0d78f5c9b265b08f4774342a57c9450cac46fc85449f83e02b43152a8')
 _environment = _component('runtime_repair_environment', '2d0aedc54baa0caa79e0b18e9b650e2fe85207354dbd98e9a218c6c234a3a8ad')
 _edits = _component('runtime_repair_edits', '19ff18ff63c5a083cbdb5243abaaa070a1c1bb586939a7e7c7e7c957b27bab69')
-_cli = _component('runtime_repair_cli', '70f5488bd49de7d5c39a282a7c72a99ae6c3c2c39f652518ef5e2233cab8e290')
+_cli = _component('runtime_repair_cli', '455ebd433fec9fcd50ee671b8f84cbae87ffdc496fc843dee5173a57393a6498')
 
 CanonicalSourceUnavailable = _policy.CanonicalSourceUnavailable
 _canonical_auto_review_policy = _policy._canonical_auto_review_policy
