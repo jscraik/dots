@@ -475,6 +475,25 @@ class PrReadinessTests(unittest.TestCase):
         ambiguous = snapshot(extra=(quota,))
         self.assertEqual(MODULE.phase_checks_lane(ambiguous, head, "review_reconciliation")["status"], "blocked")
 
+        for completed, expected in (("2026-12-07T10:44:46Z", "pass"),
+                                    ("2026-12-07T10:44:46.500Z", "blocked"),
+                                    ("2026-12-07T10:44:45Z", "blocked"), ("invalid", "blocked")):
+            with self.subTest(completed=completed):
+                pr = snapshot({**execution, "completedAt": completed})
+                for key in ("requiredCheckEvidence", "statusCheckRollup"):
+                    pr[key][1] = {**pr[key][1], "state": "SUCCESS"}
+                # Even a one-second difference between sources must block.
+                self.assertEqual(MODULE.phase_checks_lane(pr, head, "review_reconciliation")["status"], "blocked")
+                pr["statusCheckRollup"][0] = {**quota, "completedAt": completed}
+                original = json.dumps(pr, sort_keys=True)
+                result = MODULE.phase_checks_lane(pr, head, "review_reconciliation")
+                self.assertEqual(result["status"], expected)
+                if expected == "pass":
+                    self.assertFalse(result["details"]["acceptance_claims_proven"])
+                    self.assertTrue(result["details"]["coderabbit_rate_limited"])
+                self.assertEqual(MODULE.phase_checks_lane(pr, head, "update")["status"], "blocked")
+                self.assertEqual(json.dumps(pr, sort_keys=True), original)
+
     def test_coderabbit_unavailable_attempts_need_a_verified_later_success(self):
         head = "a" * 40
         app = {"id": 347564, "slug": "coderabbitai"}
