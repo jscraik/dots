@@ -1,79 +1,61 @@
-<!--
-PR Shepherd • Skills SDK layout. Preserve the headings, fields and checklist.
-Use n.a. with a concrete reason only when the project allows it.
-Keep secrets, private source, raw receipts, transcripts and local paths out.
-Preserve provider-generated descriptions when the repository requires it.
--->
+<!-- Keep answers on the same line. If allowed, explain why a field is n.a.
+Keep provider text where required. Omit secrets, private code, local paths and raw receipts. -->
 
 ## Summary
 
-- Problem:
-- Change:
-- Intended outcome:
+- Problem and who it affects:
+- Change and intended outcome:
+- Issue or requirement and acceptance criteria:
 - Out of scope:
-- Requirement and acceptance criteria:
 
 ## Impact and risk
 
-- Public API impact:
-- Schema impact:
-- Provider impact:
-- Runtime impact:
-- Distribution impact:
-- Compatibility impact:
-<!-- Identify affected callers, recovery steps, irreversible effects and untested recovery. -->
+<!-- Name affected callers. Explain how to recover, what can't be undone and what you haven't tested. -->
+- Public API and schema:
+- Provider:
+- Runtime:
+- Distribution:
+- Compatibility:
 - Risk and rollback:
 
 ## Evidence
 
-<!-- Bind each claim to its source. After the tested SHA and environment, add
-"Gap:" and a reason on the same line if the tested SHA differs from the head. -->
+<!-- Link proof for Before and After. Give full commit IDs. If you tested another commit, add Gap: and the reason after the environment. -->
 - Repository and branch:
 - Base SHA:
 - Head SHA:
 - Tested SHA and environment:
+- Steps to reproduce:
 - Before:
 - After:
-- Operator path:
-- Evidence:
-- Untested paths and limitations:
-- Regression coverage:
-<!-- Repeat for each actual command. Include tool version, scope and pass, fail,
-blocked or not run with a reason. Separate structural checks from observed behaviour. -->
+<!-- Repeat for each check, including project validators. Give the command in backticks,
+version, scope and result (pass, fail, blocked or not run). Explain blockers and skipped checks. -->
 - Command:
-- Project validators and formal checks:
-- Untested or blocked paths:
-<!-- For UI changes, include route, steps, expected state, browser, viewport and
-reviewer-accessible captures from this head. Recheck after visual fixes. -->
+- Regression tests and what they cover:
+- Untested or blocked paths and why:
+<!-- For UI changes, link current captures with the route, expected result, browser and viewport. -->
 - Visual evidence:
-<!-- Name the tool and its contribution, or state that no AI was used.
-Distinguish human review from automated checks. Omit prompts and session logs. -->
+<!-- Name the tool, its contribution and any human review. Otherwise say no AI was used. Omit prompts and logs. -->
 - AI assistance:
 
 ## Reviewer focus
 
-<!-- Identify the decision or boundary to examine and how to reproduce it. -->
-- Reviewer focus:
+- Where to look and how to check:
 
 ## Readiness
 
-<!-- Use the project's create/update gates and approved body-edit route.
-Refresh every affected result when the head changes. Keep pending, failed,
-skipped, stale and unknown results explicit. Link evidence for this head. -->
-- Create readiness:
-- Update readiness:
-- Guarded body refresh:
+<!-- Use the project's approved process. Refresh evidence after each push.
+Link results for this commit. Keep local feedback and hosted reviews separate. -->
+- Creation and update checks:
+- PR description update method and result:
 - Hosted checks and CircleCI:
 - CodeRabbit:
 - Codex:
-<!-- Separate hosted reviews from CLI or local feedback and human approval. -->
 - Independent review and approvals:
-<!-- Link each open thread, owner and evidence needed to close it. Keep
-unverified findings open. Record thread coverage even when none were found. -->
-- Unresolved findings:
+- Open threads, owners and next steps:
 - Mergeability and remaining blockers:
 
-<!-- Check only verified statements. This checklist does not authorise a merge. -->
+<!-- Tick only what you've verified. This checklist doesn't authorise a merge. -->
 - [ ] The branch is dedicated to this change and is not the default branch.
 - [ ] Core, provider, runtime, and distribution claims are separated.
 - [ ] Public contracts include schema and compatibility proof, or I explained why they are unaffected.
