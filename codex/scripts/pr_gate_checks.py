@@ -222,11 +222,14 @@ def _reconciliation_rollup_is_known(snapshot: dict[str, Any], head_sha: str) -> 
             and not api.observed_checks_lane(snapshot, head_sha).get("details", {}).get("unknown_checks"))
 
 
-def _only_pending_checks(result: dict[str, Any]) -> bool:
+def _known_reconciliation_checks(result: dict[str, Any]) -> bool:
     details = result.get("details", {})
+    if details.get("missing") != [] or details.get("unknown_required") is not False:
+        return False
+    if result["status"] == "fail":
+        return bool(details.get("failures"))
     return (result["status"] == "blocked" and bool(details.get("pending"))
-            and details.get("failures") == [] and not details.get("missing")
-            and not details.get("unknown_required"))
+            and details.get("failures") == [])
 
 
 def _reconciliation_check_outcome(
@@ -235,12 +238,12 @@ def _reconciliation_check_outcome(
     snapshot = api._reconciliation_rate_limit_view(pr, head_sha)
     eligible = checks if snapshot is pr else api.checks_lane(snapshot, head_sha, root=root)
     known_states = api._reconciliation_rollup_is_known(snapshot, head_sha)
-    if not api._only_pending_checks(eligible) or not known_states:
+    if not _known_reconciliation_checks(eligible) or not known_states:
         return checks
     details = eligible["details"]
-    return api.lane("pass", "review actions only; required CI is still pending",
+    return api.lane("pass", "thread reconciliation only; CI has not passed",
                 head_sha=head_sha, ci_status=checks["status"],
-                ci_evidence=checks["evidence"], pending=details["pending"],
+                ci_evidence=checks["evidence"], pending=details["pending"], failures=details["failures"],
                 policy_digest=details.get("policy_digest"), missing=[],
                 coderabbit_rate_limited=snapshot is not pr, acceptance_claims_proven=False)
 
@@ -248,10 +251,12 @@ def _reconciliation_check_outcome(
 def phase_checks_lane(
     pr: dict[str, Any], head_sha: str, phase: str, *, root: Path | None = None,
 ) -> dict[str, Any]:
-    """Inspection observes CI failures; mutation and readiness retain their gates."""
+    """Only an update can use CI success as merge evidence."""
     checks = api.checks_lane(pr, head_sha, root=root)
     if phase == "review_inspection":
         return api._inspection_check_outcome(pr, head_sha, checks)
-    if phase == "review_reconciliation" and checks["status"] == "blocked":
+    if phase == "review_reconciliation" and pr.get("headRefOid") != head_sha:
+        return api.lane("blocked", "reconciliation requires the current hosted head")
+    if phase == "review_reconciliation" and checks["status"] in {"blocked", "fail"}:
         return api._reconciliation_check_outcome(pr, head_sha, checks, root)
     return checks

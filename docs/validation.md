@@ -511,23 +511,55 @@ or Linux runtime acceptance.
 ## Local writer ownership
 
 For delegated writes or competing sessions in Dots, run from the checkout
-root on a named branch. One local Git repository has one writer across linked
-worktrees. Reviewers need no reservation. Use the actual task and paths.
+root on a named branch. An ordinary claim reserves the whole clone across
+linked worktrees. Reviewers need no reservation. Use the actual task and paths.
 
 ```sh
 python3 -I -B scripts/agent-ownership.py status
 python3 -I -B scripts/agent-ownership.py claim task-a scripts/example.py tests/test_example.py
 python3 -I -B scripts/agent-ownership.py check task-a scripts/example.py
+python3 -I -B scripts/agent-ownership.py release task-a
+```
+
+For concurrent edits every writer must opt in with `--isolated`. Use separate
+linked worktrees on distinct branches. Paths and their descendants must be
+disjoint, including case and Unicode aliases. Reserve shared outputs by the
+same agreed name in every affected claim. Use `--resource git-common` for
+shared Git operations and `--resource pr-42` for publication on PR 42.
+Repeat `--resource` for each shared target. The CLI checks declared names,
+not implicit dependencies. Keep an exclusive claim if isolation is uncertain.
+
+Before either claim, check `python3 -I -B scripts/agent-ownership.py claim --help`
+from each checkout. Both branches must support grouped claims and list
+`--isolated` and `--resource`. If either uses the older exclusive-only script,
+keep one exclusive writer until both branches support grouped claims.
+Run the first pair in one worktree and the second pair in another.
+
+```sh
+python3 -I -B scripts/agent-ownership.py claim --isolated task-a src --resource git-common
+python3 -I -B scripts/agent-ownership.py check task-a src/file.py --resource git-common
+python3 -I -B scripts/agent-ownership.py claim --isolated task-b docs
+python3 -I -B scripts/agent-ownership.py check task-b docs/example.md
 ```
 
 Check before editing and after resuming. A conflict or busy lock means stop
 and inspect the owner. A handoff freezes writes until the successor accepts
-in the same checkout at the same branch and HEAD.
+in the same checkout at the same branch and HEAD. In the first worktree,
+hand off the isolated claim to a new owner, `task-c`. The successor inherits
+the original paths and resources.
 
 ```sh
-python3 -I -B scripts/agent-ownership.py offer task-a task-b
-python3 -I -B scripts/agent-ownership.py accept task-b
-python3 -I -B scripts/agent-ownership.py check task-b tests/test_example.py
+python3 -I -B scripts/agent-ownership.py offer task-a task-c
+python3 -I -B scripts/agent-ownership.py accept task-c
+python3 -I -B scripts/agent-ownership.py check task-c src/file.py --resource git-common
+python3 -I -B scripts/agent-ownership.py release task-c
+```
+
+In the second worktree, verify that the handoff left `task-b` in place,
+then release it when finished.
+
+```sh
+python3 -I -B scripts/agent-ownership.py check task-b docs/example.md
 python3 -I -B scripts/agent-ownership.py release task-b
 ```
 
@@ -548,6 +580,9 @@ to exercise conflicting claims and transfers in disposable repositories.
 ### Recover an unavailable writer
 
 From another worktree of the same clone, inspect the exact reservation.
+For multiple claims add `--owner task-a` to `status --recovery`. Any change
+to the registry invalidates the recovery snapshot. Recovery removes only
+the named assignment.
 
 ```sh
 assignment=$(python3 -I -B scripts/agent-ownership.py status --recovery)

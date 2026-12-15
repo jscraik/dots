@@ -106,7 +106,7 @@
         "Require target-bound receipts for lifecycle writes and reject unknown verbs and host overrides.",
         "Require target-bound update receipts for comments, edits, reviews and merges; deny raw close, ready and reopen in favour of the distinct operation-bound lifecycle helper, preserving branch deletion restrictions and fail-closed unknown verbs and host overrides."
       ],
-      "candidate_sha256": "07e1e0016a73461625f73b47810d4fb438c34b428e5f637d07c08b2816ac71e5"
+      "candidate_sha256": "d692009702564f013749baa9b13e7201552c1356243253389395dd3fb7ff529e"
     },
     {
       "path": "codex/hooks/pre-commit-tests.sh",
@@ -328,7 +328,7 @@
     {
       "path": "codex/scripts/pr_gate_checks.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "35ef8c56e64252beb17f0f3fa10579f77a951376952f9587e3b6c2001380b222"
+      "candidate_sha256": "b4c07883d9cf61c63daa8098e3b59e584b2cd8134ac2900f83ccc07f8b4be97e"
     },
     {
       "path": "codex/scripts/pr_gate_codex_body.py",
@@ -413,7 +413,7 @@
     {
       "path": "codex/scripts/pr_gate_results.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "8a446ac7bdcae237c78ca45fade9e42a4deb4fb6d078008deb8f4c1427731272"
+      "candidate_sha256": "ee04b9e41705d6e7b08f132b5986c7107d276a281ea4a949db71f52944b6a8c7"
     },
     {
       "path": "codex/scripts/pr_gate_review_comments.py",
@@ -469,7 +469,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "a0da326c371bddbe9c8fe1dd016714ee51196c5bb31dd415fcda704f47297e64"
+      "candidate_sha256": "9b121499a07bfb0da8ea847e53a8a0041ccee13a3b423d1861f015e8269c7496"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",

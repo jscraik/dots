@@ -408,8 +408,10 @@ elif index < len(tokens) and tokens[index] == "api":
                     repo = endpoint_repo
             else:
                 action = "unsupported_command"
+        elif method == "PATCH" and re.fullmatch(r"/repos/[\w.-]+/[\w.-]+/?", normalized_endpoint):
+            action = "repository_settings"
         elif method not in {"GET", "HEAD"}:
-            action = "unsupported_command"
+            action = "unsupported_api_write"
 
 if (target_environment_override or hostname) and action in {"create", "update", "review_reconciliation"}:
     action = "target_environment_override"
@@ -431,6 +433,17 @@ fi
 
 if [[ "$readiness_phase" == "lifecycle" ]]; then
   jq -n --arg reason "PR lifecycle transitions require the operation-bound pr-readiness.py --lifecycle helper and its receipt/readback. A passing update receipt does not authorise this transition or branch deletion." '
+    {hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$reason}}
+  '
+  exit 0
+fi
+
+if [[ "$readiness_phase" == "repository_settings" || "$readiness_phase" == "unsupported_api_write" ]]; then
+  reason="Unsupported GitHub API write. Use the approved protected command for the requested operation. A PR receipt cannot authorise arbitrary API writes."
+  if [[ "$readiness_phase" == "repository_settings" ]]; then
+    reason="Repository settings require explicit authority. Use gh repo edit OWNER/REPO with the approved option, then read back the setting. Raw repository PATCH is blocked."
+  fi
+  jq -n --arg reason "$reason" '
     {hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$reason}}
   '
   exit 0
