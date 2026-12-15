@@ -29,20 +29,26 @@ DRAFT = example_draft()
 
 
 class MarkdownTest(unittest.TestCase):
-    def test_structure(self):
+    def setUp(self):
         spec = importlib.util.spec_from_file_location("description", ROOT / CHECK)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        template = (ROOT / TEMPLATE).read_text()
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        self.template = (ROOT / TEMPLATE).read_text()
+
+    def test_template_identity(self):
         for directory in (ROOT / ".github", ROOT, ROOT / "docs"):
             if directory.is_dir():
                 self.assertFalse(any(p.stem.casefold() == "pull_request_template" for p in directory.iterdir()))
         blob = subprocess.check_output(["git", "hash-object", TEMPLATE], cwd=ROOT, text=True)
         self.assertEqual(blob.strip(), "50506d1f07c1f5dde72d7b73683337a003c8d5b8")
-        module.validate(DRAFT, template)
-        module.validate(DRAFT.replace("[ ]", "[x]"), template)
-        module.validate(DRAFT.replace("- Command:", "- Command: `ruff check` -> pass\n- Command:"), template)
-        module.validate("> ## Evidence\n> Example only\n\n" + DRAFT, template)
+
+    def test_accepted_drafts(self):
+        self.module.validate(DRAFT, self.template)
+        self.module.validate(DRAFT.replace("[ ]", "[x]"), self.template)
+        self.module.validate(DRAFT.replace("- Command:", "- Command: `ruff check` -> pass\n- Command:"), self.template)
+        self.module.validate("> ## Evidence\n> Example only\n\n" + DRAFT, self.template)
+
+    def test_rejected_drafts(self):
         for invalid in (DRAFT.replace("## Summary", "## Summary\n- Command: `git status` -> pass"),
                         DRAFT.replace("The branch is dedicated", "Something else"),
                         DRAFT.replace("- Problem and who it affects:", "- Problem:"),
@@ -54,7 +60,7 @@ class MarkdownTest(unittest.TestCase):
                         DRAFT.replace("## Summary", "## Summary\n## Summary"),
                         DRAFT.replace("Tested the CLI.", "<!-- blank -->")):
             with self.subTest(body=invalid), self.assertRaises(ValueError):
-                module.validate(invalid, template)
+                self.module.validate(invalid, self.template)
 
 
 class DescriptionTest(unittest.TestCase):
