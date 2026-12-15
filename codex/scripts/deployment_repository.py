@@ -32,8 +32,9 @@ class Repository(NamedTuple):
         marker = self.read(root / '.git').decode()
         gitdir = Path((marker.strip() if create_readiness else marker.splitlines()[0])[8:])
         repository = gitdir.parent.parent.parent
-        if str(repository) == grant.get('path'):
-            return grant['repository']
+        selected = exact_project(grant, repository)
+        if selected:
+            return selected['repository']
         if self.native(repository, repository.resolve(), data):
             return self.desktop_binding(repository, root, data)
         return None
@@ -140,12 +141,37 @@ class Repository(NamedTuple):
         self.publish(path, raw, recheck)
 
 
+def hosted_project(project):
+    if not isinstance(project, dict):
+        raise ValueError('Hosted readiness requires one checkout')
+    return project
+
+
+def readiness_entries(value, key):
+    if not isinstance(value, list):
+        return [value]
+    if not value or key not in {'create_readiness_project', 'body_repair_project'}:
+        raise ValueError('Only create readiness and body repair accept a nonempty list')
+    paths = [entry.get('path') for entry in value if type(entry) is dict]
+    if len(paths) != len(value) or not all(type(path) is str for path in paths) or len(set(paths)) != len(paths):
+        raise ValueError('Readiness grants require distinct checkout paths')
+    return value
+
+
+def exact_project(grant, repository):
+    entries = grant if isinstance(grant, list) else [grant]
+    matches = [row for row in entries if row.get('path') == str(repository)]
+    if len(matches) > 1:
+        raise ValueError('Ambiguous readiness grant')
+    return matches[0] if matches else {}
+
+
 def require_managed_source(repository, is_root, data, grant, policy, trusted_roots, helper_roots, native_only, matches, desktop):
     home = Path(data['home'])
     trusted = [root for root in helper_roots(policy, data)
                if root != home and not root.is_relative_to(home / '.codex')]
     resolved = repository.resolve()
-    selected_grant = grant()
+    selected_grant = exact_project(grant(), repository)
     exact_grant = (is_root and repository == resolved and str(repository) == selected_grant.get('path')
                    and matches(repository, resolved, (root for root in trusted_roots(policy) if root != home)))
     if not exact_grant and (native_only(repository, resolved, data) or not matches(repository, resolved, trusted)):

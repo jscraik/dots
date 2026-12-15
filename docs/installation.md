@@ -168,10 +168,12 @@ worktree identity before a hosted operation. Its current-head receipt or explici
 metadata-repair preflight, PR number and repository checks remain required.
 
 A reviewed installation-local project proof may include a
-`body_repair_project` object with `path` (one existing canonical source
-checkout under native-only project trust) and `repository` (the exact GitHub
-`owner/name`). Select it through the reviewed project proof and the normal
-digest-bound install check and rollback. The grant admits contained reads in
+`body_repair_project` grant for one checkout or a nonempty list of grants.
+Each object pairs a distinct canonical absolute `path` to an existing,
+trusted native-only Git checkout with its exact GitHub `repository`
+(`owner/name`). The installer validates every entry and rejects duplicate
+paths. A linked worktree selects only the grant matching its source checkout.
+Use the normal digest-bound install check and rollback. The grant admits contained reads in
 managed worktrees only for explicit `pr-body-refresh.py --repair`, with the
 open PR's exact head and tracked template. General helper access, readiness
 receipt writes and sibling projects retain their existing restrictions.
@@ -553,9 +555,12 @@ General helper reads, lifecycle close and reopen gain no new access.
 
 Existing sealed operation grants remain valid. For a legacy installation
 that requires an explicit create binding for a native-only Git checkout, set
-`create_readiness_project` to an object with `path` (the canonical absolute
-checkout path) and `repository` (the exact GitHub `OWNER/REPO`) in the same
-reviewed proof. Use an empty `additional_projects` list for a create-only
+`create_readiness_project` to one object or a nonempty list of objects in
+the reviewed proof. Each object pairs the canonical absolute `path` of an
+existing, trusted native-only Git checkout with its exact GitHub `repository`
+(`OWNER/REPO`). Paths must be distinct. The installer rejects the entire
+list if any entry fails validation. Each linked worktree selects only the
+entry for its exact source checkout. Use an empty `additional_projects` list for a create-only
 grant and preserve the existing reviewed project and MCP tables. The sealed
 policy applies the grant only to create-phase receipt generation and
 verification in managed worktrees linked to that checkout. Sibling checkouts,
@@ -565,7 +570,9 @@ after applying the reviewed plan.
 
 For an existing native-only Git checkout that needs hosted readiness, set
 `hosted_readiness_project` to its canonical absolute checkout `path` and exact
-GitHub `repository` in the same reviewed proof. Use an empty
+GitHub `repository` in the same reviewed proof. Hosted readiness accepts
+only a single object. Both installation and runtime lookup reject lists.
+Use an empty
 `additional_projects` list when no other trust changes are required. The
 grant admits `review_inspection`, `review_reconciliation`, `update`, and
 lifecycle `ready` in linked managed worktrees, using the pinned GitHub origin
