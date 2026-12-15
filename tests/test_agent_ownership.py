@@ -103,8 +103,8 @@ class OwnershipTests(unittest.TestCase):
         jobs = [("a", "src", self.root), ("b", "docs", other)]
         workers = [self.start("claim", "--isolated", name, path, cwd=root)
                    for name, path, root in jobs]
-        for proc, (name, path, root) in zip(workers, jobs):
-            out, err = proc.communicate(timeout=15)
+        results = [proc.communicate(timeout=15) for proc in workers]
+        for proc, (out, err), (name, path, root) in zip(workers, results, jobs, strict=True):
             if proc.returncode:
                 self.assertIn("temporarily unavailable", err.lower(), (out, err))
                 self.cli("claim", "--isolated", name, path, cwd=root)
