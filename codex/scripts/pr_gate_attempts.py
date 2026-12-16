@@ -162,14 +162,70 @@ def _superseded_attempt(
     )
 
 
+def _ordered_runs(group):
+    runs = {}
+    for _, job in group:
+        number, identity = job["actionNumber"], job["workflowRunId"]
+        if runs.setdefault(number, identity) != identity:
+            return False
+    return (1 < len(runs) == len(set(runs.values()))
+            and len({job["id"] for _, job in group}) == len(group))
+
+
+def _latest_success(group):
+    # Run numbers order distinct PR events. Never infer order from API pagination.
+    if not _ordered_runs(group):
+        return None
+    newest = max(job["actionNumber"] for _, job in group)
+    current = [job for _, job in group if job["actionNumber"] == newest]
+    latest = max(current, key=lambda job: job["id"])
+    if api._check_lifecycle(latest) != "success":
+        return None
+    start = api._codex_event_time(latest.get("startedAt"))
+    if start and all(job is latest or _finished_before(job, start) for job in current):
+        return latest
+    return None
+
+
+def _finished_before(job, start):
+    began = api._codex_event_time(job.get("startedAt"))
+    finished = api._codex_event_time(job.get("completedAt"))
+    return (api._check_lifecycle(job) in {"success", "failure"} and began is not None
+            and finished is not None and began <= finished < start)
+
+
+def _retired_jobs(group):
+    latest = _latest_success(group)
+    if not latest:
+        return set()
+    start = api._codex_event_time(latest.get("startedAt"))
+    end = api._codex_event_time(latest.get("completedAt"))
+    if not start or not end or end < start:
+        return set()
+    return {i for i, job in group if api._check_lifecycle(job) == "failure"
+            and _finished_before(job, start) and job["id"] < latest["id"]}
+
+
+def _retired_actions(evidence, head, number, base):
+    groups = {}
+    for index, job in enumerate(evidence):
+        if (job.get("actionWorkflow") and job.get("actionPull") == number
+                and job.get("actionBase") == base and job.get("head_sha") == head
+                and api._has_bound_required_status(job, number)):
+            key = job["actionWorkflow"], job["name"], job["isRequired"]
+            groups.setdefault(key, []).append((index, job))
+    return {i for group in groups.values() for i in _retired_jobs(group)}
+
+
 def _current_check_attempts(
     evidence: list[dict[str, Any]], head_sha: str, pr_number: Any, base_sha: Any,
 ) -> list[dict[str, Any]]:
-    """Retire only documented availability outcomes after a verified success."""
+    """Retire verified earlier PR workflow failures and provider availability outcomes."""
     if not api._positive_check_id(pr_number) or not isinstance(base_sha, str) or not api.SHA_RE.fullmatch(base_sha):
         return evidence
     groups = api._coderabbit_attempt_groups(evidence, head_sha, pr_number, base_sha)
     retired = {i for attempts in groups.values() for i in api._retired_coderabbit_attempts(evidence, attempts)}
+    retired.update(_retired_actions(evidence, head_sha, pr_number, base_sha))
     return [item for index, item in enumerate(evidence) if index not in retired]
 
 

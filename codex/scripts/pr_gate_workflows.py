@@ -16,7 +16,7 @@ _WORKFLOW_CHECK_QUERY = (
     'isRequired(pullRequestNumber:$pr) '
     'checkSuite{databaseId app{databaseId slug} commit{oid} repository{nameWithOwner} '
     'matchingPullRequests(first:2){totalCount nodes{number headRefOid baseRefOid baseRepository{nameWithOwner}}} '
-    'workflowRun{id}}}}}'
+    'workflowRun{id event runNumber workflow{id}}}}}}'
 )
 
 
@@ -62,6 +62,23 @@ def _join_coderabbit_suite(record: dict, suite: dict, target: tuple[str, str], n
         record['coderabbitSuite'] = reported
 
 
+def _bind_action(record, suite, target, number):
+    run = suite.get("workflowRun") or {}
+    workflow = (run.get("workflow") or {}).get("id")
+    matches = suite.get("matchingPullRequests") or {}
+    if (run.get("event") != "pull_request" or not isinstance(workflow, str) or not workflow
+            or not api._positive_check_id(run.get("runNumber"))
+            or suite.get("app") != {"databaseId": 15368, "slug": "github-actions"}
+            or record.get("app") != {"id": 15368, "slug": "github-actions"}
+            or matches.get("totalCount") != 1 or len(matches.get("nodes", [])) != 1):
+        return
+    pull = matches["nodes"][0]
+    if (pull.get("number") == number and pull.get("headRefOid") == target[1]
+            and pull.get("baseRepository") == {"nameWithOwner": target[0]}):
+        record.update(actionWorkflow=workflow, actionNumber=run["runNumber"], actionPull=number,
+                      actionBase=pull.get("baseRefOid"))
+
+
 def _workflow_joined_record(node: dict, record: dict, hostname: str,
                              target: tuple[str, str], number: int) -> dict:
     suite = node['checkSuite']
@@ -72,6 +89,8 @@ def _workflow_joined_record(node: dict, record: dict, hostname: str,
               'required_for_pr': number if required else None}
     if hostname == 'github.com' and record.get('coderabbitReportedSuite') is not None:
         api._join_coderabbit_suite(joined, suite, target, number)
+    if hostname == 'github.com' and joined['workflowRunId']:
+        _bind_action(joined, suite, target, number)
     return joined
 
 

@@ -286,14 +286,14 @@ class ReviewRequirementContext:
         return _NEXT
 
     def classify_target(self):
-        if not re.fullmatch("https://github\\.com/jscraik/dots/pull/[1-9][0-9]*", str(self.pr.get("url") or "")):
-            return self.committed_review_requirement(api.changed_file_records(self.root, self.base, self.head))
         self.blob_pairs: dict[str, tuple[str, str]] = {}
         records = api.changed_file_records(self.root, self.base, self.head, blob_pairs=self.blob_pairs)
         # A class-level cache would retain every review and its document blobs.
         read_pair = lru_cache(maxsize=None)(self.read_pair)
+        if not re.fullmatch("https://github\\.com/jscraik/dots/pull/[1-9][0-9]*", str(self.pr.get("url") or "")):
+            return self.committed_review_requirement(records, read_ignore_pair=read_pair)
         return self.committed_review_requirement(
-            records, read_document_pair=read_pair, guide_exists=self.guide_exists
+            records, read_document_pair=read_pair, guide_exists=self.guide_exists, read_ignore_pair=read_pair
         )
 
 

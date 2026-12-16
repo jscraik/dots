@@ -1043,6 +1043,23 @@ class PrReadinessTests(unittest.TestCase):
         })
         self.assertIn("no committed paths established", committed_review_requirement([])["risk_basis"])
 
+    def test_finder_rule_requires_complete_unchanged_prefix_and_regular_modes(self):
+        from pr_review_risk import committed_review_requirement
+
+        row = {"path": ".gitignore", "old_mode": "100644", "new_mode": "100644"}
+        old = b"/cache/\n"
+        new = old + b"\n.DS_Store\n"
+        for records, content, count in (
+            ([row], new, 1), ([row], old + b".DS_Store\n", 1),
+            ([row], new + b"*\n", 2), ([row], b".DS_Store\n", 2),
+            ([{**row, "new_mode": "100755"}], new, 2),
+            ([{**row, "path": "sub/.gitignore"}], new, 2),
+            ([row, {**row, "path": "other.md"}], new, 2),
+        ):
+            result = committed_review_requirement(records, read_ignore_pair=lambda path: (old, content))
+            self.assertEqual(result["required_bot_review_count"], count)
+            self.assertFalse(result["documentation_only"])
+
     def test_documentary_review_risk_requires_exact_pointer_allowlist_and_hash_proof(self) -> None:
         from pr_review_risk import committed_review_requirement
 
@@ -3983,6 +4000,36 @@ class PrReadinessTests(unittest.TestCase):
         result = MODULE.checks_lane(later_success, head)
         self.assertEqual(result["status"], "pass")
 
+    def test_only_later_success_of_same_bound_pr_workflow_retires_failure(self):
+        head, base = "a" * 40, "b" * 40
+
+        def job(index, number, result):
+            record = dict(id=index, name="job", head_sha=head, status="completed", conclusion=result,
+                          app={"id": 15368, "slug": "github-actions"}, __typename="CheckRun",
+                          startedAt=f"2026-01-01T00:0{index}:00Z", completedAt=f"2026-01-01T00:0{index}:10Z")
+            pull = dict(number=7, headRefOid=head, baseRefOid=base, baseRepository={"nameWithOwner": "o/r"})
+            run = dict(id=str(number), workflow={"id": "workflow"}, event="pull_request", runNumber=number)
+            suite = dict(commit={"oid": head}, repository={"nameWithOwner": "o/r"}, workflowRun=run,
+                         app={"databaseId": 15368, "slug": "github-actions"},
+                         matchingPullRequests=dict(totalCount=1, nodes=[pull]))
+            node = dict(record, databaseId=index, isRequired=True, checkSuite=suite)
+            return MODULE._workflow_joined_record(node, record, "github.com", ("o/r", head), 7)
+
+        failures = [job(1, 10, "failure"), job(2, 11, "failure"), job(3, 10, "failure")]
+        passes = [job(5, 12, "success"), job(4, 12, "success")]
+        self.assertEqual(MODULE._current_check_attempts(passes + failures, head, 7, base), passes)
+        rerun = [passes[0], job(4, 12, "failure"), *failures]
+        self.assertEqual(MODULE._current_check_attempts(rerun, head, 7, base), passes[:1])
+        for status in ("queued", "in_progress"):
+            pending = [passes[0], {**rerun[1], "status": status}, *failures]
+            self.assertEqual(MODULE._current_check_attempts(pending, head, 7, base), pending)
+        for delta in (dict(actionWorkflow="other"), dict(actionBase=head), dict(actionPull=8),
+                      dict(actionNumber=9), dict(isRequired=False, required_for_pr=None),
+                      dict(conclusion="failure"), dict(status="queued"), dict(startedAt=None),
+                      dict(workflowRunId="10"), dict(startedAt=failures[-1]["completedAt"])):
+            checks = failures + [{**passes[0], **delta}]
+            self.assertIn(failures[-1], MODULE._current_check_attempts(checks, head, 7, base))
+
     def test_checks_lane_keeps_same_named_check_runs_from_distinct_workflows(self) -> None:
         head = "a" * 40
         pr = required_check_pr(
@@ -4303,7 +4350,7 @@ class PrReadinessTests(unittest.TestCase):
                 )
                 args = command.call_args.args[0]
                 self.assertIn('isRequired(pullRequestNumber:$pr)', args[6])
-                self.assertIn('workflowRun{id}', args[6])
+                self.assertIn('workflowRun{id event runNumber workflow{id}}', args[6])
                 self.assertIn('pr=7', args)
                 self.assertEqual(error is None, accepted)
                 if accepted:
