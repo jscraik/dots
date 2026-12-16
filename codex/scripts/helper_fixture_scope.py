@@ -8,6 +8,7 @@ parsing and keeps the spelling that parser receives.
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -136,24 +137,74 @@ def require_helper_paths(paths: list[str], policy_root: Path, deployed) -> None:
             raise ValueError("Missing migrated helper dependency: " + name)
 
 
-def require_helper_bundle(root):
+def managed_snapshot(git):
+    return git('rev-parse', '--verify', 'HEAD').strip(), git('ls-files', '--stage', '-z', '--')
+
+
+def check_managed_diff(root: Path, *, include_worktree: bool) -> None:
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    command = ['git', '-c', 'core.fsmonitor=false', '--no-pager']
+    def git(*args, output=subprocess.PIPE):
+        return subprocess.run([*command, *args], cwd=root, env=env, timeout=60, check=True, stdout=output).stdout
+    if git('rev-parse', '--show-toplevel').rstrip(b'\n') != os.fsencode(root):
+        raise ValueError('Git root differs from the managed checkout')
+    head, index = managed_snapshot(git)
+    options = ['--check', '--no-ext-diff', '--no-textconv']
+    git('diff-tree', '--root', '-m', '-r', *options, head, '--', output=sys.stderr)
+    git('diff', *options, '--cached', head, '--', output=sys.stderr)
+    if include_worktree:
+        git('diff', *options, '--', output=sys.stderr)
+    if managed_snapshot(git) != (head, index):
+        raise ValueError('Managed checkout changed during verification')
+
+
+def verification_target(root, deployed):
+    data = deployed.context() if deployed is not None else None
+    base = Path(data['home']) / '.codex/worktrees' if data else None
+    if base is None or not root.absolute().is_relative_to(base):
+        SCOPE.require_policy_path(root)
+        return 'ordinary'
+    if root.parent.parent != base or root != Path.cwd() or root != root.resolve():
+        raise ValueError('Run verification from the exact managed worktree root')
+    mode = managed_mode(root, deployed, data)
+    check_managed_diff(root, include_worktree=mode[0] == 'managed')
+    if managed_mode(root, deployed, data) != mode:
+        raise ValueError('Managed checkout identity changed during verification')
+    return mode[0]
+
+
+def managed_mode(root, deployed, data):
+    deployed.require_event_directory(root, data=data, desktop_cwd=True)
+    marker = deployed.read_regular(root / '.git', 4096)
+    source = Path(marker.decode().splitlines()[0][8:]).parent.parent.parent
+    if deployed.native_only_path(source, source.resolve(), data):
+        deployed.require_desktop_worktree_source(source, root, Path(data['home']))
+        return 'desktop', marker
+    deployed.require_repository_path(root, root, data=data)
+    return 'managed', marker
+
+
+def require_helper_bundle(root, verification=False):
     """Fail before the aggregate can skip a missing migrated validator."""
     admit_file(__file__)
-    SCOPE.require_policy_path(Path(root))
+    if not verification:
+        SCOPE.require_policy_path(Path(root))
     # Check the canonical bundle separately from any target repository.
     deployed = SCOPE.deployment_module()
     policy_root = SCOPE.policy_source_root(Path(__file__).resolve().parents[1])
     require_helper_paths(helper_inventory(policy_root), policy_root, deployed)
+    if verification:
+        print(verification_target(Path(root), deployed))
 
 
 def main() -> None:
     try:
-        if len(sys.argv) != 3 or sys.argv[1] != "--verify-bundle":
+        if len(sys.argv) != 3 or sys.argv[1] not in ("--verify-bundle", "--verify-work"):
             raise ValueError(
-                "Usage: helper_fixture_scope.py --verify-bundle POLICY_ROOT"
+                "Usage: helper_fixture_scope.py --verify-bundle POLICY_ROOT | --verify-work REPO_ROOT"
             )
-        require_helper_bundle(sys.argv[2])
-    except (OSError, KeyError, TypeError, ValueError, RuntimeError) as error:
+        require_helper_bundle(sys.argv[2], sys.argv[1] == "--verify-work")
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print("helper dependency admission failed: " + str(error), file=sys.stderr)
         raise SystemExit(2) from error
 

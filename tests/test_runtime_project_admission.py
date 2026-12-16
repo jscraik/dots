@@ -2,6 +2,8 @@
 import hashlib
 import importlib.util
 import json
+import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -97,6 +99,53 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         require(source, worktree, self.home)
 
+    def test_managed_diff_rejects_staging_after_cached_check(self):
+        path = Path(__file__).resolve().parents[1] / 'codex/scripts/helper_fixture_scope.py'
+        spec = importlib.util.spec_from_file_location('verification', path)
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        run = subprocess.run
+        env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+        env.update(HOME=str(self.home), GIT_CONFIG_NOSYSTEM='1')
+
+        def git(*args):
+            run(['git', *args], cwd=self.project, env=env, check=True, timeout=10)
+
+        git('init', '-q')
+        git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.com',
+            'commit', '-qm', 'empty', '--allow-empty')
+        (self.project / 'late').write_text('trailing space \n')
+
+        def stage_after_check(command, **kwargs):
+            result = run(command, **kwargs)
+            if '--cached' in command:
+                git('add', '--', 'late')
+            return result
+
+        for include_worktree in (True, False):
+            with self.subTest(include_worktree=include_worktree):
+                git('read-tree', 'HEAD')
+                helper.check_managed_diff(self.project, include_worktree=include_worktree)
+                with mock.patch.object(helper.subprocess, 'run', side_effect=stage_after_check):
+                    with self.assertRaisesRegex(ValueError, 'changed during verification'):
+                        helper.check_managed_diff(self.project, include_worktree=include_worktree)
+
+    def verify_desktop_mode(self, worktree, trust):
+        path = Path(__file__).resolve().parents[1] / 'codex/scripts/helper_fixture_scope.py'
+        spec = importlib.util.spec_from_file_location('verification', path)
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        with (mock.patch.object(self.scope, 'context', return_value=self.data),
+              mock.patch.object(Path, 'cwd', return_value=worktree),
+              mock.patch.object(helper, 'check_managed_diff') as diff):
+            self.assertEqual(helper.verification_target(worktree, self.scope), 'desktop')
+            diff.assert_called_once_with(worktree, include_worktree=False)
+            diff.side_effect = lambda *args, **kwargs: self.config.write_text(
+                trust + f'[projects."{worktree}"]\ntrust_level = "untrusted"\n')
+            with self.assertRaises(ValueError):
+                helper.verification_target(worktree, self.scope)
+            self.config.write_text(trust)
+
     def test_linked_desktop_checkout_requires_trust_and_matching_git_metadata(self):
         source = self.home / 'dev/dots'
         worktree = self.home / '.codex/worktrees/example/dots'
@@ -121,6 +170,7 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
                 check(worktree, data=self.data, desktop_cwd=True)
             self.config.write_text(trust)
             self.assertEqual(check(worktree, data=self.data, desktop_cwd=True), worktree)
+            self.verify_desktop_mode(worktree, trust)
             wrapper = worktree / 'scripts/test-app-codex.sh'
             wrapper.parent.mkdir()
             wrapper.write_bytes((Path(__file__).resolve().parents[1] / 'scripts/test-app-codex.sh').read_bytes())

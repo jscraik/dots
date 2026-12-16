@@ -5141,6 +5141,22 @@ with installer.renameable_directories(state, staged, target):
                          'hook fixture admission failed: Expecting value: line 1 column 1 (char 0)\n')
         self.fixture.assert_preserved(self)
 
+    def verify_linked_checkout(self, worktree):
+        command = ['bash', str(self.runtime / 'scripts/verify-work.sh'), '--repo-root']
+        def verify(root):
+            return subprocess.run([*command, str(root)], env=self.installed_env(), cwd=worktree,
+                                  capture_output=True, text=True, timeout=60, check=False)
+        result = verify(worktree)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f'[verify-work] repo root: {worktree}\n', result.stdout)
+        self.assertIn('managed-worktree-diff', result.stdout)
+        child = worktree / 'not-root'
+        child.mkdir()
+        self.assertNotEqual(verify(child).returncode, 0)
+        (worktree / 'bad.txt').write_text('bad whitespace  \n')
+        subprocess.run(['git', 'add', 'bad.txt'], cwd=worktree, env=self.env, check=True)
+        self.assertNotEqual(verify(worktree).returncode, 0)
+
     def test_managed_worktree_of_allowed_project_is_admitted(self):
         project = self.home / 'dev/agent-skills'
         worktree = self.runtime / 'worktrees/saved-release-circleci/skills-sdk'
@@ -5156,6 +5172,7 @@ with installer.renameable_directories(state, staged, target):
                            text=True, capture_output=True, timeout=20)
         digest = self.success(self.prepare())['plan_digest']
         self.success(self.operation('apply', digest))
+        self.verify_linked_checkout(worktree)
         result = subprocess.run(['bash', str(self.runtime / 'hooks/pre-tool-use-dispatch.sh')],
             input=json.dumps(self.fixture.payload | {'cwd': str(worktree)}),
             env=self.installed_env(), cwd=self.payload,

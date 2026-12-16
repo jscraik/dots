@@ -340,7 +340,7 @@
         "Original check selection and assertions retained; disposable admission and required helper inventory before execution",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "6c59ca8ed63fbba562d7038bc1b45425e7cb56ba0da6c44898838f218ae57b8c"
+      "candidate_sha256": "f66d8e85f5b8b18ee4b0e2017c6f2d5dc2d2d2ccde76df37fa2abdf2729322b0"
     },
     {
       "path": "codex/scripts/codex-preflight.sh",
@@ -770,9 +770,10 @@
       "origin": "dots migration implementation",
       "transformations": [
         "Shared disposable resource admission and missing-helper failure",
-        "Add fixed packaged-context admission; retain default disposable admission and original checks."
+        "Add fixed packaged-context admission; retain default disposable admission and original checks.",
+        "Reject changes to HEAD or staged entries during managed verification. Keep working-tree checks limited to fully managed projects."
       ],
-      "candidate_sha256": "caa96c0607419b28e8031ca7b8416616223962cc8dc99abf9f6e01b799d7055e"
+      "candidate_sha256": "db97c159b3e60b4b668318f0f3ccb1d09ad76e834c23e4c3cedb8a55264729a2"
     },
     {
       "path": "codex/scripts/adapt-hook-fixture-event.py",
