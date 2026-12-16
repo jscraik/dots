@@ -137,6 +137,10 @@ def require_helper_paths(paths: list[str], policy_root: Path, deployed) -> None:
             raise ValueError("Missing migrated helper dependency: " + name)
 
 
+def managed_snapshot(git):
+    return git('rev-parse', '--verify', 'HEAD').strip(), git('ls-files', '--stage', '-z', '--')
+
+
 def check_managed_diff(root: Path, *, include_worktree: bool) -> None:
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
     command = ['git', '-c', 'core.fsmonitor=false', '--no-pager']
@@ -144,13 +148,13 @@ def check_managed_diff(root: Path, *, include_worktree: bool) -> None:
         return subprocess.run([*command, *args], cwd=root, env=env, timeout=60, check=True, stdout=output).stdout
     if git('rev-parse', '--show-toplevel').rstrip(b'\n') != os.fsencode(root):
         raise ValueError('Git root differs from the managed checkout')
-    head = git('rev-parse', '--verify', 'HEAD').strip()
+    head, index = managed_snapshot(git)
     options = ['--check', '--no-ext-diff', '--no-textconv']
     git('diff-tree', '--root', '-m', '-r', *options, head, '--', output=sys.stderr)
     git('diff', *options, '--cached', head, '--', output=sys.stderr)
     if include_worktree:
         git('diff', *options, '--', output=sys.stderr)
-    if git('rev-parse', '--verify', 'HEAD').strip() != head:
+    if managed_snapshot(git) != (head, index):
         raise ValueError('Managed checkout changed during verification')
 
 
@@ -197,7 +201,7 @@ def main() -> None:
     try:
         if len(sys.argv) != 3 or sys.argv[1] not in ("--verify-bundle", "--verify-work"):
             raise ValueError(
-                "Usage: helper_fixture_scope.py --verify-bundle POLICY_ROOT"
+                "Usage: helper_fixture_scope.py --verify-bundle POLICY_ROOT | --verify-work REPO_ROOT"
             )
         require_helper_bundle(sys.argv[2], sys.argv[1] == "--verify-work")
     except (OSError, KeyError, TypeError, ValueError, RuntimeError, subprocess.SubprocessError) as error:

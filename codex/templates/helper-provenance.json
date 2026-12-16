@@ -770,9 +770,10 @@
       "origin": "dots migration implementation",
       "transformations": [
         "Shared disposable resource admission and missing-helper failure",
-        "Add fixed packaged-context admission; retain default disposable admission and original checks."
+        "Add fixed packaged-context admission; retain default disposable admission and original checks.",
+        "Reject changes to HEAD or staged entries during managed verification. Keep working-tree checks limited to fully managed projects."
       ],
-      "candidate_sha256": "b962e7f8fe12bd7033e8615bc61d3159bc0af9ef0c3410d3a2329be4f2689e3e"
+      "candidate_sha256": "db97c159b3e60b4b668318f0f3ccb1d09ad76e834c23e4c3cedb8a55264729a2"
     },
     {
       "path": "codex/scripts/adapt-hook-fixture-event.py",
