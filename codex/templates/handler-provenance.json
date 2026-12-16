@@ -323,7 +323,7 @@
     {
       "path": "codex/scripts/pr_gate_attempts.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "399cb39f4623dfd6dc463f51c3401cdd681c0e4b6e82e7194b2c11a65ab831ea"
+      "candidate_sha256": "45bcf2d744080bb1d1445ec3f98b280391b0677291e028ca82613f0954e0e0c1"
     },
     {
       "path": "codex/scripts/pr_gate_checks.py",
@@ -353,7 +353,7 @@
     {
       "path": "codex/scripts/pr_gate_endorsements.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "1a5a695c5ac0b33097bd0a9601c07bf7c1ca9066455a3ea9fc6cc6237a88e236"
+      "candidate_sha256": "450e0bbcf59fa6ebb67e7b4c83e5f1ba1fc8dba035d5188901af381e12210a3b"
     },
     {
       "path": "codex/scripts/pr_gate_freshness.py",
@@ -448,7 +448,7 @@
     {
       "path": "codex/scripts/pr_gate_workflows.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "c1afdf77d1782dff212b0d381c1127fc35bc0569709df8a0b234712d21524641"
+      "candidate_sha256": "cf2e6b1c17f1986ca3527a4234f059d21e22a20607c0e28b0e4f812218c7e7a7"
     },
     {
       "path": "codex/scripts/pr-readiness.py",
@@ -469,7 +469,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "9b121499a07bfb0da8ea847e53a8a0041ccee13a3b423d1861f015e8269c7496"
+      "candidate_sha256": "19971babe5b64e6e9741ad5593f2bb2aa1ac000dee9f6b1ba182dfb0f0bb4d96"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",
@@ -500,7 +500,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Classify OAuth, OAuth2, login, password and JWT path words as high risk"
       ],
-      "candidate_sha256": "e5dd3c04576405942a8aaaf6b163d8feb54b46b3c2860f7d363fdb44ea370118"
+      "candidate_sha256": "16ac760fc21e7aeeb8f5673aaef2e25c62ab877ad7292892e99df6ca3fa03c97"
     },
     {
       "path": "codex/scripts/codex-validation-lib.sh",

@@ -335,18 +335,36 @@ def _review_risk_report(records: list, high_risk: dict[str, list[str]], document
     }
 
 
-def committed_review_requirement(records: object, *, read_document_pair: BlobPair | None = None,
-                                 guide_exists: GuideExists | None = None) -> dict[str, object]:
-    """Classify validated, complete committed paths. Empty input requires the high-risk quorum."""
-    if not isinstance(records, list):
-        raise TypeError("committed-path records must be an array")
+def _finder_only(records, read_pair):
+    if records != [{"path": ".gitignore", "old_mode": "100644", "new_mode": "100644"}]:
+        return False
+    pair = read_pair(".gitignore")
+    if not pair:
+        return False
+    before, after = pair
+    return before.endswith(b"\n") and after in (before + b".DS_Store\n", before + b"\n.DS_Store\n")
+
+
+def _path_risks(records):
     seen: set[str] = set()
     high_risk: dict[str, list[str]] = {}
     for record in records:
         path = _validate_committed_path(record, seen)
         if reasons := _risk_reasons(path, record):
             high_risk[path] = reasons
+    return high_risk
+
+
+def committed_review_requirement(records: object, *, read_document_pair: BlobPair | None = None,
+                                 read_ignore_pair: BlobPair | None = None,
+                                 guide_exists: GuideExists | None = None) -> dict[str, object]:
+    """Classify validated, complete committed paths. Empty input requires the high-risk quorum."""
+    if not isinstance(records, list):
+        raise TypeError("committed-path records must be an array")
+    high_risk = _path_risks(records)
     documentary = _documentation_paths(records, read_document_pair, guide_exists) if read_document_pair else set()
     for path in documentary:
         high_risk.pop(path, None)
+    if read_ignore_pair and _finder_only(records, read_ignore_pair):
+        high_risk.pop(".gitignore", None)
     return _review_risk_report(records, high_risk, documentary)

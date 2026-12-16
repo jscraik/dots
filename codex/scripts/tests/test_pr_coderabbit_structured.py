@@ -732,6 +732,17 @@ class StructuredCodeRabbitTests(unittest.TestCase):
                 self.assertIsNone(self.candidate(body=self.body + invalid)[0])
         self.assertIsNone(self.candidate(body=body, checks=[])[0])
 
+    def test_simplify_controls_require_unchecked_paired_choices_and_native_check(self):
+        controls = self.observed_placeholder_controls().replace("Generate unit tests (beta)", "Simplify code")
+        controls = controls.replace("utg-output-choice-group-unknown_comment_id", "simplify-output-choice-group-123")
+        self.assertIsNotNone(self.candidate(body=self.body + controls)[0])
+        self.assertIsNone(self.candidate(body=self.body + controls, checks=[])[0])
+        for invalid in (controls.replace("[ ]", "[x]"), controls.replace("123\"", "456\"", 1),
+                        controls.replace("123\"", r"12\u0034" + '"', 1),
+                        controls.replace("f47ac10b-58cc-4372-a567-0e02b2c3d479", "6ba7b810-9dad-11d1-80b4-00c04fd430c8"),
+                        controls.replace("Create a new PR", "Finding"), controls.replace("simplify-", "utg-")):
+            self.assertIsNone(self.candidate(body=self.body + invalid)[0])
+
     def observed_placeholder_controls(self):
         return section("finishing_touch_checkbox", details("Finishing Touches",
             details("Generate unit tests (beta)", '\n'.join(

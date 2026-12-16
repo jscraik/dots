@@ -415,11 +415,23 @@ def _checks(body, metadata, status_text):
     return metadata.replace(checks_region, "")
 
 
+def _simplify_choices(lines):
+    if len(lines) != 2:
+        return False
+    pattern = (r'- \[ \] <!-- \{"checkboxId": *"(' + UUID + r')", *"radioGroupId": *"'
+               r'(simplify-output-choice-group-[1-9][0-9]*)"\} --> ')
+    first = re.fullmatch(pattern + "Commit to this branch", lines[0].strip())
+    second = re.fullmatch(pattern + "Create a new PR", lines[1].strip())
+    return bool(first and second and first[1] != second[1] and first[2] == second[2])
+
+
 def _validate_control(child):
     """Accept only known action labels with non-empty, unchecked options."""
     title, options = _wrapper(child)
     labels = {"Generate docstrings", "Generate unit tests", "Generate unit tests (beta)"}
     lines = [line for line in options.splitlines() if line.strip()]
+    if title == "Simplify code" and _simplify_choices(lines):
+        return
     if title not in labels or not lines or not all(map(_checkbox, lines)):
         raise ValueError("invalid review metadata")
 
