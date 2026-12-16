@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import subprocess
 import sys
@@ -411,6 +412,82 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             check = copy.deepcopy(self.check)
             check["details_url"] = url
             self.assertIsNone(self.candidate(body=body, checks=[check])[0])
+
+    def test_quoted_review_limit_requires_the_same_successful_governance_run(self):
+        notice = details("CI failures not shown inline: 1", (
+            "**GitHub Check: governance/review**: governance/review\n\nConclusion: `failure`\n\n"
+            f"[View job details](https://api.github.com/repos/{self.slug}/check-runs/76/annotations)\n\n"
+            "```text\nCodeRabbit review unavailable — rate limited.\n```"))
+        marker = "<details><summary><strong>Additional context used"
+        body = self.body.replace(marker, notice + marker)
+        run = {"id": 76, "name": "governance/review", "status": "completed", "conclusion": "success",
+               "head_sha": self.head, "app": {"id": 6231130, "slug": "jscraik-governance"}}
+        result, _ = self.candidate(body=body, checks=[self.check, run])
+        self.assertEqual(result["completion_evidence"]["summary_body"], body)
+        for change in ({"id": 75}, {"conclusion": "failure"}, {"head_sha": self.base}, {"app": {}},
+                       {"name": "other"}, {"status": "in_progress"}):
+            self.assertIsNone(self.candidate(body=body, checks=[self.check, run | change])[0])
+        self.assertIsNone(self.candidate(body=body)[0])
+        self.assertIsNone(self.candidate(body=body, checks=[self.check, run, run])[0])
+        for bad in (notice + notice, notice.replace(self.slug, "other/repo"), notice.replace("limited.", "limited. Finding")):
+            self.assertIsNone(self.candidate(body=body.replace(notice, bad), checks=[self.check, run])[0])
+
+    def test_verify_invitation_is_presentation_only(self):
+        banner = section("verify_invitation", (
+            "<!-- verify-organization-approval -->\n### CodeRabbit Verify\n\n"
+            "An organization admin or billing admin needs to authorize Verify usage. "
+            "[Open Verify settings](<https://app.coderabbit.ai/verify/settings?providerRepository=123"
+            f"&orgId={self.run_id}&orgProvider=github>)"))
+        marker = "<!-- recent_review_start -->"
+        body = self.body.replace(marker, "\n" + banner + "\n" + marker)
+        self.assertIsNotNone(self.candidate(body=body)[0])
+        self.assertIsNone(self.candidate(body=self.body.replace("actionable", "action" + banner + "able"))[0])
+        self.assertIsNone(self.candidate(body=self.body.replace("Task context", banner + "Task context"))[0])
+        for bad in (banner + banner, banner.replace("github>", "github&extra=x>"),
+                    banner.replace("Verify usage.", "Verify usage. Review incomplete."), banner.replace("app.", "other.")):
+            self.assertIsNone(self.candidate(body=body.replace(banner, bad))[0])
+
+    def test_only_exact_pre_run_request_clicks_preserve_bot_history(self):
+        request = '> - [ ] <!-- {"checkboxId":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"} --> Trigger a manual review'
+        demand = request.replace('"}', '","headCommitId":"' + self.head + '"}').replace(
+            "Trigger a manual review", "**Run on-demand review**")
+        for control in (request, demand):
+            hist = copy.deepcopy(self.history)
+            edits = hist["userContentEdits"]
+            pending = edits["nodes"][-1]
+            hist["createdAt"] = "2026-11-01T09:58:00Z"
+            human = {"login": "owner", "__typename": "User"}
+            clicked = control.replace("[ ]", "[x]") + "\r\n"
+            edits["nodes"].extend([dict(pending, id="click", editor=human, diff=clicked, editedAt="2026-11-01T09:59:00Z"),
+                                   dict(pending, id="initial", diff=control + "\n", editedAt=hist["createdAt"])])
+            edits["totalCount"] = 4
+            with patch.dict(self.entry, created_at=hist["createdAt"]):
+                self.assertIsNotNone(self.candidate(history=hist)[0])
+                for change in ({"diff": clicked + "Extra"}, {"diff": clicked.replace("[x]", "[ ]")},
+                               {"editor": dict(human, login="other")}, {"editedAt": pending["editedAt"]}):
+                    with patch.dict(edits["nodes"][2], change):
+                        self.assertIsNone(self.candidate(history=hist)[0])
+                with patch.dict(pending, editor=human):
+                    self.assertIsNone(self.candidate(history=hist)[0])
+
+    def test_receipt_note_binds_scope_selected_file_and_exact_text(self):
+        parser = MODULE._coderabbit_summary_adapter()._CONTENT
+        scope = hashlib.sha256(f"{self.slug}#7@{self.head}".encode()).hexdigest()
+        note = "The instruction matches the current receipt policy."
+        digest = hashlib.sha256(note.encode()).hexdigest()
+        content = details(".coderabbit.yaml: 1", note)
+        paths = "* `.coderabbit.yaml`"
+        with patch.object(parser, "_RECEIPT_SCOPE", scope), patch.object(parser, "_RECEIPT_NOTE", digest):
+            def matches(body=content, files=paths, slug=self.slug, head=self.head, number=7):
+                return parser._known_provider_assertion("Additional comments: 1", body, files,
+                                                        slug=slug, head=head, number=number)
+            self.assertTrue(matches())
+            self.assertFalse(matches(content.replace("matches", "contradicts")))
+            self.assertFalse(matches(content + content))
+            self.assertFalse(matches(files=""))
+            self.assertFalse(matches(slug="other/project"))
+            self.assertFalse(matches(head=self.base))
+            self.assertFalse(matches(number=8))
 
     def test_exact_self_check_timeout_is_retained_context_not_completion(self):
         marker = "<summary><strong>Additional context used</strong></summary>"
