@@ -169,7 +169,7 @@ def projector(state, *args, lock_fd=None):
     command = [system_executable('bash'), '-p', str(ROOT / 'scripts/link-configs.sh'), *args,
                '--scope', 'codex', '--codex-home', str(Path(context['home']) / '.codex')]
     result = subprocess.run(command, env=env, cwd=ROOT, capture_output=True, text=True,
-        timeout=480 if context['mode'] == 'machine' else 120,
+        timeout=900 if context['mode'] == 'machine' else 120,
         check=False, pass_fds=() if lock_fd is None else (lock_fd,))
     if result.returncode:
         projector_failure(state, result)
@@ -258,7 +258,7 @@ INSTALLATION_EXPORTS = frozenset({
     'verify_copy_generation', 'verify_hook_recovery', 'verify_hook_toolchain',
     'verify_instruction_policy', 'verify_instruction_prompts', 'verify_machine_predecessor',
     'verify_managed_adoption_config', 'verify_managed_backup', 'verify_parked_copies',
-    'verify_preserved_aikido', 'verify_previous', 'verify_reviewed_config_slot',
+    'verify_preserved_aikido', 'verify_previous', 'verify_reviewed_config_slot', 'recovered_snapshot',
     'verify_studio_bundled_catalog', 'write',
 })
 
@@ -283,12 +283,12 @@ def component(name, digest):
 
 _storage = component('installation_storage', 'e803c6b644ef031dd8a2a312a5b477c3afffdc41e98706828587c01abb24bfba')
 _desktop = component('installation_desktop', 'a0d78348ed41751d5998f39f6eab575fb1259d331a3d1c10255cdb9e8672a2d5')
-_policy = component('installation_policy', '00d75ca71751f8081d6703eef6073de5fbc881aa58c5cb8895929e3bfbafddf1')
-_projects = component('installation_projects', 'e6cd34246f9fce7986eb6a63107b1bd44240a8877cd4254e9d981e9cf095fc57')
+_policy = component('installation_policy', 'd5a832c4dc7b3d2616215de095192e9c7c0b10a9695cd2ab99568098497accf5')
+_projects = component('installation_projects', '06e76ac2eaf1933b3098e4b9b1eb91e0ddf0aa6e693fcf5ab42c383fc31bf023')
 _adoption = component('installation_adoption', '9ac960fb7f0e14751eab48c9b3166565ac01a7b81e4140c8b07af98e39f8f6e5')
 _assembly = component('installation_assembly', '140f0e4eb87d518635473dd2b6e062846732f50a871e5e0e36087b9a655759dd')
 _preparation = component('installation_preparation', '3533070aec5bc0756e2ca59b27eb63105d3e15adb029a713411438415a12d26a')
-_publication = component('installation_publication', 'ce8d999706964ae3c942c6261958b0b22815914d74e2a49695c3032ea79322f4')
+_publication = component('installation_publication', '098422a2bd96a52cff0afaa6715acb5c8c1b9cbc70f161f8623f0d85da6166e9')
 _rollback = component('installation_rollback', '1b2a460541efc4383de69c3823f8e0cbb2b01bba896ae7d80f54b7cc87ac5a90')
 _review = component('installation_review', '8104a013622ca68f18c6503e24fdfd5fe10d52420b8f92100ea5c578dbbff761')
 _commands = component('installation_commands', 'e5658b1c61891e5858af1393225b968080d128f2f8314e9bde68f27b7a8236f9')
@@ -370,6 +370,7 @@ validate_aikido_migration = _projects.validate_aikido_migration
 verify_aikido_toolchain = _projects.verify_aikido_toolchain
 reviewed_project_config = _projects.reviewed_project_config
 verify_previous = _projects.verify_previous
+recovered_snapshot = _publication.recovered_snapshot
 
 previous_desktop_descriptor = _adoption.previous_desktop_descriptor
 native_project_overlap = _adoption.native_project_overlap

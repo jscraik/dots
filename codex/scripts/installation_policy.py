@@ -29,6 +29,7 @@ STUDIO_INSTRUCTION_PATHS = (
     ('desktop', 'code-review-local-instructions'),
 )
 STUDIO_PREFERENCE_PATHS = (
+    ('desktop', 'microphoneInputDeviceId'),
     ('desktop', 'autoInstallUpdatesWhenIdle'), ('desktop', 'toys-audio-visualizer-enabled'),
     ('desktop', 'git-pull-request-merge-method'),
     ('desktop', 'worktree-upstream-refresh-mode'),
