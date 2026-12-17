@@ -3060,6 +3060,7 @@ raise SystemExit(module.main())
         }
         observed['desktop'].update(desktop_instructions)
         desktop_preferences = {
+            'microphoneInputDeviceId': 'fixture-microphone',
             'autoInstallUpdatesWhenIdle': False,
             'toys-audio-visualizer-enabled': True,
             'git-pull-request-merge-method': 'squash',
@@ -3310,6 +3311,84 @@ installer.apply(Path(sys.argv[2]), sys.argv[3])
         self.success(self.operation('rollback', combined))
         self.assert_restored_snapshot(before)
         self.assertEqual(json.loads((self.runtime / '.dots-package.json').read_bytes())['state_dir'], str(adopted_state))
+
+        self.check_failed_studio_recovery(args, proof, trust_proof, sha)
+
+    def interrupt_studio_publication(self, digest):
+        script = """
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('failed_studio', sys.argv[1])
+installer = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(installer)
+publish = installer.projector
+def interrupt(*args, **kwargs):
+    publish(*args, **kwargs)
+    raise ValueError('fixture failure after publication')
+installer.projector = interrupt
+installer.apply(Path(sys.argv[2]), sys.argv[3])
+"""
+        self.assert_publication_failure(script, digest)
+
+    def assert_publication_failure(self, script, digest):
+        failure = subprocess.run([sys.executable, '-B', '-c', script,
+            str(self.payload / 'codex/scripts/install-codex.py'), str(self.state), digest],
+            cwd=self.payload, env=self.installed_env(), capture_output=True, text=True, timeout=120, check=False)
+        self.assertNotEqual(failure.returncode, 0)
+        self.assertIn('fixture failure after publication', failure.stderr)
+        self.assertEqual(json.loads((self.state / 'result.json').read_bytes())['status'], 'failed')
+
+    def reset_fixture_microphone(self):
+        config = self.runtime / 'config.toml'
+        baseline = config.read_text()
+        current = tomllib.loads(baseline)
+        self.assertEqual(current['desktop'].pop('microphoneInputDeviceId'), 'fixture-microphone')
+        config.write_text(GEN.toml_document(current))
+        return baseline
+
+    def recovery_proof(self, proof, sha, baseline):
+        plan = json.loads((self.state / 'plan.json').read_bytes())
+        result = json.loads((self.state / 'result.json').read_bytes())
+        installer = self.import_installer(self.payload)
+        records = {key: installer.describe(self.runtime / key) for key in plan['expected']}
+        pin = hashlib.sha256(json.dumps([result, records], sort_keys=True).encode()).hexdigest()
+        config = self.runtime / 'config.toml'
+        return dict(proof, reference_sha256=sha(self.runtime / '.dots-package.json'),
+                    plan_sha256=sha(self.state / 'plan.json'), failed_snapshot_sha256=pin,
+                    reviewed_source_tree=json.loads((self.state / 'origin.json').read_bytes())['tree'],
+                    baseline_config=baseline,
+                    observed_config_sha256=sha(config), studio=dict(proof['studio'], retire_legacy_notifier=False,
+                    desktop_paths=[['desktop', 'microphoneInputDeviceId']]))
+
+    def check_failed_studio_recovery(self, args, proof, trust_proof, sha):
+        self.state = self.home / 'installation/failed-update'
+        self.payload = self.state / 'payload'
+        trust_proof.write_text(json.dumps(proof))
+        digest = self.success(self.run_cli(*args[:4], self.state, *args[5:]))['plan_digest']
+        self.interrupt_studio_publication(digest)
+        baseline = self.reset_fixture_microphone()
+        receipt = self.state / 'result.json'
+        original = receipt.read_bytes()
+        recovery = self.recovery_proof(proof, sha, baseline)
+        self.state = self.home / 'installation/recovered-update'
+        self.payload = self.state / 'payload'
+        self.verify_recovery_cli((*args[:4], self.state, *args[5:]), recovery, trust_proof, receipt)
+        self.assertEqual(receipt.read_bytes(), original)
+
+    def verify_recovery_cli(self, args, recovery, trust_proof, receipt):
+        original = receipt.read_bytes()
+        before = self.snapshot()
+        trust_proof.write_text(json.dumps(recovery | {'failed_snapshot_sha256': '0' * 64}))
+        refusal = self.run_cli(*args)
+        self.assertNotEqual(refusal.returncode, 0)
+        self.assertIn('Interrupted publication snapshot changed', refusal.stdout)
+        self.assertEqual(receipt.read_bytes(), original)
+        self.assert_restored_snapshot(before)
+        trust_proof.write_text(json.dumps(recovery))
+        digest = self.success(self.run_cli(*args))['plan_digest']
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('check', digest))
+        self.assertNotIn('microphoneInputDeviceId', tomllib.loads((self.runtime / 'config.toml').read_text())['desktop'])
 
     def test_helper_adoption_preserves_policy_through_interruption_update_and_rollback(self):
         evidence, live = self.helper_overlay_fixture()
