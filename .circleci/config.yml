@@ -273,7 +273,9 @@ jobs:
 workflows:
   dots-validation:
     jobs:
-      - validate
+      - validate:
+          requires:
+            - osv-audit
       - secret-scan
       - osv-audit
       - coverage:

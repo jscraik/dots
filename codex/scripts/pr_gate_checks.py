@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +128,45 @@ def checks_lane(pr: dict[str, Any], head_sha: str, *, root: Path | None = None) 
     return api._checks_from_execution_inventory(pr, policy, evidence, head_sha, root)
 
 
+def _osv_binding(policy: dict, number: int, head: str) -> str:
+    data = [policy["repository"].lower(), number, policy["base_branch"], policy["base_sha"], head]
+    return hashlib.sha256(json.dumps(data, separators=(",", ":")).encode()).hexdigest()
+
+
+def _osv_current(run: dict, expected: str) -> bool:
+    value = run.get("external_id")
+    match = isinstance(value, str) and re.fullmatch(r"osv1:([a-f0-9]{64}):([0-9]{10})", value)
+    now = datetime.now(timezone.utc).timestamp()
+    return bool(match and match[1] == expected and now < int(match[2]) <= now + 86400
+                and run.get("status") == "completed" and run.get("conclusion") == "success")
+
+
+def _layer_verified(policy: dict, evidence: list[dict], number: int, head: str) -> bool:
+    checks = [r for r in policy["required_checks"] if r["context"] == "governance/ci"]
+    runs = [r for r in evidence if r.get("name") == "governance/osv"]
+    if len(checks) != 1 or not runs or type(number) is not int or number <= 0:
+        return False
+    app = checks[0].get("app_id")
+    ids = [row.get("id") for row in runs]
+    if any(type(i) is not int or i <= 0 for i in ids) or len(set(ids)) != len(ids):
+        return False
+    if any(row.get("__typename") != "CheckRun" or row.get("head_sha") != head
+           or not isinstance(row.get("app"), dict) or row["app"].get("id") != app for row in runs):
+        return False
+    run = max(runs, key=lambda row: row["id"])
+    return type(app) is int and app > 0 and _osv_current(run, _osv_binding(policy, number, head))
+
+
+def _latest_layer(evidence: list[dict]) -> list[dict]:
+    latest = max(r["id"] for r in evidence if r.get("name") == "governance/osv")
+    return [r for r in evidence if r.get("name") != "governance/osv" or r["id"] == latest]
+
+
+def _needs_layer(policy: dict, evidence: list[dict]) -> bool:
+    return (policy["base_branch"] != policy.get("default_branch", "main") or policy["repository"].lower() == "jscraik/dots"
+            or any(r.get("name") == "governance/osv" for r in evidence))
+
+
 def _checks_from_execution_inventory(
     pr: dict[str, Any], policy: dict[str, Any], evidence: list[dict[str, Any]],
     head_sha: str, root: Path | None,
@@ -136,6 +177,10 @@ def _checks_from_execution_inventory(
     if not evidence or any(item.get("head_sha") != head_sha for item in evidence):
         return api.lane("blocked", "authenticated execution inventory lacks current-head evidence",
                     head_sha=head_sha, policy_digest=policy["digest"])
+    if _needs_layer(policy, evidence) and not _layer_verified(policy, evidence, pr.get("number"), head_sha):
+        return api.lane("blocked", "Refresh trusted OSV evidence for the current PR head and parent",
+                        head_sha=head_sha, policy_digest=policy["digest"])
+    evidence = _latest_layer(evidence) if _needs_layer(policy, evidence) else evidence
     return api._evaluate_current_check_attempts(pr, policy, evidence, head_sha, root)
 
 
