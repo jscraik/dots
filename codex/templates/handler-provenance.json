@@ -152,7 +152,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Use the shared PR lifecycle classifier while preserving supported inspection routes."
       ],
-      "candidate_sha256": "bbbf35d616d54a7474c61432f1aed9307767829cd4bf4553ea0cc741aeb805e6"
+      "candidate_sha256": "d7ee7b5371ea7056830ff95deabe36796bac4e22d38fdd3828ff836840b0410b"
     },
     {
       "path": "codex/hooks/pre-tool-use-guard.sh",

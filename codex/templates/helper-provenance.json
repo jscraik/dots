@@ -773,7 +773,7 @@
         "Add fixed packaged-context admission; retain default disposable admission and original checks.",
         "Reject changes to HEAD or staged entries during managed verification. Keep working-tree checks limited to fully managed projects."
       ],
-      "candidate_sha256": "db97c159b3e60b4b668318f0f3ccb1d09ad76e834c23e4c3cedb8a55264729a2"
+      "candidate_sha256": "72709d703ca0f972a97a44c93077cb49762faaa888ffd3711da3b99192b69797"
     },
     {
       "path": "codex/scripts/adapt-hook-fixture-event.py",
