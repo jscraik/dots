@@ -55,7 +55,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New local prepare/apply/check/rollback procedure reusing existing validators and publishers.; Add fixed packaged-context admission; retain default disposable admission and original checks. Apply inode-journalled temporary rename modes on Linux as well as macOS. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Qualify atomic absent-file repair publication, exact published Desktop proposal names, and installation locking across proposal inspection and config publication; verify inherited descriptors against the fixed lock inode without releasing parent ownership.",
-      "candidate_sha256": "ff39f5e5153a0ff876f7ac886bdb022d4b78eb7039072c3bb8b4bbc83030e8df"
+      "candidate_sha256": "6270fe2e267ea2df6253e21119ea320b40a8fc2f612e75b19243c211c80f306b"
     },
     {
       "path": "codex/scripts/installation_rename.py",
@@ -139,7 +139,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "Extract policy from install-codex.py.",
-      "candidate_sha256": "00d75ca71751f8081d6703eef6073de5fbc881aa58c5cb8895929e3bfbafddf1"
+      "candidate_sha256": "d5a832c4dc7b3d2616215de095192e9c7c0b10a9695cd2ab99568098497accf5"
     },
     {
       "path": "codex/scripts/installation_preparation.py",
@@ -153,14 +153,14 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "Extract projects from install-codex.py.",
-      "candidate_sha256": "e6cd34246f9fce7986eb6a63107b1bd44240a8877cd4254e9d981e9cf095fc57"
+      "candidate_sha256": "4a6aa7b7fd42d1a5461ee01f81c41a09a4a6186f9c1666d23c1f34d036a1f58a"
     },
     {
       "path": "codex/scripts/installation_publication.py",
       "source_revision": null,
       "source_sha256": null,
       "transformation": "Extract publication from install-codex.py.",
-      "candidate_sha256": "ce8d999706964ae3c942c6261958b0b22815914d74e2a49695c3032ea79322f4"
+      "candidate_sha256": "098422a2bd96a52cff0afaa6715acb5c8c1b9cbc70f161f8623f0d85da6166e9"
     },
     {
       "path": "codex/scripts/installation_review.py",

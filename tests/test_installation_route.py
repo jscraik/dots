@@ -33,6 +33,40 @@ def write_registrations(db, settings):
 class DesktopProposalPublicationTests(unittest.TestCase):
     """Publication component checks do not need an installed toolchain."""
 
+    def test_failed_publication_requires_complete_pinned_snapshot(self):
+        check = self.installer._publication.checked_snapshot
+        config = dict(mode=0o600, sha256='reviewed')
+        records = {'config.toml': config, 'scripts': {'sha256': 'published'}}
+        plan = {'expected': records | {'config.toml': {'sha256': 'prepared'}}}
+        result = {'status': 'failed', 'after': {}}
+        pin = hashlib.sha256(json.dumps([result, records], sort_keys=True).encode()).hexdigest()
+        proof = dict(failed_snapshot_sha256=pin, observed_config_sha256='reviewed')
+        self.assertEqual(check(plan, result, records, proof)['config.toml']['sha256'], 'prepared')
+        self.assertEqual(result, {'status': 'failed', 'after': {}})
+        with self.assertRaisesRegex(ValueError, 'snapshot changed'):
+            check(plan, result, records | {'extra': {}}, proof)
+        with self.assertRaisesRegex(ValueError, 'Incomplete publication'):
+            check({'expected': records | {'scripts': {'sha256': 'other'}}}, result, records, proof)
+
+    def test_recovery_checks_backups_and_requires_failed_exchange(self):
+        installer = self.installer
+        home = Path('/fixture')
+        plan = dict(home=str(home), before={'config.toml': {}}, expected={'config.toml': {}})
+        result = dict(status='failed', staged_config_identity=[1, 2], retained_generation_path='parked')
+        config = dict(sha256='observed', mode=0o600)
+        pin = hashlib.sha256(json.dumps([result, {'config.toml': config}], sort_keys=True).encode()).hexdigest()
+        proof = dict(studio={}, reviewed_source_tree='tree', failed_snapshot_sha256=pin, observed_config_sha256='observed')
+        recover = installer.recovered_snapshot
+        with self.assertRaisesRegex(ValueError, 'failed Studio exchange'):
+            recover(home, home, plan, result | {'status': 'applying'}, proof)
+        with mock.patch.object(installer, 'verify_managed_backup') as backup, mock.patch.object(
+                installer._publication, 'check_recovery') as slots, mock.patch.object(installer, 'describe', return_value=config):
+            recover(home, home, plan, result, proof)
+            backup.assert_called_once_with(home, 'config.toml', {})
+            slots.assert_called_once_with(home, home / '.codex', plan, result, proof)
+            with self.assertRaisesRegex(ValueError, 'differs from review'):
+                recover(home, home, plan, result, proof | {'observed_config_sha256': 'stale'})
+
     def test_studio_shared_reconciliation_uses_only_selected_defaults(self):
         installer = self.installer
         compat = installer.module('studio_shared_fixture', ROOT / 'codex/scripts/desktop_compatibility.py')
