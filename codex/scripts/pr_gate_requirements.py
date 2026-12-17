@@ -211,10 +211,23 @@ def _required_ruleset_sources(pages: list[list[dict]]) -> list[dict] | None:
     return sorted(sources, key=lambda item: item["id"])
 
 
-def _required_policy_record(slug: str, branch: str, head: str, sources: list[dict]) -> dict:
+def _repository_default(root: Path, slug: str, hostname: str) -> str:
+    result = api._provider_inventory(root, f"repos/{slug}", hostname)
+    if result.returncode:
+        raise ValueError("repository metadata unavailable")
+    repository = json.loads(result.stdout)
+    if not isinstance(repository, dict) or str(repository.get("full_name")).lower() != slug.lower():
+        raise ValueError("repository identity mismatch")
+    default = repository.get("default_branch")
+    if not isinstance(default, str) or not default or default.strip() != default:
+        raise ValueError("repository default branch missing or malformed")
+    return default
+
+
+def _required_policy_record(slug: str, branch: str, head: str, sources: list[dict], default: str) -> dict:
     required = [check for source in sources for check in source["required_status_checks"]]
     policy = dict(schema_version=api.REQUIRED_CHECK_POLICY_SCHEMA, repository=slug,
-                  base_branch=branch, base_sha=head, sources=sources,
+                  base_branch=branch, base_sha=head, default_branch=default, sources=sources,
                   required_checks=api._sorted_required_checks(required))
     policy["digest"] = hashlib.sha256(
         json.dumps(policy, sort_keys=True, separators=(",", ":")).encode()
@@ -232,7 +245,8 @@ def _parse_required_policy(root: Path, slug: str, branch: str, head: str, hostna
     rulesets = api._required_ruleset_sources(pages)
     if rulesets is None:
         return {}, "required workflow policy cannot be authenticated by the required-check lane"
-    return api._required_policy_record(slug, branch, head, [classic, *rulesets]), None
+    default = _repository_default(root, slug, hostname)
+    return api._required_policy_record(slug, branch, head, [classic, *rulesets], default), None
 
 
 def _required_check_policy(root: Path, slug: str, base_branch: Any, base_sha: Any,

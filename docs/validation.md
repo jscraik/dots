@@ -6,7 +6,7 @@ Run local checks from the repository root. For installation readback and rollbac
 
 ### Shared OSV audit
 
-CircleCI runs `osv-audit` alongside validation on every candidate. It uses
+CircleCI runs `osv-audit` before validation on every candidate. It uses
 the [reviewed runner](https://github.com/jscraik/.github/pull/22) and
 [declared inventory](../.osv-audit.json). The job fails on a runner mismatch,
 incomplete coverage, findings or invalid evidence. The runner checks the
@@ -26,8 +26,10 @@ bash scripts/check-osv.sh "$(git rev-parse HEAD)" "$(mktemp -d)/evidence"
 ```
 
 Keep pip-audit, validation, coverage, secret scanning and independent review.
-Treat this additional job as advisory for merging until independently controlled
-CI configuration and a blocking failure have been verified on the protected branch.
+Validation depends on this job. For stacked PRs, the readiness helper compares
+the base with the repository default branch reported by GitHub. It checks the
+latest evidence for that PR, base branch, base commit and head commit. A new
+attempt for another PR sharing the head cannot replace that evidence.
 
 ### Python validation
 

@@ -141,35 +141,63 @@ def _osv_current(run: dict, expected: str) -> bool:
                 and run.get("status") == "completed" and run.get("conclusion") == "success")
 
 
-def _layer_verified(policy: dict, evidence: list[dict], number: int, head: str) -> bool:
-    checks = [r for r in policy["required_checks"] if r["context"] == "governance/ci"]
-    runs = [r for r in evidence if r.get("name") == "governance/osv"]
-    if len(checks) != 1 or not runs or type(number) is not int or number <= 0:
-        return False
-    app = checks[0].get("app_id")
+def _layer_binding(row: dict) -> str | None:
+    value = row.get("external_id")
+    if isinstance(value, str) and re.fullmatch(r"osv1:[a-f0-9]{64}:[0-9]{10}", value):
+        return value.split(":")[1]
+    return None
+
+
+def _latest_layer(runs: list[dict], expected: str) -> dict | None:
     ids = [row.get("id") for row in runs]
     if any(type(i) is not int or i <= 0 for i in ids) or len(set(ids)) != len(ids):
-        return False
-    if any(row.get("__typename") != "CheckRun" or row.get("head_sha") != head
-           or not isinstance(row.get("app"), dict) or row["app"].get("id") != app for row in runs):
-        return False
-    run = max(runs, key=lambda row: row["id"])
-    return type(app) is int and app > 0 and _osv_current(run, _osv_binding(policy, number, head))
+        return None
+    matching = []
+    for row in runs:
+        binding = _layer_binding(row)
+        if binding is None:
+            return None
+        if binding == expected:
+            matching.append(row)
+    return max(matching, key=lambda row: row["id"], default=None)
 
 
-def _latest_layer(evidence: list[dict]) -> list[dict]:
-    latest = max(r["id"] for r in evidence if r.get("name") == "governance/osv")
-    return [r for r in evidence if r.get("name") != "governance/osv" or r["id"] == latest]
+def _verified_layer(policy: dict, evidence: list[dict], number: int, head: str) -> dict | None:
+    checks = [r for r in policy["required_checks"] if r["context"] == "governance/ci"]
+    if len(checks) != 1 or type(number) is not int or number <= 0:
+        return None
+    app = checks[0].get("app_id")
+    runs = [row for row in evidence if row.get("name") == "governance/osv"]
+    if type(app) is not int or app <= 0 or any(
+        row.get("__typename") != "CheckRun" or row.get("head_sha") != head
+        or not isinstance(row.get("app"), dict) or row["app"].get("id") != app for row in runs
+    ):
+        return None
+    expected = _osv_binding(policy, number, head)
+    latest = _latest_layer(runs, expected)
+    return latest if latest and _osv_current(latest, expected) else None
+
+
+def _scope_layers(pr: dict, policy: dict, evidence: list[dict], head: str) -> tuple[dict, list[dict]]:
+    runs = [row for row in evidence if row.get("name") == "governance/osv"]
+    rollup = pr.get("statusCheckRollup")
+    if not runs or not isinstance(rollup, list) or not all(isinstance(row, dict) for row in rollup):
+        return pr, evidence
+    expected = _osv_binding(policy, pr.get("number"), head)
+    other = [row for row in runs if _layer_binding(row) not in (None, expected)]
+    keys = {api._rollup_attempt_identity(row) for row in other}
+    joined = {key for key in keys if api._uniquely_joined_attempt(key, runs, rollup)}
+    scoped = [row for row in rollup if api._rollup_attempt_identity(row) not in joined]
+    return {**pr, "statusCheckRollup": scoped}, [row for row in evidence if row not in other]
 
 
 def _needs_layer(policy: dict, evidence: list[dict]) -> bool:
-    return (policy["base_branch"] != policy.get("default_branch", "main") or policy["repository"].lower() == "jscraik/dots"
+    return (policy["base_branch"] != policy.get("default_branch") or policy["repository"].lower() == "jscraik/dots"
             or any(r.get("name") == "governance/osv" for r in evidence))
 
 
 def _checks_from_execution_inventory(
-    pr: dict[str, Any], policy: dict[str, Any], evidence: list[dict[str, Any]],
-    head_sha: str, root: Path | None,
+    pr: dict, policy: dict, evidence: list[dict], head_sha: str, root: Path | None,
 ) -> dict[str, Any]:
     missing = api._missing_check_requirements(policy, evidence, head_sha, pr.get("number"))
     if missing:
@@ -177,10 +205,17 @@ def _checks_from_execution_inventory(
     if not evidence or any(item.get("head_sha") != head_sha for item in evidence):
         return api.lane("blocked", "authenticated execution inventory lacks current-head evidence",
                     head_sha=head_sha, policy_digest=policy["digest"])
-    if _needs_layer(policy, evidence) and not _layer_verified(policy, evidence, pr.get("number"), head_sha):
-        return api.lane("blocked", "Refresh trusted OSV evidence for the current PR head and parent",
-                        head_sha=head_sha, policy_digest=policy["digest"])
-    evidence = _latest_layer(evidence) if _needs_layer(policy, evidence) else evidence
+    return _evaluate_layers(pr, policy, evidence, head_sha, root)
+
+
+def _evaluate_layers(pr: dict, policy: dict, evidence: list[dict], head_sha: str, root: Path | None) -> dict:
+    pr, evidence = _scope_layers(pr, policy, evidence, head_sha)
+    if _needs_layer(policy, evidence):
+        latest = _verified_layer(policy, evidence, pr.get("number"), head_sha)
+        if latest is None:
+            return api.lane("blocked", "Refresh trusted OSV evidence for the current PR head and parent",
+                            head_sha=head_sha, policy_digest=policy["digest"])
+        evidence = [row for row in evidence if row.get("name") != "governance/osv" or row is latest]
     return api._evaluate_current_check_attempts(pr, policy, evidence, head_sha, root)
 
 
