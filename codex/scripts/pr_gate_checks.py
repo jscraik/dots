@@ -148,7 +148,9 @@ def _layer_binding(row: dict) -> str | None:
     return None
 
 
-def _latest_layer(runs: list[dict], expected: str) -> dict | None:
+def _latest_layer(runs: list[dict], policy: dict, number: int, head: str) -> dict | None:
+    expected = _osv_binding(policy, number, head)
+    required = [r for r in policy["required_checks"] if r["context"] == "governance/osv"]
     ids = [row.get("id") for row in runs]
     if any(type(i) is not int or i <= 0 for i in ids) or len(set(ids)) != len(ids):
         return None
@@ -157,7 +159,7 @@ def _latest_layer(runs: list[dict], expected: str) -> dict | None:
         binding = _layer_binding(row)
         if binding is None:
             return None
-        if binding == expected:
+        if binding == expected and all(api._check_matches_requirement(row, r, head, number) for r in required):
             matching.append(row)
     return max(matching, key=lambda row: row["id"], default=None)
 
@@ -174,7 +176,7 @@ def _verified_layer(policy: dict, evidence: list[dict], number: int, head: str) 
     ):
         return None
     expected = _osv_binding(policy, number, head)
-    latest = _latest_layer(runs, expected)
+    latest = _latest_layer(runs, policy, number, head)
     return latest if latest and _osv_current(latest, expected) else None
 
 
@@ -192,7 +194,8 @@ def _scope_layers(pr: dict, policy: dict, evidence: list[dict], head: str) -> tu
 
 
 def _needs_layer(policy: dict, evidence: list[dict]) -> bool:
-    return (policy["base_branch"] != policy.get("default_branch") or policy["repository"].lower() == "jscraik/dots"
+    return (policy["base_branch"] != policy.get("default_branch")
+            or any(r["context"] == "governance/osv" for r in policy["required_checks"])
             or any(r.get("name") == "governance/osv" for r in evidence))
 
 

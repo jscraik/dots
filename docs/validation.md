@@ -26,7 +26,12 @@ bash scripts/check-osv.sh "$(git rev-parse HEAD)" "$(mktemp -d)/evidence"
 ```
 
 Keep pip-audit, validation, coverage, secret scanning and independent review.
-Validation depends on this job. For stacked PRs, the readiness helper compares
+CircleCI publishes the audit result for Dots. Required validation depends on
+that job. Dots has no separate `governance/osv` publisher for ordinary PRs to
+the default branch. Stacked PRs and explicit `governance/osv` requirements
+still need a matching check from the `governance/ci` app.
+
+To identify stacked PRs, the readiness helper compares
 the base with the repository default branch reported by GitHub. It checks the
 latest evidence for that PR, base branch, base commit and head commit. A new
 attempt for another PR sharing the head cannot replace that evidence.
