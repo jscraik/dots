@@ -3,6 +3,7 @@
 import json
 import re
 import sys
+import time
 import urllib.request
 from fractions import Fraction
 from pathlib import Path
@@ -14,6 +15,7 @@ API = "https://circleci.com/api/v2"
 PROJECT = "circleci/2WfSfKbrLPr6JCTusYVk5t/7M9DBpxarbrvd2GeqK8fdy"
 ARTIFACTS = "https://output.circle-artifacts.com/output/job"
 TARGET = Fraction(9, 10)
+MAX_MAIN_POLLS = 45
 # Last main before the policy change. Job 9f058c0c-59c8-4756-9b84-3509efc00997
 # published valid counts but failed the former 90% check.
 INITIAL_MAIN = "a4e35137d0e34a84d7b5a9b8aadd90bbba92bcb6"
@@ -59,26 +61,33 @@ def matches_main(pipeline: Record, revision: str) -> bool:
     )
 
 
-def workflow_id(pipeline: UUID) -> UUID | None:
+def workflow_state(pipeline: UUID) -> tuple[UUID | None, bool]:
     page = fetch(f"{API}/pipeline/{pipeline}/workflow")
+    running = False
     for item in page["items"]:
-        if (
-            item["name"] == "dots-validation"
-            and item["pipeline_id"] == str(pipeline)
-            and item["status"] == "success"
-        ):
-            return UUID(item["id"])
-    return None
+        if item["name"] != "dots-validation" or item["pipeline_id"] != str(pipeline):
+            continue
+        if item["status"] == "success":
+            return UUID(item["id"]), False
+        if item["status"] == "running":
+            running = True
+    return None, running
 
 
 def verified_workflow(revision: str) -> UUID:
     page = fetch(f"{API}/project/{PROJECT}/pipeline?branch=main")
-    for pipeline in page["items"]:
-        if not matches_main(pipeline, revision):
-            continue
-        workflow = workflow_id(UUID(pipeline["id"]))
-        if workflow is not None:
-            return workflow
+    pipelines = [UUID(p["id"]) for p in page["items"] if matches_main(p, revision)]
+    for attempt in range(MAX_MAIN_POLLS + 1):
+        running = False
+        for pipeline in pipelines:
+            workflow, active = workflow_state(pipeline)
+            if workflow is not None:
+                return workflow
+            running |= active
+        if not running or attempt == MAX_MAIN_POLLS:
+            break
+        print(f"Waiting for main {revision} (poll {attempt + 1})", flush=True)
+        time.sleep(60)
     raise ValueError(f"No successful main workflow for {revision}")
 
 
