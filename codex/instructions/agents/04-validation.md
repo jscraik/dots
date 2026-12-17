@@ -36,6 +36,8 @@ what each check establishes.
 ## Command preflight
 
 Use the configured non-login shell and invoke shell scripts with `bash`.
+For a configured maintainer wrapper, follow the
+[literal path procedure](../validator-contracts.md#contract-verify-work).
 Check the relevant root, paths and dependencies for path-sensitive work.
 Missing prerequisites block only dependent checks. Do not repeatedly invoke a
 failing startup layer when an existing, supported interpreter is available.

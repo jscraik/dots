@@ -42,7 +42,10 @@ Rules:
 ## Validation commands
 
 - `python3 ${CODEX_POLICY_SOURCE}/scripts/plan-graph-lint.py <plan-file>`
-- `bash ${CODEX_POLICY_SOURCE}/scripts/verify-work.sh`
+- For configured maintainers, follow the
+  [verify-work procedure](validator-contracts.md#contract-verify-work).
+  Include its standalone command with example paths and tell maintainers to
+  substitute trusted absolute paths before submitting the command.
 
 ## Rollout policy
 

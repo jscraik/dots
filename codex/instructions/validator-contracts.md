@@ -36,6 +36,31 @@ Review the plan to judge whether its tasks cover the requested outcome.
 
 ## Contract: verify-work
 
+When a repository requires the configured maintainer wrapper, start in the
+checkout being verified. Read `CODEX_POLICY_SOURCE` and run
+`git rev-parse --show-toplevel` separately. Confirm the policy directory
+matches the trusted installation and the Git root matches the intended
+checkout. Stop if either is missing or unexpected. Direct Desktop admission
+requires the exact trusted source checkout with a physical `.git` directory.
+Linked worktrees are outside this route.
+
+Substitute both absolute paths **before submitting** this standalone command.
+The paths below are examples. Keep machine-specific paths out of shared files.
+
+```sh
+bash /absolute/policy/scripts/verify-work.sh --repo-root /absolute/checkout
+```
+
+The execution hook inspects the submitted command before shell expansion.
+It can reject even quoted script paths. Use the literal form above only
+when both paths contain solely ASCII letters, digits, slash, dot, underscore
+or hyphen. For other paths, report the unsupported invocation as blocked.
+Never strip quoting from arbitrary input or evaluate generated shell text.
+Avoid command substitution, command chains and inline environment assignments.
+Retain required options and use `--fast` only when the task permits it.
+If admission fails or the reported root differs, record the check as blocked.
+Keep the hook and trust settings intact.
+
 An aggregate covers the component checks recorded as passed for the tested
 revision and selected options. Check the summary for the components your
 change requires. Keep skipped or blocked components visible with their

@@ -414,6 +414,10 @@ The old daemon entrypoint is a no-op so an older installed job cannot restart it
 
 ## Verification commands
 
+For the broader local harness, follow the
+[verify-work procedure](instructions/validator-contracts.md#contract-verify-work).
+Append `--fast` for a quick local check when permitted.
+
 ```bash
 # Check projection state without repairing it
 /bin/bash -p "${DOTS_CHECKOUT}/scripts/link-configs.sh" --check
@@ -445,9 +449,6 @@ python3 ${CODEX_POLICY_SOURCE}/scripts/validate-execpolicy-rules.py
 
 # Run repository binary/path preflight before multi-step policy or config work
 bash ${CODEX_POLICY_SOURCE}/scripts/codex-preflight.sh
-
-# Run the broader local verification harness
-bash ${CODEX_POLICY_SOURCE}/scripts/verify-work.sh --fast
 
 # Evaluate rollout readiness and recovery SLO posture
 python3 ${CODEX_POLICY_SOURCE}/scripts/hook-governance/rollout_check.py \
