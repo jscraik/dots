@@ -87,6 +87,13 @@ class PolicyGenerationTests(unittest.TestCase):
         source = shared_path.read_bytes()
         rendered = GEN.render(self.path, target_home=self.path.parent)['config']
         effective = tomllib.loads(rendered)
+        packaged = self.path.parent / 'payload/codex/templates/desktop-source.toml'
+        packaged.parent.mkdir(parents=True)
+        packaged.write_bytes(source)
+        generated = GEN.render(self.path, public_path=packaged, target_home=self.path.parent)
+        environment = tomllib.loads(generated['config'])['shell_environment_policy']
+        self.assertEqual(environment['set']['CODEX_POLICY_SOURCE'], str(packaged.parent.parent))
+        self.assertIn('CODEX_POLICY_SOURCE', environment['include_only'])
         edits, native = GEN.account_edits(source, rendered, self.path.parent, slots)
         writes = {row['keyPath']: row['value'] for row in edits}
         self.assertEqual(tomllib.loads(source.decode()) | writes, native)

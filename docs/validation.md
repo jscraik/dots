@@ -119,9 +119,13 @@ independently before tracing the new process. Modified copies run normally
 without earning credit for the tracked source. Explicit relative path rules
 keep `scripts/install-codex.py` and `codex/scripts/install-codex.py` separate
 when combining worker data and generating the report.
-The nested hook and readiness regression suites discover the complete case
-list, then run two subprocesses under the original shared deadline. The
-runner balances cases using a separate local coverage profile in
+The two hook regression tests each discover the complete ordered case list
+and select complementary halves by estimated duration. Each half runs in
+its own disposable fixture with two workers sharing a 90-second deadline
+including discovery. Each hook invocation still has a 20-second limit.
+Use `-k test_original_hook_regressions_with_supported_denial` to run both
+halves locally. The readiness suite keeps its two workers and shared
+180-second deadline. The runner balances cases using a local coverage profile in
 `tests/helper_fixture.py`. To refresh it, use unittest's `--durations 0`
 on the nested cases with fixture coverage enabled. Retain individual weights
 for cases over two seconds and use the remaining cases' mean for the rest.

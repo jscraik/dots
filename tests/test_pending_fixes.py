@@ -13,6 +13,11 @@ class FixtureBatchTests(unittest.TestCase):
         weights = {"slow": 1000, "slower": 1050, "quick": 10}
         with patch("helper_fixture.NESTED_MILLISECONDS", weights):
             self.assertEqual(fixture_batches(cases), [["slower", "quick"], ["slow", "new"]])
+            parts = [fixture_batches(cases, part=i) for i in (0, 1)]
+            self.assertEqual(parts, [[["slower"], ["quick"]], [["slow"], ["new"]]])
+            self.assertCountEqual([case for groups in parts for group in groups for case in group], cases)
+            with self.assertRaises(ValueError):
+                fixture_batches(["new"], part=0)
             self.assertEqual(fixture_batches(["new"]), [["new"]])
             for invalid in ([], ["slow", "slow"]):
                 with self.subTest(invalid=invalid), self.assertRaises(ValueError):
@@ -24,8 +29,11 @@ class PendingFixTests(unittest.TestCase):
         self.fixture = HelperFixture(self)
         self.addCleanup(self.fixture.assert_preserved, self)
 
-    def test_original_hook_regressions_with_supported_denial(self):
-        self.assert_fixture_suite('test_pending_hook_findings.py', timeout=90)
+    def test_original_hook_regressions_with_supported_denial_part_1(self):
+        self.assert_fixture_suite('test_pending_hook_findings.py', timeout=90, part=0)
+
+    def test_original_hook_regressions_with_supported_denial_part_2(self):
+        self.assert_fixture_suite('test_pending_hook_findings.py', timeout=90, part=1)
 
     def test_unsupported_handler_ask_is_denied(self):
         handler = self.fixture.codex / 'hooks/pr-readiness-guard.sh'
@@ -65,10 +73,10 @@ class PendingFixTests(unittest.TestCase):
         self.assertFalse(any('test_pr_review_request.' in case for case in cases),
                          'The dedicated review-request wrapper already runs these cases')
 
-    def assert_fixture_suite(self, pattern, timeout):
+    def assert_fixture_suite(self, pattern, timeout, *, part=None):
         completed = []
         failures = []
-        for assigned, result in self.fixture.parallel_accepted_tests(pattern, timeout):
+        for assigned, result in self.fixture.parallel_accepted_tests(pattern, timeout, part=part):
             cases = re.findall(r'^test_\w+ \(([^)]+)\)', result.stderr, re.MULTILINE)
             if result.returncode or "skipped=" in result.stderr or cases != assigned:
                 failures.append(

@@ -773,7 +773,7 @@
         "Add fixed packaged-context admission; retain default disposable admission and original checks.",
         "Reject changes to HEAD or staged entries during managed verification. Keep working-tree checks limited to fully managed projects."
       ],
-      "candidate_sha256": "db97c159b3e60b4b668318f0f3ccb1d09ad76e834c23e4c3cedb8a55264729a2"
+      "candidate_sha256": "72709d703ca0f972a97a44c93077cb49762faaa888ffd3711da3b99192b69797"
     },
     {
       "path": "codex/scripts/adapt-hook-fixture-event.py",
@@ -819,9 +819,10 @@
         "Report a supersession close on a head outside the receipt using the mutation response or readback.",
         "Use the provider workflow run ID to group reruns and keep checks without a workflow run separate.",
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
-        "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
+        "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
+        "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
       ],
-      "candidate_sha256": "19971babe5b64e6e9741ad5593f2bb2aa1ac000dee9f6b1ba182dfb0f0bb4d96"
+      "candidate_sha256": "99e7b76cd980bcdc35de62db081e2534e456d7542b36b03258c9a26bb74e8b40"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -899,9 +900,10 @@
       "path": "codex/scripts/pr_gate_codex_body.py",
       "origin": "extracted from codex/scripts/pr-readiness.py",
       "transformations": [
-        "Separate codex body from the PR readiness entry point."
+        "Separate codex body from the PR readiness entry point.",
+        "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
       ],
-      "candidate_sha256": "e270cd421a9a0efa1c49b36cf329db8602b89ab89117b775421bb109d258fc43"
+      "candidate_sha256": "3740600518213f266195837f0d575d2426cd98fbf7280dc798637f57927b3e04"
     },
     {
       "path": "codex/scripts/pr_gate_codex_receipts.py",
@@ -1138,9 +1140,10 @@
         "synthetic fixture resources; original selected checks retained",
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks.",
-        "Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection."
+        "Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection.",
+        "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
       ],
-      "candidate_sha256": "f016792b6f6394cdee40800d17c4a165b3fefc13f632cd46876e71982a278d3a"
+      "candidate_sha256": "f2d03e4654b8d612a298920a0d851c6e38b74ef6904f7daff344e491b6afa091"
     },
     {
       "path": "codex/scripts/tests/test_pr_readiness.py",
@@ -1157,9 +1160,10 @@
         "Cover shared, distinct and absent workflow run identities in the readiness gate.",
         "Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance.",
         "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence.",
-        "Reuse an isolated pinned parser per reply matrix and cross-check the first empty and nonempty result per mode against the normal launcher."
+        "Reuse an isolated pinned parser per reply matrix and cross-check the first empty and nonempty result per mode against the normal launcher.",
+        "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
       ],
-      "candidate_sha256": "d373b276d6b3dc2db4529df621edfa84332f243f6cb84e5138138c8aec6997c5"
+      "candidate_sha256": "cb3870431d0f3bb2e45d2516e942c31c278590029a095538a970eb5fb34a14ac"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",
