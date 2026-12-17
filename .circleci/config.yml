@@ -17,7 +17,7 @@ jobs:
           command: |
             # The test umask cannot change modes that copy2 preserves from checkout.
             find codex -type f -links 1 -exec chmod go-w {} +
-      - run:
+      - run: &validation_toolchain
           name: Provision protected hook toolchain in the disposable VM
           command: |
             /usr/bin/python3 -I codex/scripts/prepare-hook-toolchain.py --platform linux-amd64 --output /tmp/dots-hook-toolchain
@@ -206,6 +206,19 @@ jobs:
           path: .tmp/ci-coverage-report
           destination: coverage
 
+  osv-audit:
+    executor: validation-linux
+    steps:
+      - checkout:
+          method: full
+      - run: *validation_toolchain
+      - run:
+          name: Audit committed dependencies and verify OSV evidence
+          command: bash scripts/check-osv.sh "$CIRCLE_SHA1" /tmp/dots-osv-evidence
+      - store_artifacts:
+          path: /tmp/dots-osv-evidence
+          destination: osv-evidence
+
   secret-scan:
     docker:
       - image: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb
@@ -262,6 +275,7 @@ workflows:
     jobs:
       - validate
       - secret-scan
+      - osv-audit
       - coverage:
           requires:
             - validate

@@ -1,8 +1,13 @@
-import runpy
+import json
 import re
+import runpy
+import subprocess
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+
+import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +45,38 @@ class CiSupplyChainTests(unittest.TestCase):
         self.assertIn('uv_dir="${uv_archive%.tar.gz}"', profile)
         self.assertIn('tar -xzf "$tool_dir/uv.tar.gz" -C "$tool_dir" "$uv_dir/uv"', profile)
         self.assertIn('export PATH="$tool_dir/$uv_dir:$PATH"', profile)
+
+        self.assert_osv_job(config)
+
+    def assert_osv_job(self, config):
+        workflow = yaml.safe_load(config)
+        self.assertIn("osv-audit", workflow["workflows"]["dots-validation"]["jobs"])
+        steps = workflow["jobs"]["osv-audit"]["steps"]
+        self.assertEqual(steps[2]["run"]["command"], 'bash scripts/check-osv.sh "$CIRCLE_SHA1" /tmp/dots-osv-evidence')
+        self.assertEqual(steps[3]["store_artifacts"]["path"], "/tmp/dots-osv-evidence")
+        self.assertEqual(json.loads((ROOT / ".osv-audit.json").read_text()), {"lockfiles": ["uv.lock"]})
+        script = ROOT / "scripts/check-osv.sh"
+        self.assertIn("runner_sha=44df4943a3826c523ee0c94dbdb9cd0c5b699eb2\n", script.read_text())
+        bad = subprocess.run(["bash", str(script), "main", "unused"], capture_output=True, text=True)
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("Invalid candidate SHA", bad.stderr)
+        self.assert_runner_exit(script, "0" * 40, 2)
+        self.assert_runner_exit(script, "44df4943a3826c523ee0c94dbdb9cd0c5b699eb2", 17)
+
+    def assert_runner_exit(self, script, revision, expected):
+        with tempfile.TemporaryDirectory() as folder:
+            tools = Path(folder)
+            for name, stub in {
+                "git": 'if [ "$3" = rev-parse ]; then echo "$REVISION"; fi',
+                "python3": 'test "$5" = run || exit 3; exit 17',
+            }.items():
+                path = tools / name
+                path.write_text("#!/bin/sh\n" + stub + "\n")
+                path.chmod(0o700)
+            env = {"PATH": folder + ":/usr/bin:/bin", "REVISION": revision, "TMPDIR": folder}
+            command = ["bash", str(script), "a" * 40, str(tools / "evidence")]
+            result = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, expected, result.stderr)
 
     def locked_packages(self, filename):
         lock_lines = (ROOT / "requirements" / filename).read_text().splitlines()

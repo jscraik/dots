@@ -4,6 +4,31 @@ Run local checks from the repository root. For installation readback and rollbac
 
 ## Local checks
 
+### Shared OSV audit
+
+CircleCI runs `osv-audit` alongside validation on every candidate. It uses
+the [reviewed runner](https://github.com/jscraik/.github/pull/22) and
+[declared inventory](../.osv-audit.json). The job fails on a runner mismatch,
+incomplete coverage, findings or invalid evidence. The runner checks the
+committed `uv.lock` against PyPI metadata and verifies the scan report and
+schema 3 receipt for the candidate and tested revision. Retrieve both under
+`osv-evidence` in the job artifacts. Rerun the job for a new head or when
+the advisory snapshot exceeds 24 hours.
+
+To reproduce on a committed checkout with Python 3.12+, Git, curl and network
+access, use a fresh evidence directory. Preparation requests the locked
+package names and versions from PyPI.
+
+```sh
+bash scripts/check-osv.sh "$(git rev-parse HEAD)" "$(mktemp -d)/evidence"
+```
+
+Keep pip-audit, validation, coverage, secret scanning and independent review.
+Treat this additional job as advisory for merging until independently controlled
+CI configuration and a blocking failure have been verified on the protected branch.
+
+### Python validation
+
 For the shared Python development profile, use the mise-pinned uv and
 run `bash scripts/check-python-baseline.sh` from the checkout root.
 The wrapper syncs the development environment from `uv.lock`, runs
