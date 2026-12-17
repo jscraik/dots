@@ -42,11 +42,28 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         installer.reconcile_studio_shared(expected, live, signed, compat)
         self.assertEqual(live, expected | {'model': 'session-model'})
         self.check_local_prompt(installer, expected, signed, compat)
+        self.check_policy_source(installer)
+        self.check_non_studio_policy_source_update(installer)
         with self.assertRaisesRegex(ValueError, 'review model'):
             installer.reconcile_studio_shared(expected, live | {'review_model': 'unapproved'}, signed, compat)
         with self.assertRaisesRegex(ValueError, 'project fallback'):
             installer.reconcile_studio_shared(
                 expected, live | {'project_doc_fallback_filenames': ['UNREVIEWED.md']}, signed, compat)
+
+    def check_policy_source(self, installer):
+        key = 'CODEX_POLICY_SOURCE'
+        shell = 'shell_environment_policy'
+        prior = {shell: {'include_only': ['HOME'], 'set': {}}}
+        signed = {shell: {'include_only': ['HOME', key]}}
+        for value in ('/wrong', str(self.root / 'codex')):
+            new = {shell: {'include_only': ['HOME', key], 'set': {key: value}}}
+            normalize = installer._review.normalize_source_addition
+            if value == '/wrong':
+                with self.assertRaises(ValueError):
+                    normalize(prior, new, signed, self.root)
+            else:
+                normalize(prior, new, signed, self.root)
+                self.assertEqual(new, prior)
 
     def check_local_prompt(self, installer, expected, signed, compat):
         previous = expected | {'desktop': {'git-pr-instructions': 'local'}}
@@ -55,6 +72,23 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         with mock.patch.object(installer, 'studio_shared_defaults', return_value=shared):
             installer._review.normalize_shared_policy(previous, rendered, self.root, compat)
         self.assertEqual(rendered, previous)
+
+    def check_non_studio_policy_source_update(self, installer):
+        key = 'CODEX_POLICY_SOURCE'
+        state, payload = self.root / 'previous', self.root / 'candidate'
+        previous = state / 'payload/codex/config.toml'
+        previous.parent.mkdir(parents=True)
+        before = 'model = "reviewed"\n[shell_environment_policy]\ninclude_only = ["HOME"]\n[shell_environment_policy.set]\nHOME = "/fixture"\n'
+        previous.write_text(before)
+        approved = before.replace('["HOME"]', f'["HOME", "{key}"]') + f'{key} = "{payload / "codex"}"\n'
+        signed = {'shell_environment_policy': {'include_only': ['HOME', key]}}
+        with mock.patch.object(installer, 'studio_shared_defaults', return_value=signed):
+            installer.verify_instruction_policy({'config': approved}, state, payload)
+            for rejected in (approved.replace(str(payload), '/wrong'),
+                             approved.replace(f'"HOME", "{key}"', f'"{key}", "HOME"'),
+                             approved.replace('model = "reviewed"', 'model = "other"')):
+                with self.assertRaises(ValueError):
+                    installer.verify_instruction_policy({'config': rejected}, state, payload)
 
     def test_studio_projection_rejects_unsigned_catalog_changes(self):
         manifest = '.agents/plugins/marketplace.json'
@@ -3135,6 +3169,10 @@ raise SystemExit(module.main())
         for name, selection in catalogs.items():
             policy_fixture['marketplaces'][name].update(selection)
         installer = self.import_installer(self.payload)
+        with self.assertRaisesRegex(ValueError, 'Policy source differs'):
+            installer.verify_instruction_policy({'config': GEN.toml_document(policy_fixture)},
+                                                adopted_state, self.payload, studio_catalogs=catalogs)
+        policy_fixture['shell_environment_policy']['set']['CODEX_POLICY_SOURCE'] = str(self.payload / 'codex')
         installer.verify_instruction_policy({'config': GEN.toml_document(policy_fixture)},
                                             adopted_state, self.payload, studio_catalogs=catalogs)
         revised = policy_fixture | {'desktop': policy_fixture['desktop'] | {'git-pr-instructions': 'Reviewed text'}}
@@ -4560,6 +4598,10 @@ with installer.renameable_directories(state, staged, target):
         self.assertEqual(self.snapshot(), before)
         proof = json.loads((self.payload / 'codex/.policy-transition.json').read_text())
         canonical = tomllib.loads((self.payload / 'codex/config.toml').read_text())
+        self.assertEqual(canonical['shell_environment_policy']['set']['CODEX_POLICY_SOURCE'],
+                         str(self.payload / 'codex'))
+        packaged = (self.payload / 'codex/config.toml').read_bytes()
+        self.assertEqual(proof['canonical_sha256'], hashlib.sha256(packaged).hexdigest())
         for key, value in (('schema_version', True), ('previous', []), ('approved_projects', 'bad')):
             with self.subTest(malformed_proof=key), \
                     self.assertRaisesRegex(ValueError, 'Invalid canonical policy transition proof'):

@@ -171,6 +171,7 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
             self.config.write_text(trust)
             self.assertEqual(check(worktree, data=self.data, desktop_cwd=True), worktree)
             self.verify_desktop_mode(worktree, trust)
+            self.verify_desktop_mode(source, trust)
             wrapper = worktree / 'scripts/test-app-codex.sh'
             wrapper.parent.mkdir()
             wrapper.write_bytes((Path(__file__).resolve().parents[1] / 'scripts/test-app-codex.sh').read_bytes())

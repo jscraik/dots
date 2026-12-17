@@ -382,6 +382,18 @@ def render_profile(template, bindings, used, projects):
     return output
 
 
+def bind_policy_source(bundle, public_path):
+    source = public_path.parent.parent
+    if (
+        public_path != source / "templates/desktop-source.toml"
+        or not source.is_absolute()
+    ):
+        raise ValueError("Expected the packaged Desktop policy source")
+    bundle["config"]["shell_environment_policy"]["set"]["CODEX_POLICY_SOURCE"] = str(
+        source
+    )
+
+
 def render(bindings_path, *, public_path=None, target_home=None):
     bindings = read_json(bindings_path)
     if not isinstance(bindings, dict):
@@ -392,6 +404,8 @@ def render(bindings_path, *, public_path=None, target_home=None):
     require_additional_projects(projects)
     bundle = read_bundle(omitted, local_defaults, public_path)
     verify_home(bindings, target_home)
+    if target_home is not None and public_path is not None:
+        bind_policy_source(bundle, public_path)
     return render_bundle(bundle, bindings, projects)
 
 
