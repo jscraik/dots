@@ -1417,7 +1417,7 @@ class PrReadinessTests(unittest.TestCase):
         review = {"state": "COMMENTED", "commit_id": head,
                   "user": {"login": "chatgpt-codex-connector[bot]"}, "body": body}
         self.assertTrue(MODULE._bot_review_is_acceptable(review, head))
-        for ending in ("Nice work! Findings remain.", "Wonderful patch!", "What shall we delve into next?"):
+        for ending in ("Nice work! Findings remain.", "Wonderful patch!", "What shall we delve into next?!"):
             with self.subTest(ending=ending):
                 changed = body.replace("Already looking forward to the next diff.", ending)
                 self.assertNotEqual(changed, body)
@@ -1462,7 +1462,7 @@ class PrReadinessTests(unittest.TestCase):
             f"`@jscraik`\n\nNo findings for {head}.\n\n_You are interacting with an AI system._"
         )
         codex = "<!-- codex-review-receipt:v1 -->\n\n" + self.codex_code_report(head).replace(
-            "Already looking forward to the next diff.", "What shall we delve into next?")
+            "Already looking forward to the next diff.", "What shall we review next?")
         for login, body in (("coderabbitai[bot]", rabbit), ("chatgpt-codex-connector[bot]", codex)):
             entry = {"state": "COMMENTED", "user": {"login": login}, "body": body}
             with self.subTest(login=login):
@@ -1471,12 +1471,12 @@ class PrReadinessTests(unittest.TestCase):
                 self.assertFalse(MODULE._bot_review_is_acceptable({**entry, "user": {"login": "untrusted"}}, head))
                 for malformed in (body + "\nFinding: unsafe write", body.replace(":v1", ":v2"),
                                   body.replace("No findings for", "> No findings for") if login.startswith("coderabbit")
-                                  else body.replace("What shall we delve into next?", "Inspection incomplete.")):
+                                  else body.replace("What shall we review next?", "Inspection incomplete.")):
                     self.assertFalse(MODULE._bot_review_is_acceptable({**entry, "body": malformed}, head))
         duplicate = rabbit.replace("<!-- coderabbit-ai-generated:v1 -->", "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- coderabbit-ai-generated:v1 -->")
         self.assertFalse(MODULE._bot_review_is_acceptable(
             {"state": "COMMENTED", "user": {"login": "coderabbitai[bot]"}, "body": duplicate}, head))
-        keep_up = codex.replace("What shall we delve into next?", "Keep it up!")
+        keep_up = codex.replace("What shall we review next?", "Keep it up!")
         entry = {"state": "COMMENTED", "user": {"login": "chatgpt-codex-connector[bot]"}, "body": keep_up}
         # This exact ending is now present in an authenticated native receipt;
         # additions and incomplete-inspection text must still fail closed.

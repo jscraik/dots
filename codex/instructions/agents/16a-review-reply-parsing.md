@@ -113,10 +113,10 @@ report stays informational and cannot supply code-review clearance.
 The authenticated Codex connector's fixed code-review no-issues report may
 also qualify when its reviewed commit matches the current head and its complete
 standard footer is intact. Extra findings, errors or unknown layout fail closed.
-The exact optional `codex-review-receipt:v1` header and observed fixed endings
-`Another round soon, please!` and `Bravo.` are supported; duplicate or unknown
-receipt headers and unknown endings remain rejected. Security-only receipts
-remain informational.
+The parser accepts the optional `codex-review-receipt:v1` header and fixed endings
+such as `Another round soon, please!`, `Bravo.` and `What shall we delve into next?`.
+It rejects duplicate or unknown receipt headers and unknown endings.
+Security-only receipts remain informational.
 Recognise only the fixed report endings, including the observed `Breezy!`, `Swish!`,
 `:rocket:` and `:+1:` variants; these endings do not replace the reviewed-commit
 field, authenticated author or intact footer.
