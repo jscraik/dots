@@ -21,7 +21,6 @@ def _load_content():
 
 
 _CONTENT = _load_content()
-structured_summary = _CONTENT.structured_summary
 UUID = _CONTENT.UUID
 PENDING_START = _CONTENT.PENDING_START
 PENDING_END = _CONTENT.PENDING_END
@@ -30,6 +29,46 @@ _details = _CONTENT._details
 _wrapper = _CONTENT._wrapper
 _without_approval_policy = _CONTENT._without_approval_policy
 _known_provider_assertion = _CONTENT._known_provider_assertion
+
+
+def _without_verify_invitation(body):
+    if "verify_invitation_" not in body:
+        return body
+    region, content = _block(body, "verify_invitation")
+    prefix = ("<!-- verify-organization-approval -->\n### CodeRabbit Verify\n\n"
+              "An organization admin or billing admin needs to authorize Verify usage. "
+              "[Open Verify settings](<https://app.coderabbit.ai/verify/settings?providerRepository=")
+    if not re.fullmatch(re.escape(prefix) + r"[1-9][0-9]*&orgId=" + UUID + r"&orgProvider=github>\)", content):
+        raise ValueError("unexpected verification invitation")
+    before, after = body.split(region, 1)
+    _details(before)  # Reject an unclosed parent around the invitation.
+    if not after.startswith("\n<!-- recent_review_start -->") or not before.endswith("\n"):
+        raise ValueError("misplaced verification invitation")
+    return before + after
+
+
+def _quoted_governance_run(quoted, slug):
+    prefix = ("**GitHub Check: governance/review**: governance/review\n\nConclusion: `failure`\n\n"
+              f"[View job details](https://api.github.com/repos/{slug}/check-runs/")
+    suffix = "/annotations)\n\n```text\nCodeRabbit review unavailable — rate limited.\n```"
+    match = re.fullmatch(re.escape(prefix) + r"([1-9][0-9]{0,18})" + re.escape(suffix), quoted[0])
+    if len(quoted) != 1 or not match:
+        raise ValueError("unrecognised check failure")
+    return match[1]
+
+
+def structured_summary(body, slug, number, head):
+    try:
+        if not isinstance(body, str) or len(body) > 262144:
+            return None
+        result = _CONTENT.structured_summary(_without_verify_invitation(body), slug, number, head)
+        if result is not None:
+            result["summary_body"] = body
+            if quoted := result.pop("quoted_failures"):
+                result["governance_run"] = _quoted_governance_run(quoted, slug)
+        return result
+    except ValueError:
+        return None
 
 
 def _approval_notice(body, slug, number, head):
@@ -151,6 +190,32 @@ def _verify_author(entry, structured, history):
         raise ValueError("inconsistent review evidence")
 
 
+def _only_request_toggle(previous, current, head):
+    previous = previous.replace("\r\n", "\n")
+    current = current.replace("\r\n", "\n")
+    manual = r'\{"checkboxId":"' + UUID + r'"\} --> Trigger a manual review'
+    demand = r'\{"checkboxId":"' + UUID + r'","headCommitId":"' + re.escape(head) + r'"\} --> \*\*Run on-demand review\*\*'
+    pattern = r"^> - \[ \] <!-- (?:" + manual + "|" + demand + ")$"
+    toggled, count = re.subn(pattern, lambda m: m[0].replace("[ ]", "[x]", 1), previous, flags=re.MULTILINE)
+    return count == 1 and current == toggled
+
+
+def _verify_editors(nodes, pending, pr, head):
+    """Only a pre-run checkbox click may differ from bot-authored history."""
+    author = pr["author"]["login"]
+    bot = {"login": "coderabbitai", "__typename": "Bot"}
+    for index, node in enumerate(nodes):
+        if node["editor"] == bot:
+            continue
+        if not author or node["editor"] != {"login": author, "__typename": "User"} or not 1 < index < len(nodes) - 1:
+            raise ValueError("unexpected review editor")
+        newer, older = nodes[index - 1], nodes[index + 1]
+        if (newer["editor"] != bot or older["editor"] != bot or node["editedAt"] >= pending["editedAt"]
+            or not older["editedAt"] < node["editedAt"] < newer["editedAt"]
+            or not _only_request_toggle(older["diff"], node["diff"], head)):
+            raise ValueError("unexpected review edit")
+
+
 def _edits(entry, history):
     edits = history["userContentEdits"]
     nodes = edits["nodes"]
@@ -159,7 +224,7 @@ def _edits(entry, history):
         or len({node["id"] for node in nodes}) != len(nodes)):
         raise ValueError("inconsistent review evidence")
     for node in nodes:
-        if (node["deletedAt"] is not None or node["editor"] != history["author"]
+        if (node["deletedAt"] is not None
             or node["updatedAt"] != node["createdAt"] or not isinstance(node["diff"], str)
             or not _time(entry["created_at"]) <= _time(node["editedAt"]) <= _time(node["createdAt"]) <= _time(entry["updated_at"])):
             raise ValueError("inconsistent review evidence")
@@ -371,8 +436,24 @@ def _result(check, association_source, original, terminal, pending, publication_
             **({"rich_summary_body": rich_body} if rich_body is not None else {})}
 
 
+def _verify_quoted_run(structured, checks, head):
+    """Only the original governance publisher can supersede its quoted failure."""
+    if "governance_run" not in structured:
+        return
+    matches = [run for run in checks if str(run.get("id")) == structured["governance_run"]]
+    if len(matches) != 1:
+        raise ValueError("missing or ambiguous governance run")
+    run = matches[0]
+    if (type(run["id"]) is not int or run["name"] != "governance/review" or run["head_sha"] != head
+        or run["app"]["id"] != 6231130 or run["app"]["slug"] != "jscraik-governance"
+        or run["status"] != "completed" or run["conclusion"] != "success"):
+        raise ValueError("quoted governance failure remains unverified")
+
+
 def _bind(nodes, structured, checks, entry, pr, slug, head):
+    _verify_quoted_run(structured, checks, head)
     versions, rich, pending = _review_edits(nodes, structured, slug, pr, head)
+    _verify_editors(nodes, pending, pr, head)
     original = versions[-1]
     started, completed = _time(pending["editedAt"]), _time(original["editedAt"])
     if started >= completed:
