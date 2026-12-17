@@ -284,7 +284,7 @@ def component(name, digest):
 _storage = component('installation_storage', 'e803c6b644ef031dd8a2a312a5b477c3afffdc41e98706828587c01abb24bfba')
 _desktop = component('installation_desktop', 'a0d78348ed41751d5998f39f6eab575fb1259d331a3d1c10255cdb9e8672a2d5')
 _policy = component('installation_policy', 'd5a832c4dc7b3d2616215de095192e9c7c0b10a9695cd2ab99568098497accf5')
-_projects = component('installation_projects', '4a6aa7b7fd42d1a5461ee01f81c41a09a4a6186f9c1666d23c1f34d036a1f58a')
+_projects = component('installation_projects', '06e76ac2eaf1933b3098e4b9b1eb91e0ddf0aa6e693fcf5ab42c383fc31bf023')
 _adoption = component('installation_adoption', '9ac960fb7f0e14751eab48c9b3166565ac01a7b81e4140c8b07af98e39f8f6e5')
 _assembly = component('installation_assembly', '140f0e4eb87d518635473dd2b6e062846732f50a871e5e0e36087b9a655759dd')
 _preparation = component('installation_preparation', '3533070aec5bc0756e2ca59b27eb63105d3e15adb029a713411438415a12d26a')

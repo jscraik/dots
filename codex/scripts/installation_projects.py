@@ -322,8 +322,6 @@ def reviewed_config_pair(home, proof, plan):
     observed = api.SCOPE.read_regular(home / '.codex/config.toml', 2 * 1024 * 1024)
     if hashlib.sha256(observed).hexdigest() != proof['observed_config_sha256']:
         raise ValueError('Reviewed project trust config changed')
-    if type(tomllib.loads(observed.decode()).get('desktop', {}).get('microphoneInputDeviceId', '')) is not str:
-        raise ValueError('Studio microphone selection must be a device identifier')
     expected = tomllib.loads(baseline.decode())
     return expected, observed
 
