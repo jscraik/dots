@@ -270,7 +270,7 @@ def validate_project_proof(proof, reference):
     pins = {'reference_sha256', 'plan_sha256', 'observed_config_sha256', 'bindings_sha256'}
     if (type(proof) is not dict
             or 'studio' in proof and type(proof['studio']) is not dict
-            or set(proof) - {'reviewed_source_tree', 'studio', 'create_readiness_project',
+            or set(proof) - {'failed_snapshot_sha256', 'reviewed_source_tree', 'studio', 'create_readiness_project',
                              'body_repair_project', 'hosted_readiness_project', 'hook_event_directory',
                              'aikido_launcher'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
             or any(type(proof[key]) is not str or not re.fullmatch('[0-9a-f]{64}', proof[key]) for key in pins)
@@ -413,7 +413,9 @@ def previous_state(reference_bytes):
     return api.SCOPE.physical(Path(data['state_dir']))
 
 
-def check_previous_boundary(home, previous):
+def check_previous_boundary(home, previous, descriptor):
+    if descriptor and descriptor['state_dir'] != str(previous):
+        raise ValueError('Previous installation reference changed')
     if previous == home or not previous.is_relative_to(home) or previous.is_relative_to(home / '.codex'):
         raise ValueError('Previous installation state leaves its private boundary')
     if os.path.lexists(previous / api.HOOK_RELEASE_PLAN):
@@ -428,18 +430,19 @@ def check_previous_result(home, plan, result):
 
 def previous_records(home, previous, reference_bytes, descriptor, project_review):
     review = reviewed_config = None
+    check_previous_boundary(home, previous, descriptor)
     if descriptor:
-        if descriptor['state_dir'] != str(previous):
-            raise ValueError('Previous installation reference changed')
         review, plan, result = api.load_previous_review(descriptor, home)
-    check_previous_boundary(home, previous)
     if project_review is not None:
         plan, result, reviewed_config, _, _ = reviewed_project_config(home, previous, reference_bytes, project_review)
     elif not descriptor:
         plan = api.read_json(previous / 'plan.json')
         result = api.read_json(previous / 'result.json')
+    if project_review and 'failed_snapshot_sha256' in project_review:
+        after = api.recovered_snapshot(previous, home, plan, result, project_review)
+        return plan, after, review, reviewed_config
     check_previous_result(home, plan, result)
-    return plan, result, review, reviewed_config
+    return plan, result['after'], review, reviewed_config
 
 
 def previous_expected(name, record, review, reviewed_config):
@@ -454,8 +457,8 @@ def previous_expected(name, record, review, reviewed_config):
 
 
 def check_previous_files(home, records, read_config):
-    plan, result, review, reviewed_config = records
-    for name, record in result['after'].items():
+    plan, after, review, reviewed_config = records
+    for name, record in after.items():
         if Path(name).name != name or name in {'.', '..'}:
             raise ValueError('Invalid previous managed path')
         expected = previous_expected(name, record, review, reviewed_config)

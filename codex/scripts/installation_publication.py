@@ -349,6 +349,34 @@ def check_recovery(state, runtime, plan, result, review):
     api.verify_parked_copies(state, runtime, plan, api.managed_copy_rows(admission), require_forward_journals=True)
 
 
+def recovered_snapshot(state, home, plan, result, proof):
+    """Read an interrupted publication as input only. Never rewrite its receipt."""
+    if (result['status'] != 'failed' or 'staged_config_identity' not in result
+            or not result.get('retained_generation_path') or plan['home'] != str(home)
+            or 'studio' not in proof or 'reviewed_source_tree' not in proof):
+        raise ValueError('Recovery requires a reviewed failed Studio exchange')
+    runtime = home / '.codex'
+    for name, before in plan['before'].items():
+        api.verify_managed_backup(state, name, before)
+    check_recovery(state, runtime, plan, result, proof)
+    records = {name: api.describe(runtime / name) for name in plan['expected']}
+    return checked_snapshot(plan, result, records, proof)
+
+
+def checked_snapshot(plan, result, records, proof):
+    import json
+    pin = hashlib.sha256(json.dumps([result, records], sort_keys=True).encode()).hexdigest()
+    if proof['failed_snapshot_sha256'] != pin or set(records) != set(plan['expected']):
+        raise ValueError('Interrupted publication snapshot changed')
+    for name, actual in records.items():
+        if name != 'config.toml' and not api.same(actual, plan['expected'][name]):
+            raise ValueError('Incomplete publication: ' + name)
+    config = records['config.toml']
+    if config['mode'] != 0o600 or config['sha256'] != proof['observed_config_sha256']:
+        raise ValueError('Interrupted configuration differs from review')
+    return records | {'config.toml': dict(plan['expected']['config.toml'], mode=0o600)}
+
+
 def check_review(state, digest, plan, review_digest):
     if review_digest:
         return api.reviewed_desktop(state, digest, plan, review_digest), review_digest

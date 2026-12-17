@@ -406,6 +406,10 @@ def validate_repl(before, live, compat, allowed):
 
 
 def validate_setting(path, before, live, compat, allowed):
+    if path == ('desktop', 'microphoneInputDeviceId'):
+        if live['present'] and type(live['value']) is not str:
+            raise ValueError('Studio microphone selection must be a device identifier')
+        return
     if not live['present']:
         raise ValueError('Studio review cannot remove a preserved Desktop setting')
     compat.validate_desktop_change(path, live)
