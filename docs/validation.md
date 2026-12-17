@@ -70,7 +70,10 @@ Even a drop that rounds to the same percentage fails. After validation,
 `main` run restore an expired baseline.
 
 The check reads the public Dots CircleCI validation and coverage results for
-that exact revision. Missing or invalid evidence blocks comparison. If the
+that exact revision. If its validation workflow is running, the checker polls
+the same pipelines at one-minute intervals up to 45 more times. It still
+requires a successful workflow and verified jobs for the original revision.
+Missing or invalid evidence blocks comparison. If the
 report has expired, restore the baseline by running validation on that exact
 revision through the authorised CI workflow. The transition uses the verified
 [a4e3513 report](https://app.circleci.com/workflow/bd6bb256-fdc2-4788-8b1c-f9989c45fec9/job/9f058c0c-59c8-4756-9b84-3509efc00997)

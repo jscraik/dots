@@ -305,6 +305,22 @@ erase another finding, replace current-head coverage, or alter completion time.
 Authenticated App identity, successful inspection phases, immutable history and
 all existing CI, thread and reviewer-quorum requirements remain mandatory.
 Unknown walkthrough, pre-merge, context and merge-risk prose remains blocking.
+
+An earlier draft or on-demand review checkbox click carries no review authority.
+Require the PR author, a single unchecked-to-checked request transition between
+bot revisions and identical surrounding text after CRLF normalisation. Require
+the on-demand control to name the current head. Only bot revisions can supply
+the pending run, completion or subsequent refresh. A standalone Verify invitation
+immediately before the recent review is display text only.
+
+One quoted governance/review rate-limit diagnostic may remain in a completed
+review. Require the exact annotations link for this repository and the same
+check ID, publisher, name and head in the current inventory with a completed
+success. Missing or duplicate records, other failures and extra text block.
+The inspected receipt-policy explanation is informational only for the exact
+repository, PR, head, selected configuration file and full note pinned by the
+parser. Preserve the original report and enforce every native evidence check.
+
 A second finite assertion group is bound only to `jscraik/dots` head
 `0246dcea7306d2fc88e064a6131edce786370353`: exactly three Additional comments,
 the two literal LGTM records for `tests/policy_fixture.py` and

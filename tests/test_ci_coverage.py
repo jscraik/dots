@@ -107,6 +107,42 @@ class CoverageTests(unittest.TestCase):
         with patch.object(gate, "fetch", side_effect=pages):
             return gate.main([str(self.report), self.revision])
 
+    def test_running_main_waits_for_exact_workflow_then_compares(self):
+        self.prepare_pipeline()
+        running = self.workflow | {"status": "running"}
+        for hits, expected in ((91, 0), (92, 1)):
+            pages = [
+                {"items": [self.pipeline]},
+                {"items": [running]},
+                {"items": [self.workflow]},
+                {"items": self.jobs},
+                report(hits, 100),
+            ]
+            with patch.object(gate, "fetch", side_effect=pages) as fetch, patch("time.sleep") as sleep:
+                self.assertEqual(gate.main([str(self.report), self.revision]), expected)
+                sleep.assert_called_once_with(60)
+                self.assertEqual(fetch.call_args_list[1], fetch.call_args_list[2])
+
+    def test_running_main_cannot_wait_indefinitely_or_switch_revision(self):
+        self.prepare_pipeline()
+        running = self.workflow | {"status": "running"}
+        wrong = self.identity | {"checkout_sha": "a" * 40}
+        other = self.pipeline | {"id": "5" * 32, "trigger_parameters": {"github_app": wrong}}
+        pages = [{"items": [other, self.pipeline]}] + [{"items": [running]}] * 46
+        with patch.object(gate, "fetch", side_effect=pages) as fetch, patch("time.sleep") as sleep:
+            self.assertEqual(gate.main([str(self.report), self.revision]), 2)
+            self.assertEqual(sleep.call_count, 45)
+            self.assertEqual(fetch.call_count, 47)
+
+    def test_unrelated_or_failed_workflow_never_triggers_wait(self):
+        self.prepare_pipeline()
+        for change in ({"name": "other"}, {"pipeline_id": "other"}, {"status": "failed"}):
+            workflow = self.workflow | {"status": "running"} | change
+            pages = [{"items": [self.pipeline]}, {"items": [workflow]}]
+            with patch.object(gate, "fetch", side_effect=pages), patch("time.sleep") as sleep:
+                self.assertEqual(gate.main([str(self.report), self.revision]), 2)
+                sleep.assert_not_called()
+
     def test_main_measures_without_a_previous_report(self):
         self.report.write_text(json.dumps(report(1, 2)))
         with patch.object(
