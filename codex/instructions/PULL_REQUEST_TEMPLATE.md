@@ -25,6 +25,13 @@ Keep provider text where required. Omit secrets, private code, local paths and r
 - Base SHA:
 - Head SHA:
 - Tested SHA and environment:
+<!-- Choose independent, inseparable with reason, dependent_separable with parent PR,
+unrelated or cross_repository with linked plan. See PR-SHEPHERD.md for the category list. -->
+- PR structure:
+- Evidence categories:
+<!-- Link current-head PR Artifacts, including parent-relative and cumulative reports where applicable.
+For trivial docs give the exemption reason. Keep private receipts and raw footage local. -->
+- PR artifacts:
 - Steps to reproduce:
 - Before:
 - After:
@@ -33,7 +40,8 @@ version, scope and result (pass, fail, blocked or not run). Explain blockers and
 - Command:
 - Regression tests and what they cover:
 - Untested or blocked paths and why:
-<!-- For UI changes, link current captures with the route, expected result, browser and viewport. -->
+<!-- Use matched screenshots for static changes and Capture video for interaction or timing.
+Describe the route, action, result, browser and viewport. Share only approved, sanitised media. -->
 - Visual evidence:
 <!-- Name the tool, its contribution and any human review. Otherwise say no AI was used. Omit prompts and logs. -->
 - AI assistance:
