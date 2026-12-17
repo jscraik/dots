@@ -21,6 +21,21 @@ FIXTURE = Path(__file__).parent / "fixtures/codex-code-completion.txt"
 
 
 class CodexCompletionTests(unittest.TestCase):
+    def test_pixelpals_pr17_exact_review_receipt(self) -> None:
+        """PixelPals PR #17, GitHub issue comment 7780917438."""
+        head = "5fcc995bc65bc12af0e09549016927c68cd97aa1"
+        body = (
+            "<!-- codex-review-receipt:v1 -->\n\n"
+            "Codex Review: Didn't find any major issues. What shall we delve into next?\n\n"
+            "**Reviewed commit:** `5fcc995bc6`\n\n" + MODULE._CODEX_ABOUT_GITHUB_FOOTER
+        )
+        review = {"body": body, "state": "COMMENTED", "user": {"login": LOGIN}}
+        self.assertTrue(MODULE._bot_review_is_acceptable(review, head))
+        self.assertFalse(MODULE._bot_review_is_acceptable(review, HEAD))
+        for suffix in ("", "!", "? Findings remain.", "? Inspection incomplete."):
+            changed = body.replace("next?", "next" + suffix)
+            self.assertFalse(MODULE._bot_review_is_acceptable({**review, "body": changed}, head))
+
     def test_breezy_receipt_requires_exact_positive_body_head_and_provider(
         self,
     ) -> None:
@@ -1070,6 +1085,13 @@ class CodexCompletionTests(unittest.TestCase):
             security["html_url"],
         )
         self.assertTrue(MODULE._bot_review_is_acceptable(completed, HEAD))
+
+        ending = "What shall we delve into next?"
+        observed = {**code, "body": code_body.replace("Chef's kiss.", ending)}
+        self.assertIsNotNone(inspect([summary, observed, security]))
+        self.assertIsNone(inspect([summary, observed]))
+        altered = {**observed, "body": observed["body"].replace(ending, ending + " Findings remain.")}
+        self.assertIsNone(inspect([summary, altered, security]))
 
         both_unknown = copy.deepcopy(unknown)
         both_unknown["code_review"]["has_any_findings"] = None
