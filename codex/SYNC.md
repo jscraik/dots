@@ -270,6 +270,13 @@ kind of workspace you use, including a projectless Desktop thread if that
 is part of your workflow. Record any hook warning at turn completion with
 the thread's working directory and the Desktop build.
 
+Direct Desktop verification with the installed `verify-work.sh` is
+restricted to the exact trusted source checkout with a physical `.git`
+directory. Run `bash <policy-root>/scripts/verify-work.sh --repo-root <checkout-root>`
+as a standalone command, substituting the literal absolute paths for the
+active installed policy and the selected checkout. Linked worktrees are
+outside this direct admission route.
+
 For a Desktop test run, open the thread at the trusted Dots checkout or
 its managed worktree root. Run the wrapper as a standalone command.
 

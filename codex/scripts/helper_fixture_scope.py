@@ -158,12 +158,33 @@ def check_managed_diff(root: Path, *, include_worktree: bool) -> None:
         raise ValueError('Managed checkout changed during verification')
 
 
+def desktop_checkout(root, deployed, data):
+    if root != Path.cwd() or root != root.resolve() or data["mode"] != "machine":
+        raise ValueError("Run verification from the exact Desktop checkout")
+    marker = root / ".git"
+    if marker.is_symlink() or not marker.is_dir():
+        raise ValueError("Desktop verification requires a physical Git directory")
+    deployed.require_event_directory(root, data=data, desktop_cwd=True)
+    deployed.require_desktop_worktree_source(root, root, Path(data["home"]))
+    return root.stat(), marker.stat()
+
+
+def ordinary_or_desktop(root, deployed, data):
+    if deployed is None or not deployed.native_only_path(root, root.resolve(), data):
+        SCOPE.require_policy_path(root)
+        return 'ordinary'
+    identity = desktop_checkout(root, deployed, data)
+    check_managed_diff(root, include_worktree=False)
+    if desktop_checkout(root, deployed, data) != identity:
+        raise ValueError("Desktop checkout changed during verification")
+    return "desktop"
+
+
 def verification_target(root, deployed):
     data = deployed.context() if deployed is not None else None
     base = Path(data['home']) / '.codex/worktrees' if data else None
     if base is None or not root.absolute().is_relative_to(base):
-        SCOPE.require_policy_path(root)
-        return 'ordinary'
+        return ordinary_or_desktop(root, deployed, data)
     if root.parent.parent != base or root != Path.cwd() or root != root.resolve():
         raise ValueError('Run verification from the exact managed worktree root')
     mode = managed_mode(root, deployed, data)

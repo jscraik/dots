@@ -323,10 +323,24 @@ def normalize_retired_features(previous_payload, name, old, new, compat):
             compat.put(old, key, {'present': False})
 
 
+def normalize_policy_source(old, new, previous_payload, payload):
+    key = 'CODEX_POLICY_SOURCE'
+    before = old.get('shell_environment_policy', {}).get('set', {})
+    after = new.get('shell_environment_policy', {}).get('set', {})
+    if key not in before and key in after:
+        normalize_source_addition(old, new, api.studio_shared_defaults(payload), payload)
+    elif key in before:
+        if after.get(key) != str(payload / 'codex') or before[key] != str(previous_payload / 'codex'):
+            raise ValueError('Policy source differs from the reviewed package')
+        after[key] = before[key]
+
+
 def rendered_instruction_pair(name, text, previous_payload, payload, compat, aikido_launcher):
     filename = 'config.toml' if name == 'config' else name + '.config.toml'
     old = tomllib.loads(api.SCOPE.read_regular(previous_payload / 'codex' / filename).decode())
     new = tomllib.loads(text)
+    if name == 'config':
+        normalize_policy_source(old, new, previous_payload, payload)
     relocations = instruction_relocations(name, old, aikido_launcher)
     normalize_relocations(old, new, relocations, previous_payload, payload, compat)
     return old, new
@@ -443,3 +457,18 @@ def normalize_shared_policy(old, new, payload, compat, use_shared_pr_instruction
         if not compat.equal(compat.get(new, path), compat.get(shared, path)):
             raise ValueError('Rendered Studio setting differs from signed shared policy')
         compat.put(new, path, compat.get(old, path))
+
+
+def normalize_source_addition(old, new, shared, payload):
+    key = 'CODEX_POLICY_SOURCE'
+    before = old.get('shell_environment_policy', {})
+    after = new.get('shell_environment_policy', {})
+    if key in before.get('set', {}) or key not in after.get('set', {}):
+        return
+    allowed = after.get('include_only', [])
+    if (after['set'][key] != str(payload / 'codex') or allowed.count(key) != 1
+            or allowed != shared['shell_environment_policy']['include_only']
+            or [name for name in allowed if name != key] != before.get('include_only')):
+        raise ValueError('Unexpected policy source transition')
+    del after['set'][key]
+    after['include_only'] = before['include_only']

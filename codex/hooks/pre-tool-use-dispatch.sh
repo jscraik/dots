@@ -39,6 +39,7 @@ import json
 import os
 import re
 import runpy
+from pathlib import Path
 import shlex
 import shutil
 import stat
@@ -326,6 +327,30 @@ def same_owned_path(candidate, canonical):
     return False
 
 
+def desktop_verification_root(cwd):
+    deployed = scope["deployment_module"]()
+    if deployed is None:
+        return True  # Disposable fixture admission already confined the event.
+    data = deployed.context()
+    root = Path(cwd)
+    return data["mode"] == "machine" and deployed.native_only_path(root, root.resolve(), data)
+
+
+def direct_verification(cwd, segment):
+    wrapper = os.path.join(repo_root, "codex/scripts/verify-work.sh")
+    expected = ["bash", wrapper, "--repo-root", cwd]
+    if segment != expected or command != shlex.join(expected):
+        return False
+    if any(tool_input.get(key, cwd) != cwd for key in ("cwd", "workdir")):
+        return False
+    if cwd != payload.get("cwd") or os.path.realpath(cwd) != cwd:
+        return False
+    info = os.stat(wrapper, follow_symlinks=False)
+    return (stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+            and os.path.realpath(wrapper) == wrapper and os.path.isdir(os.path.join(cwd, ".git"))
+            and not os.path.islink(os.path.join(cwd, ".git")) and desktop_verification_root(cwd))
+
+
 def native_test_args(args):
     """Keep discovery rooted at the project tests directory."""
     index = 0
@@ -597,6 +622,8 @@ def inspect(command_text, depth=0, indirect=False, home_override=False, posix_mo
                     for path in governed if os.path.isfile(path)
                 )
                 literal_script = owned_script and not any(arg.startswith("--repo-root") for arg in args[1:])
+                if owned_script and index == depth == 0 and len(segments) == 1 and not indirect:
+                    literal_script |= direct_verification(cwd, segment)
                 if script == "scripts/test-app-codex.sh":
                     direct = (segment[:2] == ["bash", script] and index == depth == 0
                               and len(segments) == 1 and not indirect and canonical_entry

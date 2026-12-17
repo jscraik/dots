@@ -69,17 +69,21 @@ def assembly_evidence(args):
     return adoption, project_review
 
 
-def assembly_transition(args, home):
+def assembly_transition(args, target):
+    home = target.home
     if args.previous_desktop_review_sha256:
         raise ValueError('Policy transition cannot also select an ordinary Desktop review')
     generator = api.module('transition_generator', api.ROOT / 'scripts/generate-codex-policy.py')
     binding_bytes = api.SCOPE.read_regular(args.bindings)
     preview = generator.render(args.bindings)
+    # Bind the future package path before hashing, without reading an unstaged payload.
+    config = tomllib.loads(preview['config'])
+    generator.bind_policy_source({'config': config}, target.payload / api.PACKAGED_PUBLIC_CONFIG)
+    preview['config'] = generator.toml_document(config)
     if api.SCOPE.read_regular(args.bindings) != binding_bytes:
         raise ValueError('Private policy bindings changed during generation')
     with api.installation_lock(home):
-        transition = api.build_policy_transition(args, home, preview, binding_bytes)
-    return transition
+        return api.build_policy_transition(args, home, preview, binding_bytes)
 
 
 def assembly_review(args, target):
@@ -92,7 +96,7 @@ def assembly_review(args, target):
         with api.installation_lock(home):
             observed, native_only = api.checked_helper_overlay(home, args.mode, adoption)
     elif target.policy_update:
-        transition = assembly_transition(args, home)
+        transition = assembly_transition(args, target)
         previous_descriptor = transition['previous']['overlay']
     elif args.previous_desktop_review_sha256:
         previous_descriptor = api.previous_desktop_descriptor(home, args.previous_desktop_review_sha256)
