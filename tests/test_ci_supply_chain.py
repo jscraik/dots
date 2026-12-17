@@ -55,28 +55,50 @@ class CiSupplyChainTests(unittest.TestCase):
         self.assertEqual(steps[2]["run"]["command"], 'bash scripts/check-osv.sh "$CIRCLE_SHA1" /tmp/dots-osv-evidence')
         self.assertEqual(steps[3]["store_artifacts"]["path"], "/tmp/dots-osv-evidence")
         self.assertEqual(json.loads((ROOT / ".osv-audit.json").read_text()), {"lockfiles": ["uv.lock"]})
-        script = ROOT / "scripts/check-osv.sh"
-        self.assertIn("runner_sha=44df4943a3826c523ee0c94dbdb9cd0c5b699eb2\n", script.read_text())
-        bad = subprocess.run(["bash", str(script), "main", "unused"], capture_output=True, text=True)
-        self.assertEqual(bad.returncode, 2)
-        self.assertIn("Invalid candidate SHA", bad.stderr)
-        self.assert_runner_exit(script, "0" * 40, 2)
-        self.assert_runner_exit(script, "44df4943a3826c523ee0c94dbdb9cd0c5b699eb2", 17)
+        self.assert_osv_wrapper()
 
-    def assert_runner_exit(self, script, revision, expected):
+    def assert_osv_wrapper(self):
+        script = ROOT / "scripts/check-osv.sh"
+        pin = "44df4943a3826c523ee0c94dbdb9cd0c5b699eb2"
+        self.assertIn(f"runner_sha={pin}\n", script.read_text())
         with tempfile.TemporaryDirectory() as folder:
             tools = Path(folder)
-            for name, stub in {
-                "git": 'if [ "$3" = rev-parse ]; then echo "$REVISION"; fi',
-                "python3": 'test "$5" = run || exit 3; exit 17',
-            }.items():
-                path = tools / name
-                path.write_text("#!/bin/sh\n" + stub + "\n")
-                path.chmod(0o700)
-            env = {"PATH": folder + ":/usr/bin:/bin", "REVISION": revision, "TMPDIR": folder}
-            command = ["bash", str(script), "a" * 40, str(tools / "evidence")]
-            result = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True)
-            self.assertEqual(result.returncode, expected, result.stderr)
+            self.write_osv_stubs(tools)
+            env = {"TMPDIR": folder, "PATH": folder + ":/usr/bin:/bin", "REVISION": pin, "TRACE": str(tools / "trace")}
+            self.assert_osv_rejections(script, tools, env)
+            self.assert_runner_exit(script, tools / "new", env | {"CHECKOUT": "23"}, 23)
+            self.assert_runner_exit(script, tools / "new", env | {"REVISION": "0" * 40}, 2, "Unexpected OSV")
+            self.assert_runner_exit(script, tools / "new", env, 17)
+
+    def write_osv_stubs(self, tools):
+        git = 'echo "$3" >> "$TRACE"\ncase "$3" in\n'
+        git += 'checkout) exit "${CHECKOUT:-0}" ;;\nrev-parse) echo "$REVISION" ;;\nesac'
+        python = 'if [ "$4" = -c ]; then exit "${VERSION_STATUS:-0}"; fi\n'
+        python += 'test "$5" = run || exit 3; exit 17'
+        for name, stub in {"git": git, "python3": python}.items():
+            path = tools / name
+            path.write_text("#!/bin/sh\n" + stub + "\n")
+            path.chmod(0o700)
+
+    def assert_osv_rejections(self, script, tools, env):
+        self.assert_runner_exit(script, tools / "new", env, 2, "Invalid candidate SHA", candidate="main")
+        (tools / "file").write_text("original")
+        (tools / "dir").mkdir()
+        (tools / "link").symlink_to(tools / "missing")
+        for name in ("file", "dir", "link"):
+            with self.subTest(evidence=name):
+                self.assert_runner_exit(script, tools / name, env, 2, "Evidence path already exists")
+        self.assertEqual((tools / "file").read_text(), "original")
+        self.assertTrue((tools / "link").is_symlink())
+        self.assert_runner_exit(script, tools / "new", env | {"VERSION_STATUS": "1"}, 2, "Python 3.12")
+        self.assertFalse((tools / "trace").exists())
+
+    def assert_runner_exit(self, script, evidence, env, expected, message="", candidate="a" * 40):
+        command = ["bash", str(script), candidate, str(evidence)]
+        result = subprocess.run(command, cwd=env["TMPDIR"], env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, expected, result.stderr)
+        if message:
+            self.assertIn(message, result.stderr)
 
     def locked_packages(self, filename):
         lock_lines = (ROOT / "requirements" / filename).read_text().splitlines()
