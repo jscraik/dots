@@ -1131,7 +1131,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "cff112d9dc5ba0f8ab18456bf9938b10c855bedf621f21737a451a6c31a0f0cd"
+      "candidate_sha256": "b4f520c9b863ca02074111888bb556696fd288fffd29a174f03903d1e1dd6c8d"
     },
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",

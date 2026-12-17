@@ -413,7 +413,7 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             check["details_url"] = url
             self.assertIsNone(self.candidate(body=body, checks=[check])[0])
 
-    def test_quoted_review_limit_requires_the_same_successful_governance_run(self):
+    def quoted_governance_fixture(self):
         notice = details("CI failures not shown inline: 1", (
             "**GitHub Check: governance/review**: governance/review\n\nConclusion: `failure`\n\n"
             f"[View job details](https://api.github.com/repos/{self.slug}/check-runs/76/annotations)\n\n"
@@ -422,6 +422,10 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         body = self.body.replace(marker, notice + marker)
         run = {"id": 76, "name": "governance/review", "status": "completed", "conclusion": "success",
                "head_sha": self.head, "app": {"id": 6231130, "slug": "jscraik-governance"}}
+        return notice, body, run
+
+    def test_quoted_review_limit_requires_the_same_successful_governance_run(self):
+        notice, body, run = self.quoted_governance_fixture()
         result, _ = self.candidate(body=body, checks=[self.check, run])
         self.assertEqual(result["completion_evidence"]["summary_body"], body)
         for change in ({"id": 75}, {"conclusion": "failure"}, {"head_sha": self.base}, {"app": {}},
@@ -447,32 +451,45 @@ class StructuredCodeRabbitTests(unittest.TestCase):
                     banner.replace("Verify usage.", "Verify usage. Review incomplete."), banner.replace("app.", "other.")):
             self.assertIsNone(self.candidate(body=body.replace(banner, bad))[0])
 
+    def request_history(self, control):
+        hist = copy.deepcopy(self.history)
+        edits = hist["userContentEdits"]
+        pending = edits["nodes"][-1]
+        hist["createdAt"] = "2026-11-01T09:58:00Z"
+        human = {"login": "owner", "__typename": "User"}
+        clicked = control.replace("[ ]", "[x]") + "\r\n"
+        edits["nodes"].extend([dict(pending, id="click", editor=human, diff=clicked, editedAt="2026-11-01T09:59:00Z"),
+                               dict(pending, id="initial", diff=control + "\r\n", editedAt=hist["createdAt"])])
+        edits["totalCount"] = 4
+        return hist
+
+    def assert_click_line_endings(self, hist, control):
+        click, initial = hist["userContentEdits"]["nodes"][2:]
+        checked = control.replace("[ ]", "[x]")
+        for before in ("\n", "\r\n"):
+            for after in ("\n", "\r\n"):
+                with patch.dict(initial, diff=control + before), patch.dict(click, diff=checked + after):
+                    self.assertIsNotNone(self.candidate(history=hist)[0], (control, before, after))
+
+    def assert_invalid_clicks_rejected(self, hist):
+        pending, click = hist["userContentEdits"]["nodes"][1:3]
+        clicked, human = click["diff"], click["editor"]
+        for change in ({"diff": clicked + "Extra"}, {"diff": clicked.replace("[x]", "[ ]")},
+                       {"editor": dict(human, login="other")}, {"editedAt": pending["editedAt"]}):
+            with patch.dict(click, change):
+                self.assertIsNone(self.candidate(history=hist)[0])
+        with patch.dict(pending, editor=human):
+            self.assertIsNone(self.candidate(history=hist)[0])
+
     def test_only_exact_pre_run_request_clicks_preserve_bot_history(self):
         request = '> - [ ] <!-- {"checkboxId":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"} --> Trigger a manual review'
         demand = request.replace('"}', '","headCommitId":"' + self.head + '"}').replace(
             "Trigger a manual review", "**Run on-demand review**")
         for control in (request, demand):
-            hist = copy.deepcopy(self.history)
-            edits = hist["userContentEdits"]
-            pending = edits["nodes"][-1]
-            hist["createdAt"] = "2026-11-01T09:58:00Z"
-            human = {"login": "owner", "__typename": "User"}
-            clicked = control.replace("[ ]", "[x]") + "\r\n"
-            edits["nodes"].extend([dict(pending, id="click", editor=human, diff=clicked, editedAt="2026-11-01T09:59:00Z"),
-                                   dict(pending, id="initial", diff=control + "\n", editedAt=hist["createdAt"])])
-            edits["totalCount"] = 4
+            hist = self.request_history(control)
             with patch.dict(self.entry, created_at=hist["createdAt"]):
-                for before in ("\n", "\r\n"):
-                    for after in ("\n", "\r\n"):
-                        edits["nodes"][3]["diff"] = control + before
-                        edits["nodes"][2]["diff"] = clicked.replace("\r\n", after)
-                        self.assertIsNotNone(self.candidate(history=hist)[0], (control, before, after))
-                for change in ({"diff": clicked + "Extra"}, {"diff": clicked.replace("[x]", "[ ]")},
-                               {"editor": dict(human, login="other")}, {"editedAt": pending["editedAt"]}):
-                    with patch.dict(edits["nodes"][2], change):
-                        self.assertIsNone(self.candidate(history=hist)[0])
-                with patch.dict(pending, editor=human):
-                    self.assertIsNone(self.candidate(history=hist)[0])
+                self.assert_click_line_endings(hist, control)
+                self.assert_invalid_clicks_rejected(hist)
 
     def test_committed_receipt_digests_match_reviewed_evidence(self):
         """The source note and candidate identity are private. Pin their independently replayed hashes."""
@@ -480,17 +497,20 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         self.assertEqual(parser._RECEIPT_SCOPE, "a4c2c55752e9e2f1787dd90a7d290d6386f671dab6a64cfc64fca9bf3b59f9a9")
         self.assertEqual(parser._RECEIPT_NOTE, "020f3f9fb196b27225537de65c764a2f3becc1eaf297d009dd36633b93538764")
 
+    def receipt_matcher(self, parser, content):
+        def matches(body=content, files="* `.coderabbit.yaml`", slug=self.slug, head=self.head, number=7):
+            return parser._known_provider_assertion("Additional comments: 1", body, files,
+                                                    slug=slug, head=head, number=number)
+        return matches
+
     def test_receipt_note_binds_scope_selected_file_and_exact_text(self):
         parser = MODULE._coderabbit_summary_adapter()._CONTENT
         scope = hashlib.sha256(f"{self.slug}#7@{self.head}".encode()).hexdigest()
         note = "The instruction matches the current receipt policy."
         digest = hashlib.sha256(note.encode()).hexdigest()
         content = details(".coderabbit.yaml: 1", note)
-        paths = "* `.coderabbit.yaml`"
+        matches = self.receipt_matcher(parser, content)
         with patch.object(parser, "_RECEIPT_SCOPE", scope), patch.object(parser, "_RECEIPT_NOTE", digest):
-            def matches(body=content, files=paths, slug=self.slug, head=self.head, number=7):
-                return parser._known_provider_assertion("Additional comments: 1", body, files,
-                                                        slug=slug, head=head, number=number)
             self.assertTrue(matches())
             self.assertFalse(matches(content.replace("matches", "contradicts")))
             self.assertFalse(matches(content + content))
