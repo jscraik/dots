@@ -462,13 +462,23 @@ class StructuredCodeRabbitTests(unittest.TestCase):
                                    dict(pending, id="initial", diff=control + "\n", editedAt=hist["createdAt"])])
             edits["totalCount"] = 4
             with patch.dict(self.entry, created_at=hist["createdAt"]):
-                self.assertIsNotNone(self.candidate(history=hist)[0])
+                for before in ("\n", "\r\n"):
+                    for after in ("\n", "\r\n"):
+                        edits["nodes"][3]["diff"] = control + before
+                        edits["nodes"][2]["diff"] = clicked.replace("\r\n", after)
+                        self.assertIsNotNone(self.candidate(history=hist)[0], (control, before, after))
                 for change in ({"diff": clicked + "Extra"}, {"diff": clicked.replace("[x]", "[ ]")},
                                {"editor": dict(human, login="other")}, {"editedAt": pending["editedAt"]}):
                     with patch.dict(edits["nodes"][2], change):
                         self.assertIsNone(self.candidate(history=hist)[0])
                 with patch.dict(pending, editor=human):
                     self.assertIsNone(self.candidate(history=hist)[0])
+
+    def test_committed_receipt_digests_match_reviewed_evidence(self):
+        """The source note and candidate identity are private. Pin their independently replayed hashes."""
+        parser = MODULE._coderabbit_summary_adapter()._CONTENT
+        self.assertEqual(parser._RECEIPT_SCOPE, "a4c2c55752e9e2f1787dd90a7d290d6386f671dab6a64cfc64fca9bf3b59f9a9")
+        self.assertEqual(parser._RECEIPT_NOTE, "020f3f9fb196b27225537de65c764a2f3becc1eaf297d009dd36633b93538764")
 
     def test_receipt_note_binds_scope_selected_file_and_exact_text(self):
         parser = MODULE._coderabbit_summary_adapter()._CONTENT

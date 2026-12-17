@@ -110,7 +110,7 @@
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "9b43e4a027017160c8e62ad054e23d51d3136d9b0bcf239203b5a0947d7f306c",
+      "candidate_sha256": "227687a75f39eee8f28096ae8a504e51eda055f6df4591aa18c823e9c81d328a",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions."
     },
     {
@@ -163,7 +163,7 @@
     {
       "path": "codex/scripts/tests/test_pr_coderabbit_structured.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "8544f1307e105509900333e887fd6c38a636e0c047031d73597a53fc83ef3e18",
+      "candidate_sha256": "cff112d9dc5ba0f8ab18456bf9938b10c855bedf621f21737a451a6c31a0f0cd",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Test paired unchecked Simplify code choices with native review evidence. Reject mismatched groups, duplicate identifiers and missing checks."
     },
     {

@@ -191,11 +191,13 @@ def _verify_author(entry, structured, history):
 
 
 def _only_request_toggle(previous, current, head):
+    previous = previous.replace("\r\n", "\n")
+    current = current.replace("\r\n", "\n")
     manual = r'\{"checkboxId":"' + UUID + r'"\} --> Trigger a manual review'
     demand = r'\{"checkboxId":"' + UUID + r'","headCommitId":"' + re.escape(head) + r'"\} --> \*\*Run on-demand review\*\*'
     pattern = r"^> - \[ \] <!-- (?:" + manual + "|" + demand + ")$"
     toggled, count = re.subn(pattern, lambda m: m[0].replace("[ ]", "[x]", 1), previous, flags=re.MULTILINE)
-    return count == 1 and current.replace("\r\n", "\n") == toggled
+    return count == 1 and current == toggled
 
 
 def _verify_editors(nodes, pending, pr, head):
