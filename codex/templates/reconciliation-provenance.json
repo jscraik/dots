@@ -54,7 +54,7 @@
     {
       "path": "codex/hooks/pre-tool-use-dispatch.sh",
       "prior_candidate_sha256": "410160a1e4cf544151c390af3e2f56548926d42cd13cfa942dd7efd87c75c515",
-      "candidate_sha256": "bbbf35d616d54a7474c61432f1aed9307767829cd4bf4553ea0cc741aeb805e6",
+      "candidate_sha256": "d7ee7b5371ea7056830ff95deabe36796bac4e22d38fdd3828ff836840b0410b",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.; Deny xargs command construction before protected child routing; retain direct-command behavior. Admit the exact resolver syntax check from a canonical checkout root independently of the installed hook payload; preserve execution, extra-argument and symlink denials. Use the shared PR lifecycle classifier while preserving supported inspection routes.",
       "additional_source": {
         "revision": "283db198d281e239524da23563bd3390fa9910c9",
@@ -214,14 +214,14 @@
     {
       "path": "tests/test_hook_handlers.py",
       "prior_candidate_sha256": "39a7f836a61985d69a4637e64b334d5baff62b12329a88ab493def05934a0d0f",
-      "candidate_sha256": "1c64e99b1fc97ae3292857df2a97ec53139875ff27655c268f4af9a3a292ca38",
-      "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Verify fixture Python retains the parent virtual environment. Add automatic SessionStart fsmonitor non-execution and dirty-state regression coverage. Prove exact resolver syntax admission through the actual hook from a separate checkout and preserve execution, extra-argument and symlink denials. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
+      "candidate_sha256": "dbbba5a7938cb143299c4208e854d03b294c52857cb8ddc0a8f8c82f1c11227c",
+      "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Verify fixture Python retains the parent virtual environment. Add automatic SessionStart fsmonitor non-execution and dirty-state regression coverage. Prove exact resolver syntax admission through the actual hook from a separate checkout and preserve execution, extra-argument and symlink denials. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Check the literal Desktop verifier command and reject alternate roots, flags and shell indirection."
     },
     {
       "path": "tests/test_pending_fixes.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "83ebe46f5792ea7dd07e2ce18900c5e9c03860e5df735758ccebb732cb198196",
-      "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Run the discovered hook and readiness cases in two workers under each suite's existing deadline, and check every assigned case completed. Verify duration-based placement preserves order and rejects empty or duplicate input."
+      "candidate_sha256": "0d6a3d9b5508e04091b1dd49490278adfa2270408eca50c2eeea63a05ff2070a",
+      "transformation": "Clear mechanical Ruff diagnostics and align local handover checks. Preserve source identity, file modes and required validation decisions. Split hook cases into two complementary tests with a shared 90-second worker deadline per test. Keep the readiness suite intact. Verify ordered execution, exact case coverage and rejection of empty or duplicate input."
     }
   ],
   "installation_authorised": false,

@@ -47,7 +47,17 @@ NESTED_MILLISECONDS = {
 }
 
 
-def fixture_batches(cases):
+def fixture_batches(cases, *, part=None):
+    if part is not None:
+        # Both hook tests partition the same ordered catalogue before balancing workers.
+        parts = balanced_groups(cases)
+        if len(parts) != 2 or part not in (0, 1):
+            raise ValueError("Expected two nonempty fixture partitions")
+        cases = parts[part]
+    return balanced_groups(cases)
+
+
+def balanced_groups(cases):
     from scripts.run_ci_tests import place_cases, verify_assignment
 
     if not cases:
@@ -259,7 +269,7 @@ class HelperFixture(PolicyFixture):
                 invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH,
             )
 
-    def parallel_accepted_tests(self, pattern, timeout):
+    def parallel_accepted_tests(self, pattern, timeout, *, part=None):
         """Run both balanced groups under one deadline, including discovery."""
         deadline = monotonic() + timeout
         if pattern == "test_pr_readiness.py":
@@ -268,7 +278,7 @@ class HelperFixture(PolicyFixture):
         with ThreadPoolExecutor(max_workers=2) as workers:
             jobs = [
                 workers.submit(self.run_accepted_cases, batch, env, deadline)
-                for batch in fixture_batches(cases)
+                for batch in fixture_batches(cases, part=part)
             ]
             return [job.result() for job in jobs]
 

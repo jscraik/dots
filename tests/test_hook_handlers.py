@@ -472,6 +472,18 @@ class HookHandlerTests(unittest.TestCase):
                                env=self.fixture.env, check=True, capture_output=True)
 
     def test_project_verifier_admission_rejects_linked_entrypoint(self):
+        wrapper = self.fixture.codex / 'scripts/verify-work.sh'
+        wrapper.touch()
+        direct = shlex.join(['bash', str(wrapper), '--repo-root', str(self.fixture.repo)])
+        for command in (direct, direct + '/child', direct + ' --fast', 'env ' + direct,
+                        direct + '; true', direct.replace('bash ', 'bash -x '),
+                        direct.replace(str(wrapper), '"$CODEX_POLICY_SOURCE/scripts/verify-work.sh"')):
+            with self.subTest(command=command):
+                event = {'tool_input': {'command': command}}
+                result = self.output('pre-tool-use-dispatch.sh', event)
+                decision = result.get('hookSpecificOutput', {}).get('permissionDecision')
+                self.assertNotEqual(decision, 'allow')
+                self.assertEqual(decision == 'deny', command != direct, result)
         script = self.fixture.repo / 'scripts/verify-work.sh'
         script.parent.mkdir(exist_ok=True)
         script.write_text('#!/bin/sh\nexit 99\n')
