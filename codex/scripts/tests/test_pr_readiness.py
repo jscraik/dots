@@ -3887,6 +3887,44 @@ class PrReadinessTests(unittest.TestCase):
         self.assertTrue(MODULE.is_scope_digest(digest))
         self.assertFalse(MODULE.is_scope_digest("scope path must stay repository-relative: /tmp/outside.txt"))
 
+    def test_stack_requires_fresh_osv_after_restack(self):
+        head = "a" * 40
+        app = {"id": 88, "slug": "governance"}
+        required = [{"context": "governance/ci", "app_id": 88}]
+        run = dict(__typename="CheckRun", name="governance/ci", status="completed",
+                   conclusion="success", app=app, id=1, node_id="ci")
+        pr = required_check_pr([run], head, required)
+        policy = pr["requiredCheckPolicy"]
+        gate = MODULE._checks_gate
+        evidence = pr["requiredCheckEvidence"]
+        self.assertFalse(gate._needs_layer(policy, evidence))
+        policy["base_branch"] = pr["baseRefName"] = "codex/parent"
+        policy["digest"] = MODULE._required_policy_digest(policy)
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "blocked")
+        key = gate._osv_binding(policy, 7, head)
+        expires = int(time.time()) + 600
+        proof = dict(evidence[0], id=2, node_id="osv", name="governance/osv",
+                     external_id=f"osv1:{key}:{expires}")
+        evidence.append(proof)
+        self.assertTrue(gate._layer_verified(policy, evidence, 7, head))
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "pass")
+        for change in ({"app": {"id": 9}}, {"head_sha": "c"*40}, {"conclusion": "failure"},
+                       {"external_id": f"osv1:{key}:1000000000"}, {"external_id": None}):
+            self.assertFalse(gate._layer_verified(policy, [proof | change], 7, head))
+        self.assertFalse(gate._layer_verified(policy, [proof, proof], 7, head))
+        pr["statusCheckRollup"] = list(evidence)
+        previous = dict(proof, id=3, node_id="old", conclusion="failure")
+        evidence.append(previous)
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "blocked")
+        proof["id"] = 4
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "pass")
+        self.assertFalse(gate._layer_verified(policy, evidence, 8, head))
+        policy["base_sha"] = pr["baseRefOid"] = "d" * 40
+        policy["digest"] = MODULE._required_policy_digest(policy)
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "blocked")
+        proof["external_id"] = f"osv1:{gate._osv_binding(policy, 7, head)}:{expires}"
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "pass")
+
     def test_checks_lane_distinguishes_pending_and_failure(self) -> None:
         head = "a" * 40
         pr = required_check_pr(
