@@ -419,7 +419,7 @@ class StructuredCodeRabbitTests(unittest.TestCase):
     def test_compact_rerun_preserves_navigation_after_review(self):
         self.check_compact_rerun(True)
 
-    def check_compact_rerun(self, navigation_after):
+    def compact_reports(self, navigation_after):
         verdict = "No actionable comments were generated in the recent review."
         recent, _ = self.body.split("<!-- recent_review_start -->", 1)[1].split("<!-- recent_review_end -->")
         metadata = recent.strip().removeprefix(verdict).strip()
@@ -432,9 +432,9 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             start = "<!-- review_stack_entry_start -->"
             compact = compact.replace(start, "\n" + start)
             rich = compact.replace(start, review + "\n" + start)
-        history = copy.deepcopy(self.history)
-        original, pending = history["userContentEdits"]["nodes"]
-        original["diff"] = rich
+        return compact, rich
+
+    def published_compact_report(self, original, compact):
         published = {**original, "id": "UCE_compact", "diff": compact,
                      **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), "2026-11-01T10:02:05Z")}
         notice = section("approval_notice", (
@@ -446,18 +446,52 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         ))
         published["diff"] = compact.replace("<!-- recent_review_status_start -->",
                                              notice + "\n<!-- recent_review_status_start -->", 1)
+        return published
+
+    def compact_history(self, compact, rich):
+        history = copy.deepcopy(self.history)
+        original, pending = history["userContentEdits"]["nodes"]
+        original["diff"] = rich
+        published = self.published_compact_report(original, compact)
         terminal_time = "2026-11-01T10:06:00Z"
         terminal = {**published, "id": "UCE_later", "diff": compact,
                     **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), terminal_time)}
         history.update(body=compact, updatedAt=terminal_time, lastEditedAt=terminal_time)
-        # A previous run on the same head rendered the same compact body.
         prior_time = "2026-11-01T10:00:01Z"
         prior = {**terminal, "id": "UCE_previous_run",
                  **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), prior_time)}
         pending.update(dict.fromkeys(("createdAt", "updatedAt", "editedAt"), "2026-11-01T10:00:02Z"))
         history["userContentEdits"].update(nodes=[terminal, published, original, pending, prior], totalCount=5)
+        return history
+
+    def assert_changed_review_rejected(self, history, compact, rich, check):
+        verdict = "No actionable comments were generated in the recent review."
+        for field, amended in (
+            ("editor", {"login": "owner", "__typename": "User"}),
+            ("diff", rich.replace(verdict, verdict + " A finding remains.")),
+            ("diff", rich.replace("* `code.py`", "* `other.py`")),
+        ):
+            alternate = copy.deepcopy(history)
+            alternate["userContentEdits"]["nodes"][2][field] = amended
+            with self.subTest(field=field, amended=amended):
+                self.assertIsNone(self.candidate(body=compact, history=alternate, checks=[check])[0])
+
+    def assert_changed_publication_rejected(self, history, compact, check):
+        terminal_time = history["lastEditedAt"]
+        self.assertIsNone(self.candidate(body=compact + "\nUnknown finding", history=history, checks=[check])[0])
+        changed = compact.replace("Explain Change →", "Change required")
+        self.assertIsNone(self.candidate(body=changed, history=history, checks=[check])[0])
+        self.assertIsNone(self.candidate(body=compact, history=history,
+            checks=[{**check, "conclusion": "neutral"}])[0])
+        self.assertIsNone(self.candidate(body=compact, history=history,
+            checks=[{**check, "completed_at": terminal_time}])[0])
+
+    def check_compact_rerun(self, navigation_after):
+        compact, rich = self.compact_reports(navigation_after)
+        history = self.compact_history(compact, rich)
+        _, published, original, _, _ = history["userContentEdits"]["nodes"]
         check = {**self.check, "completed_at": "2026-11-01T10:02:07Z"}
-        with patch.dict(self.entry, {"updated_at": terminal_time}):
+        with patch.dict(self.entry, {"updated_at": history["lastEditedAt"]}):
             result, error = self.candidate(body=compact, history=history, checks=[check])
             self.assertIsNone(error)
             self.assertIsNotNone(result)
@@ -465,23 +499,8 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             self.assertEqual(evidence["rich_summary_body"], rich)
             self.assertEqual(evidence["publication_edit_id"], published["id"])
             self.assertEqual(evidence["completed_at"], original["editedAt"])
-
-            for field, amended in (
-                ("editor", {"login": "owner", "__typename": "User"}),
-                ("diff", rich.replace(verdict, verdict + " A finding remains.")),
-                ("diff", rich.replace("* `code.py`", "* `other.py`")),
-            ):
-                alternate = copy.deepcopy(history)
-                alternate["userContentEdits"]["nodes"][2][field] = amended
-                with self.subTest(field=field, amended=amended):
-                    self.assertIsNone(self.candidate(body=compact, history=alternate, checks=[check])[0])
-            self.assertIsNone(self.candidate(body=compact + "\nUnknown finding", history=history, checks=[check])[0])
-            changed = compact.replace("Explain Change →", "Change required")
-            self.assertIsNone(self.candidate(body=changed, history=history, checks=[check])[0])
-            self.assertIsNone(self.candidate(body=compact, history=history,
-                checks=[{**check, "conclusion": "neutral"}])[0])
-            self.assertIsNone(self.candidate(body=compact, history=history,
-                checks=[{**check, "completed_at": terminal_time}])[0])
+            self.assert_changed_review_rejected(history, compact, rich, check)
+            self.assert_changed_publication_rejected(history, compact, check)
 
     def test_scopeless_navigation_joins_only_authenticated_check_scope(self):
         body = self.body.replace("?scope=fixture&amp;cs_source=review_comment", "?cs_source=review_comment")
