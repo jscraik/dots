@@ -571,8 +571,14 @@
       "path": "codex/instructions/PULL_REQUEST_TEMPLATE.md",
       "origin": "tracked Dots pull request guidance",
       "decision": "Keep the shared PR guidance in the public instruction inventory",
-      "candidate_sha256": "84d7c35cf559d1a186c5cad25ec257931a693e9d629854dc74c5fd56a693df39",
-      "transformation": "Mirror jscraik/.github at 9816fac3082799c43506888655bb320872860d2c."
+      "candidate_sha256": "51c1044e8b0d4ce4d6dbb62f96d8a7a7861e09304426fe67694158451bcd55a5",
+      "transformation": "Mirror jscraik/.github at ce81efe7152c6b296e8f5d84e3fba0eced02be36."
+    },
+    {
+      "path": "codex/instructions/pr-evidence.v1.json",
+      "origin": "tracked Dots pull request guidance",
+      "decision": "Define advisory PR structure, artifact and Capture requirements.",
+      "candidate_sha256": "c4c93e939932d41a4d636353fe3fc9bd0c3de77db263aa8d0d1c9392af35cc02"
     }
   ]
 }

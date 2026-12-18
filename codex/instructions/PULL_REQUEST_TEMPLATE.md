@@ -74,4 +74,4 @@ Link results for this commit. Keep local feedback and hosted reviews separate. -
 - [ ] Required validation passed without a waiver or suppression.
 - [ ] Private package source, generated receipts, and credentials are absent.
 - [ ] I followed the project's PR body update rules, including its receipt-bound helper where required.
-- [ ] The branch will be removed after merge in line with project policy.
+- [ ] I have verified the project's post-merge branch cleanup policy.
