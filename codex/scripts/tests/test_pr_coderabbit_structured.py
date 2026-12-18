@@ -126,6 +126,33 @@ class StructuredCodeRabbitTests(unittest.TestCase):
               patch.object(MODULE, "_codex_completion_snapshot", return_value=(snapshot, None if snapshot else "changed"))):
             return MODULE.coderabbit_completion_review(Path.cwd(), self.pr, self.head, [], [entry])
 
+    def test_compact_check_table_requires_a_pass_for_every_name(self):
+        start = self.body.index("| Check name |")
+        end = self.body.index("<details>", start)
+        passed = f"![Passed]({ASSETS}pre-merge-checks-passed.svg)&nbsp;"
+        table = f"| Check | Explanation |\n| :- | :- |\n| {passed}Safety | Contract preserved. |\n"
+        body = self.body[:start] + table + self.body[end:]
+        self.assertIsNotNone(self.candidate(body=body)[0])
+        for changed in ("", passed.replace("Passed", "Failed"), passed.replace("passed.svg", "failed.svg")):
+            self.assertIsNone(self.candidate(body=body.replace(passed, changed))[0])
+
+    def test_low_risk_score_requires_matching_label_head_and_coverage(self):
+        assets = ASSETS + "review-finding-badges-v1/score-v1/"
+        badge = (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{assets}4-dark.svg">'
+                 f'<img src="{assets}4.svg" width="300" alt="Review score 4/5 · Low merge risk"></picture>')
+        before, rest = self.body.split("<details><summary><strong>Merge Risk:")
+        region = rest.split("<br>\n", 1)[1].split("</dd>", 1)[0]
+        after = rest.split("</dd></dl></details>", 1)[1]
+        body = before + badge + "\n\n" + region.replace("⚪ Minimal", "🔵 Low") + after
+        result, error = self.candidate(body=body)
+        self.assertIsNone(error)
+        self.assertEqual(result["completion_evidence"]["summary_body"], body)
+        for before, after in (("4/5", "3/5"), ("🔵 Low", "⚪ Minimal"), ("🔵 Low", "🔴 High"), (badge, badge * 2),
+                              (f"up to `{self.head[:5]}`", "up to `fffff`"), ("No actionable", "Two actionable"),
+                              (f'"coveredCommitId": "{self.head}"', f'"coveredCommitId": "{"b" * 40}"')):
+            with self.subTest(before=before):
+                self.assertIsNone(self.candidate(body=body.replace(before, after))[0])
+
     def test_structured_summary_qualifies_with_distinct_native_check_id_and_retained_text(self):
         result, error = self.candidate()
         self.assertIsNone(error)

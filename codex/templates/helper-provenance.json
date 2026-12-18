@@ -1047,7 +1047,7 @@
       "path": "codex/scripts/pr_coderabbit_content.py",
       "origin": "extracted from codex/scripts/pr_coderabbit_summary.py",
       "transformations": ["Separate structured report parsing from native check and history verification."],
-      "candidate_sha256": "4a0ceb382d28a0704ecc45e3323b0e47f3cf20a4f0e62cbe678cdfde58a82b90"
+      "candidate_sha256": "aa4c5b2099e55d52b214e4512b757b7c048b4a84204a27889d19f2ea50cebbd4"
     },
     {
       "path": "codex/scripts/tests/fixtures/coderabbit-completed-source-verdict.txt",
@@ -1131,7 +1131,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "b4f520c9b863ca02074111888bb556696fd288fffd29a174f03903d1e1dd6c8d"
+      "candidate_sha256": "2ea3ef2523c5dde947554df327dee85a04164b12418a23cf578350cf5816ee21"
     },
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",
