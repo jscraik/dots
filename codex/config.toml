@@ -29,6 +29,7 @@ ignore_default_excludes = false
 [shell_environment_policy.set]
 OP_ACCOUNT = "my.1password.eu"
 CIRCLECI_CLI_TELEMETRY_OPTOUT = "1"
+WRANGLER_SEND_METRICS = "false"
 
 [features]
 apps = true
@@ -73,6 +74,9 @@ enabled = true
 allow_local_binding = true
 
 [permissions.workspace-net.network.domains]
+"api.cloudflare.com" = "allow"
+"circleci.com" = "allow"
+"tessl.io" = "allow"
 "api.github.com" = "allow"
 "api.openai.com" = "allow"
 "api.writewithspiral.com" = "allow"
@@ -117,6 +121,7 @@ localhost = "allow"
 "127.0.0.1" = "allow"
 
 [permissions.workspace-net.workspace_roots]
+"~/Library/Preferences/.wrangler/logs" = true
 "~/.agents/session-collector" = true
 "~/.npm" = true
 "~/.local/bin" = true

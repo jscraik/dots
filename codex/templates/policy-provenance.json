@@ -152,7 +152,8 @@
     "value_0178",
     "value_0179",
     "value_0180",
-    "value_0181"
+    "value_0181",
+    "value_0182"
   ],
   "classification": "Machine paths, private endpoint and app identities, consent hashes, local marketplace tree revisions and personal Desktop state are local string bindings. All other parsed values are retained.",
   "local_policy_reconciliation": {
@@ -166,6 +167,7 @@
     "disabled_profiles": "Retain the reviewed /usr/bin/false transport for five disabled legacy cua_repl entries; it does not enable them."
   },
   "permission_path_slots": {
+    "~/Library/Preferences/.wrangler/logs": "@local:value_0182",
     "~/.cache/uv": "@local:value_0004",
     "~/.cache/corepack": "@local:value_0005",
     "~/.agents/session-collector": "@local:value_0008",

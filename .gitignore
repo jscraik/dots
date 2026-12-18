@@ -180,6 +180,7 @@
 !/scripts/hook_publication.py
 !/tests/test_hook_release.py
 !/scripts/check-source.py
+!/scripts/check-cli-compatibility.py
 !/scripts/check-python-shape.py
 !/scripts/python-shape-pre-push.sh
 !/scripts/check_ci_coverage.py
@@ -213,6 +214,7 @@
 !/tests/AGENTS.md
 !/tests/test_codex_preview.py
 !/tests/test_policy_generation.py
+!/tests/test_cli_compatibility.py
 !/tests/test_governance_port.py
 !/tests/hook_fixture.py
 !/tests/coverage_fixture.py
