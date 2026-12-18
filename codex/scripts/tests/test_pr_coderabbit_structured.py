@@ -136,14 +136,17 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         for changed in ("", passed.replace("Passed", "Failed"), passed.replace("passed.svg", "failed.svg")):
             self.assertIsNone(self.candidate(body=body.replace(passed, changed))[0])
 
-    def test_low_risk_score_requires_matching_label_head_and_coverage(self):
+    def low_risk_summary(self):
         assets = ASSETS + "review-finding-badges-v1/score-v1/"
         badge = (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{assets}4-dark.svg">'
                  f'<img src="{assets}4.svg" width="300" alt="Review score 4/5 · Low merge risk"></picture>')
         before, rest = self.body.split("<details><summary><strong>Merge Risk:")
         region = rest.split("<br>\n", 1)[1].split("</dd>", 1)[0]
         after = rest.split("</dd></dl></details>", 1)[1]
-        body = before + badge + "\n\n" + region.replace("⚪ Minimal", "🔵 Low") + after
+        return badge, before + badge + "\n\n" + region.replace("⚪ Minimal", "🔵 Low") + after
+
+    def test_low_risk_score_requires_matching_label_head_and_coverage(self):
+        badge, body = self.low_risk_summary()
         result, error = self.candidate(body=body)
         self.assertIsNone(error)
         self.assertEqual(result["completion_evidence"]["summary_body"], body)
@@ -319,12 +322,25 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertIsNone(self.candidate(body=bad)[0])
 
+    def test_compact_checks_refresh_preserves_previous_explanations(self):
+        before, rest = self.body.split("<!-- recent_review_start -->")
+        after = rest.split("<!-- recent_review_end -->")[1]
+        passed = f"![Passed]({ASSETS}pre-merge-checks-passed.svg)&nbsp;"
+        table = (f"| Check | Explanation |\n| :- | :- |\n| {passed}Safety | Contract preserved. |\n"
+                 f"| {passed}Validation | Validation passed. |\n")
+        body = (before + after).replace("</sup> 1", "</sup> 2")
+        refreshed = body[:body.index("| Check name |")] + table + body[body.index("<details>", body.index("| Check name |")):]
+        self.assert_refresh_history(refreshed)
+
     def test_checks_refresh_needs_the_original_authenticated_review(self):
         before, rest = self.body.split("<!-- recent_review_start -->")
         after = rest.split("<!-- recent_review_end -->")[1]
         extra = f"| Validation | ![Passed]({ASSETS}pre-merge-checks-passed.svg) | Validation passed. |"
         refreshed = (before + after).replace("</sup> 1", "</sup> 2").replace(
             "Contract preserved. |", "Contract preserved. |\n" + extra)
+        self.assert_refresh_history(refreshed)
+
+    def assert_refresh_history(self, refreshed):
         history = copy.deepcopy(self.history)
         edits = history["userContentEdits"]
         original = edits["nodes"][0]
@@ -335,34 +351,45 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         edits["totalCount"] += 1
         history.update(body=refreshed, updatedAt=stamp, lastEditedAt=stamp)
         with patch.dict(self.entry, {"updated_at": stamp}):
-            result, error = self.candidate(body=refreshed, history=history)
-            self.assertIsNone(error)
-            self.assertIsNotNone(result)
-            proof = result["completion_evidence"]
-            self.assertEqual(proof["summary_body"], refreshed)
-            self.assertEqual(proof["rich_summary_body"], self.body)
-            self.assertEqual(proof["publication_edit_id"], original["id"])
-            self.assertEqual(proof["completed_at"], original["editedAt"])
-            for changed in (refreshed + "Finding", refreshed.replace("Safety", "Other"),
-                            refreshed.replace("![Passed]", "![Failed]"), refreshed.replace("A bounded", "New"),
-                            refreshed.replace("Validation passed.", "Review incomplete"),
-                            refreshed.replace("Contract preserved. |", "A new concern remains. |"),
-                            refreshed.replace("**Explanation**\nContract preserved.", "**Explanation**\nNew concern."),
-                            refreshed.replace("Validation passed.", "A new concern remains."),
-                            refreshed.replace(extra + "\n", "").replace("</sup> 2", "</sup> 1")):
-                self.assertIsNone(self.candidate(body=changed, history=history)[0])
-            for field, value in (("diff", self.body.replace("No actionable", "Two actionable")),
-                                 ("editor", {"login": "owner", "__typename": "User"})):
-                with patch.dict(original, {field: value}):
-                    self.assertIsNone(self.candidate(body=refreshed, history=history)[0])
-            late = {**self.check, "completed_at": stamp}
-            self.assertIsNone(self.candidate(body=refreshed, history=history, checks=[late])[0])
-            middle = "2026-11-01T10:03:00Z"
-            edits["nodes"].insert(1, {**original, "id": "UCE_intermediate",
-                                      **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), middle)})
-            edits["totalCount"] += 1
-            interim = {**self.check, "completed_at": middle}
-            self.assertIsNone(self.candidate(body=refreshed, history=history, checks=[interim])[0])
+            self.assert_refresh_proof(refreshed, history, original)
+            self.assert_refresh_rejections(refreshed, history)
+            self.assert_refresh_timing(refreshed, history, original, stamp)
+
+    def assert_refresh_proof(self, refreshed, history, original):
+        result, error = self.candidate(body=refreshed, history=history)
+        self.assertIsNone(error)
+        self.assertIsNotNone(result)
+        proof = result["completion_evidence"]
+        self.assertEqual(proof["summary_body"], refreshed)
+        self.assertEqual(proof["rich_summary_body"], self.body)
+        self.assertEqual(proof["publication_edit_id"], original["id"])
+        self.assertEqual(proof["completed_at"], original["editedAt"])
+
+    def assert_refresh_rejections(self, refreshed, history):
+        extra = next(line for line in refreshed.splitlines() if line.endswith("Validation passed. |"))
+        for changed in (refreshed + "Finding", refreshed.replace("Safety", "Other"),
+                        refreshed.replace("![Passed]", "![Failed]"), refreshed.replace("A bounded", "New"),
+                        refreshed.replace("Validation passed.", "Review incomplete"),
+                        refreshed.replace("Contract preserved. |", "A new concern remains. |"),
+                        refreshed.replace("**Explanation**\nContract preserved.", "**Explanation**\nNew concern."),
+                        refreshed.replace("Validation passed.", "A new concern remains."),
+                        refreshed.replace(extra + "\n", "").replace("</sup> 2", "</sup> 1")):
+            self.assertIsNone(self.candidate(body=changed, history=history)[0])
+
+    def assert_refresh_timing(self, refreshed, history, original, stamp):
+        edits = history["userContentEdits"]
+        for field, value in (("diff", self.body.replace("No actionable", "Two actionable")),
+                             ("editor", {"login": "owner", "__typename": "User"})):
+            with patch.dict(original, {field: value}):
+                self.assertIsNone(self.candidate(body=refreshed, history=history)[0])
+        late = {**self.check, "completed_at": stamp}
+        self.assertIsNone(self.candidate(body=refreshed, history=history, checks=[late])[0])
+        middle = "2026-11-01T10:03:00Z"
+        edits["nodes"].insert(1, {**original, "id": "UCE_intermediate",
+                                  **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), middle)})
+        edits["totalCount"] += 1
+        interim = {**self.check, "completed_at": middle}
+        self.assertIsNone(self.candidate(body=refreshed, history=history, checks=[interim])[0])
 
     def test_compact_rerun_requires_unchanged_authenticated_rich_revision(self):
         verdict = "No actionable comments were generated in the recent review."

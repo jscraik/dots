@@ -94,7 +94,7 @@ def _passing_checks(body):
     table, details = _details(content)
     names = _CONTENT._table(title, table)
     rows = [line.split("|") for line in table.splitlines() if line.strip()][2:]
-    return region, dict(zip(names, (row[3].strip() for row in rows))), details
+    return region, dict(zip(names, (row[-2].strip() for row in rows), strict=True)), details
 
 
 def _only_added_passes(old, new):
