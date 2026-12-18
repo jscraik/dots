@@ -163,7 +163,7 @@
     {
       "path": "codex/scripts/tests/test_pr_coderabbit_structured.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "bf3fce0f5d5f42e82049f43f7489fd9c25729605b0d7394d151b754c3e9dee53",
+      "candidate_sha256": "21e93a78bca60a143102b7a8d0a9ea92a213528488b2304abcb33aa561ea31ba",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Test paired unchecked Simplify code choices with native review evidence. Reject mismatched groups, duplicate identifiers and missing checks."
     },
     {

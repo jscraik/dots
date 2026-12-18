@@ -367,12 +367,13 @@ def _recent(metadata, slug, head, number):
     return metadata, ids[0], quoted
 
 
-def _low_risk(body, region, risk, head):
-    badge = (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{ASSETS}review-finding-badges-v1/score-v1/4-dark.svg">'
-             f'<img src="{ASSETS}review-finding-badges-v1/score-v1/4.svg" width="300" alt="Review score 4/5 · Low merge risk"></picture>')
-    label = re.match(r"<!-- final_review_risk_label\s+\*\*Merge Risk:\*\* \*\*🔵 Low\*\* · up to `([0-9a-f]{5,40})`\s*-->", risk)
-    if not label or not head.startswith(label[1]) or body.count(badge) != 1 or badge + "\n\n" + region not in body:
-        raise ValueError("invalid Low risk summary")
+def _scored_risk(body, region, risk, head):
+    label = re.match(r"<!-- final_review_risk_label\s+\*\*Merge Risk:\*\* \*\*(🔵 Low|⚪ Minimal)\*\* · up to `([0-9a-f]{5,40})`\s*-->", risk)
+    score, name = (5, "Minimal") if label and label[1] == "⚪ Minimal" else (4, "Low")
+    badge = (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{ASSETS}review-finding-badges-v1/score-v1/{score}-dark.svg">'
+             f'<img src="{ASSETS}review-finding-badges-v1/score-v1/{score}.svg" width="300" alt="Review score {score}/5 · {name} merge risk"></picture>')
+    if not label or not head.startswith(label[2]) or body.count("Review score ") != 1 or badge + "\n\n" + region not in body:
+        raise ValueError("invalid scored risk summary")
     return badge + "\n\n" + region
 
 
@@ -380,7 +381,6 @@ def _risk(body, metadata, head):
     walkthrough_region, walkthrough = _block(body, "walkthrough")
     if _wrapper(walkthrough)[0] != "Summary":
         raise ValueError("invalid review metadata")
-    metadata = metadata.replace(walkthrough_region, "")
     risk_region, risk = _block(body, "final_review_risk")
     label = re.search(r"<!-- final_review_risk_label\s+\*\*Merge Risk:\*\* \*\*⚪ Minimal\*\* · up to `([0-9a-f]{5,40})`\s*-->", risk)
     coverage = re.findall(r"<!-- final_review_risk_coverage:([^\n]+) -->", risk)
@@ -388,8 +388,8 @@ def _risk(body, metadata, head):
     if len(coverage) != 1 or risk.count("<!-- final_review_risk_label") != 1:
         raise ValueError("invalid review metadata")
     minimal = label and outer and not _pictures(outer[1]).strip() and label[1] == outer[2] and head.startswith(label[1])
-    presentation = outer[0] if minimal else _low_risk(body, risk_region, risk, head)
-    return metadata.replace(presentation, f"<!-- final_review_risk_start -->\n<!-- final_review_risk_coverage:{coverage[0]} -->\n<!-- final_review_risk_end -->")
+    presentation = outer[0] if minimal else _scored_risk(body, risk_region, risk, head)
+    return metadata.replace(walkthrough_region, "").replace(presentation, f"<!-- final_review_risk_start -->\n<!-- final_review_risk_coverage:{coverage[0]} -->\n<!-- final_review_risk_end -->")
 
 
 def _table(title, table):

@@ -145,6 +145,14 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         after = rest.split("</dd></dl></details>", 1)[1]
         return badge, before + badge + "\n\n" + region.replace("⚪ Minimal", "🔵 Low") + after
 
+    def test_minimal_score_requires_matching_label_and_assets(self):
+        badge, body = self.low_risk_summary()
+        minimal = badge.replace("4-dark.svg", "5-dark.svg").replace("4.svg", "5.svg").replace("4/5 · Low", "5/5 · Minimal")
+        report = body.replace(badge, minimal).replace("🔵 Low", "⚪ Minimal")
+        self.assertIsNotNone(self.candidate(body=report)[0])
+        for changed in (report.replace("⚪ Minimal", "🔵 Low"), report.replace("5.svg", "4.svg"), badge + report):
+            self.assertIsNone(self.candidate(body=changed)[0])
+
     def test_low_risk_score_requires_matching_label_head_and_coverage(self):
         badge, body = self.low_risk_summary()
         result, error = self.candidate(body=body)
