@@ -571,7 +571,7 @@
       "path": "codex/instructions/PULL_REQUEST_TEMPLATE.md",
       "origin": "tracked Dots pull request guidance",
       "decision": "Keep the shared PR guidance in the public instruction inventory",
-      "candidate_sha256": "445dd84dc034bf622805c7bfc090f2b0da430373ad64af0e4cf1c05becc57ddf",
+      "candidate_sha256": "84d7c35cf559d1a186c5cad25ec257931a693e9d629854dc74c5fd56a693df39",
       "transformation": "Mirror jscraik/.github at 9816fac3082799c43506888655bb320872860d2c."
     }
   ]

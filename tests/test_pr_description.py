@@ -40,7 +40,7 @@ class MarkdownTest(unittest.TestCase):
             if directory.is_dir():
                 self.assertFalse(any(p.stem.casefold() == "pull_request_template" for p in directory.iterdir()))
         blob = subprocess.check_output(["git", "hash-object", TEMPLATE], cwd=ROOT, text=True)
-        self.assertEqual(blob.strip(), "c38d70261023f9663b25682ec97ccc9ff5d1214e")
+        self.assertEqual(blob.strip(), "55bef75486aef694afb4b04e09ec411233ea0d5e")
 
     def test_accepted_drafts(self):
         self.module.validate(DRAFT, self.template)

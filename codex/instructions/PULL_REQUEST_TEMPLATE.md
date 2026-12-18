@@ -26,7 +26,11 @@ Keep provider text where required. Omit secrets, private code, local paths and r
 - Head SHA:
 - Tested SHA and environment:
 <!-- Choose independent, inseparable with reason, dependent_separable with parent PR,
-unrelated or cross_repository with linked plan. See PR-SHEPHERD.md for the category list. -->
+unrelated or cross_repository with linked plan.
+List all applicable evidence categories, separated by commas. Choose from trivial_docs,
+backend, refactor, static_ui, responsive, interaction, animation, visual_reproduction,
+interactive_feature, accessibility_interaction, performance, complex_architecture,
+state_change, migration, stack_layer, stack_top, integrated_interaction. -->
 - PR structure:
 - Evidence categories:
 <!-- Link current-head PR Artifacts, including parent-relative and cumulative reports where applicable.
