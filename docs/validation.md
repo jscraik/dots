@@ -4,6 +4,49 @@ Run local checks from the repository root. For installation readback and rollbac
 
 ## Local checks
 
+### CLI compatibility
+
+Run `python3 -B scripts/check-cli-compatibility.py` before preparing a
+candidate. It checks the portable workspace network policy, CLI cache paths,
+telemetry settings and credential boundary offline. The unittest suite
+also exercises direct diagnostic commands against both hooks in a disposable
+home. Run `python3 -B -m unittest discover -s tests -p test_cli_compatibility.py`.
+
+For a reviewed installation, supply local binding `value_0182` as the target
+account's absolute path to `~/Library/Preferences/.wrangler/logs`. Keep
+Wrangler configuration and credentials outside that grant. Network changes
+are outside the narrow `prepare-policy-update` route. Follow the
+[installation reference](installation.md) before any activation.
+
+In a fresh Desktop chat, run the following separately from a trusted checkout.
+Each command returns nonzero on a detected problem. Run direct commands
+without shell redirection so the hooks can inspect them.
+
+- `python3 -B scripts/check-cli-compatibility.py --installed` checks the
+  current account's default Codex file. Session overrides can still differ.
+- `python3 -B scripts/check-cli-compatibility.py --versions` runs tools from
+  PATH. Some version commands contact update services or write logs. A
+  missing optional tool is reported as a failure for that inventory.
+  If the sandbox interrupts the scan, isolate a command with
+  `python3 -B scripts/check-cli-compatibility.py --versions --tool gh`.
+- With approval for authenticated and network checks, use
+  `python3 -B scripts/check-cli-compatibility.py --services`. It checks
+  GitHub, Wrangler, 1Password, Docker, Ollama and npm. It suppresses child
+  output and can prompt for Desktop authentication. Run these probes only
+  with trusted executables and project settings. They do not deploy anything.
+
+If `op whoami` fails, compare the same executable in Terminal and Desktop.
+Check CLI integration in 1Password's Developer settings. A connection reset
+before any server request points to local Desktop communication. Verify
+the host context before attributing it to the app. This test covers neither
+Git signing nor credential injection. Leave the protected FIFO denied.
+For a signed-out account use [Desktop sign-in](https://developer.1password.com/docs/cli/reference/commands/signin/)
+in Terminal. If Terminal succeeds while the same binary still reports a
+Desktop reset from ChatGPT, record a runtime blocker. Network grants cannot
+restore local interprocess communication.
+
+### Python development profile
+
 For the shared Python development profile, use the mise-pinned uv and
 run `bash scripts/check-python-baseline.sh` from the checkout root.
 The wrapper syncs the development environment from `uv.lock`, runs
