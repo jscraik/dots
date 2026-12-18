@@ -207,6 +207,8 @@ def _collect_check_runs(pages: list[dict], slug: str, head: str, host: str, numb
         record = api._check_run_record(check, head)
         if host == "github.com" and record["app"] == api.CODERABBIT_CHECK_APP and record["name"] == "CodeRabbit":
             api._add_coderabbit_join(record, check, slug, head, number)
+        if record["name"] == "governance/osv":
+            record["external_id"] = check.get("external_id")
         records.append(record)
     return records
 

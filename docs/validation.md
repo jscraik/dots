@@ -4,6 +4,40 @@ Run local checks from the repository root. For installation readback and rollbac
 
 ## Local checks
 
+### Shared OSV audit
+
+CircleCI runs `osv-audit` before validation on every candidate. It uses
+the [reviewed runner](https://github.com/jscraik/.github/pull/22) and
+[declared inventory](../.osv-audit.json). The job fails on a runner mismatch,
+incomplete coverage, findings or invalid evidence. The runner checks the
+committed `uv.lock` against PyPI metadata and verifies the scan report and
+schema-3 receipt for the candidate and tested revision. Retrieve both under
+`osv-evidence` in the job artifacts. The
+[pinned runner](https://github.com/jscraik/.github/blob/44df4943a3826c523ee0c94dbdb9cd0c5b699eb2/scripts/osv_audit.py)
+rejects advisory snapshots older than 24 hours. Rerun the job for a new head
+or when the snapshot exceeds that limit.
+
+To reproduce on a committed checkout with Python 3.12+, Git, curl and network
+access, use a fresh evidence directory. Preparation requests the locked
+package names and versions from PyPI.
+
+```sh
+bash scripts/check-osv.sh "$(git rev-parse HEAD)" "$(mktemp -d)/evidence"
+```
+
+Keep pip-audit, validation, coverage, secret scanning and independent review.
+CircleCI publishes the audit result for Dots. Required validation depends on
+that job. Dots has no separate `governance/osv` publisher for ordinary PRs to
+the default branch. Stacked PRs and explicit `governance/osv` requirements
+still need a matching check from the `governance/ci` app.
+
+To identify stacked PRs, the readiness helper compares
+the base with the repository default branch reported by GitHub. It checks the
+latest evidence for that PR, base branch, base commit and head commit. A new
+attempt for another PR sharing the head cannot replace that evidence.
+
+### Python validation
+
 For the shared Python development profile, use the mise-pinned uv and
 run `bash scripts/check-python-baseline.sh` from the checkout root.
 The wrapper syncs the development environment from `uv.lock`, runs
@@ -127,6 +161,9 @@ python3 -B scripts/check-public-guidance.py
 bash -n scripts/resolve-homebrew-bin.sh
 gitleaks dir --no-banner --redact --log-level error .
 ```
+
+Run the [shared OSV audit](#shared-osv-audit) separately because it needs
+network access.
 
 To try the staging entrypoint, use the complete
 [disposable-home preview](../README.md#quick-start-preview-the-defaults). It creates

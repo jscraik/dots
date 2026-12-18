@@ -138,6 +138,7 @@ def required_check_pr(
     policy = {
         "schema_version": MODULE.REQUIRED_CHECK_POLICY_SCHEMA,
         "repository": "o/r",
+        "default_branch": "main",
         "base_branch": "main",
         "base_sha": base,
         "sources": [{"kind": "test-policy"}],
@@ -397,11 +398,11 @@ class PrReadinessTests(unittest.TestCase):
                                            'checks': [{'context': 'build', 'app_id': 42}]}}
         with patch.object(MODULE, 'run_command', side_effect=[
                 subprocess.CompletedProcess([], 0, json.dumps(value), '')
-                for value in (branch, [[]], full)]) as calls:
+                for value in (branch, [[]], full, {"full_name": "o/r", "default_branch": "main"})]) as calls:
             policy, error = MODULE._required_check_policy(Path('/fixture'), 'o/r', 'main', base, 'github.com')
         self.assertIsNone(error)
         self.assertEqual(policy['required_checks'], [{'context': 'build', 'app_id': 42}])
-        self.assertIn('/protection', calls.call_args.args[0][2])
+        self.assertIn('/protection', calls.call_args_list[-2].args[0][2])
 
     def test_later_optional_inventory_cannot_clear_an_earlier_rollup(self):
         head = 'a' * 40
@@ -3887,6 +3888,123 @@ class PrReadinessTests(unittest.TestCase):
         self.assertTrue(MODULE.is_scope_digest(digest))
         self.assertFalse(MODULE.is_scope_digest("scope path must stay repository-relative: /tmp/outside.txt"))
 
+    def test_stack_requires_fresh_osv_after_restack(self):
+        head = "a" * 40
+        pr = self.stack_candidate(head)
+        self.assert_default_publisher(pr, head)
+        proof = self.assert_layer_proof(pr, head)
+        self.assert_required_attempt(pr, head, proof)
+        self.assert_layer_supersession(pr, head, proof)
+        self.assert_shared_head(pr, head, proof)
+        self.assert_restack(pr, head, proof)
+
+    def assert_default_publisher(self, pr, head):
+        policy = dict(pr["requiredCheckPolicy"], repository="jscraik/dots", base_branch="main")
+        gate = MODULE._checks_gate
+        self.assertFalse(gate._needs_layer(policy, []))
+        policy["required_checks"] = [*policy["required_checks"], {"context": "governance/osv", "app_id": 88}]
+        policy["digest"] = MODULE._required_policy_digest(policy)
+        self.assertTrue(gate._needs_layer(policy, []))
+        key = gate._osv_binding(policy, 8, head)
+        ci = pr["requiredCheckEvidence"][0]
+        other = dict(ci, id=9, node_id="other", name="governance/osv", external_id=f"osv1:{key}:{int(time.time())+600}")
+        candidate = dict(pr, requiredCheckPolicy=policy, baseRefName="main", requiredCheckEvidence=[ci, other])
+        self.assertEqual(MODULE.checks_lane(candidate, head)["status"], "blocked")
+
+    def stack_candidate(self, head):
+        app = {"id": 88, "slug": "governance"}
+        required = [{"context": "governance/ci", "app_id": 88}]
+        run = dict(__typename="CheckRun", name="governance/ci", status="completed",
+                   conclusion="success", app=app, id=1, node_id="ci")
+        pr = required_check_pr([run], head, required)
+        policy = pr["requiredCheckPolicy"]
+        gate = MODULE._checks_gate
+        evidence = pr["requiredCheckEvidence"]
+        self.assertFalse(gate._needs_layer(policy, evidence))
+        policy["base_branch"] = pr["baseRefName"] = "codex/parent"
+        policy["digest"] = MODULE._required_policy_digest(policy)
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "blocked")
+        return pr
+
+    def assert_layer_proof(self, pr, head):
+        policy, gate = pr["requiredCheckPolicy"], MODULE._checks_gate
+        evidence = pr["requiredCheckEvidence"]
+        key = gate._osv_binding(policy, 7, head)
+        expires = int(time.time()) + 600
+        proof = dict(evidence[0], id=2, node_id="osv", name="governance/osv",
+                     external_id=f"osv1:{key}:{expires}")
+        evidence.append(proof)
+        self.assertTrue(gate._verified_layer(policy, evidence, 7, head))
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "pass")
+        for change in ({"app": {"id": 9}}, {"head_sha": "c"*40}, {"conclusion": "failure"},
+                       {"external_id": f"osv1:{key}:1000000000"}, {"external_id": None}):
+            self.assertFalse(gate._verified_layer(policy, [proof | change], 7, head))
+        self.assertFalse(gate._verified_layer(policy, [proof, proof], 7, head))
+        return proof
+
+    def assert_required_attempt(self, pr, head, proof):
+        policy = pr["requiredCheckPolicy"]
+        required = policy["required_checks"]
+        required.append({"context": "governance/osv", "app_id": 88})
+        policy["digest"] = MODULE._required_policy_digest(policy)
+        optional = dict(proof, id=3, node_id="optional", isRequired=False, required_for_pr=None)
+        runs = pr["requiredCheckEvidence"]
+        runs.append(optional)
+        self.assertIs(MODULE._checks_gate._verified_layer(policy, runs, 7, head), proof)
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "pass")
+        self.assertIsNone(MODULE._checks_gate._verified_layer(policy, [optional], 7, head))
+        runs.pop()
+        required.pop()
+        policy["digest"] = MODULE._required_policy_digest(policy)
+
+    def assert_layer_supersession(self, pr, head, proof):
+        policy, gate = pr["requiredCheckPolicy"], MODULE._checks_gate
+        evidence = pr["requiredCheckEvidence"]
+        pr["statusCheckRollup"] = list(evidence)
+        previous = dict(proof, id=3, node_id="old", conclusion="failure")
+        evidence.append(previous)
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "blocked")
+        proof["id"] = 4
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "pass")
+        self.assertFalse(gate._verified_layer(policy, evidence, 8, head))
+
+    def assert_shared_head(self, pr, head, proof):
+        policy, gate = pr["requiredCheckPolicy"], MODULE._checks_gate
+        evidence = pr["requiredCheckEvidence"]
+        expires = int(time.time()) + 600
+        other = gate._osv_binding(policy, 8, head)
+        unrelated = dict(proof, id=5, node_id="other", external_id=f"osv1:{other}:{expires}")
+        evidence.append(unrelated)
+        self.assertIs(gate._verified_layer(policy, evidence, 7, head), proof)
+        self.assertIs(gate._verified_layer(policy, evidence, 8, head), unrelated)
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "pass")
+        unrelated.update(conclusion="failure", startedAt="2026-12-12T12:00:00Z")
+        pr["statusCheckRollup"].append(unrelated)
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "pass")
+        self.assert_ambiguous_rollup(pr, head, unrelated)
+
+    def assert_ambiguous_rollup(self, pr, head, unrelated):
+        policy, gate = pr["requiredCheckPolicy"], MODULE._checks_gate
+        evidence = pr["requiredCheckEvidence"]
+        default = dict(policy, default_branch=policy["base_branch"])
+        _, scoped = gate._scope_layers(pr, default, [evidence[0], unrelated], head)
+        self.assertFalse(gate._needs_layer(default, scoped))
+        pr["statusCheckRollup"].append(dict(unrelated))
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "fail")
+        pr["statusCheckRollup"].pop()
+
+    def assert_restack(self, pr, head, proof):
+        policy, gate = pr["requiredCheckPolicy"], MODULE._checks_gate
+        expires = int(time.time()) + 600
+        proof["conclusion"] = "failure"
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "blocked")
+        proof["conclusion"] = "success"
+        policy["base_sha"] = pr["baseRefOid"] = "d" * 40
+        policy["digest"] = MODULE._required_policy_digest(policy)
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "blocked")
+        proof["external_id"] = f"osv1:{gate._osv_binding(policy, 7, head)}:{expires}"
+        self.assertEqual(MODULE.checks_lane(pr, head)["status"], "pass")
+
     def test_checks_lane_distinguishes_pending_and_failure(self) -> None:
         head = "a" * 40
         pr = required_check_pr(
@@ -4501,10 +4619,11 @@ class PrReadinessTests(unittest.TestCase):
                 subprocess.CompletedProcess([], 0, json.dumps(summary), ''),
                 subprocess.CompletedProcess([], 0, '[[]]', ''),
                 subprocess.CompletedProcess([], 0, json.dumps(details), ''),
+                subprocess.CompletedProcess([], 0, '{"full_name":"o/r","default_branch":"main"}', ''),
             ]) as command:
                 policy, error = MODULE._required_check_policy(Path.cwd(), 'o/r', 'main', base, 'github.com')
                 self.assertEqual(error is None, accepted)
-                self.assertIn('repos/o/r/branches/main/protection', command.call_args.args[0])
+                self.assertIn('repos/o/r/branches/main/protection', command.call_args_list[2].args[0])
                 if accepted:
                     self.assertEqual(policy['required_checks'], checks)
 
@@ -4524,6 +4643,7 @@ class PrReadinessTests(unittest.TestCase):
                 subprocess.CompletedProcess([], 0, '[[]]', '')]
             if fallback is not None:
                 responses.append(fallback)
+            responses.append(subprocess.CompletedProcess([], 0, '{"full_name":"o/r","default_branch":"main"}', ''))
             with self.subTest(protected=protected, fallback=fallback), \
                     patch.object(MODULE, 'run_command', side_effect=responses):
                 policy, error = MODULE._required_check_policy(Path.cwd(), 'o/r', 'main', 'b' * 40, 'github.com')
@@ -4554,7 +4674,7 @@ class PrReadinessTests(unittest.TestCase):
                 "required_status_checks": [{"context": "ruleset-ci", "integration_id": 42}]
             },
         }]]
-        responses = [json.dumps(branch), json.dumps(rules)]
+        responses = [json.dumps(branch), json.dumps(rules), '{"full_name":"o/r","default_branch":"trunk"}']
         with patch.object(
             MODULE,
             "run_command",
@@ -4573,6 +4693,19 @@ class PrReadinessTests(unittest.TestCase):
             ],
         )
         self.assertRegex(policy["digest"], r"^[0-9a-f]{64}$")
+        self.assertEqual(policy["default_branch"], "trunk")
+        self.assertTrue(MODULE._checks_gate._needs_layer(policy, []))
+        for default in ("trunk", "master", None, ""):
+            branch["name"] = "trunk"
+            metadata = {"full_name": "o/r", "default_branch": default}
+            results = [subprocess.CompletedProcess([], 0, json.dumps(v), "") for v in (branch, rules, metadata)]
+            with self.subTest(default=default), patch.object(MODULE, "run_command", side_effect=results):
+                policy, error = MODULE._required_check_policy(Path.cwd(), "o/r", "trunk", base, "github.com")
+                if default:
+                    self.assertIsNone(error)
+                    self.assertEqual(MODULE._checks_gate._needs_layer(policy, []), default != "trunk")
+                else:
+                    self.assertIsNotNone(error)
 
     def test_required_check_policy_blocks_unauthenticated_workflow_rules(self) -> None:
         base = "b" * 40
