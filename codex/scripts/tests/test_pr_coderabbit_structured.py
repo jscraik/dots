@@ -145,6 +145,12 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         after = rest.split("</dd></dl></details>", 1)[1]
         return badge, before + badge + "\n\n" + region.replace("⚪ Minimal", "🔵 Low") + after
 
+    def test_score_text_in_check_explanations_is_not_another_badge(self):
+        badge, report = self.low_risk_summary()
+        report = report.replace("Contract preserved.", "Review score reflects the bounded change.")
+        self.assertIsNotNone(self.candidate(body=report)[0])
+        self.assertIsNone(self.candidate(body=badge + report)[0])
+
     def test_minimal_score_requires_matching_label_and_assets(self):
         badge, body = self.low_risk_summary()
         minimal = badge.replace("4-dark.svg", "5-dark.svg").replace("4.svg", "5.svg").replace("4/5 · Low", "5/5 · Minimal")

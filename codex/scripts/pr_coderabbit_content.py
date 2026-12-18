@@ -372,7 +372,7 @@ def _scored_risk(body, region, risk, head):
     score, name = (5, "Minimal") if label and label[1] == "⚪ Minimal" else (4, "Low")
     badge = (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{ASSETS}review-finding-badges-v1/score-v1/{score}-dark.svg">'
              f'<img src="{ASSETS}review-finding-badges-v1/score-v1/{score}.svg" width="300" alt="Review score {score}/5 · {name} merge risk"></picture>')
-    if not label or not head.startswith(label[2]) or body.count("Review score ") != 1 or badge + "\n\n" + region not in body:
+    if not label or not head.startswith(label[2]) or len(re.findall(r'<img\b[^<>]*\balt="Review score ', body)) != 1 or badge + "\n\n" + region not in body:
         raise ValueError("invalid scored risk summary")
     return badge + "\n\n" + region
 
