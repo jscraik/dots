@@ -1,0 +1,95 @@
+{
+  "version": "pr-evidence/v1",
+  "structure": {
+    "independent": "standalone",
+    "unrelated": "split",
+    "inseparable": "atomic_with_reason",
+    "dependent_separable": "native_stack",
+    "cross_repository": "linked_plan",
+    "unknown": "review"
+  },
+  "requirements": {
+    "trivial_docs": [],
+    "backend": [],
+    "refactor": ["behaviour_preservation"],
+    "static_ui": ["visual"],
+    "responsive": ["visual", "viewports"],
+    "interaction": ["demo"],
+    "animation": ["demo", "timing"],
+    "visual_reproduction": ["demo"],
+    "interactive_feature": ["demo"],
+    "accessibility_interaction": ["demo", "accessibility_tests"],
+    "performance": ["benchmark"],
+    "complex_architecture": ["architecture"],
+    "state_change": ["state_flow"],
+    "migration": ["migration"],
+    "stack_layer": ["layer"],
+    "stack_top": ["layer", "cumulative"],
+    "integrated_interaction": ["layer", "cumulative", "walkthrough"]
+  },
+  "content": {
+    "behaviour_preservation": ["invariant", "validation"],
+    "visual": ["screenshots", "states", "description"],
+    "viewports": ["dimensions", "comparison"],
+    "demo": ["video", "action", "expected", "observed", "platform"],
+    "timing": ["transition", "duration"],
+    "accessibility_tests": ["method", "results"],
+    "benchmark": ["baseline", "candidate", "method", "units", "delta"],
+    "architecture": ["boundaries", "dependencies", "impact"],
+    "state_flow": ["states", "transitions", "failure", "recovery"],
+    "migration": ["compatibility", "validation", "recovery"],
+    "layer": ["parent", "relative_diff", "validation"],
+    "cumulative": ["ordered_heads", "combined_impact", "risks", "integration_results"],
+    "walkthrough": ["video", "end_to_end_scenario", "observed"]
+  },
+  "combine": "union",
+  "unknown_category": "review",
+  "default_format": "generic",
+  "formats": ["generic", "embedded_html"],
+  "media_format": "generic",
+  "identity": ["repository", "pr_number", "head_sha", "comparison_base_sha", "policy_version", "publisher", "categories", "artifact_id", "content_digest"],
+  "stack_identity": ["stack_id", "trunk_sha", "ordered_pr_heads", "parent_refs"],
+  "freshness_events": ["head_changed", "base_changed", "stack_changed", "artifact_edited", "artifact_deleted", "media_replaced", "policy_changed"],
+  "provider_states": {
+    "verified": "check_evidence",
+    "unsupported": "require_explicit_verified_alternative",
+    "access_denied": "block",
+    "failure": "block",
+    "unknown": "reconcile"
+  },
+  "publication": {
+    "authority": "explicit_report_and_destination",
+    "untrusted_code_with_write_access": "deny",
+    "private_material": "deny",
+    "commit_oid": "full_current_pr_head",
+    "verify": ["after_write", "before_readiness"]
+  },
+  "capture": {
+    "provider": "Capture",
+    "preference": {
+      "never": "suppress",
+      "ask": "offer_once",
+      "always": "draft_only",
+      "unknown": "ask_unless_opted_out"
+    },
+    "share": "separate_approval",
+    "comparison": {
+      "existing": "matched_before_after",
+      "new": "result_only"
+    },
+    "defaults": {
+      "seconds": [
+        15,
+        45
+      ],
+      "complex_max_seconds": 90,
+      "height": 1080,
+      "codec": "VP9",
+      "container": "webm",
+      "audio": false
+    },
+    "checks": ["revision", "privacy", "description", "playback", "audience", "durability", "captions_if_spoken", "result_matches_claim"]
+  },
+  "outcomes": ["accepted", "blocked", "review", "pending", "not_applicable"],
+  "diagnostics": ["STACK_REQUIRED", "STACK_UNVERIFIED", "ARTIFACT_REQUIRED", "ARTIFACT_STALE", "ARTIFACT_INVALID", "ARTIFACT_UNSUPPORTED", "ARTIFACT_ACCESS_DENIED", "ARTIFACT_PUBLICATION_UNKNOWN", "EVIDENCE_UNSAFE", "POLICY_VERSION_MISMATCH"]
+}

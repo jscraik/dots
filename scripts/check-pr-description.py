@@ -119,6 +119,10 @@ def layout(lines):
 def check_section(name, lines, source):
     if not lines or EMPTY.fullmatch(" ".join(lines)):
         raise ValueError(f"Complete the {name} section")
+    if name == "Evidence":
+        optional = ("- PR structure:", "- Evidence categories:", "- PR artifacts:")
+        lines = [line for line in lines if not line.startswith(optional)]
+        source = [line for line in source if not line.startswith(optional)]
     supplied = fields(lines)
     if layout(lines) != layout(source):
         raise ValueError(f"Preserve the {name} fields and checklist in order")
