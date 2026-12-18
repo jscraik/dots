@@ -84,7 +84,7 @@ def unsafe_wrangler_grant(profile, home):
             path = Path(key)
             if access != enabled:
                 continue
-            if base.is_relative_to(path):
+            if ".." in path.parts or base.is_relative_to(path):
                 return True
             if path.is_relative_to(base) and not path.is_relative_to(base / "logs"):
                 return True

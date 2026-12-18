@@ -40,6 +40,11 @@ class CliCompatibilityTests(unittest.TestCase):
                              ('filesystem', '"~/Library/Preferences/.wrangler/config" = "write"')]:
             header = f'[permissions.workspace-net.{table}]'
             candidates.append(SOURCE.replace(header, header + '\n' + grant))
+        for profile in ('workspace-net', 'readonly-net'):
+            for section, access in (('workspace_roots', 'true'), ('filesystem', '"write"')):
+                header = f'[permissions.{profile}.{section}]'
+                grant = f'"~/Library/Preferences/.wrangler/logs/../config" = {access}'
+                candidates.append(SOURCE.replace(header, header + '\n' + grant))
         for index, candidate in enumerate(candidates):
             with self.subTest(index=index):
                 path.write_text(candidate)
