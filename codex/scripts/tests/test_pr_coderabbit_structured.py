@@ -145,6 +145,14 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         after = rest.split("</dd></dl></details>", 1)[1]
         return badge, before + badge + "\n\n" + region.replace("⚪ Minimal", "🔵 Low") + after
 
+    def test_score_caption_binds_the_short_head(self):
+        badge, report = self.low_risk_summary()
+        caption = f"<br><sub>Up to <code>{self.head[:7]}</code></sub>"
+        body = report.replace(badge, badge + caption)
+        self.assertIsNotNone(self.candidate(body=body)[0])
+        for invalid in (caption.replace(self.head[:7], self.base[:7]), caption * 2, caption + " Finding"):
+            self.assertIsNone(self.candidate(body=report.replace(badge, badge + invalid))[0])
+
     def test_score_text_in_check_explanations_is_not_another_badge(self):
         badge, report = self.low_risk_summary()
         report = report.replace("Contract preserved.", "Review score reflects the bounded change.")
@@ -406,14 +414,24 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         self.assertIsNone(self.candidate(body=refreshed, history=history, checks=[interim])[0])
 
     def test_compact_rerun_requires_unchanged_authenticated_rich_revision(self):
+        self.check_compact_rerun(False)
+
+    def test_compact_rerun_preserves_navigation_after_review(self):
+        self.check_compact_rerun(True)
+
+    def check_compact_rerun(self, navigation_after):
         verdict = "No actionable comments were generated in the recent review."
         recent, _ = self.body.split("<!-- recent_review_start -->", 1)[1].split("<!-- recent_review_end -->")
         metadata = recent.strip().removeprefix(verdict).strip()
         compact = self.body.replace("<!-- recent_review_start -->" + recent + "<!-- recent_review_end -->", "")
         header = "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->"
         compact = compact.replace(header, header + "\n" + section("recent_review_status", verdict), 1)
-        # The full review carries run/coverage metadata as a trailing region.
-        rich = compact + "\n" + section("recent_review", "<h6>\n" + metadata + "\n</h6>")
+        review = section("recent_review", "<h6>\n" + metadata + "\n</h6>")
+        rich = compact + "\n" + review
+        if navigation_after:
+            start = "<!-- review_stack_entry_start -->"
+            compact = compact.replace(start, "\n" + start)
+            rich = compact.replace(start, review + "\n" + start)
         history = copy.deepcopy(self.history)
         original, pending = history["userContentEdits"]["nodes"]
         original["diff"] = rich
@@ -458,6 +476,8 @@ class StructuredCodeRabbitTests(unittest.TestCase):
                 with self.subTest(field=field, amended=amended):
                     self.assertIsNone(self.candidate(body=compact, history=alternate, checks=[check])[0])
             self.assertIsNone(self.candidate(body=compact + "\nUnknown finding", history=history, checks=[check])[0])
+            changed = compact.replace("Explain Change →", "Change required")
+            self.assertIsNone(self.candidate(body=changed, history=history, checks=[check])[0])
             self.assertIsNone(self.candidate(body=compact, history=history,
                 checks=[{**check, "conclusion": "neutral"}])[0])
             self.assertIsNone(self.candidate(body=compact, history=history,
@@ -503,6 +523,17 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         self.assertIsNone(self.candidate(body=body, checks=[self.check, run, run])[0])
         for bad in (notice + notice, notice.replace(self.slug, "other/repo"), notice.replace("limited.", "limited. Finding")):
             self.assertIsNone(self.candidate(body=body.replace(notice, bad), checks=[self.check, run])[0])
+
+    def test_only_unchecked_verify_setup_immediately_before_review_is_display_text(self):
+        setup = section("verify_invitation", '### CodeRabbit Verify\n\n- [ ] <!-- {"checkboxId":"run-qa-agent"} --> Set up Verify and test this PR')
+        marker = "<!-- recent_review_start -->"
+        report = self.body.replace(marker, "\n" + setup + "\n" + marker)
+        result, error = self.candidate(body=report)
+        self.assertIsNone(error)
+        self.assertEqual(result["completion_evidence"]["summary_body"], report)
+        for bad in (setup.replace("[ ]", "[x]"), setup * 2, setup.replace("run-qa-agent", "other"),
+                    setup.replace("this PR", "this PR. Fix the issue."), setup + "\nUnknown text"):
+            self.assertIsNone(self.candidate(body=report.replace(setup, bad))[0])
 
     def test_verify_invitation_is_presentation_only(self):
         banner = section("verify_invitation", (
@@ -910,6 +941,11 @@ class StructuredCodeRabbitTests(unittest.TestCase):
     def test_simplify_controls_require_unchecked_paired_choices_and_native_check(self):
         controls = self.observed_placeholder_controls().replace("Generate unit tests (beta)", "Simplify code")
         controls = controls.replace("utg-output-choice-group-unknown_comment_id", "simplify-output-choice-group-123")
+        setup = controls.replace("group-123", "group-unknown_comment_id")
+        self.assertIsNotNone(self.candidate(body=self.body + setup)[0])
+        for bad in (setup.replace("[ ]", "[x]"), setup.replace("unknown_comment_id", "123", 1),
+                    setup.replace("unknown_comment_id", "unknown_comment_id_extra")):
+            self.assertIsNone(self.candidate(body=self.body + bad)[0])
         self.assertIsNotNone(self.candidate(body=self.body + controls)[0])
         self.assertIsNone(self.candidate(body=self.body + controls, checks=[])[0])
         for invalid in (controls.replace("[ ]", "[x]"), controls.replace("123\"", "456\"", 1),

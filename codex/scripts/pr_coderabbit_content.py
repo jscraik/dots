@@ -372,9 +372,11 @@ def _scored_risk(body, region, risk, head):
     score, name = (5, "Minimal") if label and label[1] == "⚪ Minimal" else (4, "Low")
     badge = (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{ASSETS}review-finding-badges-v1/score-v1/{score}-dark.svg">'
              f'<img src="{ASSETS}review-finding-badges-v1/score-v1/{score}.svg" width="300" alt="Review score {score}/5 · {name} merge risk"></picture>')
-    if not label or not head.startswith(label[2]) or len(re.findall(r'<img\b[^<>]*\balt="Review score ', body)) != 1 or badge + "\n\n" + region not in body:
+    caption = f"<br><sub>Up to <code>{head[:7]}</code></sub>" if badge + "<br>" in body else ""
+    if (not label or not head.startswith(label[2]) or badge + caption + "\n\n" + region not in body
+        or len(re.findall(r'<img\b[^<>]*\balt="Review score ', body)) != 1):
         raise ValueError("invalid scored risk summary")
-    return badge + "\n\n" + region
+    return badge + caption + "\n\n" + region
 
 
 def _risk(body, metadata, head):
@@ -438,13 +440,11 @@ def _checks(body, metadata, status_text):
     return metadata.replace(checks_region, "")
 
 
-def _simplify_choices(lines):
-    if len(lines) != 2:
-        return False
+def _simplify_choices(commit, create):
     pattern = (r'- \[ \] <!-- \{"checkboxId": *"(' + UUID + r')", *"radioGroupId": *"'
-               r'(simplify-output-choice-group-[1-9][0-9]*)"\} --> ')
-    first = re.fullmatch(pattern + "Commit to this branch", lines[0].strip())
-    second = re.fullmatch(pattern + "Create a new PR", lines[1].strip())
+               r'(simplify-output-choice-group-(?:[1-9][0-9]*|unknown_comment_id))"\} --> ')
+    first = re.fullmatch(pattern + "Commit to this branch", commit.strip())
+    second = re.fullmatch(pattern + "Create a new PR", create.strip())
     return bool(first and second and first[1] != second[1] and first[2] == second[2])
 
 
@@ -453,7 +453,7 @@ def _validate_control(child):
     title, options = _wrapper(child)
     labels = {"Generate docstrings", "Generate unit tests", "Generate unit tests (beta)"}
     lines = [line for line in options.splitlines() if line.strip()]
-    if title == "Simplify code" and _simplify_choices(lines):
+    if title == "Simplify code" and len(lines) == 2 and _simplify_choices(*lines):
         return
     if title not in labels or not lines or not all(map(_checkbox, lines)):
         raise ValueError("invalid review metadata")
