@@ -6,6 +6,8 @@
 !/.gitignore
 !/pyproject.toml
 !/uv.lock
+!/.osv-audit.json
+!/scripts/check-osv.sh
 !/scripts/check-python-baseline.sh
 !/README.md
 !/ALGORITHM.md
