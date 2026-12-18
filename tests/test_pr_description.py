@@ -40,13 +40,22 @@ class MarkdownTest(unittest.TestCase):
             if directory.is_dir():
                 self.assertFalse(any(p.stem.casefold() == "pull_request_template" for p in directory.iterdir()))
         blob = subprocess.check_output(["git", "hash-object", TEMPLATE], cwd=ROOT, text=True)
-        self.assertEqual(blob.strip(), "50506d1f07c1f5dde72d7b73683337a003c8d5b8")
+        self.assertEqual(blob.strip(), "3b410e22eae55e507ba1cdeda5515cabd48ea672")
 
     def test_accepted_drafts(self):
         self.module.validate(DRAFT, self.template)
         self.module.validate(DRAFT.replace("[ ]", "[x]"), self.template)
         self.module.validate(DRAFT.replace("- Command:", "- Command: `ruff check` -> pass\n- Command:"), self.template)
         self.module.validate("> ## Evidence\n> Example only\n\n" + DRAFT, self.template)
+
+    def test_advisory_fields_are_optional(self):
+        for label in ("PR structure", "Evidence categories", "PR artifacts"):
+            row = f"- {label}: Tested the CLI."
+            self.assertIn(row, DRAFT)
+            self.module.validate(DRAFT.replace(row, ""), self.template)
+            self.module.validate(DRAFT.replace(row, f"- {label}:"), self.template)
+        with self.assertRaises(ValueError):
+            self.module.validate(DRAFT.replace("- Before: Tested the CLI.", ""), self.template)
 
     def test_rejected_drafts(self):
         for invalid in (DRAFT.replace("## Summary", "## Summary\n- Command: `git status` -> pass"),

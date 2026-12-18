@@ -28,6 +28,8 @@
 !/Brewfile
 !/prek.toml
 !/migration-sources.json
+!/codex/instructions/pr-evidence.v1.json
+!/tests/fixtures/pr-evidence.v1.json
 !/.circleci/
 !/.circleci/config.yml
 !/.circleci/test-durations.json

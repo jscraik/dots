@@ -65,7 +65,7 @@
     {
       "path": "codex/instructions/agents/16-git-and-release.md",
       "prior_candidate_sha256": "6831a23a8697fba882b6561d7e528f0842f4aeded557ddac580ff3b0283f5068",
-      "candidate_sha256": "cfc186ff8da0cd09ba34a9f88561f6c0d5b71139a6d2adb76470d21e97355bad",
+      "candidate_sha256": "aaf99598e6896ab07f23ff881afc05a0b043b7cf3690efb27ad13de3f5755df8",
       "transformation": "Qualify Daybreak security, document normalized Codex squash attribution, and admit verified rate limits for thread reconciliation."
     },
     {

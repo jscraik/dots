@@ -8,6 +8,7 @@ baseline; its safeguards apply only to the selected authorized workflow.
 
 - [Git authority and signing](#git-authority-and-signing)
   - [Commit and pull request content](#commit-and-pull-request-content)
+  - [PR structure and evidence](#pr-structure-and-evidence)
 - [Receipts, review and worktrees](#receipts-review-and-worktrees)
 - [Provider-generated PR descriptions](#provider-generated-pr-descriptions)
 
@@ -69,6 +70,98 @@ scope.
 Prepare the description before committing. Use staged-tree evidence where
 the project supports it. Resolve the final commit and tested revision before
 publication, then verify the saved body and head. Keep private evidence local.
+
+### PR structure and evidence
+
+Use the [versioned policy](../pr-evidence.v1.json) in **advisory mode**.
+The three new Evidence fields are optional. Report classification, stack,
+PR Artifact and Capture gaps without failing submission, readiness or merge
+on those findings alone. Preserve existing repository gates and explicit
+permissions for recording, sharing, Git operations and integration.
+
+Use the trusted base copy of the shared .github validator with
+`python3 -I scripts/pr_evidence.py --github OWNER/REPO NUMBER --advisory`.
+Review the JSON outcome even on exit zero. A missing or incompatible
+policy means the check is unavailable. Pin the reviewed policy and
+validator together. Never execute a candidate's validator with write access.
+
+**Choose the review boundary.** Compare the actual diff with its intended
+base and discover open dependencies. Split unrelated changes. Use one PR
+for independent work or a genuinely inseparable change. Explain why an
+atomic change cannot be reviewed in parts. For dependent units with their
+own review questions and meaningful checks, recommend a native same-repository
+stack. Link cross-repository prerequisites in landing order and verify each
+before integration. Resolve ambiguous scope with a reviewer. Size alone
+cannot decide this.
+
+PR Shepherd creates authorised layers bottom up. Verify authenticated
+stack membership, order, immediate parent, branch ancestry and current
+revisions against the plan. A chain of branch targets is insufficient.
+Review each layer against its parent and the full change against the trunk.
+Include layer evidence on each PR and cumulative evidence on the top PR.
+Add an end-to-end walkthrough there when the interaction spans layers.
+Recompute affected comparisons after restacking or landing a parent.
+Preserve signing, repository merge method and independent review rules.
+
+**Plan the evidence.** Apply the union of all relevant categories in
+`requirements`. Each value names a report in `content` with mandatory
+fields. Only use trivial docs for changes without behavioural impact.
+Backend work still inherits every applicable technical category. Use
+`visual_reproduction` for an interactive bug and `interactive_feature`
+for a new workflow. Include timing for animation and test results for
+accessibility. Ask a reviewer to resolve disputed classification, quality
+or missing context. One substantive report can cover several requirements.
+A checkbox, placeholder, CI upload or private receipt cannot satisfy them.
+
+**Prepare a Capture demo.** Show the starting screen with fictional data,
+the exact action and the visible result. Use screenshots for static layout,
+including relevant viewport sizes. Use video for interactions, transitions
+and recovery. Compare the same scenario on the baseline and candidate with
+matched data, platform and viewport. Identify both revisions. For a new
+feature show the result and explain the absent baseline. Preserve failures
+and meaningful timing. Treat recording defaults as guidance.
+
+Respect Capture permissions and the preference scope for each format.
+For `never`, skip offers and automatic capture for both formats. For `ask`,
+offer once. A legacy video opt-in covers only video. If preferences
+cannot be read, respect previous opt-outs and otherwise ask. `always` permits
+only a private draft within scope. Show the draft and obtain separate
+approval for the destination and audience before sharing. If declined,
+keep required evidence pending. Do not change preferences to satisfy a gate.
+
+Inspect the final frames, preview, audio, captions, filenames and links.
+Remove private data, credentials, raw receipts and sensitive output before
+publication. Keep raw footage private and out of Git. Describe the action
+and outcome in text. Caption meaningful speech. Block unsafe publication.
+
+**Publish and verify.** Prepare evidence before creation. A new PR may
+exist with evidence pending. Require explicit publication authority for
+each report and destination separately from PR creation. Never run
+contributor-controlled code with write privileges. Use native GitHub
+PR Artifacts, preferring Markdown with attachments for media. Reserve HTML
+for reports needing interaction. Set `commit_oid` to the full PR head.
+Verify provider identity, trusted publisher, report fields and attachment
+bytes against the approved draft. Bind the policy identity fields locally,
+including a digest covering report and attachments. For stacks also bind
+the ordered stack identity. Check durable access, playback and the actual
+result as a reviewer. A failed inline player needs a verified playable link.
+
+Read back current provider state after publication and again immediately
+before readiness. Reject missing, stale, replaced or deleted evidence.
+Recheck affected reports and dependent layers on any freshness event,
+including same-head edits. Refresh the head and base after verification.
+If an acknowledgement is lost, reconcile saved IDs and contents before
+retrying only missing authorised steps. Do not duplicate uploads or PRs.
+
+Only verified platform unavailability permits an explicitly authorised
+alternative. Record the unsupported operation and proof, approver, scope,
+equivalent evidence and verification locally. For stacks require a chosen
+manual chain with the same parent and cumulative checks. For artifacts
+use an approved durable reviewer-accessible report bound to the same
+revisions. Missing tooling, denial, outages and uncertain reads remain
+unverified. Report the failed operation and the next safe check. Never
+mark a warning as verified evidence.
+Existing receipts, CI, reviews and merge authority remain separate.
 
 ### Codex attribution in squash merges
 
