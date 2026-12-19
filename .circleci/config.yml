@@ -52,19 +52,35 @@ jobs:
       - run:
           name: Check project documentation
           command: /tmp/dots-validation-venv/bin/python -B scripts/check-project-docs.py codex codex/scripts docs scripts tests
+      - restore_cache:
+          keys:
+            - 'dots-policy-archives-linux-x64-v1-{{ checksum "mise/mise.lock" }}-{{ checksum ".circleci/config.yml" }}-end'
       - run:
           name: Install pinned policy-checking tools
           command: |
             mkdir -p /tmp/dots-ci-tools /tmp/dots-ci-downloads
             # A fresh release redirect avoids cached, expired GitHub download signatures.
             download_query="ci=${CIRCLE_BUILD_NUM}-${CIRCLE_NODE_INDEX}-$(date +%s)"
+            verified_archive() {
+              local tool="$1" version="$2" url="$3" digest="$4" archive="$5"
+              if [[ -L "$archive" || ( -e "$archive" && ! -f "$archive" ) ]]; then
+                printf 'Not a regular archive: %s %s\n' "$tool" "$version" >&2
+                return 1
+              fi
+              if [[ -f "$archive" ]]; then
+                printf 'Verifying cached %s %s\n' "$tool" "$version"
+              else
+                printf 'Downloading %s %s\n' "$tool" "$version"
+                curl -fsSL "${url}?${download_query}" -o "$archive"
+              fi
+              printf '%s  %s\n' "${digest#sha256:}" "$archive" | sha256sum --check --status
+            }
             for tool in fd ripgrep; do
               version="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["version"])' "$tool")"
               url="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["platforms.linux-x64"]["url"])' "$tool")"
               digest="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["platforms.linux-x64"]["checksum"])' "$tool")"
               archive="/tmp/dots-ci-downloads/${tool}.tar.gz"
-              curl -fsSL "${url}?${download_query}" -o "$archive"
-              printf '%s  %s\n' "${digest#sha256:}" "$archive" | sha256sum --check --status
+              verified_archive "$tool" "$version" "$url" "$digest" "$archive"
               if [ "$tool" = fd ]; then
                 tar -xOzf "$archive" "fd-v${version}-x86_64-unknown-linux-musl/fd" > /tmp/dots-ci-tools/fd
               else
@@ -74,12 +90,10 @@ jobs:
             # Linux compatibility fixture only. Keep the version with its two checksums.
             codex_version=0.153.4
             codex_archive=/tmp/dots-ci-downloads/codex.tar.gz
-            curl -fsSL "https://github.com/openai/codex/releases/download/rust-v${codex_version}/codex-x86_64-unknown-linux-musl.tar.gz?${download_query}" -o "$codex_archive"
-            printf '%s  %s\n' f479424eca092484dc40d87ae28c44f4cc40234a60045d6131e493800d814a30 "$codex_archive" | sha256sum --check --status
+            verified_archive codex "$codex_version" "https://github.com/openai/codex/releases/download/rust-v${codex_version}/codex-x86_64-unknown-linux-musl.tar.gz" f479424eca092484dc40d87ae28c44f4cc40234a60045d6131e493800d814a30 "$codex_archive"
             tar -xOzf "$codex_archive" codex-x86_64-unknown-linux-musl > /tmp/dots-ci-tools/codex
             bwrap_archive=/tmp/dots-ci-downloads/bwrap.tar.gz
-            curl -fsSL "https://github.com/openai/codex/releases/download/rust-v${codex_version}/bwrap-x86_64-unknown-linux-musl.tar.gz?${download_query}" -o "$bwrap_archive"
-            printf '%s  %s\n' e7d65c75e05637e42b93f6abf9222fa0d26b537648a7a34c122b75021d41756d "$bwrap_archive" | sha256sum --check --status
+            verified_archive bwrap "$codex_version" "https://github.com/openai/codex/releases/download/rust-v${codex_version}/bwrap-x86_64-unknown-linux-musl.tar.gz" e7d65c75e05637e42b93f6abf9222fa0d26b537648a7a34c122b75021d41756d "$bwrap_archive"
             tar -xOzf "$bwrap_archive" bwrap-x86_64-unknown-linux-musl > /tmp/dots-ci-tools/bwrap
             chmod 0755 /tmp/dots-ci-tools/fd /tmp/dots-ci-tools/rg /tmp/dots-ci-tools/codex /tmp/dots-ci-tools/bwrap
             /tmp/dots-ci-tools/fd --version
@@ -89,6 +103,10 @@ jobs:
             # Drop inherited container capabilities; unprivileged bwrap rejects them.
             /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all /tmp/dots-ci-tools/bwrap --help | grep -- --perms
             /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all /tmp/dots-ci-tools/bwrap --help | grep -- --as-pid-1
+      - save_cache:
+          key: 'dots-policy-archives-linux-x64-v1-{{ checksum "mise/mise.lock" }}-{{ checksum ".circleci/config.yml" }}-end'
+          paths:
+            - /tmp/dots-ci-downloads
       - run:
           name: Verify public guidance and instruction links
           command: /tmp/dots-validation-venv/bin/python -B scripts/check-public-guidance.py
