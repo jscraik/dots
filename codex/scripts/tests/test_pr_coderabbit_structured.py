@@ -126,6 +126,58 @@ class StructuredCodeRabbitTests(unittest.TestCase):
               patch.object(MODULE, "_codex_completion_snapshot", return_value=(snapshot, None if snapshot else "changed"))):
             return MODULE.coderabbit_completion_review(Path.cwd(), self.pr, self.head, [], [entry])
 
+    def test_compact_check_table_requires_a_pass_for_every_name(self):
+        start = self.body.index("| Check name |")
+        end = self.body.index("<details>", start)
+        passed = f"![Passed]({ASSETS}pre-merge-checks-passed.svg)&nbsp;"
+        table = f"| Check | Explanation |\n| :- | :- |\n| {passed}Safety | Contract preserved. |\n"
+        body = self.body[:start] + table + self.body[end:]
+        self.assertIsNotNone(self.candidate(body=body)[0])
+        for changed in ("", passed.replace("Passed", "Failed"), passed.replace("passed.svg", "failed.svg")):
+            self.assertIsNone(self.candidate(body=body.replace(passed, changed))[0])
+
+    def low_risk_summary(self):
+        assets = ASSETS + "review-finding-badges-v1/score-v1/"
+        badge = (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{assets}4-dark.svg">'
+                 f'<img src="{assets}4.svg" width="300" alt="Review score 4/5 · Low merge risk"></picture>')
+        before, rest = self.body.split("<details><summary><strong>Merge Risk:")
+        region = rest.split("<br>\n", 1)[1].split("</dd>", 1)[0]
+        after = rest.split("</dd></dl></details>", 1)[1]
+        return badge, before + badge + "\n\n" + region.replace("⚪ Minimal", "🔵 Low") + after
+
+    def test_score_caption_binds_the_short_head(self):
+        badge, report = self.low_risk_summary()
+        caption = f"<br><sub>Up to <code>{self.head[:7]}</code></sub>"
+        body = report.replace(badge, badge + caption)
+        self.assertIsNotNone(self.candidate(body=body)[0])
+        for invalid in (caption.replace(self.head[:7], self.base[:7]), caption * 2, caption + " Finding"):
+            self.assertIsNone(self.candidate(body=report.replace(badge, badge + invalid))[0])
+
+    def test_score_text_in_check_explanations_is_not_another_badge(self):
+        badge, report = self.low_risk_summary()
+        report = report.replace("Contract preserved.", "Review score reflects the bounded change.")
+        self.assertIsNotNone(self.candidate(body=report)[0])
+        self.assertIsNone(self.candidate(body=badge + report)[0])
+
+    def test_minimal_score_requires_matching_label_and_assets(self):
+        badge, body = self.low_risk_summary()
+        minimal = badge.replace("4-dark.svg", "5-dark.svg").replace("4.svg", "5.svg").replace("4/5 · Low", "5/5 · Minimal")
+        report = body.replace(badge, minimal).replace("🔵 Low", "⚪ Minimal")
+        self.assertIsNotNone(self.candidate(body=report)[0])
+        for changed in (report.replace("⚪ Minimal", "🔵 Low"), report.replace("5.svg", "4.svg"), badge + report):
+            self.assertIsNone(self.candidate(body=changed)[0])
+
+    def test_low_risk_score_requires_matching_label_head_and_coverage(self):
+        badge, body = self.low_risk_summary()
+        result, error = self.candidate(body=body)
+        self.assertIsNone(error)
+        self.assertEqual(result["completion_evidence"]["summary_body"], body)
+        for before, after in (("4/5", "3/5"), ("🔵 Low", "⚪ Minimal"), ("🔵 Low", "🔴 High"), (badge, badge * 2),
+                              (f"up to `{self.head[:5]}`", "up to `fffff`"), ("No actionable", "Two actionable"),
+                              (f'"coveredCommitId": "{self.head}"', f'"coveredCommitId": "{"b" * 40}"')):
+            with self.subTest(before=before):
+                self.assertIsNone(self.candidate(body=body.replace(before, after))[0])
+
     def test_structured_summary_qualifies_with_distinct_native_check_id_and_retained_text(self):
         result, error = self.candidate()
         self.assertIsNone(error)
@@ -292,15 +344,31 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertIsNone(self.candidate(body=bad)[0])
 
+    def test_compact_checks_refresh_preserves_previous_explanations(self):
+        before, rest = self.body.split("<!-- recent_review_start -->")
+        after = rest.split("<!-- recent_review_end -->")[1]
+        passed = f"![Passed]({ASSETS}pre-merge-checks-passed.svg)&nbsp;"
+        table = (f"| Check | Explanation |\n| :- | :- |\n| {passed}Safety | Contract preserved. |\n"
+                 f"| {passed}Validation | Validation passed. |\n")
+        body = (before + after).replace("</sup> 1", "</sup> 2")
+        refreshed = body[:body.index("| Check name |")] + table + body[body.index("<details>", body.index("| Check name |")):]
+        self.assert_refresh_history(refreshed)
+        self.assert_refresh_history(refreshed.replace("\n", "\r\n", 1), self.body.replace("\n", "\r\n"))
+
     def test_checks_refresh_needs_the_original_authenticated_review(self):
         before, rest = self.body.split("<!-- recent_review_start -->")
         after = rest.split("<!-- recent_review_end -->")[1]
         extra = f"| Validation | ![Passed]({ASSETS}pre-merge-checks-passed.svg) | Validation passed. |"
         refreshed = (before + after).replace("</sup> 1", "</sup> 2").replace(
             "Contract preserved. |", "Contract preserved. |\n" + extra)
+        self.assert_refresh_history(refreshed)
+
+    def assert_refresh_history(self, refreshed, rich=None):
         history = copy.deepcopy(self.history)
         edits = history["userContentEdits"]
         original = edits["nodes"][0]
+        if rich is not None:
+            original["diff"] = rich
         stamp = "2026-11-01T10:04:00Z"
         latest = {**original, "id": "UCE_checks", "diff": refreshed,
                   **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), stamp)}
@@ -308,47 +376,69 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         edits["totalCount"] += 1
         history.update(body=refreshed, updatedAt=stamp, lastEditedAt=stamp)
         with patch.dict(self.entry, {"updated_at": stamp}):
-            result, error = self.candidate(body=refreshed, history=history)
-            self.assertIsNone(error)
-            self.assertIsNotNone(result)
-            proof = result["completion_evidence"]
-            self.assertEqual(proof["summary_body"], refreshed)
-            self.assertEqual(proof["rich_summary_body"], self.body)
-            self.assertEqual(proof["publication_edit_id"], original["id"])
-            self.assertEqual(proof["completed_at"], original["editedAt"])
-            for changed in (refreshed + "Finding", refreshed.replace("Safety", "Other"),
-                            refreshed.replace("![Passed]", "![Failed]"), refreshed.replace("A bounded", "New"),
-                            refreshed.replace("Validation passed.", "Review incomplete"),
-                            refreshed.replace("Contract preserved. |", "A new concern remains. |"),
-                            refreshed.replace("**Explanation**\nContract preserved.", "**Explanation**\nNew concern."),
-                            refreshed.replace("Validation passed.", "A new concern remains."),
-                            refreshed.replace(extra + "\n", "").replace("</sup> 2", "</sup> 1")):
-                self.assertIsNone(self.candidate(body=changed, history=history)[0])
-            for field, value in (("diff", self.body.replace("No actionable", "Two actionable")),
-                                 ("editor", {"login": "owner", "__typename": "User"})):
-                with patch.dict(original, {field: value}):
-                    self.assertIsNone(self.candidate(body=refreshed, history=history)[0])
-            late = {**self.check, "completed_at": stamp}
-            self.assertIsNone(self.candidate(body=refreshed, history=history, checks=[late])[0])
-            middle = "2026-11-01T10:03:00Z"
-            edits["nodes"].insert(1, {**original, "id": "UCE_intermediate",
-                                      **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), middle)})
-            edits["totalCount"] += 1
-            interim = {**self.check, "completed_at": middle}
-            self.assertIsNone(self.candidate(body=refreshed, history=history, checks=[interim])[0])
+            self.assert_refresh_proof(refreshed, history, original)
+            self.assert_refresh_rejections(refreshed, history)
+            self.assert_refresh_timing(refreshed, history, original, stamp)
+
+    def assert_refresh_proof(self, refreshed, history, original):
+        result, error = self.candidate(body=refreshed, history=history)
+        self.assertIsNone(error)
+        self.assertIsNotNone(result)
+        proof = result["completion_evidence"]
+        self.assertEqual(proof["summary_body"], refreshed)
+        self.assertEqual(proof["rich_summary_body"], original["diff"])
+        self.assertEqual(proof["publication_edit_id"], original["id"])
+        self.assertEqual(proof["completed_at"], original["editedAt"])
+
+    def assert_refresh_rejections(self, refreshed, history):
+        extra = next(line for line in refreshed.splitlines() if line.endswith("Validation passed. |"))
+        for changed in (refreshed + "Finding", refreshed.replace("Safety", "Other"),
+                        refreshed.replace("![Passed]", "![Failed]"), refreshed.replace("A bounded", "New"),
+                        refreshed.replace("Validation passed.", "Review incomplete"),
+                        refreshed.replace("Contract preserved. |", "A new concern remains. |"),
+                        refreshed.replace("**Explanation**\nContract preserved.", "**Explanation**\nNew concern."),
+                        refreshed.replace("Validation passed.", "A new concern remains."),
+                        refreshed.replace(extra + "\n", "").replace("</sup> 2", "</sup> 1")):
+            self.assertIsNone(self.candidate(body=changed, history=history)[0])
+
+    def assert_refresh_timing(self, refreshed, history, original, stamp):
+        edits = history["userContentEdits"]
+        for field, value in (("diff", self.body.replace("No actionable", "Two actionable")),
+                             ("editor", {"login": "owner", "__typename": "User"})):
+            with patch.dict(original, {field: value}):
+                self.assertIsNone(self.candidate(body=refreshed, history=history)[0])
+        late = {**self.check, "completed_at": stamp}
+        self.assertIsNone(self.candidate(body=refreshed, history=history, checks=[late])[0])
+        middle = "2026-11-01T10:03:00Z"
+        edits["nodes"].insert(1, {**original, "id": "UCE_intermediate",
+                                  **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), middle)})
+        edits["totalCount"] += 1
+        interim = {**self.check, "completed_at": middle}
+        self.assertIsNone(self.candidate(body=refreshed, history=history, checks=[interim])[0])
 
     def test_compact_rerun_requires_unchanged_authenticated_rich_revision(self):
+        self.check_compact_rerun(False)
+
+    def test_compact_rerun_preserves_navigation_after_review(self):
+        self.check_compact_rerun(True)
+        self.check_compact_rerun(True, mixed_endings=True)
+
+    def compact_reports(self, navigation_after):
         verdict = "No actionable comments were generated in the recent review."
         recent, _ = self.body.split("<!-- recent_review_start -->", 1)[1].split("<!-- recent_review_end -->")
         metadata = recent.strip().removeprefix(verdict).strip()
         compact = self.body.replace("<!-- recent_review_start -->" + recent + "<!-- recent_review_end -->", "")
         header = "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->"
         compact = compact.replace(header, header + "\n" + section("recent_review_status", verdict), 1)
-        # The full review carries run/coverage metadata as a trailing region.
-        rich = compact + "\n" + section("recent_review", "<h6>\n" + metadata + "\n</h6>")
-        history = copy.deepcopy(self.history)
-        original, pending = history["userContentEdits"]["nodes"]
-        original["diff"] = rich
+        review = section("recent_review", "<h6>\n" + metadata + "\n</h6>")
+        rich = compact + "\n" + review
+        if navigation_after:
+            start = "<!-- review_stack_entry_start -->"
+            compact = compact.replace(start, "\n" + start)
+            rich = compact.replace(start, review + "\n" + start)
+        return compact, rich
+
+    def published_compact_report(self, original, compact):
         published = {**original, "id": "UCE_compact", "diff": compact,
                      **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), "2026-11-01T10:02:05Z")}
         notice = section("approval_notice", (
@@ -360,40 +450,64 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         ))
         published["diff"] = compact.replace("<!-- recent_review_status_start -->",
                                              notice + "\n<!-- recent_review_status_start -->", 1)
+        return published
+
+    def compact_history(self, compact, rich):
+        history = copy.deepcopy(self.history)
+        original, pending = history["userContentEdits"]["nodes"]
+        original["diff"] = rich
+        published = self.published_compact_report(original, compact)
         terminal_time = "2026-11-01T10:06:00Z"
         terminal = {**published, "id": "UCE_later", "diff": compact,
                     **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), terminal_time)}
         history.update(body=compact, updatedAt=terminal_time, lastEditedAt=terminal_time)
-        # A previous run on the same head rendered the same compact body.
         prior_time = "2026-11-01T10:00:01Z"
         prior = {**terminal, "id": "UCE_previous_run",
                  **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), prior_time)}
         pending.update(dict.fromkeys(("createdAt", "updatedAt", "editedAt"), "2026-11-01T10:00:02Z"))
         history["userContentEdits"].update(nodes=[terminal, published, original, pending, prior], totalCount=5)
+        return history
+
+    def assert_changed_review_rejected(self, history, compact, rich, check):
+        verdict = "No actionable comments were generated in the recent review."
+        for field, amended in (
+            ("editor", {"login": "owner", "__typename": "User"}),
+            ("diff", rich.replace(verdict, verdict + " A finding remains.")),
+            ("diff", rich.replace("* `code.py`", "* `other.py`")),
+        ):
+            alternate = copy.deepcopy(history)
+            alternate["userContentEdits"]["nodes"][2][field] = amended
+            with self.subTest(field=field, amended=amended):
+                self.assertIsNone(self.candidate(body=compact, history=alternate, checks=[check])[0])
+
+    def assert_changed_publication_rejected(self, history, compact, check):
+        terminal_time = history["lastEditedAt"]
+        self.assertIsNone(self.candidate(body=compact + "\nUnknown finding", history=history, checks=[check])[0])
+        changed = compact.replace("Explain Change →", "Change required")
+        self.assertIsNone(self.candidate(body=changed, history=history, checks=[check])[0])
+        self.assertIsNone(self.candidate(body=compact, history=history,
+            checks=[{**check, "conclusion": "neutral"}])[0])
+        self.assertIsNone(self.candidate(body=compact, history=history,
+            checks=[{**check, "completed_at": terminal_time}])[0])
+
+    def check_compact_rerun(self, navigation_after, *, mixed_endings=False):
+        compact, rich = self.compact_reports(navigation_after)
+        if mixed_endings:
+            compact, rich = compact.replace("\n", "\r\n", 1), rich.replace("\n", "\r\n")
+        history = self.compact_history(compact, rich)
+        _, published, original, _, _ = history["userContentEdits"]["nodes"]
         check = {**self.check, "completed_at": "2026-11-01T10:02:07Z"}
-        with patch.dict(self.entry, {"updated_at": terminal_time}):
+        with patch.dict(self.entry, {"updated_at": history["lastEditedAt"]}):
             result, error = self.candidate(body=compact, history=history, checks=[check])
             self.assertIsNone(error)
             self.assertIsNotNone(result)
             evidence = result["completion_evidence"]
+            self.assertEqual(evidence["summary_body"], compact)
             self.assertEqual(evidence["rich_summary_body"], rich)
             self.assertEqual(evidence["publication_edit_id"], published["id"])
             self.assertEqual(evidence["completed_at"], original["editedAt"])
-
-            for field, amended in (
-                ("editor", {"login": "owner", "__typename": "User"}),
-                ("diff", rich.replace(verdict, verdict + " A finding remains.")),
-                ("diff", rich.replace("* `code.py`", "* `other.py`")),
-            ):
-                alternate = copy.deepcopy(history)
-                alternate["userContentEdits"]["nodes"][2][field] = amended
-                with self.subTest(field=field, amended=amended):
-                    self.assertIsNone(self.candidate(body=compact, history=alternate, checks=[check])[0])
-            self.assertIsNone(self.candidate(body=compact + "\nUnknown finding", history=history, checks=[check])[0])
-            self.assertIsNone(self.candidate(body=compact, history=history,
-                checks=[{**check, "conclusion": "neutral"}])[0])
-            self.assertIsNone(self.candidate(body=compact, history=history,
-                checks=[{**check, "completed_at": terminal_time}])[0])
+            self.assert_changed_review_rejected(history, compact, rich, check)
+            self.assert_changed_publication_rejected(history, compact, check)
 
     def test_scopeless_navigation_joins_only_authenticated_check_scope(self):
         body = self.body.replace("?scope=fixture&amp;cs_source=review_comment", "?cs_source=review_comment")
@@ -435,6 +549,17 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         self.assertIsNone(self.candidate(body=body, checks=[self.check, run, run])[0])
         for bad in (notice + notice, notice.replace(self.slug, "other/repo"), notice.replace("limited.", "limited. Finding")):
             self.assertIsNone(self.candidate(body=body.replace(notice, bad), checks=[self.check, run])[0])
+
+    def test_only_unchecked_verify_setup_immediately_before_review_is_display_text(self):
+        setup = section("verify_invitation", '### CodeRabbit Verify\n\n- [ ] <!-- {"checkboxId":"run-qa-agent"} --> Set up Verify and test this PR')
+        marker = "<!-- recent_review_start -->"
+        report = self.body.replace(marker, "\n" + setup + "\n" + marker)
+        result, error = self.candidate(body=report)
+        self.assertIsNone(error)
+        self.assertEqual(result["completion_evidence"]["summary_body"], report)
+        for bad in (setup.replace("[ ]", "[x]"), setup * 2, setup.replace("run-qa-agent", "other"),
+                    setup.replace("this PR", "this PR. Fix the issue."), setup + "\nUnknown text"):
+            self.assertIsNone(self.candidate(body=report.replace(setup, bad))[0])
 
     def test_verify_invitation_is_presentation_only(self):
         banner = section("verify_invitation", (
@@ -716,6 +841,20 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             + '\n- [ ] <!-- {"checkboxId":"custom-finishing-touch:harness%20docs%20parity-create-pr"} --> harness docs parity')
         return body + section("finishing_touch_checkbox", controls)
 
+    def test_completed_trigger_is_only_display_text_in_mixed_line_endings(self):
+        label = "Review completed - (Check again to review again)"
+        notice = self.paused_notice().replace("Trigger review", label).replace("\n", "\r\n")
+        marker = "<!-- recent_review_start -->"
+        setup = section("verify_invitation", '### CodeRabbit Verify\n\n- [ ] <!-- {"checkboxId":"run-qa-agent"} --> Set up Verify and test this PR')
+        body = self.body.replace(marker, notice + "\n" + setup.replace("\n", "\r\n") + "\n" + marker)
+        result, error = self.candidate(body=body)
+        self.assertIsNone(error)
+        self.assertEqual(result["completion_evidence"]["summary_body"], body)
+        self.assertIsNone(self.candidate(body=body, checks=[])[0])
+        for bad in (body.replace(label, label + " Finding"), body.replace("[ ]", "[x]"),
+                    body.replace("No actionable comments", "Two actionable comments")):
+            self.assertIsNone(self.candidate(body=bad)[0])
+
     def test_completed_run_can_retain_exact_scheduling_controls_and_positive_assertion(self):
         body = self.completed_observed_layout()
         # The informational assertion is only admissible when its file is part
@@ -842,6 +981,11 @@ class StructuredCodeRabbitTests(unittest.TestCase):
     def test_simplify_controls_require_unchecked_paired_choices_and_native_check(self):
         controls = self.observed_placeholder_controls().replace("Generate unit tests (beta)", "Simplify code")
         controls = controls.replace("utg-output-choice-group-unknown_comment_id", "simplify-output-choice-group-123")
+        setup = controls.replace("group-123", "group-unknown_comment_id")
+        self.assertIsNotNone(self.candidate(body=self.body + setup)[0])
+        for bad in (setup.replace("[ ]", "[x]"), setup.replace("unknown_comment_id", "123", 1),
+                    setup.replace("unknown_comment_id", "unknown_comment_id_extra")):
+            self.assertIsNone(self.candidate(body=self.body + bad)[0])
         self.assertIsNotNone(self.candidate(body=self.body + controls)[0])
         self.assertIsNone(self.candidate(body=self.body + controls, checks=[])[0])
         for invalid in (controls.replace("[ ]", "[x]"), controls.replace("123\"", "456\"", 1),
