@@ -31,6 +31,9 @@ _without_approval_policy = _CONTENT._without_approval_policy
 _known_provider_assertion = _CONTENT._known_provider_assertion
 
 
+_VERIFY_SETUP = '### CodeRabbit Verify\n\n- [ ] <!-- {"checkboxId":"run-qa-agent"} --> Set up Verify and test this PR'
+
+
 def _without_verify_invitation(body):
     if "verify_invitation_" not in body:
         return body
@@ -38,7 +41,8 @@ def _without_verify_invitation(body):
     prefix = ("<!-- verify-organization-approval -->\n### CodeRabbit Verify\n\n"
               "An organization admin or billing admin needs to authorize Verify usage. "
               "[Open Verify settings](<https://app.coderabbit.ai/verify/settings?providerRepository=")
-    if not re.fullmatch(re.escape(prefix) + r"[1-9][0-9]*&orgId=" + UUID + r"&orgProvider=github>\)", content):
+    approval = re.escape(prefix) + r"[1-9][0-9]*&orgId=" + UUID + r"&orgProvider=github>\)"
+    if content != _VERIFY_SETUP and not re.fullmatch(approval, content):
         raise ValueError("unexpected verification invitation")
     before, after = body.split(region, 1)
     _details(before)  # Reject an unclosed parent around the invitation.
@@ -61,7 +65,8 @@ def structured_summary(body, slug, number, head):
     try:
         if not isinstance(body, str) or len(body) > 262144:
             return None
-        result = _CONTENT.structured_summary(_without_verify_invitation(body), slug, number, head)
+        display = body.replace("\r\n", "\n")
+        result = _CONTENT.structured_summary(_without_verify_invitation(display), slug, number, head)
         if result is not None:
             result["summary_body"] = body
             if quoted := result.pop("quoted_failures"):
@@ -94,7 +99,7 @@ def _passing_checks(body):
     table, details = _details(content)
     names = _CONTENT._table(title, table)
     rows = [line.split("|") for line in table.splitlines() if line.strip()][2:]
-    return region, dict(zip(names, (row[3].strip() for row in rows))), details
+    return region, dict(zip(names, (row[-2].strip() for row in rows), strict=True)), details
 
 
 def _only_added_passes(old, new):
@@ -121,17 +126,19 @@ def _checks_refresh(body, original, slug, number, head):
 
 def _compact_matches(body: str, original: str, slug: str, number: int, head: str) -> bool:
     """Classify a display edit pending authentication and native timing."""
+    body, original = body.replace("\r\n", "\n"), original.replace("\r\n", "\n")
     start, end = "<!-- recent_review_start -->", "<!-- recent_review_end -->"
     if any(marker in body or original.count(marker) != 1 for marker in (start, end)):
         return False
     if "<!-- recent_review_status_start -->" not in original:
         return _checks_refresh(body, original, slug, number, head)
-    begin = original.index(start)
-    if not original.rstrip().endswith(end):
+    recent, _ = _block(original, "recent_review")
+    before, after = original.split(recent, 1)
+    if after.strip() and not after.startswith("\n<!-- review_stack_entry_start -->"):
         return False
     if "approval_notice_" in body:
         body = _approval_notice(body, slug, number, head)
-    return body is not None and body.rstrip() == original[:begin].rstrip()
+    return body is not None and body.rstrip() == (before + after.removeprefix("\n")).rstrip()
 
 
 def _adapt_compact(body, original, slug, number, head):
