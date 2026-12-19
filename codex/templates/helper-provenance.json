@@ -1041,7 +1041,7 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "4f6527b3abbd34ceaa705cc9c99d8792b0353cbc552ecbb71387440596a550ad"
+      "candidate_sha256": "42a77921f53a6d0337757e062ddb43dbd68fd995481b126282b3afb95cea660d"
     },
     {
       "path": "codex/scripts/pr_coderabbit_content.py",
@@ -1131,7 +1131,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "bca4864c786d6fa6fec7ac231b5b146f345f55ca0707c863f7fe1a0b05558258"
+      "candidate_sha256": "5ded8b81cc3ab15accf266c3442c16d630d6ba0b77d4748f0236dff1dc5cf95c"
     },
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",

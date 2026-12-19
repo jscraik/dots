@@ -353,6 +353,7 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         body = (before + after).replace("</sup> 1", "</sup> 2")
         refreshed = body[:body.index("| Check name |")] + table + body[body.index("<details>", body.index("| Check name |")):]
         self.assert_refresh_history(refreshed)
+        self.assert_refresh_history(refreshed.replace("\n", "\r\n", 1), self.body.replace("\n", "\r\n"))
 
     def test_checks_refresh_needs_the_original_authenticated_review(self):
         before, rest = self.body.split("<!-- recent_review_start -->")
@@ -362,10 +363,12 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             "Contract preserved. |", "Contract preserved. |\n" + extra)
         self.assert_refresh_history(refreshed)
 
-    def assert_refresh_history(self, refreshed):
+    def assert_refresh_history(self, refreshed, rich=None):
         history = copy.deepcopy(self.history)
         edits = history["userContentEdits"]
         original = edits["nodes"][0]
+        if rich is not None:
+            original["diff"] = rich
         stamp = "2026-11-01T10:04:00Z"
         latest = {**original, "id": "UCE_checks", "diff": refreshed,
                   **dict.fromkeys(("createdAt", "updatedAt", "editedAt"), stamp)}
@@ -383,7 +386,7 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         self.assertIsNotNone(result)
         proof = result["completion_evidence"]
         self.assertEqual(proof["summary_body"], refreshed)
-        self.assertEqual(proof["rich_summary_body"], self.body)
+        self.assertEqual(proof["rich_summary_body"], original["diff"])
         self.assertEqual(proof["publication_edit_id"], original["id"])
         self.assertEqual(proof["completed_at"], original["editedAt"])
 
@@ -418,6 +421,7 @@ class StructuredCodeRabbitTests(unittest.TestCase):
 
     def test_compact_rerun_preserves_navigation_after_review(self):
         self.check_compact_rerun(True)
+        self.check_compact_rerun(True, mixed_endings=True)
 
     def compact_reports(self, navigation_after):
         verdict = "No actionable comments were generated in the recent review."
@@ -486,8 +490,10 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         self.assertIsNone(self.candidate(body=compact, history=history,
             checks=[{**check, "completed_at": terminal_time}])[0])
 
-    def check_compact_rerun(self, navigation_after):
+    def check_compact_rerun(self, navigation_after, *, mixed_endings=False):
         compact, rich = self.compact_reports(navigation_after)
+        if mixed_endings:
+            compact, rich = compact.replace("\n", "\r\n", 1), rich.replace("\n", "\r\n")
         history = self.compact_history(compact, rich)
         _, published, original, _, _ = history["userContentEdits"]["nodes"]
         check = {**self.check, "completed_at": "2026-11-01T10:02:07Z"}
@@ -496,6 +502,7 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             self.assertIsNone(error)
             self.assertIsNotNone(result)
             evidence = result["completion_evidence"]
+            self.assertEqual(evidence["summary_body"], compact)
             self.assertEqual(evidence["rich_summary_body"], rich)
             self.assertEqual(evidence["publication_edit_id"], published["id"])
             self.assertEqual(evidence["completed_at"], original["editedAt"])

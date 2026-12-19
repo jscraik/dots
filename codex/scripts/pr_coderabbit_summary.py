@@ -126,6 +126,7 @@ def _checks_refresh(body, original, slug, number, head):
 
 def _compact_matches(body: str, original: str, slug: str, number: int, head: str) -> bool:
     """Classify a display edit pending authentication and native timing."""
+    body, original = body.replace("\r\n", "\n"), original.replace("\r\n", "\n")
     start, end = "<!-- recent_review_start -->", "<!-- recent_review_end -->"
     if any(marker in body or original.count(marker) != 1 for marker in (start, end)):
         return False
