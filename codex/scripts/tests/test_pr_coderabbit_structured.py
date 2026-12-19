@@ -834,6 +834,20 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             + '\n- [ ] <!-- {"checkboxId":"custom-finishing-touch:harness%20docs%20parity-create-pr"} --> harness docs parity')
         return body + section("finishing_touch_checkbox", controls)
 
+    def test_completed_trigger_is_only_display_text_in_mixed_line_endings(self):
+        label = "Review completed - (Check again to review again)"
+        notice = self.paused_notice().replace("Trigger review", label).replace("\n", "\r\n")
+        marker = "<!-- recent_review_start -->"
+        setup = section("verify_invitation", '### CodeRabbit Verify\n\n- [ ] <!-- {"checkboxId":"run-qa-agent"} --> Set up Verify and test this PR')
+        body = self.body.replace(marker, notice + "\n" + setup.replace("\n", "\r\n") + "\n" + marker)
+        result, error = self.candidate(body=body)
+        self.assertIsNone(error)
+        self.assertEqual(result["completion_evidence"]["summary_body"], body)
+        self.assertIsNone(self.candidate(body=body, checks=[])[0])
+        for bad in (body.replace(label, label + " Finding"), body.replace("[ ]", "[x]"),
+                    body.replace("No actionable comments", "Two actionable comments")):
+            self.assertIsNone(self.candidate(body=bad)[0])
+
     def test_completed_run_can_retain_exact_scheduling_controls_and_positive_assertion(self):
         body = self.completed_observed_layout()
         # The informational assertion is only admissible when its file is part

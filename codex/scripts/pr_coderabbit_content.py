@@ -32,7 +32,8 @@ def _scheduling_pattern(head):
         '> - [ ] <!-- {"checkboxId":"@RESUME@"} --> Resume reviews\n'
         '> - [ ] <!-- {"checkboxId":"@TRIGGER@"} --> Trigger review'
     )
-    return re.escape(expected).replace("@RESUME@", "(" + UUID + ")").replace("@TRIGGER@", "(" + UUID + ")")
+    label = r"(?:Trigger review|Review completed - \(Check again to review again\))"
+    return re.escape(expected).replace("@RESUME@", "(" + UUID + ")").replace("@TRIGGER@", "(" + UUID + ")").replace(re.escape("Trigger review"), label)
 
 
 def _without_scheduling_notice(body: str, head: str) -> str:
@@ -42,8 +43,7 @@ def _without_scheduling_notice(body: str, head: str) -> str:
     if body.count(PAUSED_START) != 1 or body.count(PAUSED_END) != 1:
         raise ValueError("ambiguous scheduling notice")
     match = re.search(re.escape(PAUSED_START) + r"(.*?)" + re.escape(PAUSED_END), body, re.DOTALL)
-    pattern = _scheduling_pattern(head)
-    notice = re.fullmatch(pattern, match[1].strip()) if match else None
+    notice = re.fullmatch(_scheduling_pattern(head), match[1].strip()) if match else None
     if notice is None or notice[1] == notice[2]:
         raise ValueError("unknown scheduling notice")
     return body.replace(match[0], "", 1)

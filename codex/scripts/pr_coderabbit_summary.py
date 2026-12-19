@@ -65,7 +65,8 @@ def structured_summary(body, slug, number, head):
     try:
         if not isinstance(body, str) or len(body) > 262144:
             return None
-        result = _CONTENT.structured_summary(_without_verify_invitation(body), slug, number, head)
+        display = body.replace("\r\n", "\n")
+        result = _CONTENT.structured_summary(_without_verify_invitation(display), slug, number, head)
         if result is not None:
             result["summary_body"] = body
             if quoted := result.pop("quoted_failures"):
