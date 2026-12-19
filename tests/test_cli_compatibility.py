@@ -1,11 +1,11 @@
 """Offline CLI policy checks and disposable command admission tests."""
 import json
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+from coverage_fixture import fixture_python
 from hook_fixture import HookFixture
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,7 +21,8 @@ class CliCompatibilityTests(unittest.TestCase):
         self.env = {'HOME': str(self.home), 'PATH': str(self.home)}
 
     def check(self, *args):
-        return subprocess.run([sys.executable, '-I', '-B', str(CHECK), *args],
+        command = [*fixture_python(ROOT), '-I', '-B', str(CHECK), *args]
+        return subprocess.run(command,
                               cwd=self.home, env=self.env, capture_output=True,
                               text=True, timeout=15, check=False)
 
