@@ -32,7 +32,8 @@ def _scheduling_pattern(head):
         '> - [ ] <!-- {"checkboxId":"@RESUME@"} --> Resume reviews\n'
         '> - [ ] <!-- {"checkboxId":"@TRIGGER@"} --> Trigger review'
     )
-    return re.escape(expected).replace("@RESUME@", "(" + UUID + ")").replace("@TRIGGER@", "(" + UUID + ")")
+    label = r"(?:Trigger review|Review completed - \(Check again to review again\))"
+    return re.escape(expected).replace("@RESUME@", "(" + UUID + ")").replace("@TRIGGER@", "(" + UUID + ")").replace(re.escape("Trigger review"), label)
 
 
 def _without_scheduling_notice(body: str, head: str) -> str:
@@ -42,8 +43,7 @@ def _without_scheduling_notice(body: str, head: str) -> str:
     if body.count(PAUSED_START) != 1 or body.count(PAUSED_END) != 1:
         raise ValueError("ambiguous scheduling notice")
     match = re.search(re.escape(PAUSED_START) + r"(.*?)" + re.escape(PAUSED_END), body, re.DOTALL)
-    pattern = _scheduling_pattern(head)
-    notice = re.fullmatch(pattern, match[1].strip()) if match else None
+    notice = re.fullmatch(_scheduling_pattern(head), match[1].strip()) if match else None
     if notice is None or notice[1] == notice[2]:
         raise ValueError("unknown scheduling notice")
     return body.replace(match[0], "", 1)
@@ -367,34 +367,47 @@ def _recent(metadata, slug, head, number):
     return metadata, ids[0], quoted
 
 
+def _scored_risk(body, region, risk, head):
+    label = re.match(r"<!-- final_review_risk_label\s+\*\*Merge Risk:\*\* \*\*(🔵 Low|⚪ Minimal)\*\* · up to `([0-9a-f]{5,40})`\s*-->", risk)
+    score, name = (5, "Minimal") if label and label[1] == "⚪ Minimal" else (4, "Low")
+    badge = (f'<picture><source media="(prefers-color-scheme: dark)" srcset="{ASSETS}review-finding-badges-v1/score-v1/{score}-dark.svg">'
+             f'<img src="{ASSETS}review-finding-badges-v1/score-v1/{score}.svg" width="300" alt="Review score {score}/5 · {name} merge risk"></picture>')
+    caption = f"<br><sub>Up to <code>{head[:7]}</code></sub>" if badge + "<br>" in body else ""
+    if (not label or not head.startswith(label[2]) or badge + caption + "\n\n" + region not in body
+        or len(re.findall(r'<img\b[^<>]*\balt="Review score ', body)) != 1):
+        raise ValueError("invalid scored risk summary")
+    return badge + caption + "\n\n" + region
+
+
 def _risk(body, metadata, head):
     walkthrough_region, walkthrough = _block(body, "walkthrough")
     if _wrapper(walkthrough)[0] != "Summary":
         raise ValueError("invalid review metadata")
-    metadata = metadata.replace(walkthrough_region, "")
     risk_region, risk = _block(body, "final_review_risk")
     label = re.search(r"<!-- final_review_risk_label\s+\*\*Merge Risk:\*\* \*\*⚪ Minimal\*\* · up to `([0-9a-f]{5,40})`\s*-->", risk)
     coverage = re.findall(r"<!-- final_review_risk_coverage:([^\n]+) -->", risk)
     outer = re.search(r'<details>\s*<summary><strong>Merge Risk:</strong> <strong>(.*?)Minimal</strong> · up to <code>([0-9a-f]{5,40})</code></summary>\s*<dl>\s*<dd>\s*<br>\s*' + re.escape(risk_region) + r"\s*</dd>\s*</dl>\s*</details>", body, re.DOTALL)
-    if (label is None or len(coverage) != 1 or outer is None or _pictures(outer[1]).strip()
-        or label[1] != outer[2] or not head.startswith(label[1])):
+    if len(coverage) != 1 or risk.count("<!-- final_review_risk_label") != 1:
         raise ValueError("invalid review metadata")
-    return metadata.replace(outer[0], f"<!-- final_review_risk_start -->\n<!-- final_review_risk_coverage:{coverage[0]} -->\n<!-- final_review_risk_end -->")
+    minimal = label and outer and not _pictures(outer[1]).strip() and label[1] == outer[2] and head.startswith(label[1])
+    presentation = outer[0] if minimal else _scored_risk(body, risk_region, risk, head)
+    return metadata.replace(walkthrough_region, "").replace(presentation, f"<!-- final_review_risk_start -->\n<!-- final_review_risk_coverage:{coverage[0]} -->\n<!-- final_review_risk_end -->")
 
 
 def _table(title, table):
     count = re.fullmatch(r"Pre-merge checks: <sup></sup> ([1-9][0-9]*)", title)
     rows = [line.strip() for line in table.splitlines() if line.strip()]
-    cells = [[cell.strip() for cell in row.split("|")[1:-1]] for row in rows]
-    if (count is None or len(rows) != int(count[1]) + 2
-        or any(not row.startswith("|") or not row.endswith("|") for row in rows)
-        or cells[0] != ["Check name", "Status", "Explanation"]
-        or len(cells[1]) != 3 or any(re.fullmatch(r":?-+:?", cell) is None for cell in cells[1])
-        or any(len(row) != 3 or not row[0] or row[1] != f"![Passed]({ASSETS}pre-merge-checks-passed.svg)" for row in cells[2:])):
-        raise ValueError("invalid review metadata")
-    names = [row[0] for row in cells[2:]]
-    if len(set(names)) != len(names):
-        raise ValueError("invalid review metadata")
+    if not count or len(rows) != int(count[1]) + 2 or any(not row.startswith("|") or not row.endswith("|") for row in rows):
+        raise ValueError("invalid check count or row")
+    header, divider, *data = [[cell.strip() for cell in row.split("|")[1:-1]] for row in rows]
+    passed = f"![Passed]({ASSETS}pre-merge-checks-passed.svg)"
+    names = []
+    if header == ["Check", "Explanation"] and divider == [":-", ":-"]:
+        names = [row[0].removeprefix(passed + "&nbsp;").strip() for row in data if len(row) == 2 and row[0].startswith(passed + "&nbsp;")]
+    elif header == ["Check name", "Status", "Explanation"] and len(divider) == 3 and all(re.fullmatch(r":?-+:?", cell) for cell in divider):
+        names = [row[0] for row in data if len(row) == 3 and row[1] == passed]
+    if not all(names) or len(set(names)) != len(data):
+        raise ValueError("missing, failed or repeated check")
     return names
 
 
@@ -427,13 +440,11 @@ def _checks(body, metadata, status_text):
     return metadata.replace(checks_region, "")
 
 
-def _simplify_choices(lines):
-    if len(lines) != 2:
-        return False
+def _simplify_choices(commit, create):
     pattern = (r'- \[ \] <!-- \{"checkboxId": *"(' + UUID + r')", *"radioGroupId": *"'
-               r'(simplify-output-choice-group-[1-9][0-9]*)"\} --> ')
-    first = re.fullmatch(pattern + "Commit to this branch", lines[0].strip())
-    second = re.fullmatch(pattern + "Create a new PR", lines[1].strip())
+               r'(simplify-output-choice-group-(?:[1-9][0-9]*|unknown_comment_id))"\} --> ')
+    first = re.fullmatch(pattern + "Commit to this branch", commit.strip())
+    second = re.fullmatch(pattern + "Create a new PR", create.strip())
     return bool(first and second and first[1] != second[1] and first[2] == second[2])
 
 
@@ -442,7 +453,7 @@ def _validate_control(child):
     title, options = _wrapper(child)
     labels = {"Generate docstrings", "Generate unit tests", "Generate unit tests (beta)"}
     lines = [line for line in options.splitlines() if line.strip()]
-    if title == "Simplify code" and _simplify_choices(lines):
+    if title == "Simplify code" and len(lines) == 2 and _simplify_choices(*lines):
         return
     if title not in labels or not lines or not all(map(_checkbox, lines)):
         raise ValueError("invalid review metadata")
