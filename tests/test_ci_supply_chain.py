@@ -45,7 +45,6 @@ class CiSupplyChainTests(unittest.TestCase):
         self.assertIn('uv_dir="${uv_archive%.tar.gz}"', profile)
         self.assertIn('tar -xzf "$tool_dir/uv.tar.gz" -C "$tool_dir" "$uv_dir/uv"', profile)
         self.assertIn('export PATH="$tool_dir/$uv_dir:$PATH"', profile)
-
         self.assert_osv_job(config)
         self.assert_evidence_command(config)
 
