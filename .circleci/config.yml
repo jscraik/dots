@@ -20,7 +20,7 @@ jobs:
       - run:
           name: Compare trusted evidence without affecting required jobs
           command: |
-            bash -eu -o pipefail <<'SHADOW' || echo "Evidence shadow unavailable. Review setup."
+            bash -eu -o pipefail \<<'SHADOW' || echo "Evidence shadow unavailable. Review setup."
             umask 077
             export GH_TOKEN="${DOTS_EVIDENCE_READ_TOKEN:?Restricted read context required}"
             unset DOTS_EVIDENCE_READ_TOKEN GH_DEBUG
@@ -29,7 +29,7 @@ jobs:
             for file in evidence_shadow.py pr_evidence.py pr-evidence.v1.json verify_pr.py; do
               gh api "repos/jscraik/.github/contents/scripts/$file?ref=46f546a3dcc21442e3b913543045d2efe4890e88" --jq '.content' | base64 -d > "$file"
             done
-            sha256sum -c - <<'PINS'
+            sha256sum -c - \<<'PINS'
             c80d35ef6f3c498f6e13570062a6cc8fbcde64b649d22b6eec499641ff6edf87  evidence_shadow.py
             9820820577e448207fdc76e4c49602936d3044a5bf6fc24f41ccdbde9d60e021  pr_evidence.py
             41f5dd5059c51fac6a4ba27475395c7a99b1f62d618f821507bf0528b75904fc  verify_pr.py

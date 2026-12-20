@@ -45,8 +45,21 @@ class CiSupplyChainTests(unittest.TestCase):
         self.assertIn('uv_dir="${uv_archive%.tar.gz}"', profile)
         self.assertIn('tar -xzf "$tool_dir/uv.tar.gz" -C "$tool_dir" "$uv_dir/uv"', profile)
         self.assertIn('export PATH="$tool_dir/$uv_dir:$PATH"', profile)
-
         self.assert_osv_job(config)
+        self.assert_evidence_command(config)
+
+    def assert_evidence_command(self, config):
+        job = yaml.safe_load(config)["jobs"]["evidence-shadow"]
+        self.assertEqual(job["environment"]["EVIDENCE_PR"], "<< pipeline.parameters.evidence_pr >>")
+        command = job["steps"][0]["run"]["command"]
+        # CircleCI expands tags before Bash parses either heredoc.
+        self.assertEqual(re.findall(r"(\\*)<<", command), ["\\", "\\"])
+        rendered = command.replace(r"\<<", "<<")
+        inner = rendered.split("\n", 1)[1].removesuffix("SHADOW\n")
+        for script in (rendered, inner):
+            result = subprocess.run(["bash", "-n"], input=script, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, "")
 
     def assert_osv_job(self, config):
         workflow = yaml.safe_load(config)
