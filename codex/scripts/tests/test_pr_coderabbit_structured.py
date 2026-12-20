@@ -449,7 +449,7 @@ class StructuredCodeRabbitTests(unittest.TestCase):
                 with patch.dict(publication, change):
                     self.assertIsNone(self.candidate(body=refreshed, history=history)[0])
 
-    def test_updated_warning_requires_independent_native_binding(self):
+    def warning_body(self):
         warning = "Failed checks: 1 inconclusive ![Inconclusive](" + ASSETS + "pre-merge-checks-inconclusive.svg)"
         quoted = self.body.replace("Contract preserved. |", warning + " |")
         row = "<strong><sup><picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/pre-merge-checks-counter-failed-14-v2.svg\" width=\"14\" height=\"14\" align=\"middle\" alt=\"Failed\" title=\"Failed\"></picture></sup> Failed checks: 1 inconclusive</strong>\n\n| Check | Details |\n| :- | :- |\n| ![Inconclusive](https://storage.googleapis.com/coderabbit_public_assets/pre-merge-checks-inconclusive.svg)&nbsp;Validation Evidence | Missing proof |"
@@ -458,6 +458,9 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         body = self.body[:start] + section("pre_merge_checks_walkthrough", title + row + "\n</dd>\n</dl>\n</details>")
         adapter = MODULE._coderabbit_summary_adapter()
         self.assertFalse(MODULE._rabbit_status_gate._summary_warning(quoted, self.head, adapter))
+        return body
+
+    def warning_fixture(self, body):
         entry = {**self.entry, "body": body}
         hist = copy.deepcopy(self.history)
         hist["body"] = hist["userContentEdits"]["nodes"][0]["diff"] = body
@@ -465,21 +468,38 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         def start(first, last):
             with patch.object(MODULE, "_coderabbit_native_sources", side_effect=[first, last]):
                 return MODULE._edited_warning_start(Path.cwd(), self.slug, self.head, entry, self.pr)
+        return start, source
+
+    def test_updated_warning_requires_independent_native_binding(self):
+        body = self.warning_body()
+        start, source = self.warning_fixture(body)
         self.assertEqual(start(source, source).isoformat(), "2026-11-01T10:00:00+00:00")
-        removed = copy.deepcopy(hist)
-        removed["body"] = removed["userContentEdits"]["nodes"][0]["diff"] = self.body
-        with patch.dict(entry, body=self.body), self.assertRaises(ValueError):
-            start(([self.check], removed), ([self.check], removed))
-        stale = copy.deepcopy(hist)
-        stale["body"] = stale["userContentEdits"]["nodes"][0]["diff"] = body.replace(self.head, self.base)
-        with patch.dict(entry, body=stale["body"]), self.assertRaises(ValueError):
-            start(([self.check], stale), ([self.check], stale))
         self.assertIsNone(self.candidate(body=body)[0])
+        for invalid in (self.body, body.replace(self.head, self.base)):
+            start, source = self.warning_fixture(invalid)
+            with self.assertRaises(ValueError):
+                start(source, source)
+
+    def test_warning_preserves_navigation_scope(self):
+        body = self.warning_body()
+        unscoped = body.replace("?scope=fixture&amp;", "?")
+        start, source = self.warning_fixture(unscoped)
+        self.assertEqual(start(source, source).isoformat(), "2026-11-01T10:00:00+00:00")
+        start, source = self.warning_fixture(body.replace("?scope=fixture", "?scope=other"))
+        with self.assertRaises(ValueError):
+            start(source, source)
+
+    def test_warning_rejects_unbound_check(self):
+        start, (_, hist) = self.warning_fixture(self.warning_body())
         for modified in ({"head_sha": self.base}, {"conclusion": "failure"}, {"pull_requests": []},
                          {"completed_at": "2026-11-01T10:03:00Z"}, {"app": {"id": 0}}):
             bad = ([{**self.check, **modified}], hist)
             with self.subTest(change=modified), self.assertRaises(ValueError):
                 start(bad, bad)
+
+    def test_warning_rechecks_both_inventories(self):
+        start, source = self.warning_fixture(self.warning_body())
+        _, hist = source
         for bad in (([self.check, self.check], hist), ([], hist), (None, None)):
             with self.assertRaises(ValueError):
                 start(bad, bad)

@@ -21,7 +21,7 @@ def outstanding_bot_concerns(reviews: list[dict[str, Any]], inline: list[dict[st
 
 def _requires_security_evidence(body: str) -> bool:
     """Only an exact absent security state can opt out of the combined hold."""
-    body = ' '.join(body.split())
+    body = ' '.join(api._codex_receipt_body(body).split())
     if '<!-- codex-security-review:' in body or '🔒 **Security Review**' in body:
         return True
     if '<!-- codex-review-state:' not in body:

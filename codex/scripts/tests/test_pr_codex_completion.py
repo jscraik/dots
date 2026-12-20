@@ -920,21 +920,35 @@ class CodexCompletionTests(unittest.TestCase):
         self.assertTrue(MODULE._bot_review_is_acceptable({**code, "state": "COMMENTED"}, HEAD))
         return code
 
-    def test_later_code_receipt_resolves_only_code_only_summary(self):
+    def code_finding(self, security=None):
         body, state = self.code_only_state_body()
         changed = copy.deepcopy(state)
         changed["code_review"].update(has_any_findings=True, has_unresolved_findings=True)
+        if security is not None:
+            changed["security_review"] = security
+        return {**self.entry, "body": body.replace(json.dumps(state), json.dumps(changed))}
+
+    def test_later_code_receipt_resolves_only_code_only_summary(self):
         code = self.later_code_report()
-        def summary(value):
-            return {**self.entry, "body": body.replace(json.dumps(state), json.dumps(value))}
-        entry = summary(changed)
+        entry = self.code_finding()
         self.assertEqual(MODULE.outstanding_bot_concerns([], [], [entry], HEAD), ["Codex"])
         for rows in ([entry, code], [code, entry]):
             self.assertEqual(MODULE.outstanding_bot_concerns([], [], rows, HEAD), [])
+
+    def test_code_finding_accepts_only_one_native_prefix(self):
+        code, entry = self.later_code_report(), self.code_finding()
+        prefix = "<!-- codex-review-receipt:v1 -->\n\n"
+        for count, expected in ((1, []), (2, ["Codex"])):
+            prefixed = {**entry, "body": prefix * count + entry["body"]}
+            self.assertEqual(MODULE.outstanding_bot_concerns([], [], [prefixed, code], HEAD), expected)
+
+    def test_later_code_receipt_preserves_malformed_security_hold(self):
+        code, entry = self.later_code_report(), self.code_finding()
+        _, state = self.code_only_state_body()
         mixed = {**entry, "body": entry["body"] + "\n| 🔒   **Security Review** |"}
         self.assertEqual(MODULE.outstanding_bot_concerns([], [], [mixed, code], HEAD), ["Codex"])
         for bad in ({}, {"status": "completed"}, {**state["security_review"], "commit_sha": HEAD}):
-            malformed = summary({**changed, "security_review": bad})
+            malformed = self.code_finding(bad)
             self.assertEqual(MODULE.outstanding_bot_concerns([], [], [malformed, code], HEAD), ["Codex"])
 
     def test_older_code_only_finding_needs_current_head_clearance(self):

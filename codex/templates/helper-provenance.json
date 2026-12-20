@@ -822,7 +822,7 @@
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
         "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
       ],
-      "candidate_sha256": "a7e75ba33a3bfbbba8cb869d40510fe2e811215cc2f21d77d1066fe33b682be6"
+      "candidate_sha256": "55da7c09bb9f1e14147e92efd15684019ec7cfb8f9c45bb04c5248586ca839a0"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -919,7 +919,7 @@
       "transformations": [
         "Separate rabbit status from the PR readiness entry point."
       ],
-      "candidate_sha256": "2dd0b7f9a325d8e023854d65cd9139f970a23aff3615e521eb21aeaec83a5c2b"
+      "candidate_sha256": "6ee5382acdff09189d93749baeacaee2342478ccc1bfd323380162e49d418cf8"
     },
     {
       "path": "codex/scripts/pr_gate_rabbit_completion.py",
@@ -967,7 +967,7 @@
       "transformations": [
         "Separate concerns from the PR readiness entry point."
       ],
-      "candidate_sha256": "869a78fd6689e6f292e7c704c5b655777bcfcf30bc15ec7647df1f7d8da4444d"
+      "candidate_sha256": "2829a3692d00a1bc5e9c0e2e47089c1437133213489bc2409c7b2f3d46e2cfec"
     },
     {
       "path": "codex/scripts/pr_gate_endorsements.py",
@@ -1131,7 +1131,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "ce281ea1593fa75c54a269d5cb5cc763b62d27b32d1d0c43659d80182531591e"
+      "candidate_sha256": "d1b912322d24b0dabadde2b89d16ff4a5ebb9e537e745b4f9dbff5137a6a282e"
     },
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",
@@ -1143,7 +1143,7 @@
         "Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection.",
         "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
       ],
-      "candidate_sha256": "8c0224d97032f2821a02528f09cd6c6d1a3a0d6edf75ecfec380596e68a8579a"
+      "candidate_sha256": "7ab385aca4045f04fc1f88f54f91cde37078cc38de5e62b2bbedc42872a5021a"
     },
     {
       "path": "codex/scripts/tests/test_pr_readiness.py",

@@ -116,7 +116,7 @@ def _edited_run(adapter, nodes, checks, pr, slug, head):
     ids = re.findall(r"^- \*\*Run ID\*\*: `(" + adapter.UUID + r")`$", body, re.MULTILINE)
     if len(ids) != 1 or not _summary_warning(body, head, adapter):
         raise ValueError("no current run-specific check warning")
-    run = {"run_id": ids[0], "review_url": None}
+    run = {"run_id": ids[0], "review_url": adapter._CONTENT._navigation(body, slug, pr["number"])[1]}
     pending = _warning_pending(adapter, nodes[1:], run, slug, head, pr["baseRefOid"])
     adapter._verify_editors(nodes, pending, pr, head)
     start, end = adapter._time(pending["editedAt"]), adapter._time(nodes[0]["editedAt"])
