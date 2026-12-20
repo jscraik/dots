@@ -978,6 +978,22 @@ class CodexCompletionTests(unittest.TestCase):
                 for rows in ([entry, code], [code, entry]):
                     self.assertEqual(MODULE.outstanding_bot_concerns([], [], rows, HEAD), ["Codex"])
 
+    def test_stale_security_state_survives_a_clean_current_code_report(self):
+        body, state = self.state_body()
+        original = json.dumps(state)
+        state["security_review"].update(commit_sha="b" * 40, has_any_findings=None, has_unresolved_findings=None)
+        marker, rows = body.replace(original, json.dumps(state)).split("<!-- codex-security-review:", 1)
+        rows = rows.replace(HEAD, "b" * 40)
+        before, security = rows.split("🔒 **Security Review**", 1)
+        rows = before + "🔒 **Security Review**" + security.replace(HEAD[:7], "bbbbbbb")
+        entry = {**self.entry, "body": marker + "<!-- codex-security-review:" + rows}
+        diagnostics = {}
+        reports = [entry, self.later_code_report()]
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], reports, HEAD, diagnostics=diagnostics), ["Codex"])
+        self.assertIn("codex_code_and_security_heads_differ", diagnostics["Codex"])
+        self.assertIn("codex_security_findings_unknown", diagnostics["Codex"])
+        self.assertIn("fresh Codex security review", MODULE.review_clearance_guidance(HEAD, ["Codex"], diagnostics=diagnostics))
+
     def test_unknown_security_findings_cannot_be_cleared_by_a_reaction(self) -> None:
         body, state = self.state_body()
         unknown = copy.deepcopy(state)

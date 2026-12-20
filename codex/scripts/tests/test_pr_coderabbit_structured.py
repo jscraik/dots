@@ -145,6 +145,59 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         after = rest.split("</dd></dl></details>", 1)[1]
         return badge, before + badge + "\n\n" + region.replace("⚪ Minimal", "🔵 Low") + after
 
+    def linked_risk_report(self):
+        badge, body = self.low_risk_summary()
+        target = self.review_url.replace("?", f"/commits/{self.head}/runs/{self.run_id}/overview?") + "&cs_focus=merge-risk"
+        link = target.replace("&", "&amp;")
+        linked = f'<a href="{link}"><picture><source media="(prefers-color-scheme: dark)" srcset="{ASSETS}review-finding-badges-v1/risk-link-v1/1-dark.svg"><img src="{ASSETS}review-finding-badges-v1/risk-link-v1/1.svg" width="300" alt="Minimal merge risk · Level 1 of 5 · Why this level? Open details in Change Stack"></picture></a>'
+        end = "<!-- final_review_risk_end -->"
+        return body.replace(badge, linked).replace("🔵 Low", "⚪ Minimal").replace(
+            end, f"<!-- final_review_risk_target {target} -->\n" + end)
+
+    def test_linked_risk_requires_matching_run_scope_target_and_native_check(self):
+        body = self.linked_risk_report()
+        result, error = self.candidate(body=body)
+        self.assertIsNone(error)
+        self.assertEqual(result["completion_evidence"]["summary_body"], body)
+        self.assertIsNone(self.candidate(body=body, checks=[])[0])
+        for old, new in (("/runs/" + self.run_id, "/runs/" + "b" * 36),
+                         ("/commits/" + self.head, "/commits/" + self.base),
+                         ("scope=fixture&amp;cs_focus", "scope=foreign&amp;cs_focus"),
+                         ("&cs_focus=merge-risk", "&cs_focus=other"), ("⚪ Minimal", "🔵 Low"),
+                         ("risk-link-v1/1.svg", "risk-link-v1/2.svg")):
+            self.assertIn(old, body)
+            self.assertIsNone(self.candidate(body=body.replace(old, new))[0])
+
+    def default_branch_history(self):
+        url = f"https://github.com/{self.slug}"
+        config = (f"- **Source mode**: Default branch\n- **Repository**: [{self.slug}](<{url}>)\n"
+                  f"- **Branch**: [main](<{url}/tree/main>)\n"
+                  f"- **File**: [.coderabbit.yaml](<{url}/blob/{self.base}/.coderabbit.yaml>)\n"
+                  f"- **Commit**: [{self.base[:7]}](<{url}/commit/{self.base}>)\n"
+                  "- **Layers**: Repository YAML (base), Repository UI (inherited), Organization UI (inherited); Enforced overrides: Organization\n")
+        config += self.config.split("\n", 1)[1]
+        span = f"Reviewing files that changed from the base of the PR and between {self.base} and {self.head}."
+        history = copy.deepcopy(self.history)
+        node = history["userContentEdits"]["nodes"][1]
+        active = details("Run configuration", config) + details("Commits", span)
+        node["diff"] = MODULE._coderabbit_summary_adapter().PENDING_START + details("Review info", active) + MODULE._coderabbit_summary_adapter().PENDING_END
+        return self.linked_risk_report().replace(self.config, config), history
+
+    def test_default_branch_configuration_requires_both_bound_revisions(self):
+        self.pr["baseRefName"] = "main"
+        body, history = self.default_branch_history()
+        self.assertIsNotNone(self.candidate(body=body, history=history)[0])
+        self.assertIsNone(self.candidate(body=body, history=self.history)[0])
+        self.assertIsNone(self.candidate(body=self.linked_risk_report(), history=history)[0])
+        for old in ("/blob/" + self.base, "/tree/main", "/commit/" + self.base, "and " + self.head + "."):
+            self.assertIn(old, body)
+            self.assertIsNone(self.candidate(body=body.replace(old, "wrong"), history=history)[0])
+            changed = copy.deepcopy(history)
+            node = changed["userContentEdits"]["nodes"][1]
+            self.assertIn(old, node["diff"])
+            node["diff"] = node["diff"].replace(old, "wrong")
+            self.assertIsNone(self.candidate(body=body, history=changed)[0])
+
     def test_score_caption_binds_the_short_head(self):
         badge, report = self.low_risk_summary()
         caption = f"<br><sub>Up to <code>{self.head[:7]}</code></sub>"
