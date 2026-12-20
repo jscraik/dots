@@ -267,11 +267,26 @@ class ReviewBlockerShapeHintsContext:
             if self.code["commit_sha"] == self.head and any(self.security[key] is None for key in flags):
                 hints.add("codex_security_findings_unknown")
             return hints
-        if self.body.startswith('<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ') and self.entry and api._codex_service_user(self.entry) and api._codex_consistent_author(self.entry) and (self.entry['user']['type'] == 'Bot') and isinstance(self.app, dict) and (type(self.app.get('id')) is int) and (self.app['id'] == 1144995) and (self.app.get('slug') == 'chatgpt-codex-connector') and any((isinstance(item, dict) and set(item) == self.state_keys and (item['commit_sha'] == self.head) and (item['status'] == 'running') and (item['has_any_findings'] is None) and (item['has_unresolved_findings'] is None) for item in (self.code, self.security))):
-            return {'codex_review_in_progress'}
-        if isinstance(self.code, dict) and set(self.code) == self.state_keys and (self.code['commit_sha'] == self.head) and (self.code['status'] == 'completed') and (self.code['has_any_findings'] is False) and (self.code['has_unresolved_findings'] is False) and isinstance(self.security, dict) and (set(self.security) == self.state_keys) and (self.security['commit_sha'] == self.head) and (self.security['status'] == 'completed') and (self.security['has_any_findings'] is None) and (self.security['has_unresolved_findings'] is None):
-            return {'codex_security_findings_unknown'}
-        return _NEXT
+        hints = self.running_hints()
+        code_known = self.matches_state(self.code, "completed", False) or "codex_code_review_in_progress" in hints
+        if code_known and self.matches_state(self.security, "completed", None):
+            hints.add("codex_security_findings_unknown")
+        return hints
+
+    def matches_state(self, row, status, findings):
+        return (isinstance(row, dict) and set(row) == self.state_keys
+                and row["commit_sha"] == self.head and row["status"] == status
+                and row["has_any_findings"] is findings and row["has_unresolved_findings"] is findings)
+
+    def running_hints(self):
+        if not (self.body.startswith('<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ')
+                and self.entry and api._codex_service_user(self.entry) and api._codex_consistent_author(self.entry)
+                and self.entry["user"]["type"] == "Bot" and isinstance(self.app, dict)
+                and type(self.app.get("id")) is int and self.app["id"] == 1144995
+                and self.app.get("slug") == "chatgpt-codex-connector"):
+            return set()
+        return {f"codex_{lane}_review_in_progress" for lane, row in (("code", self.code), ("security", self.security))
+                if self.matches_state(row, "running", None)}
 
     def split_heads(self):
         """Explain the mismatch without treating either row as clearance."""

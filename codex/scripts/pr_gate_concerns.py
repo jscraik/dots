@@ -51,19 +51,31 @@ class OutstandingBotConcernsContext:
             self.collect_events()
         self.outstanding: list[str] = []
         self.sources = {'review': self.reviews, 'inline': self.inline, 'comment': self.comments}
-        codex_activity = [api._review_timestamp(entry) if kind == 'review' else api._comment_timestamp(entry) for kind, entries in self.sources.items() for entry in entries if self.tracks_codex_activity(entry)] if self.diagnostics is not None else []
-        self.latest_codex_activity = max(codex_activity, default='')
-        if codex_activity.count(self.latest_codex_activity) != 1:
-            self.latest_codex_activity = ''
+        if self.diagnostics is not None:
+            self.latest_code_activity = self.latest_codex_activity(security=False)
+            self.latest_security_activity = self.latest_codex_activity(security=True)
         for self.login, self.events in self.concerns.items():
             self.reconcile_events()
         return sorted(self.outstanding)
 
-    def tracks_codex_activity(self, entry):
-        # A standalone code receipt cannot finish a running security assessment.
-        return (api._review_login(entry) == 'chatgpt-codex-connector'
-                and entry.get('clearance_scope') != 'code_only'
-                and not api._codex_no_findings_report(api._review_body(entry), self.head_sha))
+    def latest_codex_activity(self, *, security):
+        times = [api._review_timestamp(entry) if kind == 'review' else api._comment_timestamp(entry)
+                 for kind, entries in self.sources.items() for entry in entries
+                 if self.tracks_codex_activity(kind, entry, security=security)]
+        latest = max(times, default='')
+        return latest if times.count(latest) == 1 else ''
+
+    def tracks_codex_activity(self, kind, entry, *, security):
+        if api._review_login(entry) != 'chatgpt-codex-connector':
+            return False
+        body = api._review_body(entry)
+        if entry.get('clearance_scope') == 'code_only' or api._codex_no_findings_report(body, None):
+            # Code evidence can end a running hint only for code at the current head.
+            candidate = entry if kind == 'review' else {**entry, 'state': 'COMMENTED'}
+            sha = api._review_sha(entry)
+            return (not security and (not sha or sha == self.head_sha)
+                    and api._bot_review_is_acceptable(candidate, self.head_sha))
+        return True
 
     def collect_events(self):
         for self.index, self.entry in enumerate(self.entries):
@@ -151,8 +163,10 @@ class OutstandingBotConcernsContext:
             for self.timestamp, self.kind, self.index in self.pending:
                 self.entry = self.sources[self.kind][self.index]
                 hints = api._review_blocker_shape_hints(self.login, self.kind, api._review_body(self.entry), self.head_sha, entry=self.entry)
-                if not self.latest_codex_activity or self.timestamp != self.latest_codex_activity:
-                    hints.discard('codex_review_in_progress')
+                if not self.latest_code_activity or self.timestamp != self.latest_code_activity:
+                    hints.discard('codex_code_review_in_progress')
+                if not self.latest_security_activity or self.timestamp != self.latest_security_activity:
+                    hints.discard('codex_security_review_in_progress')
                 categories.update(hints)
             self.diagnostics[self.label] = sorted(categories)
 
@@ -163,10 +177,10 @@ def review_clearance_guidance(head_sha: str, reviewer_names: list[str] | None=No
     formal = 'CodeRabbit may supply a verified metadata-only or structured automatic completion, or qualifying formal review evidence; narrative alone cannot clear it. When inspection already completed, use qualifying formal review evidence, or authenticated pr-repair-endorsement/v1 only where the owning repository supports its protected CI route; a coordinator-written note or local digest is not an endorsement. Do not repeat completed inspection merely to change wording. ' if not reviewer_names or 'CodeRabbit' in reviewer_names else ''
     codex = 'When Codex leaves finding flags unset, corroborate the completed summary with both authenticated native reports for the same head, or obtain a later qualifying Codex review. A standalone code receipt cannot settle an unknown security result. ' if not reviewer_names or 'Codex' in reviewer_names else ''
     hints = (diagnostics or {}).get("Codex", [])
-    if ("codex_review_in_progress" not in hints and "codex_code_and_security_heads_differ" in hints
-            and "codex_security_findings_unknown" in hints):
+    security_running = "codex_security_review_in_progress" in hints
+    if not security_running and "codex_security_findings_unknown" in hints:
         codex = f"Obtain a fresh Codex security review for {head_sha} through an authorised provider route. " + codex
-    codex_pending = f'Check whether Codex is still reviewing {head_sha}. If it is, wait for that run before requesting another Codex review. ' if 'codex_review_in_progress' in (diagnostics or {}).get('Codex', []) else ''
+    codex_pending = f'Check whether Codex is still reviewing security for {head_sha}. If it is, wait for that run before requesting another Codex security review. ' if security_running else ''
     return f"Inspect the outstanding review sources and resolve any findings first. {codex_pending}With matching user authorization and execution approval, {reviewer_request}; do not repeat a reviewer who already provided current-head clearance unless that reviewer subsequently raised an outstanding concern. Review current head {head_sha}; report any remaining findings or publish the normal supported completion result. The explicit statement 'No findings for {head_sha}.' is also supported, not required after native completion. Do not request duplicate clearance when authenticated current-head completion already qualifies. {formal}{codex}If the hosted reviewDecision remains CHANGES_REQUESTED, a comment does not clear it: obtain a formal review update or a separately authorized dismissal that clears that decision. Then rerun readiness against the current head; all other gates still apply. A format label is not clearance."
 
 

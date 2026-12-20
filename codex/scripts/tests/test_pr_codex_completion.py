@@ -1014,6 +1014,25 @@ class CodexCompletionTests(unittest.TestCase):
         self.assertNotIn("fresh Codex security review", guidance)
         self.assertIn("wait for that run", guidance)
 
+    def test_later_code_receipt_finishes_code_with_unknown_security_findings(self):
+        body, state = self.state_body()
+        original = json.dumps(state)
+        state["code_review"].update(status="running", has_any_findings=None, has_unresolved_findings=None)
+        state["security_review"].update(has_any_findings=None, has_unresolved_findings=None)
+        pending = {**self.entry, "user": {"login": LOGIN, "type": "Bot", "id": 123},
+                   "performed_via_github_app": {"id": 1144995, "slug": "chatgpt-codex-connector"},
+                   "updated_at": "2026-10-10T17:39:59Z", "body": body.replace(original, json.dumps(state))}
+        diagnostics = {}
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [pending], HEAD, diagnostics=diagnostics), ["Codex"])
+        self.assertIn("codex_code_review_in_progress", diagnostics["Codex"])
+        self.assertNotIn("wait for that run", MODULE.review_clearance_guidance(HEAD, ["Codex"], diagnostics=diagnostics))
+        reports = [pending, self.later_code_report()]
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], reports, HEAD, diagnostics=diagnostics), ["Codex"])
+        guidance = MODULE.review_clearance_guidance(HEAD, ["Codex"], diagnostics=diagnostics)
+        self.assertNotIn("wait for that run", guidance)
+        self.assertIn("fresh Codex security review", guidance)
+        self.assertNotIn("codex_code_review_in_progress", diagnostics["Codex"])
+
     def test_stale_security_flags_are_independent_of_code_findings(self):
         entry, state = self.stale_security_report()
         for first, second in ((None, False), (False, None), (False, False)):
@@ -1082,7 +1101,7 @@ class CodexCompletionTests(unittest.TestCase):
     def test_authenticated_running_summary_recommends_waiting_without_clearance(self) -> None:
         body, state = self.state_body()
         running = copy.deepcopy(state)
-        running["code_review"].update(status="running", has_any_findings=None, has_unresolved_findings=None)
+        running["security_review"].update(status="running", has_any_findings=None, has_unresolved_findings=None)
         entry = {
             **self.entry,
             "user": {"login": LOGIN, "type": "Bot", "id": 123},
@@ -1098,7 +1117,7 @@ class CodexCompletionTests(unittest.TestCase):
                 diagnostics = {}
                 self.assertFalse(MODULE._bot_review_is_acceptable({**source, "state": "COMMENTED"}, head))
                 self.assertEqual(MODULE.outstanding_bot_concerns([], [], [source], head, diagnostics=diagnostics), ["Codex"])
-                self.assertEqual("codex_review_in_progress" in diagnostics["Codex"], should_wait)
+                self.assertEqual("codex_security_review_in_progress" in diagnostics["Codex"], should_wait)
                 guidance = MODULE.review_clearance_guidance(head, ["CodeRabbit", "Codex"], diagnostics=diagnostics)
                 self.assertEqual("Check whether Codex is still reviewing" in guidance, should_wait)
                 self.assertIn("required reviewer: CodeRabbit, Codex", guidance)
@@ -1110,7 +1129,7 @@ class CodexCompletionTests(unittest.TestCase):
                 diagnostics = {}
                 self.assertEqual(MODULE.outstanding_bot_concerns(
                     [], [], [entry, {**newer, "body": body}], HEAD, diagnostics=diagnostics), ["Codex"])
-                self.assertNotIn("codex_review_in_progress", diagnostics["Codex"])
+                self.assertNotIn("codex_security_review_in_progress", diagnostics["Codex"])
 
     def test_unknown_security_requires_correlated_native_provider_receipts(
         self,
