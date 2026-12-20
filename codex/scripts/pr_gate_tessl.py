@@ -144,8 +144,8 @@ TESSL_AUTHORING_HISTORY = (
 )
 
 
-def _checked_authoring_history(review: dict[str, Any]) -> bool:
-    if not api._tessl_bot_entry(review) or review.get("tessl_check_output_verified") is not True:
+def _authoring_history_envelope(review: dict[str, Any]) -> bool:
+    if not api._tessl_bot_entry(review):
         return False
     body = api._review_body(review)
     template = TESSL_ZERO_FINDING_REVIEW_TEMPLATE.format(run="RUN_UUID", narrative=TESSL_AUTHORING_HISTORY)
@@ -161,7 +161,7 @@ def _tessl_historical_clean_review(review: dict[str, Any]) -> bool:
     if review.get('state') not in {'APPROVED', 'DISMISSED'}:
         return False
     approved = {**review, 'state': 'APPROVED'}
-    if api._tessl_review_is_clean(approved) or _checked_authoring_history(review):
+    if api._tessl_review_is_clean(approved) or (review.get("tessl_check_output_verified") is True and _authoring_history_envelope(review)):
         return True
     body = api._review_body(review)
     observed = 'The change adds a documentation-only name-mismatch recovery example covering rejection, an explicit directory rename, and a passing rerun, while preserving the structural-validation and candidate-identity caveats. No actionable concerns were supplied for reconciliation, and no findings are surfaced.'

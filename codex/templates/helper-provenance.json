@@ -823,7 +823,7 @@
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
         "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
       ],
-      "candidate_sha256": "3ca2e80b0a88dbfef81f08fb399eb56bfff1358ab6184dd4a6d89b38772ed006"
+      "candidate_sha256": "886067c5df26af995728fdc68e2a7b088725dc0ce1d65292547dd929eee97d41"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -839,7 +839,7 @@
       "transformations": [
         "Separate hosted from the PR readiness entry point."
       ],
-      "candidate_sha256": "ff60c063e06e7cb24ef868a52b689d2ca277f3f9b12d36d72f0b0834ed606ac1"
+      "candidate_sha256": "1d3483c4cb37d7dd9c874f638be6901fd4d6040ce80ffd775f18cfdc945dd3b1"
     },
     {
       "path": "codex/scripts/pr_gate_requirements.py",
@@ -945,7 +945,7 @@
         "Recognise the checked authoring review as historical context only.",
         "Separate tessl from the PR readiness entry point."
       ],
-      "candidate_sha256": "8280a1763f94a6cd880d8e888c2d8da6f6a7e7161c41fa8bfc6604d4fdd9a8cb"
+      "candidate_sha256": "cc7e3cb8e1d225c76fed246a1528f88d74880b9d140b8d25e240dae67c8794f8"
     },
     {
       "path": "codex/scripts/pr_gate_review_sources.py",
@@ -1167,7 +1167,7 @@
         "Reuse an isolated pinned parser per reply matrix and cross-check the first empty and nonempty result per mode against the normal launcher.",
         "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
       ],
-      "candidate_sha256": "bed5e59814f047aabe4423b60c28b08662d765334deca7244c6debebc320fa1d"
+      "candidate_sha256": "54b34b120f15bad32599979f38a844f082ae9c82bd5f408abd9883e78ec7fe9d"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",

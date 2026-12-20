@@ -6542,6 +6542,19 @@ def history_joined(review, checks):
 
 
 class ReviewHistoryTests(unittest.TestCase):
+    def test_hosted_history_fetches_once_and_checks_output(self):
+        hosted = MODULE._hosted_gate
+        ctx = hosted.GhPrContext.__new__(hosted.GhPrContext)
+        ctx.root, ctx.slug, ctx.hostname = Path.cwd(), "owner/repo", "github.com"
+        ctx.pr = {"headRefOid": HISTORY_HEAD}
+        ctx.reviews = [history_approval(), history_approval()]
+        with patch.object(MODULE, "tessl_check_inventory", side_effect=[([], None), ([history_native_check()], None)]) as fetch:
+            ctx.collect_tessl()
+        self.assertEqual([call.args[2] for call in fetch.call_args_list], [HISTORY_HEAD, HISTORY_OLD])
+        review = MODULE._join_tessl_review_check(ctx.reviews[0], ctx.pr)
+        self.assertTrue(MODULE._tessl_historical_clean_review(review))
+        self.assertFalse(MODULE._tessl_review_is_acceptable(review, HISTORY_HEAD))
+
     def test_authenticated_current_approval_cannot_reuse_historical_exception(self):
         current = {"headRefOid": HISTORY_OLD, "tessl_check_runs": [history_native_check()]}
         review = MODULE._join_tessl_review_check(history_approval() | {"state": "APPROVED"}, current)
