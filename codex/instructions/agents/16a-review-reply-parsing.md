@@ -107,8 +107,8 @@ The exact leading `<!-- codex-review-receipt:v1 -->` marker followed by a
 blank line may decorate one supported Codex report or standalone verdict.
 Remove that single prefix only inside the authenticated Codex adapters; retain
 the complete report, head binding and footer checks. Duplicate, altered or
-embedded markers and added findings remain unsupported. A marked security-only
-report stays informational and cannot supply code-review clearance.
+embedded markers and added findings remain unsupported. The receipt marker alone
+cannot establish the trigger or supply code-review clearance.
 
 The authenticated Codex connector's fixed code-review no-issues report may
 also qualify when its reviewed commit matches the current head and its complete
@@ -116,16 +116,14 @@ standard footer is intact. Extra findings, errors or unknown layout fail closed.
 The parser accepts the optional `codex-review-receipt:v1` header and fixed endings
 such as `Another round soon, please!`, `Bravo.` and `What shall we delve into next?`.
 It rejects duplicate or unknown receipt headers and unknown endings.
-<!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:6f1f800c310ec6574fddca8efbf014af4833ecfcdd87b0e7e41616d040acace9 -->
+An exact security-only no-findings report labelled `Automatically triggered`
+is informational. An unlabelled report remains blocking unless the matching
+completed `Manual request` row and both authenticated native receipts validate
+for the current head. A later verified combined code and security review for
+the current head may supersede an older manual report. A code-only review
+cannot do so.
 
-Automatically triggered security receipts remain informational. Unlabelled
-security receipts block until the matching completed `Manual request` row and
-both native receipts validate for the current head. A security receipt alone
-cannot supply code review clearance.
-
-<!-- /coderabbit-ai-generated:v1 -->
 Recognise only the fixed report endings, including the observed `Breezy!`, `Swish!`,
 `:rocket:` and `:+1:` variants; these endings do not replace the reviewed-commit
 field, authenticated author or intact footer.
@@ -135,8 +133,8 @@ Its exact current-head clearance statement `No findings for <full head sha>.`
 may also qualify when any trailing text is only its known auto-appended footer
 (a `View task` link and/or the About Codex in GitHub details block). Short
 SHAs, other heads, extra prose, and other authors fail closed.
-Its legacy activity-only summary and security-only no-findings report are
-informational. Explicit versioned code completion follows the native route below.
+Its legacy activity-only summary is informational.
+Security-only reports follow the trigger and pairing rules above. Explicit versioned code completion follows the native route below.
 An exact informational report stays neutral after the PR head advances; its
 recorded commit must remain well-formed and internally consistent, but is not
 clearance for either the old or current head.

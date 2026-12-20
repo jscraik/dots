@@ -71,7 +71,7 @@
     {
       "path": "codex/instructions/agents/16a-review-reply-parsing.md",
       "prior_candidate_sha256": "3161d0862dfd778f43b309e4f862371fe24988b2fb05f3a8963c98a3148e4d07",
-      "candidate_sha256": "32f06484a6e37d9ec3416acbb10c7342c9a9da5e8c8c2f5b7a9d758dd8b702eb"
+      "candidate_sha256": "4fef74aca9279c49bd399d91a2ae2dd483c2faa6a8546cb7c14a05cca181a1dd"
     },
     {
       "path": "codex/instructions/managed-configuration.md",
