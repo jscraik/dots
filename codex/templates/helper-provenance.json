@@ -808,6 +808,7 @@
       "path": "codex/scripts/pr-readiness.py",
       "origin": "reconciled public source recorded in reconciliation-provenance.json",
       "transformations": [
+        "Pin the reviewed history and diagnostic components.",
         "synthetic fixture resources; original selected checks retained",
         "Add fixed packaged-context admission; retain default disposable admission and original checks.",
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
@@ -822,7 +823,7 @@
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
         "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
       ],
-      "candidate_sha256": "c085ccaec9e34b6f4a73320152f86168d146f8a302406a6b72cc05ad712f89d8"
+      "candidate_sha256": "3ca2e80b0a88dbfef81f08fb399eb56bfff1358ab6184dd4a6d89b38772ed006"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -941,9 +942,10 @@
       "path": "codex/scripts/pr_gate_tessl.py",
       "origin": "extracted from codex/scripts/pr-readiness.py",
       "transformations": [
+        "Recognise the checked authoring review as historical context only.",
         "Separate tessl from the PR readiness entry point."
       ],
-      "candidate_sha256": "1d93617e87da7afe549913b369dda800569f8e0dc8ceefd5cf83fa5738bf42bf"
+      "candidate_sha256": "8280a1763f94a6cd880d8e888c2d8da6f6a7e7161c41fa8bfc6604d4fdd9a8cb"
     },
     {
       "path": "codex/scripts/pr_gate_review_sources.py",
@@ -957,9 +959,10 @@
       "path": "codex/scripts/pr_gate_review_comments.py",
       "origin": "extracted from codex/scripts/pr-readiness.py",
       "transformations": [
+        "Explain skipped CodeRabbit reviews and mismatched Codex commits without granting clearance.",
         "Separate review comments from the PR readiness entry point."
       ],
-      "candidate_sha256": "51253748c8efd6dac197f4545986b69d5648d5376c483226418b5071a78907f7"
+      "candidate_sha256": "99cd05b540e532b0bf32c4b2944f42537b9195cefbc03d13266b5cc7d50b230a"
     },
     {
       "path": "codex/scripts/pr_gate_concerns.py",
@@ -1149,6 +1152,7 @@
       "path": "codex/scripts/tests/test_pr_readiness.py",
       "origin": "reconciled public source recorded in reconciliation-provenance.json",
       "transformations": [
+        "Cover historical Tessl checks, skipped CodeRabbit reviews and mismatched Codex commits.",
         "synthetic fixture resources; original selected checks retained",
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "Add missing-check and dismissed historical-review scenarios from the coordinated follow-up.",
@@ -1163,7 +1167,7 @@
         "Reuse an isolated pinned parser per reply matrix and cross-check the first empty and nonempty result per mode against the normal launcher.",
         "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
       ],
-      "candidate_sha256": "14051ce5ab24af5a46f6cf5070cd170beb0eb7d23062c27163d178906a895336"
+      "candidate_sha256": "bed5e59814f047aabe4423b60c28b08662d765334deca7244c6debebc320fa1d"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",

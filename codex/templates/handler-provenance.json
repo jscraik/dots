@@ -418,7 +418,7 @@
     {
       "path": "codex/scripts/pr_gate_review_comments.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "51253748c8efd6dac197f4545986b69d5648d5376c483226418b5071a78907f7"
+      "candidate_sha256": "99cd05b540e532b0bf32c4b2944f42537b9195cefbc03d13266b5cc7d50b230a"
     },
     {
       "path": "codex/scripts/pr_gate_review_identity.py",
@@ -443,7 +443,7 @@
     {
       "path": "codex/scripts/pr_gate_tessl.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "1d93617e87da7afe549913b369dda800569f8e0dc8ceefd5cf83fa5738bf42bf"
+      "candidate_sha256": "8280a1763f94a6cd880d8e888c2d8da6f6a7e7161c41fa8bfc6604d4fdd9a8cb"
     },
     {
       "path": "codex/scripts/pr_gate_workflows.py",
@@ -455,6 +455,7 @@
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "100014a0b8a7acc35c2a09d890a03413bb9953dae7ccd40807af4cef3e486af7",
       "transformations": [
+        "Pin the reviewed history and diagnostic components.",
         "disposable scope admission before runtime helper execution",
         "Load the trusted sibling support for the isolated offline parser without changing review policy",
         "Add fixed packaged-context admission; retain default disposable admission and original checks.",
@@ -469,7 +470,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "c085ccaec9e34b6f4a73320152f86168d146f8a302406a6b72cc05ad712f89d8"
+      "candidate_sha256": "3ca2e80b0a88dbfef81f08fb399eb56bfff1358ab6184dd4a6d89b38772ed006"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",

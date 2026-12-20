@@ -6507,6 +6507,105 @@ class PrReadinessTests(unittest.TestCase):
                 self.assertEqual(error, "receipt status is 'fail'")
 
 
+HISTORY_HEAD = "a" * 40
+HISTORY_OLD = "b" * 40
+HISTORY_RUN = "11111111-2222-4333-8444-555555555555"
+HISTORY_NARRATIVE = (
+    "The change clarifies authoring entry points and separates mechanical checker results from "
+    "missing evidence and human review requirements, with corresponding regression tests. "
+    "No actionable concerns were identified within the supplied reconciliation scope."
+)
+
+
+def history_approval():
+    return {
+        "id": 12, "commit_id": HISTORY_OLD, "state": "DISMISSED",
+        "user": {"login": "tessl-reviewer[bot]", "type": "Bot", "id": 325629464},
+        "body": MODULE.TESSL_ZERO_FINDING_REVIEW_TEMPLATE.format(run=HISTORY_RUN, narrative=HISTORY_NARRATIVE),
+    }
+
+
+def history_native_check():
+    return {
+        "id": 22, "name": "Tessl Reviewer", "head_sha": HISTORY_OLD,
+        "app": {"id": 4850038, "slug": "tessl-reviewer"},
+        "status": "completed", "conclusion": "success",
+        "details_url": "https://tessl.io/go/code-review-runs/" + HISTORY_RUN,
+        "output": {"title": "Tessl Reviewer approved", "annotations_count": 0, "text": None,
+                   "summary": "Review 12 is available on this pull request."},
+    }
+
+
+def history_joined(review, checks):
+    history = {"headRefOid": HISTORY_HEAD, "tessl_historical_check_runs": {HISTORY_OLD: checks}}
+    return MODULE._join_tessl_review_check(review, history)
+
+
+class ReviewHistoryTests(unittest.TestCase):
+    def test_authenticated_current_approval_cannot_reuse_historical_exception(self):
+        current = {"headRefOid": HISTORY_OLD, "tessl_check_runs": [history_native_check()]}
+        review = MODULE._join_tessl_review_check(history_approval() | {"state": "APPROVED"}, current)
+        self.assertTrue(review["tessl_check_verified"])
+        self.assertTrue(review["tessl_check_output_verified"])
+        self.assertFalse(MODULE._tessl_review_is_acceptable(review, HISTORY_OLD))
+
+    def test_dismissed_review_is_neutral_only_on_the_previous_revision(self):
+        item = history_joined(history_approval(), [history_native_check()])
+        self.assertEqual(MODULE.outstanding_bot_concerns([item], [], [], HISTORY_HEAD), [])
+        self.assertFalse(MODULE._bot_review_is_acceptable(item, HISTORY_HEAD))
+        self.assertFalse(MODULE._tessl_review_is_acceptable(item, HISTORY_OLD))
+        self.assertEqual(MODULE.outstanding_bot_concerns([item], [], [], HISTORY_OLD), ["Tessl Reviewer"])
+        finding = history_approval() | {"id": 13, "body": "Fix missing input", "state": "CHANGES_REQUESTED"}
+        self.assertEqual(MODULE.outstanding_bot_concerns([finding, item], [], [], HISTORY_HEAD), ["Tessl Reviewer"])
+
+    def test_requires_exact_review_and_authorship(self):
+        item = history_approval()
+        for change in (
+            {"id": 13}, {"user": item["user"] | {"id": 1}}, {"state": "CHANGES_REQUESTED"},
+            {"body": item["body"] + "\nFinding: fix input"},
+            {"body": item["body"].replace("findings-total=0", "findings-total=1")},
+            {"body": item["body"].replace("findings-unplaced=0", "findings-unplaced=1")},
+            {"body": item["body"].replace("No actionable", "Several actionable")},
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(MODULE._tessl_historical_clean_review(history_joined(item | change, [history_native_check()])))
+
+    def test_requires_one_matching_success_with_no_annotations(self):
+        check = history_native_check()
+        for checks in (
+            [], [check, check], [check | {"head_sha": HISTORY_HEAD}], [check | {"details_url": "wrong"}],
+            [check | {"app": check["app"] | {"id": 2}}], [check | {"conclusion": "failure"}],
+            [check | {"output": check["output"] | {"annotations_count": 1}}],
+            [check | {"output": check["output"] | {"text": "finding"}}],
+        ):
+            with self.subTest(checks=checks):
+                self.assertFalse(MODULE._tessl_historical_clean_review(history_joined(history_approval(), checks)))
+
+    def test_skipped_review_with_retained_summary_is_not_clearance(self):
+        body = ("<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n"
+                "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->\n"
+                "> ## Review skipped\n<!-- recent_review_status_start -->\n"
+                "No actionable comments were generated in the recent review.\n"
+                "<!-- recent_review_status_end -->\n<!-- walkthrough_start -->details<!-- walkthrough_end -->")
+        item = {"user": {"login": "coderabbitai[bot]"}, "body": body}
+        hints = {}
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [item], HISTORY_HEAD, diagnostics=hints), ["CodeRabbit"])
+        self.assertIn("coderabbit_review_skipped", hints["CodeRabbit"])
+        self.assertIn("coderabbit_nonempty_review_sections", hints["CodeRabbit"])
+
+    def test_security_from_another_commit_stays_unresolved(self):
+        code = {"commit_sha": HISTORY_HEAD, "status": "completed", "has_any_findings": False,
+                "has_unresolved_findings": False}
+        security = code | {"commit_sha": HISTORY_OLD, "has_any_findings": None, "has_unresolved_findings": None}
+        state = json.dumps({"code_review": code, "security_review": security})
+        body = "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 " + state + " -->"
+        hints = {}
+        item = {"user": {"login": "chatgpt-codex-connector[bot]"}, "body": body}
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [item], HISTORY_HEAD, diagnostics=hints), ["Codex"])
+        self.assertIn("codex_code_and_security_heads_differ", hints["Codex"])
+        self.assertNotIn("codex_code_and_security_heads_differ", MODULE._review_blocker_shape_hints(
+            "chatgpt-codex-connector", "comment", body.replace(HISTORY_OLD, HISTORY_HEAD), HISTORY_HEAD))
+
 
 def load_tests(loader, tests, pattern):
     """Include provider completion regressions in the maintained policy lane."""
