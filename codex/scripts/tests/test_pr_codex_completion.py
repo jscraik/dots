@@ -911,6 +911,23 @@ class CodexCompletionTests(unittest.TestCase):
                     )
                 )
 
+    def test_code_receipt_does_not_resolve_unset_security_flags(self):
+        body, state = self.state_body()
+        code = {**self.entry, "id": 43, "updated_at": "2026-10-10T17:40:00Z",
+                "created_at": "2026-10-10T17:40:00Z",
+                "body": "<!-- codex-review-receipt:v1 -->\n\n"
+                        "Codex Review: Didn't find any major issues. Bravo.\n\n"
+                        f"**Reviewed commit:** `{HEAD[:10]}`\n\n" + MODULE._CODEX_ABOUT_GITHUB_FOOTER}
+        self.assertTrue(MODULE._bot_review_is_acceptable({**code, "state": "COMMENTED"}, HEAD))
+        for flags in ((None, None), (False, None), (None, False), (True, False), (True, True)):
+            changed = copy.deepcopy(state)
+            security = changed["security_review"]
+            security["has_any_findings"], security["has_unresolved_findings"] = flags
+            entry = {**self.entry, "body": body.replace(json.dumps(state), json.dumps(changed))}
+            with self.subTest(flags=flags):
+                for rows in ([entry, code], [code, entry]):
+                    self.assertEqual(MODULE.outstanding_bot_concerns([], [], rows, HEAD), ["Codex"])
+
     def test_unknown_security_findings_cannot_be_cleared_by_a_reaction(self) -> None:
         body, state = self.state_body()
         unknown = copy.deepcopy(state)

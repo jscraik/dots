@@ -416,6 +416,65 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         interim = {**self.check, "completed_at": middle}
         self.assertIsNone(self.candidate(body=refreshed, history=history, checks=[interim])[0])
 
+    def test_separate_status_accepts_only_additive_pass_refresh(self):
+        compact, rich = self.compact_reports(False)
+        row = f"| Validation | ![Passed]({ASSETS}pre-merge-checks-passed.svg) | Validation passed. |"
+        refreshed = compact.replace("</sup> 1", "</sup> 2").replace(
+            "Contract preserved. |", "Contract preserved. |\n" + row)
+        self.assert_refresh_history(refreshed, rich)
+
+    def test_updated_warning_requires_independent_native_binding(self):
+        warning = "Failed checks: 1 inconclusive ![Inconclusive](" + ASSETS + "pre-merge-checks-inconclusive.svg)"
+        quoted = self.body.replace("Contract preserved. |", warning + " |")
+        row = "<strong><sup><picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/pre-merge-checks-counter-failed-14-v2.svg\" width=\"14\" height=\"14\" align=\"middle\" alt=\"Failed\" title=\"Failed\"></picture></sup> Failed checks: 1 inconclusive</strong>\n\n| Check | Details |\n| :- | :- |\n| ![Inconclusive](https://storage.googleapis.com/coderabbit_public_assets/pre-merge-checks-inconclusive.svg)&nbsp;Validation Evidence | Missing proof |"
+        title = "<details>\n<summary><strong>Pre-merge checks: <sup><picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/pre-merge-checks-counter-passed-14-v2.svg\" width=\"14\" height=\"14\" align=\"middle\" alt=\"Passed\" title=\"Passed\"></picture></sup> 5 · <sup><picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/pre-merge-checks-counter-inconclusive-14-v2.svg\" width=\"14\" height=\"14\" align=\"middle\" alt=\"Inconclusive\" title=\"Inconclusive\"></picture></sup> 1</strong></summary>\n<dl>\n<dd>\n<br>\n\n"
+        start = self.body.index("<!-- pre_merge_checks_walkthrough_start -->")
+        body = self.body[:start] + section("pre_merge_checks_walkthrough", title + row + "\n</dd>\n</dl>\n</details>")
+        adapter = MODULE._coderabbit_summary_adapter()
+        self.assertFalse(MODULE._rabbit_status_gate._summary_warning(quoted, self.head, adapter))
+        entry = {**self.entry, "body": body}
+        hist = copy.deepcopy(self.history)
+        hist["body"] = hist["userContentEdits"]["nodes"][0]["diff"] = body
+        source = ([self.check], hist)
+        def start(first, last):
+            with patch.object(MODULE, "_coderabbit_native_sources", side_effect=[first, last]):
+                return MODULE._edited_warning_start(Path.cwd(), self.slug, self.head, entry, self.pr)
+        self.assertEqual(start(source, source).isoformat(), "2026-11-01T10:00:00+00:00")
+        removed = copy.deepcopy(hist)
+        removed["body"] = removed["userContentEdits"]["nodes"][0]["diff"] = self.body
+        with patch.dict(entry, body=self.body), self.assertRaises(ValueError):
+            start(([self.check], removed), ([self.check], removed))
+        stale = copy.deepcopy(hist)
+        stale["body"] = stale["userContentEdits"]["nodes"][0]["diff"] = body.replace(self.head, self.base)
+        with patch.dict(entry, body=stale["body"]), self.assertRaises(ValueError):
+            start(([self.check], stale), ([self.check], stale))
+        self.assertIsNone(self.candidate(body=body)[0])
+        for modified in ({"head_sha": self.base}, {"conclusion": "failure"}, {"pull_requests": []},
+                         {"completed_at": "2026-11-01T10:03:00Z"}, {"app": {"id": 0}}):
+            bad = ([{**self.check, **modified}], hist)
+            with self.subTest(change=modified), self.assertRaises(ValueError):
+                start(bad, bad)
+        for bad in (([self.check, self.check], hist), ([], hist), (None, None)):
+            with self.assertRaises(ValueError):
+                start(bad, bad)
+            with self.assertRaises(ValueError):
+                start(source, bad)
+        changed = copy.deepcopy(hist)
+        changed["userContentEdits"]["nodes"][0]["editor"]["login"] = "someone"
+        with self.assertRaises(ValueError):
+            start(([self.check], changed), source)
+
+    def test_compact_intermediate_check_cannot_supply_review_time(self):
+        compact, rich = self.compact_reports(False)
+        history = self.compact_history(compact, rich)
+        middle = history["userContentEdits"]["nodes"][1]
+        extra = f"| Validation | ![Passed]({ASSETS}pre-merge-checks-passed.svg) | Validation passed. |"
+        middle["diff"] = compact.replace("</sup> 1", "</sup> 2").replace(
+            "Contract preserved. |", "Contract preserved. |\n" + extra)
+        check = {**self.check, "completed_at": "2026-11-01T10:02:07Z"}
+        with patch.dict(self.entry, updated_at=history["lastEditedAt"]):
+            self.assertIsNone(self.candidate(body=compact, history=history, checks=[check])[0])
+
     def test_compact_rerun_requires_unchanged_authenticated_rich_revision(self):
         self.check_compact_rerun(False)
 

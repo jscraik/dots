@@ -69,6 +69,89 @@ class CoderabbitNativeSourcesContext:
             return (None, None)
 
 
+def _failed_row(checks):
+    assets = "https://storage.googleapis.com/coderabbit_public_assets/pre-merge-checks-"
+    closing = '</strong></summary>\n<dl>\n<dd>\n<br>\n\n'
+    title, sep, content = checks.strip().partition(closing)
+    if not sep or not title.startswith('<details>\n<summary><strong>Pre-merge checks: ') or not content.endswith('</dd>\n</dl>\n</details>'):
+        return False
+    header = (f'<strong><sup><picture><img src="{assets}counter-failed-14-v2.svg" width="14" height="14" '
+              'align="middle" alt="Failed" title="Failed"></picture></sup> Failed checks: 1 ')
+    for label in ("Warning", "Inconclusive"):
+        kind = label.lower()
+        prefix = (f"{header}{kind}</strong>\n\n| Check | Details |\n| :- | :- |\n"
+                  f"| ![{label}]({assets}{kind}.svg)&nbsp;")
+        if content.startswith(prefix) and f"{assets}counter-{kind}-14-v2.svg" in title:
+            return re.fullmatch(r"[^|\n]+ \| [^|\n]+ \|", content[len(prefix):].splitlines()[0]) is not None
+    return False
+
+
+def _summary_warning(body, head, adapter):
+    marker = "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->"
+    if not body.startswith("<!-- coderabbit-ai-generated:v1 -->") or body.count(marker) != 1:
+        return False
+    _, checks = adapter._block(body, "pre_merge_checks_walkthrough")
+    coverage = re.findall(r"<!-- final_review_risk_coverage:(.*?) -->", body)
+    if len(coverage) != 1:
+        return False
+    value = json.loads(coverage[0], object_pairs_hook=api._unique_provider_object)
+    return (value == {"sourceCommitId": head, "coveredCommitId": head, "kind": "reviewed"}
+            and _failed_row(checks))
+
+
+def _warning_pending(adapter, nodes, run, slug, head, base):
+    line = f'- **Run ID**: `{run["run_id"]}`'
+    pending = nodes[0]["diff"]
+    config = pending.partition(adapter.PENDING_START)[2].partition(adapter.PENDING_END)[0]
+    if "- **Source mode**: Default branch" in config:
+        span = f"Reviewing files that changed from the base of the PR and between {base} and {head}."
+        if config.splitlines().count(span) != 1:
+            raise ValueError("wrong review range")
+        return adapter._pending(nodes, line, run, slug, base)
+    return adapter._pending(nodes, line, run, slug, head)
+
+
+def _edited_run(adapter, nodes, checks, pr, slug, head):
+    body = nodes[0]["diff"]
+    ids = re.findall(r"^- \*\*Run ID\*\*: `(" + adapter.UUID + r")`$", body, re.MULTILINE)
+    if len(ids) != 1 or not _summary_warning(body, head, adapter):
+        raise ValueError("no current run-specific check warning")
+    run = {"run_id": ids[0], "review_url": None}
+    pending = _warning_pending(adapter, nodes[1:], run, slug, head, pr["baseRefOid"])
+    adapter._verify_editors(nodes, pending, pr, head)
+    start, end = adapter._time(pending["editedAt"]), adapter._time(nodes[0]["editedAt"])
+    check = adapter._temporal_match(checks, [(nodes[0], end)])
+    adapter._verify_check(check, head, start)
+    adapter._verify_output(adapter._review_url(check, slug, pr, run), check["output"])
+    if start >= end or not adapter._association(check, {}, pr, slug, head):
+        raise ValueError("unbound review publication")
+    return min(start, adapter._time(check["started_at"]))
+
+
+def edited_warning_start(root, slug, head, entry, pr):
+    """Bind a new warning to the start of its review for reinspection only."""
+    adapter = api._coderabbit_summary_adapter()
+    try:
+        sources = api._coderabbit_native_sources(root, slug, head, entry)
+        checks, history = sources
+        _verify_warning_identity(adapter, entry, pr, slug, head, history)
+        nodes = adapter._edits(entry, history)
+        adapter._verify_latest(nodes, {"summary_body": entry["body"]}, entry)
+        start = _edited_run(adapter, nodes, checks, pr, slug, head)
+        if sources != api._coderabbit_native_sources(root, slug, head, entry):
+            raise ValueError("changed inventory")
+        return start
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError) as exc:
+        raise ValueError("edited warning requires stable authenticated publication evidence") from exc
+
+
+def _verify_warning_identity(adapter, entry, pr, slug, head, history):
+    adapter._verify_author(entry, {"summary_body": entry["body"]}, history)
+    expected = f"https://github.com/{slug}/pull/{pr['number']}#issuecomment-{entry['id']}"
+    if entry["html_url"] != expected or pr["headRefOid"] != head or not api._codex_consistent_author(entry):
+        raise ValueError("warning identity changed")
+
+
 def _coderabbit_commit_pulls(root: Path, slug: str, head: str) -> list[dict[str, Any]] | None:
     result = api.run_command(["gh", "api", f"repos/{slug}/commits/{head}/pulls?per_page=100",
                           "--hostname", "github.com", "--paginate", "--slurp"], root, check=False)
