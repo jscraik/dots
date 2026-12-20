@@ -937,6 +937,21 @@ class CodexCompletionTests(unittest.TestCase):
             malformed = summary({**changed, "security_review": bad})
             self.assertEqual(MODULE.outstanding_bot_concerns([], [], [malformed, code], HEAD), ["Codex"])
 
+    def test_older_code_only_finding_needs_current_head_clearance(self):
+        body, state = self.code_only_state_body()
+        prior = "b" * 40
+        original = json.dumps(state)
+        state["code_review"].update(has_any_findings=True, has_unresolved_findings=True)
+        body = body.replace(original, json.dumps(state))
+        older = {**self.entry, "body": body.replace(HEAD, prior).replace(HEAD[:10], prior[:10])}
+        code = self.later_code_report()
+        stale = {**code, "body": code["body"].replace(HEAD[:10], prior[:10])}
+        for finding in (older, {**self.entry, "body": body}):
+            self.assertEqual(MODULE.outstanding_bot_concerns([], [], [finding, stale], HEAD), ["Codex"])
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [older, code], HEAD), [])
+        invalid = {**older, "body": older["body"].replace(prior, "invalid")}
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [invalid, code], HEAD), ["Codex"])
+
     def test_code_receipt_does_not_resolve_unset_security_flags(self):
         body, state = self.state_body()
         code = self.later_code_report()

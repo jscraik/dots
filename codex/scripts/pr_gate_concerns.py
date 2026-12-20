@@ -19,7 +19,7 @@ def outstanding_bot_concerns(reviews: list[dict[str, Any]], inline: list[dict[st
     return OutstandingBotConcernsContext(reviews, inline, comments, head_sha, diagnostics).evaluate()
 
 
-def _requires_security_evidence(body: str, head: str) -> bool:
+def _requires_security_evidence(body: str) -> bool:
     """Only an exact absent security state can opt out of the combined hold."""
     body = ' '.join(body.split())
     if '<!-- codex-security-review:' in body or '🔒 **Security Review**' in body:
@@ -31,7 +31,8 @@ def _requires_security_evidence(body: str, head: str) -> bool:
         return True
     code = parser.state['code_review']
     return not (parser.code_only and isinstance(code, dict) and set(code) == set(parser.state['security_review'])
-                and code['commit_sha'] == head and code['status'] == 'completed'
+                and isinstance(code['commit_sha'], str) and api.SHA_RE.fullmatch(code['commit_sha'])
+                and code['status'] == 'completed'
                 and type(code['has_any_findings']) is bool and type(code['has_unresolved_findings']) is bool)
 
 
@@ -119,7 +120,7 @@ class OutstandingBotConcernsContext:
             return False
         if self.login == 'chatgpt-codex-connector' and kind == 'comment':
             body = api._review_body(self.sources[kind][index])
-            if api._codex_no_findings_report(api._review_body(record), self.head_sha) and _requires_security_evidence(body, self.head_sha):
+            if api._codex_no_findings_report(api._review_body(record), self.head_sha) and _requires_security_evidence(body):
                 return False
         return cleared_at > timestamp or (cleared_at == timestamp and source == kind and position > index)
 
