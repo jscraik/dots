@@ -402,14 +402,14 @@ def seal_assembly(args, target, source, session_root, before):
     api.save(state / 'origin.json', source)
 
 
-def prepare_child(target):
+def prepare_child(target, mode):
     home, state, payload, toolchain = target.home, target.state, target.payload, target.toolchain
     env = api.clean_environment(home, payload, toolchain=toolchain)
     (home / 'tmp').mkdir(mode=0o700, exist_ok=True)
     result = subprocess.run(api.protected_python_command(payload / 'scripts/install-codex.py',
         'prepare', '--state-dir', state, toolchain=toolchain), env=env, cwd=payload, capture_output=True,
-        # Native staging and verification surround a projector that can itself take 120 seconds.
-        text=True, timeout=600, check=False)
+        # Allow staging plus both packaged validator passes on the host.
+        text=True, timeout=2400 if mode == 'machine' else 600, check=False)
     if result.returncode:
         api.save(state / 'diagnostic.json', {'stdout': result.stdout, 'stderr': result.stderr})
         raise ValueError('Preparation refused; see the private diagnostic')
@@ -439,4 +439,4 @@ def assemble(args, *, policy_update=False):
     generate_assembly(args, target, review, selection, bindings, desktop_review)
     before = stage_projection(target.payload, target.state, selection.source['files'], target.home)
     seal_assembly(args, target, selection.source, session_root, before)
-    return prepare_child(target)
+    return prepare_child(target, args.mode)

@@ -325,7 +325,7 @@ class DesktopProposalPublicationTests(unittest.TestCase):
         repair = self.load_disposable_publisher('repair-runtime-config-drift.py')
         shutil.copyfile(ROOT / 'codex/scripts/validate-codex-config.py',
                         repair.SCRIPT_DIR / 'validate-codex-config.py')
-        for deployed, config, rules in ((None, 30, 15), (object(), 120, 120)):
+        for deployed, config, rules in ((None, 30, 15), (object(), 600, 600)):
             self.check_validator_deadlines(admission, repair, deployed, config, rules)
 
     def check_validator_deadlines(self, admission, repair, deployed, config, rules):
@@ -1891,9 +1891,11 @@ class InstallationRouteTests(unittest.TestCase):
         self.require_operator_toolchain()
         if source_pin and args and args[0] in {'prepare', 'prepare-policy-update'} and '--source-revision' not in args:
             args = (*args, '--source-revision', self.source_revision)
+        # Allow the installer to report its own projection or toolchain timeout first.
+        deadline = 1260 if args and args[0] in {'apply', 'check', 'rollback'} else 120
         return subprocess.run([*fixture_installer(self.source_root),
             *map(str, args)], cwd=self.source_root, env=self.env,
-            text=True, capture_output=True, timeout=120, check=False)
+            text=True, capture_output=True, timeout=deadline, check=False)
 
     def test_operator_prerequisite_is_explicit_and_required_in_ci(self):
         entrypoints = (lambda: self.run_cli('check'),

@@ -129,8 +129,10 @@ git diff --name-status "$previous_revision" HEAD -- codex/config.toml codex/temp
      --state-dir "$state_dir" "${review_args[@]}"
    ```
 
-   Packaged configuration and static rule checks can each take up to 120
-   seconds. Let preparation finish. If it stops, inspect the private diagnostic
+   Packaged configuration and static rule checks can each take up to ten
+   minutes. Machine preparation allows 40 minutes. The checkout allows up to
+   two hours for each machine apply, check or rollback, including up to one
+   hour for projection. Let preparation finish. If it stops, inspect the private diagnostic
    in that state directory. Confirm the active pointer before retrying with a
    fresh directory. Keep the old receipt and leave all checks enabled.
 

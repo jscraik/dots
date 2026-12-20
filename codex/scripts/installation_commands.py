@@ -263,6 +263,14 @@ def child_toolchain(args, state, marker, payload):
     return toolchain
 
 
+def prepared_timeout(marker, operation):
+    # Machine publication validates before and after the one-hour projector.
+    # Leave room for both passes, toolchain verification and durable copies.
+    if marker['mode'] == 'machine' and operation in {'apply', 'check', 'rollback'}:
+        return 7200
+    return 1200
+
+
 def run_prepared_child(args, state, marker, payload, toolchain):
     env = api.clean_environment(Path(marker['home']), payload, toolchain=toolchain)
     command = api.protected_python_command(payload / 'scripts/install-codex.py',
@@ -270,7 +278,8 @@ def run_prepared_child(args, state, marker, payload, toolchain):
     if args.desktop_review_sha256:
         command.extend(('--desktop-review-sha256', args.desktop_review_sha256))
     result = subprocess.run(command,
-        env=env, cwd=payload, capture_output=True, text=True, timeout=1200, check=False)
+        env=env, cwd=payload, capture_output=True, text=True,
+        timeout=prepared_timeout(marker, args.operation), check=False)
     if result.returncode:
         api.save(state / 'diagnostic.json', {'stdout': result.stdout, 'stderr': result.stderr})
         raise ValueError('Installation refused; inspect the private diagnostic')

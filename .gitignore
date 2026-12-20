@@ -342,6 +342,7 @@
 !/codex/scripts/desktop_repair.py
 !/tests/test_desktop_compatibility.py
 !/tests/test_installation_route.py
+!/tests/test_installer_timeout.py
 !/tests/test_ci_coverage.py
 !/tests/test_ci_supply_chain.py
 !/tests/test_ci_shard_runner.py

@@ -124,7 +124,7 @@ def _validate_snapshot(text: str, *, option: str, label: str) -> None:
         result = subprocess.run(
             _protected_python_command(SCRIPT_DIR / 'validate-codex-config.py', option),
             input=text, encoding='utf-8', capture_output=True,
-            timeout=120 if deployment_module() is not None else 30, check=False)
+            timeout=600 if deployment_module() is not None else 30, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise SnapshotValidationUnavailable(
             f'{label} snapshot validation unavailable; no publication performed') from exc
