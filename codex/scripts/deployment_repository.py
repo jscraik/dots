@@ -215,12 +215,14 @@ def runtime_event_directory(value, data, hook_cwd, desktop_cwd, physical, native
     requested = Path(value).absolute()
     path = physical(requested)
     native_only = native_only_path(requested, path, data)
-    exact_grant = native_only and hook_cwd and str(path) == hook_event_directory(data)
+    workspace = native_only and hook_cwd and stop_workspace(path, data)
+    exact_grant = workspace or (native_only and hook_cwd and str(path) == hook_event_directory(data))
     if native_only and not (desktop_cwd or exact_grant):
         raise ValueError('Native-only project is not a helper event directory')
     require_workspace_event_path(path, data)
-    return events.verify_runtime_project(
+    admitted = events.verify_runtime_project(
         path, home, native_only, read_regular, physical, directory_stat, desktop_cwd, exact_grant, checkout)
+    return require_stop_event_directory(admitted, data, physical) if workspace else admitted
 
 
 def _origin_line(root, *args):
