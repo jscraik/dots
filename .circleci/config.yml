@@ -1,5 +1,10 @@
 version: 2.1
 
+parameters:
+  evidence_pr:
+    type: integer
+    default: 0
+
 executors:
   validation-linux:
     machine:
@@ -7,6 +12,34 @@ executors:
     resource_class: medium
 
 jobs:
+  evidence-shadow:
+    executor: validation-linux
+    environment:
+      EVIDENCE_PR: << pipeline.parameters.evidence_pr >>
+    steps:
+      - run:
+          name: Compare trusted evidence without affecting required jobs
+          command: |
+            bash -eu -o pipefail <<'SHADOW' || echo "Evidence shadow unavailable. Review setup."
+            umask 077
+            export GH_TOKEN="${DOTS_EVIDENCE_READ_TOKEN:?Restricted read context required}"
+            unset DOTS_EVIDENCE_READ_TOKEN GH_DEBUG
+            temp="$(mktemp -d)"
+            cd "$temp"
+            for file in evidence_shadow.py pr_evidence.py pr-evidence.v1.json verify_pr.py; do
+              gh api "repos/jscraik/.github/contents/scripts/$file?ref=c68b1188bcb5a05fa8d6f92625fd623d3a41e8e6" --jq '.content' | base64 -d > "$file"
+            done
+            sha256sum -c - <<'PINS'
+            c871f2c6e3f7ba6a12f8800fd31213f256da2a6c9c528a7dafbedd892b48a329  evidence_shadow.py
+            9820820577e448207fdc76e4c49602936d3044a5bf6fc24f41ccdbde9d60e021  pr_evidence.py
+            41f5dd5059c51fac6a4ba27475395c7a99b1f62d618f821507bf0528b75904fc  verify_pr.py
+            c4c93e939932d41a4d636353fe3fc9bd0c3de77db263aa8d0d1c9392af35cc02  pr-evidence.v1.json
+            PINS
+            head_sha="$(gh api "repos/jscraik/dots/pulls/$EVIDENCE_PR" --jq '.head.sha')"
+            python3 -I evidence_shadow.py jscraik/dots "$EVIDENCE_PR" "$head_sha" ||
+              echo "Evidence shadow needs review."
+            SHADOW
+
   validate:
     parallelism: &validation_shards 5
     executor: validation-linux
@@ -289,6 +322,18 @@ jobs:
           destination: repair-evidence
 
 workflows:
+  evidence-review:
+    when:
+      not:
+        equal: [0, << pipeline.parameters.evidence_pr >>]
+    jobs:
+      - evidence-shadow:
+          context: dots-evidence-reader
+          filters:
+            branches:
+              only: main
+            tags:
+              ignore: /.*/
   dots-validation:
     jobs:
       - validate:
