@@ -216,12 +216,21 @@ class CodexCorrelatedReceiptsContext:
             if not api._codex_service_user(self.entry) or not api._codex_consistent_author(self.entry) or self.entry['user'].get('type') != 'Bot' or (self.entry['user']['id'] != self.summary['user']['id']) or (not isinstance(provider, dict)) or (type(provider.get('id')) is not int) or (provider.get('id') != self.app['id']) or (provider.get('slug') != self.app['slug']) or (type(self.entry.get('id')) is not int) or (self.entry['id'] <= 0) or (self.entry.get('html_url') != self.prefix + str(self.entry['id'])) or (api._codex_event_time(self.entry.get('updated_at')) != api._codex_event_time(self.entry.get('created_at'))):
                 return None
             receipt_body = api._review_body(self.entry)
-            hashes = re.findall('\\*\\*Reviewed commit:\\*\\* `([0-9a-f]{7,64})`', receipt_body)
-            if len(hashes) != 1 or not self.head.startswith(hashes[0]) or api.git(self.root, 'rev-parse', f'--disambiguate={hashes[0]}', check=False).splitlines() != [self.head]:
-                return None
-            if self.name == 'code' and (not api._codex_no_findings_report(receipt_body, self.head)) or (self.name == 'security' and (not api._codex_informational_report(self.entry) or '### 🛡️ Codex Security Review' not in receipt_body)):
+            if not self.valid_report(receipt_body):
                 return None
         return _NEXT
+
+    def valid_report(self, receipt_body):
+        if self.name == 'security' and '· _Automatically triggered_' not in receipt_body:
+            row = self.security_row.string[self.security_row.end():]
+            if not re.match(r'\s*\| `[0-9a-f]{7,40}` \| Manual request \|', row):
+                return False
+        hashes = re.findall('\\*\\*Reviewed commit:\\*\\* `([0-9a-f]{7,64})`', receipt_body)
+        if len(hashes) != 1 or not self.head.startswith(hashes[0]) or api.git(self.root, 'rev-parse', f'--disambiguate={hashes[0]}', check=False).splitlines() != [self.head]:
+            return False
+        if self.name == 'code':
+            return api._codex_no_findings_report(receipt_body, self.head)
+        return api._codex_informational_report(self.entry) and '### 🛡️ Codex Security Review' in receipt_body
 
     def bind_receipts(self):
         if self.matches["code"][0]["id"] == self.matches["security"][0]["id"] or not api._codex_receipts_unedited(

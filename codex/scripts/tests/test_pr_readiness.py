@@ -552,6 +552,20 @@ class PrReadinessTests(unittest.TestCase):
         skipped, finished = ({**item, "isRequired": False, "required_for_pr": None}
                              for item in (paused, success))
         skipped["coderabbitTitle"] = "Review skipped: reviews are disabled for this base branch"
+        empty = {**skipped, "coderabbitTitle": "No files to review"}
+        current = MODULE._current_check_attempts
+        self.assertEqual(current([empty], head, 7, "b" * 40), [empty])
+        self.assertEqual(current([finished, empty], head, 7, "b" * 40), [finished])
+        for change in ({"conclusion": "failure"}, {"conclusion": "neutral"},
+                       {"coderabbitSuite": 42}, {"coderabbitPullRequest": 8},
+                       {"coderabbitBase": "c" * 40}, {"head_sha": "c" * 40},
+                       {"coderabbitAttempt": finished["coderabbitAttempt"]},
+                       {"completedAt": finished["startedAt"]},
+                       {"coderabbitTitle": "No files to review. Findings remain."}):
+            rows = [{**empty, **change}, finished]
+            self.assertEqual(current(rows, head, 7, "b" * 40), rows)
+        required = [{**paused, "coderabbitTitle": "No files to review"}, success]
+        self.assertEqual(current(required, head, 7, "b" * 40), required)
         self.assertEqual(MODULE._current_check_attempts([skipped, finished], head, 7, "b" * 40), [finished])
         for changes in (
             {"coderabbitTitle": "Review skipped"},

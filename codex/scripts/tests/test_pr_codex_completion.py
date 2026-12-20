@@ -1154,6 +1154,23 @@ class CodexCompletionTests(unittest.TestCase):
         self.assertTrue(MODULE._bot_review_is_acceptable(completed, HEAD))
 
         ending = "What shall we delve into next?"
+        manual = {**security, "body": security_body.replace(" · _Automatically triggered_", "")}
+        manual_lines = lines.copy()
+        manual_lines[security_row] = lines[security_row].rsplit(" | ", 1)[0] + " | Manual request |"
+        requested = {**summary, "body": "\n".join(manual_lines)}
+        self.assertIsNotNone(inspect([requested, code, manual]))
+        self.assertIsNone(inspect([requested, manual]))
+        for changes in (
+            {"body": manual["body"] + " Findings remain."},
+            {"body": manual["body"].replace(HEAD[:10], "b" * 10)},
+            {"updated_at": "2026-10-07T15:58:22Z"},
+            {"performed_via_github_app": {**app, "id": 1}},
+        ):
+            self.assertIsNone(inspect([requested, code, {**manual, **changes}]))
+        other_lines = manual_lines.copy()
+        other_lines[security_row] = manual_lines[security_row].replace("Manual request", "New commits")
+        other = {**summary, "body": "\n".join(other_lines)}
+        self.assertIsNone(inspect([other, code, manual]))
         observed = {**code, "body": code_body.replace("Chef's kiss.", ending)}
         self.assertIsNotNone(inspect([summary, observed, security]))
         self.assertIsNone(inspect([summary, observed]))
