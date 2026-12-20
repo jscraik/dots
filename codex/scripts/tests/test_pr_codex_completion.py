@@ -1170,6 +1170,12 @@ class CodexCompletionTests(unittest.TestCase):
 
         later_code = {**code, "created_at": "2026-10-07T15:59:00Z", "updated_at": "2026-10-07T15:59:00Z"}
         self.assertEqual(MODULE.outstanding_bot_concerns([], [], [manual, later_code], HEAD), ["Codex"])
+        older = {**manual, "created_at": "2026-10-07T15:40:00Z", "updated_at": "2026-10-07T15:40:00Z"}
+        concerns = MODULE.outstanding_bot_concerns
+        self.assertEqual(concerns([], [], [older, completed], HEAD), [])
+        self.assertEqual(concerns([], [], [later_code | {"body": manual["body"]}, completed], HEAD), ["Codex"])
+        code_only = {**completed, "clearance_scope": "code_only"}
+        self.assertEqual(concerns([], [], [older, code_only], HEAD), ["Codex"])
         self.assertIsNone(inspect([requested, manual]))
 
         head64 = HEAD + "a" * 24

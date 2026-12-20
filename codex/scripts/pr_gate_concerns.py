@@ -117,6 +117,13 @@ class OutstandingBotConcernsContext:
             self.concerns.setdefault(self.login, []).append((self.timestamp, self.kind, self.index))
         return _NEXT
 
+    def combined_review(self, record):
+        return (
+            record.get('source') == 'codex_completion_reaction'
+            and record.get('clearance_scope') == 'code_and_security'
+            and record.get('commit_id') == self.head_sha
+        )
+
     def clears(self, event, clearance):
         timestamp, kind, index = event
         cleared_at, source, position = clearance
@@ -125,9 +132,8 @@ class OutstandingBotConcernsContext:
             return False
         if self.login == 'chatgpt-codex-connector' and kind == 'comment':
             body = api._review_body(self.sources[kind][index])
-            # Only the verified pair can consume its exact manual receipt.
             if api._codex_security_report(body) == 'manual':
-                return False
+                return self.combined_review(record) and cleared_at > timestamp
             if api._codex_no_findings_report(api._review_body(record), self.head_sha) and _requires_security_evidence(body):
                 return False
         return cleared_at > timestamp or (cleared_at == timestamp and source == kind and position > index)

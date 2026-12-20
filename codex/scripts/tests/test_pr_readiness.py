@@ -566,6 +566,8 @@ class PrReadinessTests(unittest.TestCase):
             self.assertEqual(current(rows, head, 7, "b" * 40), rows)
         required = [{**paused, "coderabbitTitle": "No files to review"}, success]
         self.assertEqual(current(required, head, 7, "b" * 40), required)
+        mixed = [empty, success]
+        self.assertEqual(current(mixed, head, 7, "b" * 40), mixed)
         self.assertEqual(MODULE._current_check_attempts([skipped, finished], head, 7, "b" * 40), [finished])
         for changes in (
             {"coderabbitTitle": "Review skipped"},
