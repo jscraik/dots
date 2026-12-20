@@ -171,6 +171,8 @@ to `clearance_scope: code_only`. It may supply code-review quorum but cannot era
 any earlier untyped Codex concern, including a security finding. Required security
 checks and all other gates remain independent. The receipt records code and
 security evidence separately, including when another provider blocks readiness.
+For [#144](https://github.com/jscraik/dots/pull/144), the policy owner explicitly
+approved counting clean code without paired receipts under these conditions.
 An authenticated App summary can supply code-only quorum when the completed
 code row explicitly reports both flags false, the completed security row
 reports both flags null and its merge gate is disabled. Require both rows

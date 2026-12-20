@@ -140,7 +140,7 @@ accepted baseline. The file decisions and digests are recorded in
 | Reviewed regular hook-manifest copy | Retain the public publisher, validators and synthetic proof; align the library docs with regular-file publication. |
 | Supported hook denial and accurate execution diagnostics | Port with the original selected regressions; direct syntax grants no extra authority. |
 | Native review formats and authenticated history/receipt binding | Port compatible fixes while retaining identity, exact head, findings, CI, thread and quorum requirements. |
-| Unknown security flags without independent corroboration | Count authenticated clean code only under the [code-only quorum rules](codex/instructions/agents/16a-review-reply-parsing.md). Keep security unknown and preserve prior findings and required security checks. |
+| Unknown security flags without independent corroboration | For [#144](https://github.com/jscraik/dots/pull/144), the policy owner explicitly approved counting authenticated clean code alone under the [code-only quorum rules](codex/instructions/agents/16a-review-reply-parsing.md) when the security merge gate is disabled. Security remains unknown. Preserve prior findings and required security checks. |
 | Source/base/edit-bound review-request safeguards | Port code and synthetic regressions; do not send a request during migration. |
 | Configs package/CI recipes and another project's workflow | Keep with their owners; they do not define dots' validation or deployment. |
 | Experimental execution, host, image and runtime qualification | Keep deferred with the source coordinator; do not introduce an execution route through this port. |

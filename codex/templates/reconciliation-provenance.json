@@ -31,7 +31,7 @@
     {
       "path": "MIGRATION.md",
       "prior_candidate_sha256": "df64a7222cb2a17cba4561734eb0efb27474ea72d092d1885a22f382b0b36bcd",
-      "candidate_sha256": "a4c7a1353ce8a3532bce0aff2988abe9d9c69846094c9cb77e1e1c251e2f040c"
+      "candidate_sha256": "4d161ce72f5ef52a09668198824ee538f2bc81f7ad755287071fc4024e167805"
     },
     {
       "path": "README.md",
@@ -71,7 +71,7 @@
     {
       "path": "codex/instructions/agents/16a-review-reply-parsing.md",
       "prior_candidate_sha256": "3161d0862dfd778f43b309e4f862371fe24988b2fb05f3a8963c98a3148e4d07",
-      "candidate_sha256": "8b21959e955179f64048022267b98e130a74d1dd4e8667bc4e307294b13ee639"
+      "candidate_sha256": "dabe9e86eaf4bb08ba18d9a57f60e2d2d68ae39c8224ef8dd4af6b7b1c3c2f2b"
     },
     {
       "path": "codex/instructions/managed-configuration.md",
