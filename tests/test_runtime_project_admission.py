@@ -189,54 +189,73 @@ class RuntimeProjectAdmissionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(worktree, data=self.data, desktop_cwd=True)
 
-    def test_trusted_desktop_workspace_is_an_event_root_only(self):
+    def desktop_workspace(self):
         workspace = self.home / 'Documents/Codex/2026-12-11/desktop-chat'
         workspace.mkdir(parents=True)
-        self.config.write_text(f'[projects."{workspace}"]\ntrust_level = "trusted"\n')
-        event = {'cwd': str(workspace), 'hook_event_name': 'UserPromptSubmit'}
+        self.set_workspace_trust(workspace)
+        self.enterContext(mock.patch.object(self.scope.sys, 'platform', 'darwin'))
+        self.enterContext(mock.patch.object(self.scope, 'native_only_roots', return_value=(workspace.parent.parent,)))
+        self.enterContext(mock.patch.object(self.scope, 'hook_event_directory', return_value=None))
+        return workspace
 
-        def without_workspace_access(path, **_):
+    def set_workspace_trust(self, path, trust='trusted'):
+        self.config.write_text(f'[projects."{path}"]\ntrust_level = "{trust}"\n')
+
+    def restrict_workspace_resources(self, workspace):
+        def outside_workspace(path, **_):
             if path.is_relative_to(workspace):
                 raise ValueError('outside')
             return path
 
-        with (mock.patch.dict(os.environ, {}, clear=True),
-              mock.patch.object(self.scope.sys, 'platform', 'darwin'),
-              mock.patch.object(self.scope, 'context', return_value=self.data),
-              mock.patch.object(self.scope, 'native_only_roots', return_value=(workspace,)),
-              mock.patch.object(self.scope, 'require_environment'),
-              mock.patch.object(self.scope, 'resource_roots'),
-              mock.patch.object(self.scope, 'require_path', side_effect=without_workspace_access)):
-            self.scope.admit_event(event, cwd_scope='--prompt-cwd')
-            self.scope.admit_event(event | {'hook_event_name': 'PostToolUse'})
-            tool = event | {'hook_event_name': 'PreToolUse'}
-            self.scope.admit_event(tool, cwd_scope='--pre-tool-cwd')
-            with self.assertRaises(ValueError) as failure:
-                self.scope.admit_event(tool | {'tool_input': {'cwd': str(workspace)}}, cwd_scope='--pre-tool-cwd')
-            self.assertIn('field=tool_input.cwd;', failure.exception._dots_admission_diagnostic)
-            with self.assertRaises(ValueError):
-                self.admit(workspace)
+        self.enterContext(mock.patch.dict(os.environ, {}, clear=True))
+        self.enterContext(mock.patch.object(self.scope, 'context', return_value=self.data))
+        self.enterContext(mock.patch.object(self.scope, 'require_environment'))
+        self.enterContext(mock.patch.object(self.scope, 'resource_roots'))
+        self.enterContext(mock.patch.object(self.scope, 'require_path', side_effect=outside_workspace))
 
-    def test_native_desktop_event_needs_exact_trust_and_safe_workspace(self):
-        root = self.home / 'Documents/Codex'
-        workspace = root / '2026-12-11/desktop-chat'
+    def test_trusted_desktop_workspace_is_an_event_root_only(self):
+        workspace = self.desktop_workspace()
+        self.restrict_workspace_resources(workspace)
+        event = {'cwd': str(workspace), 'hook_event_name': 'UserPromptSubmit'}
+        self.scope.admit_event(event, cwd_scope='--prompt-cwd')
+        self.scope.admit_event(event | {'hook_event_name': 'PostToolUse'})
+        tool = event | {'hook_event_name': 'PreToolUse'}
+        self.scope.admit_event(tool, cwd_scope='--pre-tool-cwd')
+        with self.assertRaises(ValueError) as failure:
+            self.scope.admit_event(tool | {'tool_input': {'cwd': str(workspace)}}, cwd_scope='--pre-tool-cwd')
+        self.assertIn('field=tool_input.cwd;', failure.exception._dots_admission_diagnostic)
+        with self.assertRaises(ValueError):
+            self.admit(workspace)
+
+    def check_desktop_event(self, path):
+        return self.scope.require_event_directory(path, data=self.data, hook_cwd=True, desktop_cwd=True)
+
+    def assert_invalid_workspace_records(self, workspace):
+        root = workspace.parent.parent
         child = workspace / 'src'
         invalid = root / '2026-02-30/other'
-        child.mkdir(parents=True)
+        child.mkdir()
         invalid.mkdir(parents=True)
-        check = self.scope.require_event_directory
-        with (mock.patch.object(self.scope.sys, 'platform', 'darwin'),
-              mock.patch.object(self.scope, 'native_only_roots', return_value=(root,)),
-              mock.patch.object(self.scope, 'require_path', side_effect=ValueError('outside'))):
-            for path, record, trust in ((workspace, root, 'trusted'), (workspace, workspace, 'untrusted'),
-                                        (child, child, 'trusted'), (invalid, invalid, 'trusted')):
-                self.config.write_text(f'[projects."{record}"]\ntrust_level = "{trust}"\n')
-                with self.subTest(path=path, record=record), self.assertRaises(ValueError):
-                    check(path, data=self.data, hook_cwd=True, desktop_cwd=True)
-            self.config.write_text(f'[projects."{workspace}"]\ntrust_level = "trusted"\n')
-            workspace.parent.chmod(0o770)
+        for path, record, trust in ((workspace, root, 'trusted'), (workspace, workspace, 'untrusted'),
+                                    (child, child, 'trusted'), (invalid, invalid, 'trusted')):
+            self.set_workspace_trust(record, trust)
+            with self.subTest(path=path, record=record), self.assertRaises(ValueError):
+                self.check_desktop_event(path)
+
+    def test_native_desktop_event_needs_exact_trust_and_safe_workspace(self):
+        workspace = self.desktop_workspace()
+        self.enterContext(mock.patch.object(self.scope, 'require_path', side_effect=ValueError('outside')))
+        self.assert_invalid_workspace_records(workspace)
+        self.set_workspace_trust(workspace)
+        (workspace / '.git').mkdir()
+        workspace.parent.chmod(0o770)
+        with self.assertRaises(ValueError):
+            self.check_desktop_event(workspace)
+        with mock.patch.object(self.scope, 'hook_event_directory', return_value=str(workspace)):
+            self.assertEqual(self.check_desktop_event(workspace), workspace)
+            self.set_workspace_trust(workspace, 'untrusted')
             with self.assertRaises(ValueError):
-                check(workspace, data=self.data, hook_cwd=True, desktop_cwd=True)
+                self.check_desktop_event(workspace)
 
     def test_macos_projectless_directory_is_admitted_only_for_stop_cwd(self):
         workspace = self.home / 'Documents/Codex/2026-12-11/desktop-chat'
