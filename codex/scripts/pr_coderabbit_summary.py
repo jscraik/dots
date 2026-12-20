@@ -110,8 +110,7 @@ def _only_added_passes(old, new):
 
 
 def _checks_refresh(body, original, slug, number, head):
-    """Compare the exact display outside the checks and validate both tables."""
-    if "<!-- pre_merge_checks_walkthrough_start -->" not in body or "recent_review_" in body:
+    if "<!-- pre_merge_checks_walkthrough_start -->" not in body:
         return False
     recent, _ = _block(original, "recent_review")
     previous, names, details = _passing_checks(original)
@@ -120,7 +119,10 @@ def _checks_refresh(body, original, slug, number, head):
         return False
     # Reuse the full parser for status, explanation and finding validation.
     updated = original.replace(previous, current, 1)
-    return (body == updated.replace(recent, "", 1)
+    before, after = updated.split(recent, 1)
+    if "<!-- recent_review_status_start -->" in original:
+        after = after.removeprefix("\n")
+    return (body.rstrip() == (before + after).rstrip()
             and structured_summary(updated, slug, number, head) is not None)
 
 
@@ -136,9 +138,9 @@ def _compact_matches(body: str, original: str, slug: str, number: int, head: str
     before, after = original.split(recent, 1)
     if after.strip() and not after.startswith("\n<!-- review_stack_entry_start -->"):
         return False
-    if "approval_notice_" in body:
-        body = _approval_notice(body, slug, number, head)
-    return body is not None and body.rstrip() == (before + after.removeprefix("\n")).rstrip()
+    body = _approval_notice(body, slug, number, head) if "approval_notice_" in body else body
+    return body is not None and (body.rstrip() == (before + after.removeprefix("\n")).rstrip()
+                                 or _checks_refresh(body, original, slug, number, head))
 
 
 def _adapt_compact(body, original, slug, number, head):
@@ -335,20 +337,33 @@ def _pending(nodes, run_line, structured, slug, head):
     return node
 
 
+def _checks_changed(latest, rich):
+    latest, rich = latest.replace("\r\n", "\n"), rich.replace("\r\n", "\n")
+    if "<!-- recent_review_status_start -->" not in rich:
+        return True
+    name = "pre_merge_checks_walkthrough"
+    return f"<!-- {name}_start -->" in rich and _block(latest, name)[0] != _block(rich, name)[0]
+
+
 def _publication_edits(versions, rich_edits, rich_body, completed):
     # A later checks refresh cannot establish the original publication time.
     publication_edits = [(node, _time(node["editedAt"])) for node in rich_edits]
-    if rich_body is not None and "<!-- recent_review_status_start -->" not in rich_body:
-        if len(rich_edits) != 1 or len(versions) != 2 or _time(versions[0]["editedAt"]) <= completed:
+    changed = [v for v in versions[:-1] if rich_body is not None and _checks_changed(v["diff"], rich_body)]
+    if changed:
+        if (len(rich_edits) != 1 or len(versions) not in (2, 3) or changed != versions[:1]
+                or _time(versions[0]["editedAt"]) <= _time(versions[1]["editedAt"])):
             raise ValueError("ambiguous checks refresh")
-        return publication_edits
+        if len(versions) == 2:
+            return publication_edits
     if rich_body is not None:
-        first_compact = versions[-len(rich_edits) - 1]
-        compact_time = _time(first_compact["editedAt"])
-        if not 0 < (compact_time - completed).total_seconds() <= 5:
-            raise ValueError("inconsistent review evidence")
-        publication_edits.append((first_compact, compact_time))
+        _add_compact_publication(publication_edits, versions[-len(rich_edits) - 1], completed)
     return publication_edits
+
+
+def _add_compact_publication(publications, first_compact, completed):
+    if not 0 < ((compact_time := _time(first_compact["editedAt"])) - completed).total_seconds() <= 5:
+        raise ValueError("inconsistent review evidence")
+    publications.append((first_compact, compact_time))
 
 
 def _temporal_match(checks, publication_edits):

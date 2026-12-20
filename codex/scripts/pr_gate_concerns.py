@@ -19,6 +19,23 @@ def outstanding_bot_concerns(reviews: list[dict[str, Any]], inline: list[dict[st
     return OutstandingBotConcernsContext(reviews, inline, comments, head_sha, diagnostics).evaluate()
 
 
+def _requires_security_evidence(body: str) -> bool:
+    """Only an exact absent security state can opt out of the combined hold."""
+    body = ' '.join(api._codex_receipt_body(body).split())
+    if '<!-- codex-security-review:' in body or '🔒 **Security Review**' in body:
+        return True
+    if '<!-- codex-review-state:' not in body:
+        return False
+    parser = api._codex_body_gate.CodexStateSummaryBodyContext(body, False)
+    if body.count('<!-- codex-review-state:') != 1 or parser.read_marker() is not api._codex_body_gate._NEXT:
+        return True
+    code = parser.state['code_review']
+    return not (parser.code_only and isinstance(code, dict) and set(code) == set(parser.state['security_review'])
+                and isinstance(code['commit_sha'], str) and api.SHA_RE.fullmatch(code['commit_sha'])
+                and code['status'] == 'completed'
+                and type(code['has_any_findings']) is bool and type(code['has_unresolved_findings']) is bool)
+
+
 class OutstandingBotConcernsContext:
     def __init__(self, reviews, inline, comments, head_sha, diagnostics):
         self.reviews = reviews
@@ -95,13 +112,26 @@ class OutstandingBotConcernsContext:
             self.concerns.setdefault(self.login, []).append((self.timestamp, self.kind, self.index))
         return _NEXT
 
+    def clears(self, event, clearance):
+        timestamp, kind, index = event
+        cleared_at, source, position = clearance
+        record = self.sources[source][position]
+        if record.get('source') in {'codex_completion_reaction', 'coderabbit_completion'} and cleared_at[:19] == timestamp[:19]:
+            return False
+        if self.login == 'chatgpt-codex-connector' and kind == 'comment':
+            body = api._review_body(self.sources[kind][index])
+            if api._codex_no_findings_report(api._review_body(record), self.head_sha) and _requires_security_evidence(body):
+                return False
+        return cleared_at > timestamp or (cleared_at == timestamp and source == kind and position > index)
+
     def reconcile_events(self):
         if (decision := self.select_pending()) is not _NEXT:
             return decision
         self.record_diagnostics()
 
     def select_pending(self):
-        self.pending = [(timestamp, kind, index) for timestamp, kind, index in self.events if not timestamp or not any((not (self.sources[cleared_kind][cleared_index].get('source') in {'codex_completion_reaction', 'coderabbit_completion'} and cleared_at[:19] == timestamp[:19]) and (cleared_at > timestamp or (cleared_at == timestamp and cleared_kind == kind and (cleared_index > index))) for cleared_at, cleared_kind, cleared_index in self.clearances.get(self.login, [])))]
+        clearances = self.clearances.get(self.login, [])
+        self.pending = [event for event in self.events if not event[0] or not any(self.clears(event, c) for c in clearances)]
         if not self.pending:
             return _SKIP
         self.label = api.BOT_REVIEWERS[self.login]
@@ -125,7 +155,7 @@ def review_clearance_guidance(head_sha: str, reviewer_names: list[str] | None=No
     """Describe a request the caller may make; never send it or grant authority."""
     reviewer_request = 'request each outstanding or still-missing required reviewer to inspect the current head' if not reviewer_names else f"request current-head inspection from each outstanding or still-missing required reviewer: {', '.join(sorted(set(reviewer_names)))}"
     formal = 'CodeRabbit may supply a verified metadata-only or structured automatic completion, or qualifying formal review evidence; narrative alone cannot clear it. When inspection already completed, use qualifying formal review evidence, or authenticated pr-repair-endorsement/v1 only where the owning repository supports its protected CI route; a coordinator-written note or local digest is not an endorsement. Do not repeat completed inspection merely to change wording. ' if not reviewer_names or 'CodeRabbit' in reviewer_names else ''
-    codex = 'When Codex leaves finding flags unset, corroborate the completed summary with both authenticated native reports for the same head, or obtain a later qualifying Codex review. ' if not reviewer_names or 'Codex' in reviewer_names else ''
+    codex = 'When Codex leaves finding flags unset, corroborate the completed summary with both authenticated native reports for the same head, or obtain a later qualifying Codex review. A standalone code receipt cannot settle an unknown security result. ' if not reviewer_names or 'Codex' in reviewer_names else ''
     codex_pending = f'Check whether Codex is still reviewing {head_sha}. If it is, wait for that run before requesting another Codex review. ' if 'codex_review_in_progress' in (diagnostics or {}).get('Codex', []) else ''
     return f"Inspect the outstanding review sources and resolve any findings first. {codex_pending}With matching user authorization and execution approval, {reviewer_request}; do not repeat a reviewer who already provided current-head clearance unless that reviewer subsequently raised an outstanding concern. Review current head {head_sha}; report any remaining findings or publish the normal supported completion result. The explicit statement 'No findings for {head_sha}.' is also supported, not required after native completion. Do not request duplicate clearance when authenticated current-head completion already qualifies. {formal}{codex}If the hosted reviewDecision remains CHANGES_REQUESTED, a comment does not clear it: obtain a formal review update or a separately authorized dismissal that clears that decision. Then rerun readiness against the current head; all other gates still apply. A format label is not clearance."
 
