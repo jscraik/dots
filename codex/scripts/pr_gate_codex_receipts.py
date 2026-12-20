@@ -281,7 +281,7 @@ class CodexCompletionReviewContext:
                 candidates.append((self.entry, None, False))
             elif (paired := api._codex_correlated_receipts(self.root, self.pr, self.head, self.entry, self.entries)):
                 candidates.append((self.entry, paired, True))
-            elif CodexCorrelatedReceiptsContext(self.root, self.pr, self.head, self.entry, self.entries).independent_code_state():
+            elif CodexCorrelatedReceiptsContext(self.root, self.pr, self.head, self.entry, [*self.entries, *self.inline]).independent_code_state():
                 candidates.append((self.entry, None, True))
         if len(candidates) != 1:
             return (None, None)
