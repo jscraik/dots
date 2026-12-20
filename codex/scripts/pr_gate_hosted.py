@@ -102,7 +102,7 @@ class GhPrContext:
         history = {}
         for review in self.reviews:
             sha = api._review_sha(review)
-            if not sha or not api.SHA_RE.fullmatch(sha) or sha == self.pr.get('headRefOid') or (sha in history) or (review.get('state') not in {'APPROVED', 'DISMISSED'}) or (api._tessl_review_narrative({**review, 'state': 'APPROVED'}) not in api.TESSL_CHECKED_NARRATIVES and api._tessl_single_advisory(review) is None):
+            if not sha or not api.SHA_RE.fullmatch(sha) or sha == self.pr.get('headRefOid') or (sha in history) or (review.get('state') not in {'APPROVED', 'DISMISSED'}) or (api._tessl_review_narrative({**review, 'state': 'APPROVED'}) not in api.TESSL_CHECKED_NARRATIVES and api._tessl_single_advisory(review) is None and not api._authoring_history_envelope(review)):
                 continue
             prior_checks, self.error = api.tessl_check_inventory(self.root, self.slug, sha, self.hostname)
             if self.error:
