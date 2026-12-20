@@ -343,9 +343,8 @@ def _recent(metadata, slug, head, number):
     _check_contexts(title, gap, remaining, selected, slug, head, number)
     metadata = metadata.replace(recent_region, recent_region.replace(context_region, ""))
     ids = re.findall(r"^- \*\*Run ID\*\*: `(" + UUID + r")`$", selected, re.MULTILINE)
-    if len(ids) != 1:
-        raise ValueError("invalid review metadata")
-    return metadata, ids[0], quoted
+    run_id, = ids
+    return metadata, run_id, quoted
 
 
 def _scored_risk(body, region, risk, head):
@@ -364,8 +363,7 @@ def _linked_risk(body, region, risk, head, run_id, url):
     if not url or "<strong>Merge Risk:</strong>" in body or not risk.startswith(f"<!-- final_review_risk_label\n**Merge Risk:** **⚪ Minimal** · up to `{head[:5]}`\n-->"):
         raise ValueError("invalid linked risk label")
     target = url.replace("?", f"/commits/{head}/runs/{run_id}/overview?") + "&cs_focus=merge-risk"
-    link = target.replace("&", "&amp;")
-    badge = f'<a href="{link}"><picture><source media="(prefers-color-scheme: dark)" srcset="{ASSETS}review-finding-badges-v1/risk-link-v1/1-dark.svg"><img src="{ASSETS}review-finding-badges-v1/risk-link-v1/1.svg" width="300" alt="Minimal merge risk · Level 1 of 5 · Why this level? Open details in Change Stack"></picture></a>'
+    badge = f'<a href="{target.replace("&", "&amp;")}"><picture><source media="(prefers-color-scheme: dark)" srcset="{ASSETS}review-finding-badges-v1/risk-link-v1/1-dark.svg"><img src="{ASSETS}review-finding-badges-v1/risk-link-v1/1.svg" width="300" alt="Minimal merge risk · Level 1 of 5 · Why this level? Open details in Change Stack"></picture></a>'
     presentation = badge + "\n\n" + region
     if (body.count("<!-- final_review_risk_target") != 1 or body.count("risk-link-v1/") != 2
             or not risk.endswith(f"<!-- final_review_risk_target {target} -->") or presentation not in body):
@@ -478,13 +476,20 @@ def _autopilot(body, metadata):
     return metadata
 
 
+def _risk_navigation(body, slug, number):
+    nav, review_url = _navigation(body, slug, number)
+    if review_url is None and (scope := re.search(r"<!-- final_review_risk_target [^\s?]+\?scope=([A-Za-z0-9_-]+)&cs_focus=merge-risk -->", body)):
+        review_url = f"https://app.coderabbit.ai/change-stack/{slug}/pull/{number}?scope={scope[1]}"
+    return nav, review_url
+
+
 def structured_summary(body: str, slug: str, number: int, head: str) -> dict[str, str | list[str] | None] | None:
     try:
         if not isinstance(body, str) or len(body) > 262144 or PENDING_START in body:
             return None
         metadata = _without_scheduling_notice(body, head)
         _check_failures(body)
-        nav, review_url = _navigation(body, slug, number)
+        nav, review_url = _risk_navigation(body, slug, number)
         policy = _without_approval_policy(metadata, head).replace(nav, "")
         policy, run_id, quoted = _recent(policy, slug, head, number)
         policy = _checks(body, _risk(body, policy, head, run_id, review_url), metadata)

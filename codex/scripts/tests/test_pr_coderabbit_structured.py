@@ -173,6 +173,15 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         self.assertIn(badge, body)
         self.assertIsNone(self.candidate(body=body.replace(badge, conflict + badge))[0])
 
+    def test_linked_risk_without_navigation_scope_requires_unique_matching_check(self):
+        body = self.linked_risk_report().replace("?scope=fixture&amp;cs_source=review_comment", "?cs_source=review_comment")
+        self.assertIn("?cs_source=review_comment", body)
+        self.assertIsNotNone(self.candidate(body=body)[0])
+        other = {**self.check, "id": self.check["id"] + 1, "details_url": self.review_url.replace("fixture", "foreign")}
+        for checks in ([], [other], [self.check, other]):
+            self.assertIsNone(self.candidate(body=body, checks=checks)[0])
+        self.assertIsNone(self.candidate(body=body.replace("scope=fixture", "scope=foreign"))[0])
+
     def default_branch_history(self):
         url = f"https://github.com/{self.slug}"
         config = (f"- **Source mode**: Default branch\n- **Repository**: [{self.slug}](<{url}>)\n"

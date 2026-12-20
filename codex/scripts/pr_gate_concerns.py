@@ -51,13 +51,19 @@ class OutstandingBotConcernsContext:
             self.collect_events()
         self.outstanding: list[str] = []
         self.sources = {'review': self.reviews, 'inline': self.inline, 'comment': self.comments}
-        codex_activity = [api._review_timestamp(entry) if kind == 'review' else api._comment_timestamp(entry) for kind, entries in self.sources.items() for entry in entries if api._review_login(entry) == 'chatgpt-codex-connector'] if self.diagnostics is not None else []
+        codex_activity = [api._review_timestamp(entry) if kind == 'review' else api._comment_timestamp(entry) for kind, entries in self.sources.items() for entry in entries if self.tracks_codex_activity(entry)] if self.diagnostics is not None else []
         self.latest_codex_activity = max(codex_activity, default='')
         if codex_activity.count(self.latest_codex_activity) != 1:
             self.latest_codex_activity = ''
         for self.login, self.events in self.concerns.items():
             self.reconcile_events()
         return sorted(self.outstanding)
+
+    def tracks_codex_activity(self, entry):
+        # A standalone code receipt cannot finish a running security assessment.
+        return (api._review_login(entry) == 'chatgpt-codex-connector'
+                and entry.get('clearance_scope') != 'code_only'
+                and not api._codex_no_findings_report(api._review_body(entry), self.head_sha))
 
     def collect_events(self):
         for self.index, self.entry in enumerate(self.entries):
