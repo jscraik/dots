@@ -6,11 +6,18 @@ baseline; its safeguards apply only to the selected authorized workflow.
 
 ## Table of Contents
 
-- [Git authority and signing](#git-authority-and-signing)
-  - [Commit and pull request content](#commit-and-pull-request-content)
-  - [PR structure and evidence](#pr-structure-and-evidence)
-- [Receipts, review and worktrees](#receipts-review-and-worktrees)
-- [Provider-generated PR descriptions](#provider-generated-pr-descriptions)
+Always apply [authority and signing](#git-authority-and-signing). Select
+the remaining sections by operation, including every operation in a batch.
+
+- Local commit: check [worktree ownership](#worktree-ownership) and
+  [commit and PR preparation](#commit-and-pull-request-content).
+- Publish or update a PR: include [evidence](#pr-structure-and-evidence),
+  [delivery receipts](#existing-delivery-receipts) and the provider rules below when applicable.
+- Change lifecycle state: use [operation-bound transitions](#operation-bound-lifecycle-transitions).
+- Inspect, reconcile or merge: select the corresponding [receipt and review
+  checks](#existing-delivery-receipts). For squash merges also apply
+  [attribution](#codex-attribution-in-squash-merges).
+- For Dependabot and Codex Security, use [provider descriptions](#provider-generated-pr-descriptions).
 
 ## Git authority and signing
 
@@ -76,7 +83,9 @@ publication, then verify the saved body and head. Keep private evidence local.
 Use the [versioned policy](../pr-evidence.v1.json) in **advisory mode**.
 The three new Evidence fields are optional. Report classification, stack,
 PR Artifact and Capture gaps without failing submission, readiness or merge
-on those findings alone. Preserve existing repository gates and explicit
+on those findings alone. Verify any evidence claimed. A missing advisory
+field never waives an independent requirement such as visual proof.
+Preserve existing repository gates and explicit
 permissions for recording, sharing, Git operations and integration.
 
 Use the trusted base copy of the shared .github validator with
@@ -500,6 +509,9 @@ or activation authority.
   flags alone never grant clearance; uncovered changes and active requests for
   changes remain blocking. Do not require a blanket new no-findings response
   solely because independently verified repairs advanced the commit identifier.
+
+### Worktree ownership
+
 - Treat worktrees as materialized checkouts with shared Git administration. Use
   `git worktree list --porcelain` with `git status --short` for read-only
   inventory. Roll back only a failed worktree created by the current invocation;

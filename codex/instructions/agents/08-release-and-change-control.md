@@ -10,7 +10,11 @@
 
 ## Change classification
 
-- **Doc-only edits** update AGENTS or category docs.
+Classify by effect, including changes to AGENTS and instruction files.
+Apply every relevant governance and process control if categories overlap.
+Hosted review classification remains a separate check.
+
+- **Doc-only edits** preserve decisions, authority, behaviour and accepted proof.
 - **Governance edits**: policy, approvals, role definitions, testing gates.
 - **Process edits**: checks, automation instructions, workflows.
 

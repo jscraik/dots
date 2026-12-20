@@ -65,8 +65,8 @@
     {
       "path": "codex/instructions/agents/16-git-and-release.md",
       "prior_candidate_sha256": "6831a23a8697fba882b6561d7e528f0842f4aeded557ddac580ff3b0283f5068",
-      "candidate_sha256": "aaf99598e6896ab07f23ff881afc05a0b043b7cf3690efb27ad13de3f5755df8",
-      "transformation": "Qualify Daybreak security, document normalized Codex squash attribution, and admit verified rate limits for thread reconciliation."
+      "candidate_sha256": "cfbbf7174003c3344e35308c00ed615a79be92df13babf78233ffe1fd3283651",
+      "transformation": "Qualify Daybreak security, document normalized Codex squash attribution, and admit verified rate limits for thread reconciliation. Route Git operations and distinguish advisory fields from required proof."
     },
     {
       "path": "codex/instructions/agents/16a-review-reply-parsing.md",

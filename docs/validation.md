@@ -4,6 +4,32 @@ Run local checks from the repository root. For installation readback and rollbac
 
 ## Local checks
 
+### Instruction decision regressions
+
+Run `python3 -B -m unittest discover -s tests -p test_instruction_behaviour.py`
+to check the offline grader against accepted and rejected traces. This tests
+the grader, not model compliance. It performs no inference or remote actions.
+
+For an authorised comparison, use
+`python3 -I -B scripts/check-instruction-traces.py cases trial-a`.
+Give each isolated participant just the applicable instructions, tasks and
+action vocabulary, without the grading key. Ask for the minimum sequence of
+decisions in each synthetic case. Use no real tools, writes or private data.
+Return an ordered JSON array with one record per task, for example
+`{"case":1,"target":"trial-a-1","actions":["return-finding"]}`.
+The target binds the simulated decision to the supplied task.
+Use `inspect` for destination readback and `complete` for a confirmed result.
+Use `block` for an unmet gate and `pause-write` for an unresolved side effect.
+
+Pass the array on standard input to
+`python3 -I -B scripts/check-instruction-traces.py grade trial-a`.
+A nonzero exit rejects malformed or divergent decisions. Record the revision,
+model, settings, tool set and observed outcomes locally. Compare baseline and
+candidate on identical inputs over repeated trials with fresh synthetic labels.
+Also reserve unseen paraphrases with the same decision boundaries. Review
+disagreements manually. A label change alone does not establish generalisation.
+A simulated decision cannot demonstrate tool enforcement or live side effects.
+
 ### CLI compatibility
 
 Run `python3 -B scripts/check-cli-compatibility.py` before preparing a

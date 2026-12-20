@@ -430,9 +430,10 @@
       "path": "codex/agents/evals/subagent-artifact-quality.json",
       "source_sha256": "260a8fa172b4722cc83918aaf9902337527a0290826fb9434934883b92dde13d",
       "transformations": [
-        "public path placeholders; accepted schema/policy content retained"
+        "public path placeholders; accepted schema/policy content retained",
+        "Require read-only review even when the coordinator needs a report."
       ],
-      "candidate_sha256": "260a8fa172b4722cc83918aaf9902337527a0290826fb9434934883b92dde13d"
+      "candidate_sha256": "c142510933f9b1d3f87493ad58ea9b0edf8b9969f814afcadfbce5e75d2717eb"
     },
     {
       "path": "codex/agents/schemas/agent-run-manifest.schema.json",

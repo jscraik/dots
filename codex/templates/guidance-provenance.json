@@ -118,7 +118,7 @@
       "source_sha256": "704f38b9103181b2351e0ad0de281e5ac96394f4c27ba721bfd283052c7b395a",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "c7fd42a8dd21ca7c0208467412abde1250adeb181e6fba5f19f2c23f840a86ae",
+      "candidate_sha256": "267a0fc1c4b8847e3ce44ec732c2654fa654ad2023bf794b4f9af3c7acd83faf",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
@@ -134,7 +134,7 @@
       "source_sha256": "12ddfdc788032c6e84b5270896dd170da12d2722f2c8e3ae5634135749e2499c",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "e336f47bf60e1b3f83d3d00397a4090bd9d67fb5f2703d6ea74cbe6092cfd140",
+      "candidate_sha256": "b4f66b8a2bea154a9b9eb9ff7bdf956ab9937d5e4c05cf38f70bda08dcfae9b1",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
@@ -142,7 +142,7 @@
       "source_sha256": "b12de5d9b4cfbcbdf5d6c083dbe6c8ab5a9b2cf714a3efd83010e6038fc19d2c",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "87916d4c1647038c24ed02fcf072c36605f56c75d2a10250b771d368303a19aa",
+      "candidate_sha256": "e34dac13da09b10cd1c35b67a246f0f8b9e3c88c333f5bef54802d305b0c4117",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
@@ -158,7 +158,7 @@
       "source_sha256": "31189d0b77220092c6d3cd2a0216377d906dc085c4bb1db2acccd616eb8dcf4c",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "4ae4474498a409f629df99bbbe7bb8a02b7473bd7e673645da4a5321d61fecf7",
+      "candidate_sha256": "8ee89c5829fa1a304f90f5ce0f3eff35ab2eee67b21c75aab6be4e7ce194587f",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
@@ -174,7 +174,7 @@
       "source_sha256": "dfd4f91164e826bd903b05a2e90d2d83767a8df26a532525089e3498c2e23d94",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "aaf99598e6896ab07f23ff881afc05a0b043b7cf3690efb27ad13de3f5755df8",
+      "candidate_sha256": "cfbbf7174003c3344e35308c00ed615a79be92df13babf78233ffe1fd3283651",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
@@ -190,7 +190,7 @@
       "source_sha256": "8b9f8c230afc5c973b88a031727fa88273dd97e413549f0467adadf0a3d5c1d6",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "8b9f8c230afc5c973b88a031727fa88273dd97e413549f0467adadf0a3d5c1d6",
+      "candidate_sha256": "01db8e1eef515626f47552a091cf2e56368e6dcc7e8a840065f056c3ea9239ab",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
@@ -198,7 +198,7 @@
       "source_sha256": "2cd6c218ec77fe3f05654d872fe488966aef798084646c71c1f13c6f7b808cb1",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "ea167e1f2cfa713f681a0524bd95d59892492b32058443f8653c680e2c94e03a",
+      "candidate_sha256": "6626f9893105b9dc42a43dac4e85a3ff89a3dab3bb1c4ff2b7147a4b566a7763",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
@@ -332,7 +332,7 @@
       "source_sha256": "b595de290aca200068c9f22c1dc23d46d22610430a3ffba6b8cbaefece69b731",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "abf1fdc864819b11ece5f3bd8a50d0175f9f8d921265b280afe4ee9f60e7dd27"
+      "candidate_sha256": "afb077e4b8537c1529afd7b88044a49247754fa5dde471075a1fc164bbc15d6e"
     },
     {
       "path": "codex/instructions/codestyle/18-code-review.md",
@@ -346,7 +346,7 @@
       "source_sha256": "ac7d1d6a8d463378b4c8a3e6aa19e1ad163370d0a381ac2d7a57e4a689ecc658",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "b37e8b21b7055f8eab190e132c84a5f53c95d9a19188b0d42049b3ae781cc41f"
+      "candidate_sha256": "20458de53a9027434be219dd64769a957726c1bb35d40191803fc69562abc5d8"
     },
     {
       "path": "codex/instructions/codestyle/20-go.md",
@@ -374,7 +374,7 @@
       "source_sha256": "1de5a96e4e93a94cab7cf1f9f912590eb56410819449991f1f285c1fc7740f9f",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "76f9bc1ae316d39648e7d55139fe2454a07732832f9301aa9cc7d5331406a884"
+      "candidate_sha256": "bd79a4abfce31f918fd14ff17f09faedb4770ae4def5d7ab94dca28d40a58918"
     },
     {
       "path": "codex/instructions/managed-configuration.md",
@@ -407,7 +407,7 @@
       "source_sha256": "d71677815765125f4514293d83b772b0fcb3c3dc2f311c1b449a6e548773a5a0",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "dc11dd6c16d1c96a037685e9feb6f21b67534696cdc66e9c9df4e0d275f618a0"
+      "candidate_sha256": "ebea99e68dc01f8af05998c9178eb7175260e29f1610b78850f36635136e9b12"
     },
     {
       "path": "codex/instructions/work-rules.md",
@@ -424,7 +424,7 @@
       "deferred_context_pointers": [
         "../scripts/build-log-summary.md"
       ],
-      "candidate_sha256": "eb9aaf0c4098d7051617836d00bb04b979433d56a1e434ee49cecc0737e7629b",
+      "candidate_sha256": "ecab59ae2cd3b0a5a6e35b67ed39cab18ce25053f23ad5144490c8e15725aa16",
       "transformation": "State installation authority separately from each machine's verified active or rollback state."
     },
     {
