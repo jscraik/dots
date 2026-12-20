@@ -168,7 +168,6 @@ EXPLICIT_SHA_BINDING_RE = re.compile(
 
 
 
-
 class _GateAPI:
     """Share the entry point's live bindings even under runpy and isolated imports."""
 
@@ -362,7 +361,7 @@ _codex_security_findings = _codex_body_gate._codex_security_findings
 _codex_code_completion = _codex_body_gate._codex_code_completion
 _codex_event_time = _codex_body_gate._codex_event_time
 _codex_service_user = _codex_body_gate._codex_service_user
-_codex_receipts_gate = _component("pr_gate_codex_receipts", "5d9a2a9548224dbea538f79e11ab54616d3e1ef703b8badc343c19e9020d5935")
+_codex_receipts_gate = _component("pr_gate_codex_receipts", "9c2e4a68a51de2c30cc9d6582102887851af9220603f0b2a80b632efdc6c516e")
 _codex_reactions = _codex_receipts_gate._codex_reactions
 _codex_matching_reaction = _codex_receipts_gate._codex_matching_reaction
 _codex_completion_snapshot = _codex_receipts_gate._codex_completion_snapshot
@@ -380,9 +379,10 @@ _coderabbit_recent_layout = _rabbit_status_gate._coderabbit_recent_layout
 _coderabbit_status_layout = _rabbit_status_gate._coderabbit_status_layout
 _rabbit_completion_gate = _component("pr_gate_rabbit_completion", "18652a5faaa9675ca0efb4a53d7c2b721dfda549bdb1d5a40821dc8fe0f2cb7f")
 coderabbit_completion_review = _rabbit_completion_gate.coderabbit_completion_review
-_reports_gate = _component("pr_gate_reports", "56ea2a9d467fc6214ced92b3f3606b1db0f3e93a412cddf6966f8b1a4e5d9147")
+_reports_gate = _component("pr_gate_reports", "2ae09925434338beec6ab033548bd058c4ae7fbee99206797e29680087675bcf")
 _codex_state_summary_informational = _reports_gate._codex_state_summary_informational
 _codex_informational_report = _reports_gate._codex_informational_report
+_codex_security_report = _reports_gate._codex_security_report
 _tessl_gate = _component("pr_gate_tessl", "cc7e3cb8e1d225c76fed246a1528f88d74880b9d140b8d25e240dae67c8794f8")
 TESSL_PROJECT_PREFLIGHT_NARRATIVE = _tessl_gate.TESSL_PROJECT_PREFLIGHT_NARRATIVE
 TESSL_MISSING_DESCRIPTION_NARRATIVE = _tessl_gate.TESSL_MISSING_DESCRIPTION_NARRATIVE
@@ -432,7 +432,7 @@ _comment_timestamp = _review_comments_gate._comment_timestamp
 _review_timestamp = _review_comments_gate._review_timestamp
 _ordered_event_time = _review_comments_gate._ordered_event_time
 _review_blocker_shape_hints = _review_comments_gate._review_blocker_shape_hints
-_concerns_gate = _component("pr_gate_concerns", "2829a3692d00a1bc5e9c0e2e47089c1437133213489bc2409c7b2f3d46e2cfec")
+_concerns_gate = _component("pr_gate_concerns", "708e8327cb84a8cb9161fccdd8057b91d5b85a7d64c049f3cd292808a49a8afb")
 outstanding_bot_concerns = _concerns_gate.outstanding_bot_concerns
 review_clearance_guidance = _concerns_gate.review_clearance_guidance
 native_review_diagnostics = _concerns_gate.native_review_diagnostics
@@ -451,7 +451,7 @@ _normalize_standalone_quota = _inspection_gate._normalize_standalone_quota
 _metadata_verification_matches = _inspection_gate._metadata_verification_matches
 _independent_inspection_report = _inspection_gate._independent_inspection_report
 _inspection_provenance_matches = _inspection_gate._inspection_provenance_matches
-_reviews_gate = _component("pr_gate_reviews", "196a3761913c2ab8a2229989a78d911d1cdd7de6e1d6cf33cd89830a15ad4a45")
+_reviews_gate = _component("pr_gate_reviews", "6600fb6cf3036c1bdfc9f0892f17565e50482d4d000811ddc64962ea6cafa4db")
 reviews_lane = _reviews_gate.reviews_lane
 _results_gate = _component("pr_gate_results", "ee04b9e41705d6e7b08f132b5986c7107d276a281ea4a949db71f52944b6a8c7")
 review_inspection_authority = _results_gate.review_inspection_authority

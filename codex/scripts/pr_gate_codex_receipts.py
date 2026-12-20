@@ -221,16 +221,16 @@ class CodexCorrelatedReceiptsContext:
         return _NEXT
 
     def valid_report(self, receipt_body):
-        if self.name == 'security' and '· _Automatically triggered_' not in receipt_body:
-            row = self.security_row.string[self.security_row.end():]
-            if not re.match(r'\s*\| `[0-9a-f]{7,40}` \| Manual request \|', row):
-                return False
         hashes = re.findall('\\*\\*Reviewed commit:\\*\\* `([0-9a-f]{7,64})`', receipt_body)
         if len(hashes) != 1 or not self.head.startswith(hashes[0]) or api.git(self.root, 'rev-parse', f'--disambiguate={hashes[0]}', check=False).splitlines() != [self.head]:
             return False
         if self.name == 'code':
             return api._codex_no_findings_report(receipt_body, self.head)
-        return api._codex_informational_report(self.entry) and '### 🛡️ Codex Security Review' in receipt_body
+        trigger = api._codex_security_report(receipt_body)
+        if trigger == 'manual':
+            row = ' '.join(self.security_row.string[self.security_row.end():].split())
+            return bool(re.match(r'\| `(?:[0-9a-f]{7,40}|[0-9a-f]{64})` \| Manual request \|', row))
+        return trigger == 'automatic'
 
     def bind_receipts(self):
         if self.matches["code"][0]["id"] == self.matches["security"][0]["id"] or not api._codex_receipts_unedited(

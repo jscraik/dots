@@ -74,6 +74,14 @@ class CodexStateSummaryInformationalContext:
         )
 
 
+def _codex_security_report(body: str) -> str | None:
+    """Identify the trigger of an exact standalone security report."""
+    match = re.fullmatch('### 🛡️ Codex Security Review(?P<automatic> · _Automatically triggered_)? Security review completed\\. No security issues were found in this pull request\\. \\*\\*Reviewed commit:\\*\\* `([0-9a-f]{7,64})` \\[View security finding report\\]\\(https://chatgpt\\.com/codex/cloud/tasks/task_[A-Za-z0-9_]+\\) _Only the user who started this review can view the report in Codex\\._ <details> <summary>ℹ️ About Codex security reviews in GitHub</summary> <br/> This is an experimental Codex feature\\. Security reviews are triggered when: - You comment "@codex security review" - A regular code review gets triggered \\(for example, "@codex review" or when a PR is opened\\), and you’re opted in so security review runs alongside code review Once complete, Codex will leave suggestions, or a comment if no findings are found\\. </details>', ' '.join(api._codex_receipt_body(body).split()))
+    if match is None:
+        return None
+    return "automatic" if match["automatic"] else "manual"
+
+
 def _codex_informational_report(entry: dict[str, Any]) -> bool:
     """Recognise fixed non-finding reports, including stale ones, as neutral."""
     return CodexInformationalReportContext(entry).evaluate()
@@ -97,9 +105,8 @@ class CodexInformationalReportContext:
         if api._codex_code_completion(report_body):
             return True
         body = ' '.join(report_body.split())
-        security = re.fullmatch('### 🛡️ Codex Security Review(?: · _Automatically triggered_)? Security review completed\\. No security issues were found in this pull request\\. \\*\\*Reviewed commit:\\*\\* `([0-9a-f]{7,64})` \\[View security finding report\\]\\(https://chatgpt\\.com/codex/cloud/tasks/task_[A-Za-z0-9_]+\\) _Only the user who started this review can view the report in Codex\\._ <details> <summary>ℹ️ About Codex security reviews in GitHub</summary> <br/> This is an experimental Codex feature\\. Security reviews are triggered when: - You comment "@codex security review" - A regular code review gets triggered \\(for example, "@codex review" or when a PR is opened\\), and you’re opted in so security review runs alongside code review Once complete, Codex will leave suggestions, or a comment if no findings are found\\. </details>', body)
-        if security:
-            return True
+        if security := api._codex_security_report(api._review_body(self.entry)):
+            return security == 'automatic'
         self.summary = re.fullmatch('<!-- codex-pull-request-review-summary --> <!-- codex-security-review:v1 (\\{.+?\\}) --> ## Codex Review Summary This comment shows the latest Codex review activity on this pull request\\. \\| Review \\| Status \\| Commit \\| Review trigger \\| \\| --- \\| --- \\| --- \\| --- \\| \\| 📝 \\*\\*Code Review\\*\\* \\| ✅ \\*\\*Completed\\*\\* <relative-time datetime=\\"([^\\"]+)\\">\\2</relative-time> \\| `([0-9a-f]{7,64})` \\| (?:Manual request|Automatic|PR opened|New commits|Draft marked ready) \\| \\| 🔒 \\*\\*Security Review\\*\\* \\| ✅ \\*\\*Completed\\*\\* <relative-time datetime=\\"([^\\"]+)\\">\\4</relative-time> \\| `([0-9a-f]{7,64})` \\| (?:Manual request|Automatic|PR opened|New commits|Draft marked ready) \\| <details> <summary>ℹ️ About Codex in GitHub</summary> <br/> \\[Your team has set up Codex to review pull requests in this repo\\]\\(https://chatgpt\\.com/codex/cloud/settings/general\\)\\. Reviews are triggered when you - Open a pull request for review - Mark a draft as ready - Comment "@codex review" or "@codex security review"\\. Codex reacts with 👀 while any review is running, comments if it has suggestions, and reacts with 👍 once all reviews finish with no findings\\. </details>', body)
         return _NEXT
 

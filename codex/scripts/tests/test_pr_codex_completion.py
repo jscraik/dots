@@ -1122,7 +1122,8 @@ class CodexCompletionTests(unittest.TestCase):
             "updated_at": "2026-10-07T15:58:20Z",
         }
 
-        def inspect(entries: list[dict], resolved: str = HEAD) -> dict | None:
+        def inspect(entries: list[dict], resolved: str = HEAD, *, head: str = HEAD) -> dict | None:
+            pr = {**self.pr, "headRefOid": head}
             with (
                 patch.object(
                     MODULE,
@@ -1130,13 +1131,13 @@ class CodexCompletionTests(unittest.TestCase):
                     return_value=("jscraik/Agent-Skills", None),
                 ),
                 patch.object(MODULE, "git", return_value=resolved),
-                patch.object(MODULE, "gh_pr", return_value=(self.pr, None)),
+                patch.object(MODULE, "gh_pr", return_value=(pr, None)),
                 patch.object(MODULE, "issue_comments", return_value=(entries, None)),
                 patch.object(MODULE, "review_comments", return_value=([], None)),
                 patch.object(MODULE, "_codex_receipts_unedited", return_value=True),
             ):
                 result, error = MODULE.codex_completion_review(
-                    Path.cwd(), self.pr, HEAD, [], entries
+                    Path.cwd(), pr, head, [], entries
                 )
             self.assertIsNone(error)
             return result
@@ -1158,8 +1159,26 @@ class CodexCompletionTests(unittest.TestCase):
         manual_lines = lines.copy()
         manual_lines[security_row] = lines[security_row].rsplit(" | ", 1)[0] + " | Manual request |"
         requested = {**summary, "body": "\n".join(manual_lines)}
-        self.assertIsNotNone(inspect([requested, code, manual]))
+        manual_entries = [requested, code, manual]
+        manual_completion = inspect(manual_entries)
+        self.assertIsNotNone(manual_completion)
+        context = MODULE._reviews_gate.ReviewsLaneContext(Path.cwd(), self.pr, HEAD, None)
+        context.issue_entries = manual_entries
+        context.completion = manual_completion
+        context.include_completion()
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], context.issue_entries, HEAD), [])
+
+        later_code = {**code, "created_at": "2026-10-07T15:59:00Z", "updated_at": "2026-10-07T15:59:00Z"}
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [manual, later_code], HEAD), ["Codex"])
         self.assertIsNone(inspect([requested, manual]))
+
+        head64 = HEAD + "a" * 24
+        summary64 = {**requested, "body": requested["body"].replace(HEAD, head64)}
+        summary64["body"] = summary64["body"].replace(
+            manual_lines[security_row], manual_lines[security_row].replace(HEAD[:7], head64)
+        )
+        self.assertIn(f"`{head64}` | Manual request |", summary64["body"])
+        self.assertIsNotNone(inspect([summary64, code, manual], resolved=head64, head=head64))
         for changes in (
             {"body": manual["body"] + " Findings remain."},
             {"body": manual["body"].replace(HEAD[:10], "b" * 10)},
@@ -1171,6 +1190,9 @@ class CodexCompletionTests(unittest.TestCase):
         other_lines[security_row] = manual_lines[security_row].replace("Manual request", "New commits")
         other = {**summary, "body": "\n".join(other_lines)}
         self.assertIsNone(inspect([other, code, manual]))
+        spaced_auto = {**security, "body": security_body.replace("· _Automatically triggered_", "·  _Automatically\ttriggered_")}
+        self.assertIsNotNone(inspect([other, code, spaced_auto]))
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [spaced_auto], HEAD), [])
         observed = {**code, "body": code_body.replace("Chef's kiss.", ending)}
         self.assertIsNotNone(inspect([summary, observed, security]))
         self.assertIsNone(inspect([summary, observed]))

@@ -116,7 +116,16 @@ standard footer is intact. Extra findings, errors or unknown layout fail closed.
 The parser accepts the optional `codex-review-receipt:v1` header and fixed endings
 such as `Another round soon, please!`, `Bravo.` and `What shall we delve into next?`.
 It rejects duplicate or unknown receipt headers and unknown endings.
-Security-only receipts remain informational.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6f1f800c310ec6574fddca8efbf014af4833ecfcdd87b0e7e41616d040acace9 -->
+
+Automatically triggered security receipts remain informational. Unlabelled
+security receipts block until the matching completed `Manual request` row and
+both native receipts validate for the current head. A security receipt alone
+cannot supply code review clearance.
+
+<!-- /coderabbit-ai-generated:v1 -->
 Recognise only the fixed report endings, including the observed `Breezy!`, `Swish!`,
 `:rocket:` and `:+1:` variants; these endings do not replace the reviewed-commit
 field, authenticated author or intact footer.

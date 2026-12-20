@@ -75,9 +75,9 @@ class OutstandingBotConcernsContext:
         self.login = api._review_login(self.entry)
         if self.login not in api.BOT_REVIEWERS:
             return _SKIP
-        if self.kind == 'comment' and (api._codex_informational_report(self.entry) or api._neutral_recorded_reply(self.entry, self.head_sha) or api._coderabbit_action_notification(self.entry)):
-            return _SKIP
         self.body = api._review_body(self.entry)
+        if self.kind == 'comment' and self.is_neutral_comment():
+            return _SKIP
         self.sha = api._review_sha(self.entry)
         self.body_bound_source = self.kind in {'review', 'inline'} and (not self.sha) and (api._body_has_current_head(self.body, self.head_sha) or (self.kind == 'review' and self.entry.get('state') == 'CHANGES_REQUESTED'))
         if self.kind != 'comment' and (not self.sha) and (not self.body_bound_source):
@@ -85,6 +85,11 @@ class OutstandingBotConcernsContext:
         if self.kind == 'comment' and (not api._body_has_current_head(self.body, self.head_sha)) and re.fullmatch('\\s*no\\s+(?:actionable\\s+)?(?:comments?|findings?)[.!]?\\s*', self.body, re.IGNORECASE):
             return _SKIP
         return _NEXT
+
+    def is_neutral_comment(self):
+        if self.login == 'chatgpt-codex-connector' and api._codex_security_report(self.body) == 'manual':
+            return False
+        return api._codex_informational_report(self.entry) or api._neutral_recorded_reply(self.entry, self.head_sha) or api._coderabbit_action_notification(self.entry)
 
     def check_historical(self):
         if self.kind == 'comment' and self.login == 'coderabbitai' and api._coderabbit_unbound_positive(self.body, self.head_sha):
@@ -120,6 +125,9 @@ class OutstandingBotConcernsContext:
             return False
         if self.login == 'chatgpt-codex-connector' and kind == 'comment':
             body = api._review_body(self.sources[kind][index])
+            # Only the verified pair can consume its exact manual receipt.
+            if api._codex_security_report(body) == 'manual':
+                return False
             if api._codex_no_findings_report(api._review_body(record), self.head_sha) and _requires_security_evidence(body):
                 return False
         return cleared_at > timestamp or (cleared_at == timestamp and source == kind and position > index)

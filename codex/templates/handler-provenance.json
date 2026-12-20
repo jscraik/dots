@@ -338,7 +338,7 @@
     {
       "path": "codex/scripts/pr_gate_codex_receipts.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "5d9a2a9548224dbea538f79e11ab54616d3e1ef703b8badc343c19e9020d5935"
+      "candidate_sha256": "9c2e4a68a51de2c30cc9d6582102887851af9220603f0b2a80b632efdc6c516e"
     },
     {
       "path": "codex/scripts/pr_gate_command.py",
@@ -348,7 +348,7 @@
     {
       "path": "codex/scripts/pr_gate_concerns.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "2829a3692d00a1bc5e9c0e2e47089c1437133213489bc2409c7b2f3d46e2cfec"
+      "candidate_sha256": "708e8327cb84a8cb9161fccdd8057b91d5b85a7d64c049f3cd292808a49a8afb"
     },
     {
       "path": "codex/scripts/pr_gate_endorsements.py",
@@ -403,7 +403,7 @@
     {
       "path": "codex/scripts/pr_gate_reports.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "56ea2a9d467fc6214ced92b3f3606b1db0f3e93a412cddf6966f8b1a4e5d9147"
+      "candidate_sha256": "2ae09925434338beec6ab033548bd058c4ae7fbee99206797e29680087675bcf"
     },
     {
       "path": "codex/scripts/pr_gate_requirements.py",
@@ -433,7 +433,7 @@
     {
       "path": "codex/scripts/pr_gate_reviews.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "196a3761913c2ab8a2229989a78d911d1cdd7de6e1d6cf33cd89830a15ad4a45"
+      "candidate_sha256": "6600fb6cf3036c1bdfc9f0892f17565e50482d4d000811ddc64962ea6cafa4db"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -470,7 +470,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "6be3a281848285eece05f188e1ef4447a303f919078cf49ae1d51dea1925ac8d"
+      "candidate_sha256": "f23299849aedf2af7eee20770d4d6257ab5efe03f5dc2d7195b45d926fb8b516"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",
