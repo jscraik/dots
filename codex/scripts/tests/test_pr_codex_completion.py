@@ -1142,6 +1142,22 @@ class CodexCompletionTests(unittest.TestCase):
             return result
 
         entries = [summary, code, security]
+        # A draft review on the same commit is not the ready event's code receipt.
+        draft = {**code, "created_at": "2026-10-07T15:31:10Z", "updated_at": "2026-10-07T15:31:10Z"}
+        draft["body"] = code_body.replace("Chef's kiss.", "Keep it up!")
+        self.assertIsNone(inspect([summary, draft, security]))
+        self.assertEqual(inspect([summary])["clearance_scope"], "code_only")
+        ready = {**summary, "body": summary["body"].replace("Manual request", "Draft marked ready")}
+        scoped = inspect([ready, draft])
+        self.assertEqual(scoped["clearance_scope"], "code_only")
+        self.assertEqual(scoped["completion_evidence"]["security_findings"], "unknown")
+        self.assertNotIn("code_receipt_url", scoped["completion_evidence"])
+        prior = {**draft, "body": "P1: security finding still open"}
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [prior, scoped], HEAD), ["Codex"])
+        for changed in (summary["body"].replace('"mergeGateEnabled":false', '"mergeGateEnabled":true'),
+                        summary["body"] + "\nP1: unresolved"):
+            self.assertNotEqual(changed, summary["body"])
+            self.assertIsNone(inspect([{**summary, "body": changed}]))
         completed = inspect(entries)
         self.assertIsNotNone(completed)
         self.assertEqual(
@@ -1199,7 +1215,6 @@ class CodexCompletionTests(unittest.TestCase):
         early_update = {**reversed_summary, "updated_at": "2026-10-07T15:58:12Z"}
         self.assertIsNone(inspect([early_update, reversed_security, reversed_code]))
         for altered in (
-            [summary],
             [summary, code],
             [summary, security],
             entries + [security],
