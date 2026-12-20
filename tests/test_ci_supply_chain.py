@@ -53,7 +53,7 @@ class CiSupplyChainTests(unittest.TestCase):
         self.assertEqual(job["environment"]["EVIDENCE_PR"], "<< pipeline.parameters.evidence_pr >>")
         command = job["steps"][0]["run"]["command"]
         # CircleCI expands tags before Bash parses either heredoc.
-        self.assertNotRegex(command, r"(?<!\\)<<")
+        self.assertEqual(re.findall(r"(\\*)<<", command), ["\\", "\\"])
         rendered = command.replace(r"\<<", "<<")
         inner = rendered.split("\n", 1)[1].removesuffix("SHADOW\n")
         for script in (rendered, inner):
