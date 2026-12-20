@@ -101,6 +101,7 @@ def _summary_warning(body, head, adapter):
 
 def _warning_pending(adapter, nodes, run, slug, head, base):
     line = f'- **Run ID**: `{run["run_id"]}`'
+    nodes = [{**node, "diff": node["diff"].replace("\r\n", "\n")} for node in nodes]
     pending = nodes[0]["diff"]
     config = pending.partition(adapter.PENDING_START)[2].partition(adapter.PENDING_END)[0]
     if "- **Source mode**: Default branch" in config:
@@ -112,7 +113,7 @@ def _warning_pending(adapter, nodes, run, slug, head, base):
 
 
 def _edited_run(adapter, nodes, checks, pr, slug, head):
-    body = nodes[0]["diff"]
+    body = nodes[0]["diff"].replace("\r\n", "\n")
     ids = re.findall(r"^- \*\*Run ID\*\*: `(" + adapter.UUID + r")`$", body, re.MULTILINE)
     if len(ids) != 1 or not _summary_warning(body, head, adapter):
         raise ValueError("no current run-specific check warning")

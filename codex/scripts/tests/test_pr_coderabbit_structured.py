@@ -460,10 +460,12 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         self.assertFalse(MODULE._rabbit_status_gate._summary_warning(quoted, self.head, adapter))
         return body
 
-    def warning_fixture(self, body):
+    def warning_fixture(self, body, newline="\n"):
         entry = {**self.entry, "body": body}
         hist = copy.deepcopy(self.history)
-        hist["body"] = hist["userContentEdits"]["nodes"][0]["diff"] = body
+        nodes = hist["userContentEdits"]["nodes"]
+        hist["body"] = nodes[0]["diff"] = body
+        nodes[1]["diff"] = nodes[1]["diff"].replace("\n", newline)
         source = ([self.check], hist)
         def start(first, last):
             with patch.object(MODULE, "_coderabbit_native_sources", side_effect=[first, last]):
@@ -472,8 +474,13 @@ class StructuredCodeRabbitTests(unittest.TestCase):
 
     def test_updated_warning_requires_independent_native_binding(self):
         body = self.warning_body()
-        start, source = self.warning_fixture(body)
-        self.assertEqual(start(source, source).isoformat(), "2026-11-01T10:00:00+00:00")
+        for newline in ("\n", "\r\n"):
+            with self.subTest(newline=newline):
+                start, source = self.warning_fixture(body.replace("\n", newline), newline)
+                self.assertEqual(start(source, source).isoformat(), "2026-11-01T10:00:00+00:00")
+                terminal = source[1]["userContentEdits"]["nodes"][0]
+                with patch.dict(terminal, diff=body.replace("\n", "\r\n", 1)), self.assertRaises(ValueError):
+                    start(source, source)
         self.assertIsNone(self.candidate(body=body)[0])
         for invalid in (self.body, body.replace(self.head, self.base)):
             start, source = self.warning_fixture(invalid)
