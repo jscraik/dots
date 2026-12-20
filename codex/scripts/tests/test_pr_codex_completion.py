@@ -911,14 +911,35 @@ class CodexCompletionTests(unittest.TestCase):
                     )
                 )
 
-    def test_code_receipt_does_not_resolve_unset_security_flags(self):
-        body, state = self.state_body()
+    def later_code_report(self):
         code = {**self.entry, "id": 43, "updated_at": "2026-10-10T17:40:00Z",
                 "created_at": "2026-10-10T17:40:00Z",
                 "body": "<!-- codex-review-receipt:v1 -->\n\n"
                         "Codex Review: Didn't find any major issues. Bravo.\n\n"
                         f"**Reviewed commit:** `{HEAD[:10]}`\n\n" + MODULE._CODEX_ABOUT_GITHUB_FOOTER}
         self.assertTrue(MODULE._bot_review_is_acceptable({**code, "state": "COMMENTED"}, HEAD))
+        return code
+
+    def test_later_code_receipt_resolves_only_code_only_summary(self):
+        body, state = self.code_only_state_body()
+        changed = copy.deepcopy(state)
+        changed["code_review"].update(has_any_findings=True, has_unresolved_findings=True)
+        code = self.later_code_report()
+        def summary(value):
+            return {**self.entry, "body": body.replace(json.dumps(state), json.dumps(value))}
+        entry = summary(changed)
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [entry], HEAD), ["Codex"])
+        for rows in ([entry, code], [code, entry]):
+            self.assertEqual(MODULE.outstanding_bot_concerns([], [], rows, HEAD), [])
+        mixed = {**entry, "body": entry["body"] + "\n| 🔒   **Security Review** |"}
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [mixed, code], HEAD), ["Codex"])
+        for bad in ({}, {"status": "completed"}, {**state["security_review"], "commit_sha": HEAD}):
+            malformed = summary({**changed, "security_review": bad})
+            self.assertEqual(MODULE.outstanding_bot_concerns([], [], [malformed, code], HEAD), ["Codex"])
+
+    def test_code_receipt_does_not_resolve_unset_security_flags(self):
+        body, state = self.state_body()
+        code = self.later_code_report()
         for flags in ((None, None), (False, None), (None, False), (True, False), (True, True)):
             changed = copy.deepcopy(state)
             security = changed["security_review"]

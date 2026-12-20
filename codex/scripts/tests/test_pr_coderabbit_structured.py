@@ -423,6 +423,32 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             "Contract preserved. |", "Contract preserved. |\n" + row)
         self.assert_refresh_history(refreshed, rich)
 
+    def test_checks_refresh_after_unchanged_compact_publication(self):
+        compact, rich = self.compact_reports(False)
+        row = f"| Validation | ![Passed]({ASSETS}pre-merge-checks-passed.svg) | Validation passed. |"
+        refreshed = compact.replace("</sup> 1", "</sup> 2").replace(
+            "Contract preserved. |", "Contract preserved. |\n" + row)
+        history = copy.deepcopy(self.history)
+        edits = history["userContentEdits"]
+        original = edits["nodes"][0]
+        original["diff"] = rich
+        publication = self.published_compact_report(original, compact)
+        publication["diff"] = compact
+        self.check_compact_refresh(history, edits, original, publication, refreshed)
+
+    def check_compact_refresh(self, history, edits, original, publication, refreshed):
+        fields = ("createdAt", "updatedAt", "editedAt")
+        stamp = "2026-11-01T10:04:00Z"
+        latest = {**original, "id": "UCE_checks", "diff": refreshed, **dict.fromkeys(fields, stamp)}
+        edits["nodes"][:0] = [latest, publication]
+        edits["totalCount"] += 2
+        history.update(body=refreshed, updatedAt=stamp, lastEditedAt=stamp)
+        with patch.dict(self.entry, {"updated_at": stamp}):
+            self.assert_refresh_proof(refreshed, history, original)
+            for change in ({"diff": refreshed}, dict.fromkeys(fields, "2026-11-01T10:02:06Z")):
+                with patch.dict(publication, change):
+                    self.assertIsNone(self.candidate(body=refreshed, history=history)[0])
+
     def test_updated_warning_requires_independent_native_binding(self):
         warning = "Failed checks: 1 inconclusive ![Inconclusive](" + ASSETS + "pre-merge-checks-inconclusive.svg)"
         quoted = self.body.replace("Contract preserved. |", warning + " |")
