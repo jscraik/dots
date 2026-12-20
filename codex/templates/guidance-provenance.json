@@ -183,7 +183,7 @@
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
       "candidate_sha256": "32f06484a6e37d9ec3416acbb10c7342c9a9da5e8c8c2f5b7a9d758dd8b702eb",
-      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix. Document the required pairing for manual security reports."
     },
     {
       "path": "codex/instructions/agents/17-external-integrations.md",

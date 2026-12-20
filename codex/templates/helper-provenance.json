@@ -823,7 +823,7 @@
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
         "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
       ],
-      "candidate_sha256": "9827185a55020c731148d3ae15efd1b1a6defd3c3d22de6a81264df79222bd84"
+      "candidate_sha256": "50c256e483697c2753c4490522bf9a662a1ff382383e76638261a9f73271b32e"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -869,7 +869,8 @@
       "path": "codex/scripts/pr_gate_attempts.py",
       "origin": "extracted from codex/scripts/pr-readiness.py",
       "transformations": [
-        "Separate attempts from the PR readiness entry point."
+        "Separate attempts from the PR readiness entry point.",
+        "Discard an optional no-files skip only after a later successful check with matching identity."
       ],
       "candidate_sha256": "342ba1e007beea35d2e271237b9b00e27d81c8ab0cc504373fb829e3a3a97243"
     },
@@ -910,9 +911,10 @@
       "path": "codex/scripts/pr_gate_codex_receipts.py",
       "origin": "extracted from codex/scripts/pr-readiness.py",
       "transformations": [
-        "Separate codex receipts from the PR readiness entry point."
+        "Separate codex receipts from the PR readiness entry point.",
+        "Bind manual reports to the matching security row and restrict combined clearance to verified same-head evidence."
       ],
-      "candidate_sha256": "9c2e4a68a51de2c30cc9d6582102887851af9220603f0b2a80b632efdc6c516e"
+      "candidate_sha256": "79a9a0ccb1ccdb135c9ba00b02f2be646fcd28b99fa7db302385011c51755a13"
     },
     {
       "path": "codex/scripts/pr_gate_rabbit_status.py",
@@ -934,7 +936,8 @@
       "path": "codex/scripts/pr_gate_reports.py",
       "origin": "extracted from codex/scripts/pr-readiness.py",
       "transformations": [
-        "Separate reports from the PR readiness entry point."
+        "Separate reports from the PR readiness entry point.",
+        "Distinguish automatic security reports from manual reports that require pairing."
       ],
       "candidate_sha256": "2ae09925434338beec6ab033548bd058c4ae7fbee99206797e29680087675bcf"
     },
@@ -968,7 +971,8 @@
       "path": "codex/scripts/pr_gate_concerns.py",
       "origin": "extracted from codex/scripts/pr-readiness.py",
       "transformations": [
-        "Separate concerns from the PR readiness entry point."
+        "Separate concerns from the PR readiness entry point.",
+        "Only a later verified code_and_security completion for the current head can supersede an unmatched manual security report."
       ],
       "candidate_sha256": "ee99c68d4eed536d1380c13bfa104a94a18dce70bbfdd2c33a7ef8dd66e6e2db"
     },
@@ -992,7 +996,8 @@
       "path": "codex/scripts/pr_gate_reviews.py",
       "origin": "extracted from codex/scripts/pr-readiness.py",
       "transformations": [
-        "Separate reviews from the PR readiness entry point."
+        "Separate reviews from the PR readiness entry point.",
+        "Remove only the code and security receipt URLs bound to the selected completion."
       ],
       "candidate_sha256": "6600fb6cf3036c1bdfc9f0892f17565e50482d4d000811ddc64962ea6cafa4db"
     },
@@ -1144,9 +1149,10 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks.",
         "Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection.",
-        "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
+        "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports.",
+        "Test paired manual security receipts, later combined clearance and code-only scope for mixed legacy summaries."
       ],
-      "candidate_sha256": "9951256a277c4609516c4c41ae066ba9ceb0626156ec33124854dd686fd55282"
+      "candidate_sha256": "75ffbe51f6dcf341461b05518df302cc810f3492c318e7adbdc125a0f8fd6940"
     },
     {
       "path": "codex/scripts/tests/test_pr_readiness.py",
@@ -1165,7 +1171,8 @@
         "Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance.",
         "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence.",
         "Reuse an isolated pinned parser per reply matrix and cross-check the first empty and nonempty result per mode against the normal launcher.",
-        "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
+        "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports.",
+        "Exercise superseded optional no-files skips and preserve required checks."
       ],
       "candidate_sha256": "531e84c7ad3b8713ec76f617153086ae42bf3db415a988861324b87c57f070f5"
     },

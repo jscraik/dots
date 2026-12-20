@@ -337,7 +337,9 @@ class CodexCompletionReviewContext:
             if len(receipt_urls) != 2 or not api._codex_receipts_unedited(self.root, receipts):
                 return (None, 'Codex receipt edit history changed or became unavailable during verification')
         timestamp = self.completed
-        security_findings = api._codex_security_findings(self.report_body)
+        security_findings = (
+            api._codex_security_findings(self.report_body) if self.state_head == self.head else 'not_reported'
+        )
         if self.receipt_pair is not None:
             security_findings = 'no_findings'
             timestamp = self.receipt_pair['clearance_at']

@@ -1162,6 +1162,7 @@ class CodexCompletionTests(unittest.TestCase):
         manual_entries = [requested, code, manual]
         manual_completion = inspect(manual_entries)
         self.assertIsNotNone(manual_completion)
+        self.assertEqual(manual_completion["clearance_scope"], "code_and_security")
         context = MODULE._reviews_gate.ReviewsLaneContext(Path.cwd(), self.pr, HEAD, None)
         context.issue_entries = manual_entries
         context.completion = manual_completion
@@ -1797,6 +1798,8 @@ class CodexCompletionTests(unittest.TestCase):
         review, error = self.candidate()
         self.assertIsNone(error)
         self.assertEqual(review["commit_id"], HEAD)
+        self.assertEqual(review["clearance_scope"], "code_only")
+        self.assertEqual(review["completion_evidence"]["security_findings"], "not_reported")
         self.assertIsNone(self.candidate(reactions=[])[0])
 
     def test_combined_summary_rejects_inconsistent_or_foreign_security_activity(
