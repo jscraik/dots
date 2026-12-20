@@ -226,6 +226,7 @@ def _base_source(recent, slug, head, pr):
 
 def _coderabbit_recent_layout(recent: str, slug: str, head: str, branch: str, *, pr=None) -> str | None:
     """Adapt observed decoration and head-bound configuration, never erase prose."""
+    recent = recent.replace("<br>", "\n")
     if "- **Source mode**: Default branch" in recent:
         recent = _base_source(recent, slug, head, pr or {})
         if recent is None:
@@ -247,7 +248,6 @@ class CoderabbitRecentLayoutContext:
         return self.check_source()
 
     def normalize_layout(self):
-        self.recent = self.recent.replace('<br>', '\n')
         icons = {'info': 'ℹ️', 'cog': '⚙️', 'git-commit-horizontal': '📥', 'file-plus-corner': '📒', 'review-details': '📜', 'message-square-more': ''}
         assets = 'https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/'
         for name, label in icons.items():

@@ -261,8 +261,7 @@ def _versions(nodes, run_line, compact):
 
 def _rich_edits(versions, compact, rich_body, slug, pr, head):
     # Display edits preserve reviewed content and cannot clear later findings.
-    original = versions[-1]
-    stable_body = _without_approval_policy(original["diff"], head)
+    stable_body = _without_approval_policy(versions[-1]["diff"], head)
     rich_edits = [version for version in versions if not compact(version)]
     if not rich_edits or rich_body is not None and rich_edits != versions[-len(rich_edits):]:
         raise ValueError("inconsistent review evidence")
@@ -281,7 +280,7 @@ def _review_edits(nodes, structured, slug, pr, head):
         return rich_body is not None and _compact_matches(node["diff"], rich_body, slug, pr["number"], head)
     versions = _versions(nodes, run_line, compact)
     rich = _rich_edits(versions, compact, rich_body, slug, pr, head)
-    return versions, rich, _pending(nodes[len(versions):], run_line, structured, slug, head, pr.get("baseRefOid"))
+    return versions, rich, _pending(nodes[len(versions):], run_line, structured, slug, head, pr)
 
 
 def _configuration(active):
@@ -326,14 +325,15 @@ def _pending_edit(nodes, run_line):
     return matches[0]
 
 
-def _pending(nodes, run_line, structured, slug, head, base=None):
+def _pending(nodes, run_line, structured, slug, head, pr=None):
     node, active = _pending_edit(nodes, run_line)
     config = _configuration(active)
-    recent = _block(structured["metadata_body"], "recent_review")[1] if base else ""
-    default = "- **Source mode**: Default branch"
-    if base and (default in config or default in recent):
+    recent = _block(structured["metadata_body"], "recent_review")[1].replace("<br>", "\n") if pr else ""
+    if pr is not None and "- **Source mode**: Default branch" in (config + "\n" + recent):
+        base = pr.get("baseRefOid")
         span = f"Reviewing files that changed from the base of the PR and between {base} and {head}."
-        if default not in config or active.splitlines().count(span) != 1 or recent.count(config) != 1:
+        if (not base or pr.get("baseRefName") != "main" or "- **Source mode**: Default branch" not in config
+                or active.splitlines().count(span) != 1 or recent.count(config) != 1):
             raise ValueError("inconsistent base configuration")
         head = base
     if not _valid_run(config, structured, slug, head):

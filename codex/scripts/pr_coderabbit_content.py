@@ -361,7 +361,7 @@ def _scored_risk(body, region, risk, head):
 
 
 def _linked_risk(body, region, risk, head, run_id, url):
-    if not url or not risk.startswith(f"<!-- final_review_risk_label\n**Merge Risk:** **⚪ Minimal** · up to `{head[:5]}`\n-->"):
+    if not url or "<strong>Merge Risk:</strong>" in body or not risk.startswith(f"<!-- final_review_risk_label\n**Merge Risk:** **⚪ Minimal** · up to `{head[:5]}`\n-->"):
         raise ValueError("invalid linked risk label")
     target = url.replace("?", f"/commits/{head}/runs/{run_id}/overview?") + "&cs_focus=merge-risk"
     link = target.replace("&", "&amp;")

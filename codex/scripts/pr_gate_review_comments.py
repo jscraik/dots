@@ -264,8 +264,7 @@ class ReviewBlockerShapeHintsContext:
         if self.split_heads():
             hints = {"codex_code_and_security_heads_differ"}
             flags = ("has_any_findings", "has_unresolved_findings")
-            if (self.code["commit_sha"] == self.head and all(self.code[key] is False for key in flags)
-                    and all(self.security[key] is None for key in flags)):
+            if self.code["commit_sha"] == self.head and any(self.security[key] is None for key in flags):
                 hints.add("codex_security_findings_unknown")
             return hints
         if self.body.startswith('<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ') and self.entry and api._codex_service_user(self.entry) and api._codex_consistent_author(self.entry) and (self.entry['user']['type'] == 'Bot') and isinstance(self.app, dict) and (type(self.app.get('id')) is int) and (self.app['id'] == 1144995) and (self.app.get('slug') == 'chatgpt-codex-connector') and any((isinstance(item, dict) and set(item) == self.state_keys and (item['commit_sha'] == self.head) and (item['status'] == 'running') and (item['has_any_findings'] is None) and (item['has_unresolved_findings'] is None) for item in (self.code, self.security))):

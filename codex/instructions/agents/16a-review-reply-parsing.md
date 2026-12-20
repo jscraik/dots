@@ -208,7 +208,8 @@ combined summary. Keep the original concern until combined evidence qualifies.
 When the code row names the current commit and the completed security row
 names another commit, report the mismatch and any unset flags together.
 Request current security evidence through an authorised route. Neither the
-diagnostic nor a repeated code review changes the security decision.
+diagnostic nor a repeated code-only review changes the security decision.
+A later qualifying combined review with current security evidence can clear the hold.
 
 For a CodeRabbit summary that retains its separate review status, accept a
 single compact checks refresh only when the authenticated original passes,

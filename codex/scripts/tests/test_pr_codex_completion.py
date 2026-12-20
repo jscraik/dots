@@ -994,6 +994,20 @@ class CodexCompletionTests(unittest.TestCase):
         self.assertIn("codex_security_findings_unknown", diagnostics["Codex"])
         self.assertIn("fresh Codex security review", MODULE.review_clearance_guidance(HEAD, ["Codex"], diagnostics=diagnostics))
 
+        diagnostics["Codex"].append("codex_review_in_progress")
+        guidance = MODULE.review_clearance_guidance(HEAD, ["Codex"], diagnostics=diagnostics)
+        self.assertNotIn("fresh Codex security review", guidance)
+        self.assertIn("wait for that run", guidance)
+        for first, second in ((None, False), (False, None), (False, False)):
+            changed = json.loads(json.dumps(state))
+            changed["code_review"]["has_any_findings"] = True
+            changed["security_review"].update(has_any_findings=first, has_unresolved_findings=second)
+            report = {**entry, "body": entry["body"].replace(json.dumps(state), json.dumps(changed))}
+            diagnostics = {}
+            self.assertEqual(MODULE.outstanding_bot_concerns([], [], [report], HEAD, diagnostics=diagnostics), ["Codex"])
+            self.assertIn("codex_code_and_security_heads_differ", diagnostics["Codex"])
+            self.assertEqual("codex_security_findings_unknown" in diagnostics["Codex"], None in (first, second))
+
     def test_unknown_security_findings_cannot_be_cleared_by_a_reaction(self) -> None:
         body, state = self.state_body()
         unknown = copy.deepcopy(state)

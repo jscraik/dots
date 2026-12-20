@@ -823,7 +823,7 @@
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
         "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
       ],
-      "candidate_sha256": "7aebdfbe8636a73c96f9a292b9f9e86fcb7dcfb9d08bde44367bbec65aad40e7"
+      "candidate_sha256": "21d70d5adfbf2587a8c31ab3f6361202d27989ad5e14a6720d13e2c8f08fb535"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -920,7 +920,7 @@
       "transformations": [
         "Separate rabbit status from the PR readiness entry point."
       ],
-      "candidate_sha256": "20216483aa67f9f8d9c18a44ace41ffd78815b65d481d1222d8e1d02db136281"
+      "candidate_sha256": "25192849c427d2d2c5179191e34905f5d6a2b604fded78ff04eb0217dbce2b4f"
     },
     {
       "path": "codex/scripts/pr_gate_rabbit_completion.py",
@@ -962,7 +962,7 @@
         "Explain skipped CodeRabbit reviews and mismatched Codex commits without granting clearance.",
         "Separate review comments from the PR readiness entry point."
       ],
-      "candidate_sha256": "ae852ff16a481fac6eb632ceb70e4405552c91450ffd067beb6a08cfe3cda5a8"
+      "candidate_sha256": "fbbdc0bfd38b24b31696575b145e9700cc9f4df2979e1ce86fe1e40f12fabc89"
     },
     {
       "path": "codex/scripts/pr_gate_concerns.py",
@@ -970,7 +970,7 @@
       "transformations": [
         "Separate concerns from the PR readiness entry point."
       ],
-      "candidate_sha256": "af52ef1ec4cd607e8cd69b63d25f62f0952f68b281a2a399cbd887dab727b85e"
+      "candidate_sha256": "396ff91bcd7cb5777385de37d241776dc8b098a866bec473bba0eaf35bfef701"
     },
     {
       "path": "codex/scripts/pr_gate_endorsements.py",
@@ -1044,13 +1044,13 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "96b487ee00046bcc971cd965f979e0b97896d23e028b04f6c74c3f502928802f"
+      "candidate_sha256": "4489362695c85dc628c39a6ed9c3f701636fb8ca2f4986e2a9b79b299147efb6"
     },
     {
       "path": "codex/scripts/pr_coderabbit_content.py",
       "origin": "extracted from codex/scripts/pr_coderabbit_summary.py",
       "transformations": ["Separate structured report parsing from native check and history verification."],
-      "candidate_sha256": "32096a94975f0ad78d6f197c685741866859a0c6e83248dd78b7c419a6098519"
+      "candidate_sha256": "ee3ee3781fa9a96dcd99dd6bae8b0c8e17fa31633956f5b278ca415f86ce159e"
     },
     {
       "path": "codex/scripts/tests/fixtures/coderabbit-completed-source-verdict.txt",
@@ -1134,7 +1134,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "ad5eaf326247234a420f023182f0c246a6b28176a9827c6952067d68833eda39"
+      "candidate_sha256": "e64c07a93dd0f4cc920d88c5777ab99d3711a0f0b81a87768e2e32c7ff785e4e"
     },
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",
@@ -1146,7 +1146,7 @@
         "Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection.",
         "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
       ],
-      "candidate_sha256": "2d28c313f42e1228650ca0936026ef6b1f3162b95649688c8f48af822546932e"
+      "candidate_sha256": "85cfd813ed5f2b4a5a7b005c9037687440d9985c9838342b36736f9e2c13a8f0"
     },
     {
       "path": "codex/scripts/tests/test_pr_readiness.py",

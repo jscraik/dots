@@ -168,6 +168,11 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             self.assertIn(old, body)
             self.assertIsNone(self.candidate(body=body.replace(old, new))[0])
 
+        conflict = "<details><summary><strong>Merge Risk:</strong> <strong>Low</strong> · up to <code>bbbbb</code></summary></details>"
+        badge = f'<a href="{self.review_url.split("?")[0]}/commits/'
+        self.assertIn(badge, body)
+        self.assertIsNone(self.candidate(body=body.replace(badge, conflict + badge))[0])
+
     def default_branch_history(self):
         url = f"https://github.com/{self.slug}"
         config = (f"- **Source mode**: Default branch\n- **Repository**: [{self.slug}](<{url}>)\n"
@@ -197,6 +202,25 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             self.assertIn(old, node["diff"])
             node["diff"] = node["diff"].replace(old, "wrong")
             self.assertIsNone(self.candidate(body=body, history=changed)[0])
+
+    def test_default_branch_warning_retains_range_validation(self):
+        _, history = self.default_branch_history()
+        pending = history["userContentEdits"]["nodes"][1]
+        adapter = MODULE._coderabbit_summary_adapter()
+        args = (adapter, [pending], {"run_id": self.run_id}, self.slug, self.head)
+        self.assertEqual(MODULE._rabbit_status_gate._warning_pending(*args, self.base), pending)
+        with self.assertRaises(ValueError):
+            MODULE._rabbit_status_gate._warning_pending(*args, self.head)
+
+    def test_default_branch_layout_and_target(self):
+        body, history = self.default_branch_history()
+        self.pr["baseRefName"] = "release"
+        self.assertIsNone(self.candidate(body=body, history=history)[0])
+        self.pr["baseRefName"] = "main"
+        decorated = body.replace("Default branch\n- **Repository", "Default branch<br>- **Repository")
+        self.assertNotEqual(body, decorated)
+        self.assertIsNotNone(self.candidate(body=decorated, history=history)[0])
+        self.assertIsNone(self.candidate(body=decorated.replace("/tree/main", "/tree/release"), history=history)[0])
 
     def test_score_caption_binds_the_short_head(self):
         badge, report = self.low_risk_summary()
