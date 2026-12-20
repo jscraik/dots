@@ -6542,6 +6542,25 @@ def history_joined(review, checks):
 
 
 class ReviewHistoryTests(unittest.TestCase):
+    def test_split_heads_requires_two_distinct_valid_completed_revisions(self):
+        row = {"status": "completed", "has_any_findings": False, "has_unresolved_findings": False}
+        for code, security, status, expected in (
+            (HISTORY_OLD, HISTORY_HEAD, "completed", True),
+            (HISTORY_OLD, "c" * 40, "completed", True),
+            (HISTORY_OLD, HISTORY_OLD, "completed", False),
+            (None, HISTORY_HEAD, "completed", False),
+            ("bad", HISTORY_HEAD, "completed", False),
+            (HISTORY_HEAD, "bad", "completed", False),
+            (HISTORY_OLD, HISTORY_HEAD, "running", False),
+        ):
+            with self.subTest(code=code, security=security, status=status):
+                state = {"code_review": dict(row, commit_sha=code, status=status),
+                         "security_review": dict(row, commit_sha=security)}
+                body = "<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 " + json.dumps(state) + " -->"
+                hints = MODULE._review_blocker_shape_hints("chatgpt-codex-connector", "comment", body, HISTORY_HEAD)
+                self.assertEqual("codex_code_and_security_heads_differ" in hints, expected)
+
+
     def test_hosted_history_fetches_once_and_checks_output(self):
         hosted = MODULE._hosted_gate
         ctx = hosted.GhPrContext.__new__(hosted.GhPrContext)

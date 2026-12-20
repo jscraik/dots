@@ -271,10 +271,9 @@ class ReviewBlockerShapeHintsContext:
 
     def split_heads(self):
         """Explain the mismatch without treating either row as clearance."""
-        return (isinstance(self.code, dict) and isinstance(self.security, dict)
-                and set(self.code) == set(self.security) == self.state_keys
-                and self.code["commit_sha"] == self.head
-                and self.code["status"] == self.security["status"] == "completed"
-                and isinstance(self.security["commit_sha"], str)
-                and api.SHA_RE.fullmatch(self.security["commit_sha"]) is not None
-                and self.security["commit_sha"] != self.head)
+        for row in (self.code, self.security):
+            if not isinstance(row, dict) or set(row) != self.state_keys or row["status"] != "completed":
+                return False
+            if not isinstance(row["commit_sha"], str) or not api.SHA_RE.fullmatch(row["commit_sha"]):
+                return False
+        return self.code["commit_sha"] != self.security["commit_sha"]
