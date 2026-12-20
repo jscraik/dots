@@ -22,7 +22,7 @@ _BOOTSTRAP = {
     'installation_machine': '76fafb5ed42680e7496985fb374fddb3d44628e8f999bce513ccc6e5166a8458',
     'installation_rename': 'e0d7c81d04d928b82a7fa62eaa12d2dd2b12e432f4c415036488cb4e3da3a3b7',
     'installation_source': '533c89fdea5071387cc14569a3c97579d9eccae423aaffe5511b9869f92e2258',
-    'deployment_repository': '7e81a7c760ee51da5dcf9c2ec1ce9f65b83f5bd413c6cdbdf351522ca357f8cc',
+    'deployment_repository': 'bc22ce8f4c0490d0e518062632c90f660925b4e5cc57c1335f160c8fc556db98',
     'deployment_package': '81d0e4c5d6c8b4ab43dc3005c2f68d7de60685dbed2295af1fd90d39bc5dc72f',
     'deployment_environment': '15225fa81d50c7c89377b7e98a09afd5df75ddefe102f8d481f23d1993597d5b',
 }
