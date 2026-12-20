@@ -138,8 +138,12 @@ The inactive port also contains selected reusable pending fixes: supported hook
 denial, precise execution-authority diagnostics, native review presentation and
 history binding, and source/base/edit checks for review requests. The original
 check, identity, freshness, coverage, thread and quorum requirements remain.
-Completed unknown security flags still need correlated authenticated reports;
-the conflicting extension that would admit them without those reports is deferred.
+An authenticated Codex App summary can count toward code-review quorum when
+both completed rows match the current head, both code finding flags are false,
+both security flags are null and the security merge gate is disabled. Apply the
+[identity and timing checks](../codex/instructions/agents/16a-review-reply-parsing.md),
+including the exclusion of nearby issue and inline comments. Security remains
+unknown. Earlier findings and required security checks still apply.
 
 Run their original selected regressions and composition checks with:
 

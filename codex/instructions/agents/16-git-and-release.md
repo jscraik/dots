@@ -397,10 +397,12 @@ or activation authority.
   Once the bot-quorum check classifies the diff, its result reports the
   paths and reasons that drive the tier, the qualifying reviewers and the
   remaining count. A current-head Codex App summary reporting an in-progress review
-  directs the operator to refresh after that review completes. A completed
-  summary with unknown security flags directs the operator to the existing
-  correlated reports or a later qualifying review. Both conditions keep the
-  evidence gate closed until independent proof qualifies.
+  directs the operator to refresh after that review completes. For completed
+  summaries with unknown security flags, apply the
+  [code-only evidence rules](16a-review-reply-parsing.md). Only authenticated
+  clean code on the current head can count under that exception. Security
+  remains unknown and prior concerns still apply. Require correlated reports
+  or a later qualifying review to establish security clearance.
   Without verified repair evidence, only those exact identities and
   current-head `APPROVED` or `COMMENTED` submissions/comments carrying explicit
   no-findings text bound to the full or abbreviated HEAD SHA count. Bare or
