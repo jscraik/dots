@@ -220,15 +220,23 @@ class ReviewBlockerShapeHintsContext:
         if self.kind != 'comment':
             return set()
         if self.login == 'coderabbitai' and '<!-- This is an auto-generated comment: summarize by coderabbit.ai -->' in self.body:
-            for name in ('walkthrough', 'pre_merge_checks_walkthrough'):
-                start, end = (f'<!-- {name}_start -->', f'<!-- {name}_end -->')
-                section = re.search(re.escape(start) + '(.*?)' + re.escape(end), self.body, re.DOTALL)
-                if self.body.count(start) == self.body.count(end) == 1 and section and section[1].strip():
-                    return {'coderabbit_nonempty_review_sections'}
+            return self.rabbit_hints()
         if self.login == 'chatgpt-codex-connector' and '<!-- codex-pull-request-review-summary -->' in self.body:
             if (decision := self.inspect_markers()) is not _NEXT:
                 return decision
         return set()
+
+    def rabbit_hints(self):
+        hints = set()
+        marker = '<!-- This is an auto-generated comment: skip review by coderabbit.ai -->'
+        if marker in self.body and '> ## Review skipped' in self.body.splitlines():
+            hints.add('coderabbit_review_skipped')
+        for name in ('walkthrough', 'pre_merge_checks_walkthrough'):
+            start, end = (f'<!-- {name}_start -->', f'<!-- {name}_end -->')
+            section = re.search(re.escape(start) + '(.*?)' + re.escape(end), self.body, re.DOTALL)
+            if self.body.count(start) == self.body.count(end) == 1 and section and section[1].strip():
+                hints.add('coderabbit_nonempty_review_sections')
+        return hints
 
     def inspect_markers(self):
         if (decision := self.read_markers()) is not _NEXT:
@@ -253,8 +261,19 @@ class ReviewBlockerShapeHintsContext:
         return _NEXT
 
     def classify_body(self):
+        if self.split_heads():
+            return {"codex_code_and_security_heads_differ"}
         if self.body.startswith('<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ') and self.entry and api._codex_service_user(self.entry) and api._codex_consistent_author(self.entry) and (self.entry['user']['type'] == 'Bot') and isinstance(self.app, dict) and (type(self.app.get('id')) is int) and (self.app['id'] == 1144995) and (self.app.get('slug') == 'chatgpt-codex-connector') and any((isinstance(item, dict) and set(item) == self.state_keys and (item['commit_sha'] == self.head) and (item['status'] == 'running') and (item['has_any_findings'] is None) and (item['has_unresolved_findings'] is None) for item in (self.code, self.security))):
             return {'codex_review_in_progress'}
         if isinstance(self.code, dict) and set(self.code) == self.state_keys and (self.code['commit_sha'] == self.head) and (self.code['status'] == 'completed') and (self.code['has_any_findings'] is False) and (self.code['has_unresolved_findings'] is False) and isinstance(self.security, dict) and (set(self.security) == self.state_keys) and (self.security['commit_sha'] == self.head) and (self.security['status'] == 'completed') and (self.security['has_any_findings'] is None) and (self.security['has_unresolved_findings'] is None):
             return {'codex_security_findings_unknown'}
         return _NEXT
+
+    def split_heads(self):
+        """Explain the mismatch without treating either row as clearance."""
+        for row in (self.code, self.security):
+            if not isinstance(row, dict) or set(row) != self.state_keys or row["status"] != "completed":
+                return False
+            if not isinstance(row["commit_sha"], str) or not api.SHA_RE.fullmatch(row["commit_sha"]):
+                return False
+        return self.code["commit_sha"] != self.security["commit_sha"]

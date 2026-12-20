@@ -348,7 +348,7 @@
     {
       "path": "codex/scripts/pr_gate_concerns.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "54b1da6cd44bb6d3fe20f92055c3a21828017405f07c622d2fa5d8f7f26ece35"
+      "candidate_sha256": "2829a3692d00a1bc5e9c0e2e47089c1437133213489bc2409c7b2f3d46e2cfec"
     },
     {
       "path": "codex/scripts/pr_gate_endorsements.py",
@@ -363,7 +363,7 @@
     {
       "path": "codex/scripts/pr_gate_hosted.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "ff60c063e06e7cb24ef868a52b689d2ca277f3f9b12d36d72f0b0834ed606ac1"
+      "candidate_sha256": "1d3483c4cb37d7dd9c874f638be6901fd4d6040ce80ffd775f18cfdc945dd3b1"
     },
     {
       "path": "codex/scripts/pr_gate_inspection.py",
@@ -388,7 +388,7 @@
     {
       "path": "codex/scripts/pr_gate_rabbit_status.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "2a052d1dd95d8b4d901a24d328014d23f051591f986e2ee2965442478321a0bb"
+      "candidate_sha256": "be869cdb36be3536182005b2f36115bd4b05fecef29ff5ce73908290d1ca2f10"
     },
     {
       "path": "codex/scripts/pr_gate_receipts.py",
@@ -418,7 +418,7 @@
     {
       "path": "codex/scripts/pr_gate_review_comments.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "51253748c8efd6dac197f4545986b69d5648d5376c483226418b5071a78907f7"
+      "candidate_sha256": "d01592e0992622d12344b7541f7d095491c53adcc935aa03e64cec6bab4a3ad3"
     },
     {
       "path": "codex/scripts/pr_gate_review_identity.py",
@@ -443,7 +443,7 @@
     {
       "path": "codex/scripts/pr_gate_tessl.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "1d93617e87da7afe549913b369dda800569f8e0dc8ceefd5cf83fa5738bf42bf"
+      "candidate_sha256": "cc7e3cb8e1d225c76fed246a1528f88d74880b9d140b8d25e240dae67c8794f8"
     },
     {
       "path": "codex/scripts/pr_gate_workflows.py",
@@ -455,6 +455,7 @@
       "source_revision": "cfd2e591c1e9439363955ffa93b6f396afc7a4ad",
       "source_sha256": "100014a0b8a7acc35c2a09d890a03413bb9953dae7ccd40807af4cef3e486af7",
       "transformations": [
+        "Pin the reviewed history and diagnostic components.",
         "disposable scope admission before runtime helper execution",
         "Load the trusted sibling support for the isolated offline parser without changing review policy",
         "Add fixed packaged-context admission; retain default disposable admission and original checks.",
@@ -469,7 +470,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "c085ccaec9e34b6f4a73320152f86168d146f8a302406a6b72cc05ad712f89d8"
+      "candidate_sha256": "d2d84430cb3119abe9021b172d9d5b7c3039737bf45e33e251033d22ec8cf7b9"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",
