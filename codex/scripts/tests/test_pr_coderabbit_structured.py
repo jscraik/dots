@@ -416,6 +416,118 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         interim = {**self.check, "completed_at": middle}
         self.assertIsNone(self.candidate(body=refreshed, history=history, checks=[interim])[0])
 
+    def test_separate_status_accepts_only_additive_pass_refresh(self):
+        compact, rich = self.compact_reports(False)
+        row = f"| Validation | ![Passed]({ASSETS}pre-merge-checks-passed.svg) | Validation passed. |"
+        refreshed = compact.replace("</sup> 1", "</sup> 2").replace(
+            "Contract preserved. |", "Contract preserved. |\n" + row)
+        self.assert_refresh_history(refreshed, rich)
+
+    def test_checks_refresh_after_unchanged_compact_publication(self):
+        compact, rich = self.compact_reports(False)
+        row = f"| Validation | ![Passed]({ASSETS}pre-merge-checks-passed.svg) | Validation passed. |"
+        refreshed = compact.replace("</sup> 1", "</sup> 2").replace(
+            "Contract preserved. |", "Contract preserved. |\n" + row)
+        history = copy.deepcopy(self.history)
+        edits = history["userContentEdits"]
+        original = edits["nodes"][0]
+        original["diff"] = rich
+        publication = self.published_compact_report(original, compact)
+        publication["diff"] = compact
+        self.check_compact_refresh(history, edits, original, publication, refreshed)
+
+    def check_compact_refresh(self, history, edits, original, publication, refreshed):
+        fields = ("createdAt", "updatedAt", "editedAt")
+        stamp = "2026-11-01T10:04:00Z"
+        latest = {**original, "id": "UCE_checks", "diff": refreshed, **dict.fromkeys(fields, stamp)}
+        edits["nodes"][:0] = [latest, publication]
+        edits["totalCount"] += 2
+        history.update(body=refreshed, updatedAt=stamp, lastEditedAt=stamp)
+        with patch.dict(self.entry, {"updated_at": stamp}):
+            self.assert_refresh_proof(refreshed, history, original)
+            for change in ({"diff": refreshed}, dict.fromkeys(fields, "2026-11-01T10:02:06Z")):
+                with patch.dict(publication, change):
+                    self.assertIsNone(self.candidate(body=refreshed, history=history)[0])
+
+    def warning_body(self):
+        warning = "Failed checks: 1 inconclusive ![Inconclusive](" + ASSETS + "pre-merge-checks-inconclusive.svg)"
+        quoted = self.body.replace("Contract preserved. |", warning + " |")
+        row = "<strong><sup><picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/pre-merge-checks-counter-failed-14-v2.svg\" width=\"14\" height=\"14\" align=\"middle\" alt=\"Failed\" title=\"Failed\"></picture></sup> Failed checks: 1 inconclusive</strong>\n\n| Check | Details |\n| :- | :- |\n| ![Inconclusive](https://storage.googleapis.com/coderabbit_public_assets/pre-merge-checks-inconclusive.svg)&nbsp;Validation Evidence | Missing proof |"
+        title = "<details>\n<summary><strong>Pre-merge checks: <sup><picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/pre-merge-checks-counter-passed-14-v2.svg\" width=\"14\" height=\"14\" align=\"middle\" alt=\"Passed\" title=\"Passed\"></picture></sup> 5 · <sup><picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/pre-merge-checks-counter-inconclusive-14-v2.svg\" width=\"14\" height=\"14\" align=\"middle\" alt=\"Inconclusive\" title=\"Inconclusive\"></picture></sup> 1</strong></summary>\n<dl>\n<dd>\n<br>\n\n"
+        start = self.body.index("<!-- pre_merge_checks_walkthrough_start -->")
+        body = self.body[:start] + section("pre_merge_checks_walkthrough", title + row + "\n</dd>\n</dl>\n</details>")
+        adapter = MODULE._coderabbit_summary_adapter()
+        self.assertFalse(MODULE._rabbit_status_gate._summary_warning(quoted, self.head, adapter))
+        return body
+
+    def warning_fixture(self, body, newline="\n"):
+        entry = {**self.entry, "body": body}
+        hist = copy.deepcopy(self.history)
+        nodes = hist["userContentEdits"]["nodes"]
+        hist["body"] = nodes[0]["diff"] = body
+        nodes[1]["diff"] = nodes[1]["diff"].replace("\n", newline)
+        source = ([self.check], hist)
+        def start(first, last):
+            with patch.object(MODULE, "_coderabbit_native_sources", side_effect=[first, last]):
+                return MODULE._edited_warning_start(Path.cwd(), self.slug, self.head, entry, self.pr)
+        return start, source
+
+    def test_updated_warning_requires_independent_native_binding(self):
+        body = self.warning_body()
+        for newline in ("\n", "\r\n"):
+            with self.subTest(newline=newline):
+                start, source = self.warning_fixture(body.replace("\n", newline), newline)
+                self.assertEqual(start(source, source).isoformat(), "2026-11-01T10:00:00+00:00")
+                terminal = source[1]["userContentEdits"]["nodes"][0]
+                with patch.dict(terminal, diff=body.replace("\n", "\r\n", 1)), self.assertRaises(ValueError):
+                    start(source, source)
+        self.assertIsNone(self.candidate(body=body)[0])
+        for invalid in (self.body, body.replace(self.head, self.base)):
+            start, source = self.warning_fixture(invalid)
+            with self.assertRaises(ValueError):
+                start(source, source)
+
+    def test_warning_preserves_navigation_scope(self):
+        body = self.warning_body()
+        unscoped = body.replace("?scope=fixture&amp;", "?")
+        start, source = self.warning_fixture(unscoped)
+        self.assertEqual(start(source, source).isoformat(), "2026-11-01T10:00:00+00:00")
+        start, source = self.warning_fixture(body.replace("?scope=fixture", "?scope=other"))
+        with self.assertRaises(ValueError):
+            start(source, source)
+
+    def test_warning_rejects_unbound_check(self):
+        start, (_, hist) = self.warning_fixture(self.warning_body())
+        for modified in ({"head_sha": self.base}, {"conclusion": "failure"}, {"pull_requests": []},
+                         {"completed_at": "2026-11-01T10:03:00Z"}, {"app": {"id": 0}}):
+            bad = ([{**self.check, **modified}], hist)
+            with self.subTest(change=modified), self.assertRaises(ValueError):
+                start(bad, bad)
+
+    def test_warning_rechecks_both_inventories(self):
+        start, source = self.warning_fixture(self.warning_body())
+        _, hist = source
+        for bad in (([self.check, self.check], hist), ([], hist), (None, None)):
+            with self.assertRaises(ValueError):
+                start(bad, bad)
+            with self.assertRaises(ValueError):
+                start(source, bad)
+        changed = copy.deepcopy(hist)
+        changed["userContentEdits"]["nodes"][0]["editor"]["login"] = "someone"
+        with self.assertRaises(ValueError):
+            start(([self.check], changed), source)
+
+    def test_compact_intermediate_check_cannot_supply_review_time(self):
+        compact, rich = self.compact_reports(False)
+        history = self.compact_history(compact, rich)
+        middle = history["userContentEdits"]["nodes"][1]
+        extra = f"| Validation | ![Passed]({ASSETS}pre-merge-checks-passed.svg) | Validation passed. |"
+        middle["diff"] = compact.replace("</sup> 1", "</sup> 2").replace(
+            "Contract preserved. |", "Contract preserved. |\n" + extra)
+        check = {**self.check, "completed_at": "2026-11-01T10:02:07Z"}
+        with patch.dict(self.entry, updated_at=history["lastEditedAt"]):
+            self.assertIsNone(self.candidate(body=compact, history=history, checks=[check])[0])
+
     def test_compact_rerun_requires_unchanged_authenticated_rich_revision(self):
         self.check_compact_rerun(False)
 

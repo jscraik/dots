@@ -203,6 +203,17 @@ findings for the combined result.
 Missing, edited, duplicated, stale, inconsistent or finding-bearing reports
 remain blocking; null fields alone never establish a clean result.
 Security-only evidence cannot independently fill the code-review quorum.
+A standalone code receipt cannot resolve an unknown security result in a
+combined summary. Keep the original concern until combined evidence qualifies.
+
+For a CodeRabbit summary that retains its separate review status, accept a
+single compact checks refresh only when the authenticated original passes,
+existing rows and explanations remain intact, and new rows are literal passes.
+Keep the original review time. A new warning in an older comment can support
+reinspection only when the bot edit history and one matching native check
+bind the warning to the requested review. The request must precede the run.
+Neither an edit timestamp nor a removed warning can establish that sequence.
+
 A verified CodeRabbit automatic summary is also eligible under the native
 completion contract in Git/release governance. Generic chat remains informational.
 Neither provider completion skips later-finding, thread, CI or quorum guards.

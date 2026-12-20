@@ -393,7 +393,7 @@ class CodeRabbitEvidence:
             return
         if body in reusable:
             self._require_reusable_request(item, actor, target.issue_prefix, reusable, evidence.updated)
-        elif target.inline or target.formal:
+        elif target.inline or target.formal or self._has_coderabbit_summary([evidence.entry]):
             self._require_older_inline_request(item, target.issue_prefix, evidence.created)
 
     def _require_reusable_request(self, item: dict, actor: dict, prefix: str, bodies: set[str], updated: datetime) -> None:
@@ -480,14 +480,16 @@ class CodeRabbitEvidence:
         if "CodeRabbit" not in self.gate.outstanding_bot_concerns(reviews, inline_entries, comments, head):
             raise ValueError(REINSPECTION_CLEARED_ERROR)
 
-    def reinspection_source(
-        self, root: Path, args: argparse.Namespace, head: str, entries: list[dict], receipt_base: tuple[str, str] | None,
-    ) -> dict:
+    def reinspection_source(self, root: Path, args: argparse.Namespace, head: str,
+                            entries: list[dict], receipt_base: tuple[str, str] | None) -> dict:
         """Admit one new inspection for a later, still-outstanding CodeRabbit concern."""
         target = self._reinspection_target(args)
         pr = self._current_reinspection_pr(root, args, head, target, receipt_base) if target.formal else None
         evidence = (self._formal_evidence(root, args, head, target, pr) if pr else
                     self._load_reinspection_evidence(root, args, head, entries, target))
+        if self._has_coderabbit_summary([evidence.entry]) and not (target.inline or target.formal) and 'Failed checks:' in evidence.entry['body']:
+            pr = self._current_reinspection_pr(root, args, head, target, receipt_base)
+            evidence = evidence._replace(created=self.gate._edited_warning_start(root, args.repo, head, evidence.entry, pr))
         self._require_reinspection_history(entries, self.actor_reader(root), target, evidence, head)
         pr = pr or self._current_reinspection_pr(root, args, head, target, receipt_base)
         completion = self._reinspection_completion_snapshot(root, args.repo, pr, head, evidence.inline, entries)
