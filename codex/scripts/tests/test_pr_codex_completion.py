@@ -911,6 +911,73 @@ class CodexCompletionTests(unittest.TestCase):
                     )
                 )
 
+    def later_code_report(self):
+        code = {**self.entry, "id": 43, "updated_at": "2026-10-10T17:40:00Z",
+                "created_at": "2026-10-10T17:40:00Z",
+                "body": "<!-- codex-review-receipt:v1 -->\n\n"
+                        "Codex Review: Didn't find any major issues. Bravo.\n\n"
+                        f"**Reviewed commit:** `{HEAD[:10]}`\n\n" + MODULE._CODEX_ABOUT_GITHUB_FOOTER}
+        self.assertTrue(MODULE._bot_review_is_acceptable({**code, "state": "COMMENTED"}, HEAD))
+        return code
+
+    def code_finding(self, security=None):
+        body, state = self.code_only_state_body()
+        changed = copy.deepcopy(state)
+        changed["code_review"].update(has_any_findings=True, has_unresolved_findings=True)
+        if security is not None:
+            changed["security_review"] = security
+        return {**self.entry, "body": body.replace(json.dumps(state), json.dumps(changed))}
+
+    def test_later_code_receipt_resolves_only_code_only_summary(self):
+        code = self.later_code_report()
+        entry = self.code_finding()
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [entry], HEAD), ["Codex"])
+        for rows in ([entry, code], [code, entry]):
+            self.assertEqual(MODULE.outstanding_bot_concerns([], [], rows, HEAD), [])
+
+    def test_code_finding_accepts_only_one_native_prefix(self):
+        code, entry = self.later_code_report(), self.code_finding()
+        prefix = "<!-- codex-review-receipt:v1 -->\n\n"
+        for count, expected in ((1, []), (2, ["Codex"])):
+            prefixed = {**entry, "body": prefix * count + entry["body"]}
+            self.assertEqual(MODULE.outstanding_bot_concerns([], [], [prefixed, code], HEAD), expected)
+
+    def test_later_code_receipt_preserves_malformed_security_hold(self):
+        code, entry = self.later_code_report(), self.code_finding()
+        _, state = self.code_only_state_body()
+        mixed = {**entry, "body": entry["body"] + "\n| 🔒   **Security Review** |"}
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [mixed, code], HEAD), ["Codex"])
+        for bad in ({}, {"status": "completed"}, {**state["security_review"], "commit_sha": HEAD}):
+            malformed = self.code_finding(bad)
+            self.assertEqual(MODULE.outstanding_bot_concerns([], [], [malformed, code], HEAD), ["Codex"])
+
+    def test_older_code_only_finding_needs_current_head_clearance(self):
+        body, state = self.code_only_state_body()
+        prior = "b" * 40
+        original = json.dumps(state)
+        state["code_review"].update(has_any_findings=True, has_unresolved_findings=True)
+        body = body.replace(original, json.dumps(state))
+        older = {**self.entry, "body": body.replace(HEAD, prior).replace(HEAD[:10], prior[:10])}
+        code = self.later_code_report()
+        stale = {**code, "body": code["body"].replace(HEAD[:10], prior[:10])}
+        for finding in (older, {**self.entry, "body": body}):
+            self.assertEqual(MODULE.outstanding_bot_concerns([], [], [finding, stale], HEAD), ["Codex"])
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [older, code], HEAD), [])
+        invalid = {**older, "body": older["body"].replace(prior, "invalid")}
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [invalid, code], HEAD), ["Codex"])
+
+    def test_code_receipt_does_not_resolve_unset_security_flags(self):
+        body, state = self.state_body()
+        code = self.later_code_report()
+        for flags in ((None, None), (False, None), (None, False), (True, False), (True, True)):
+            changed = copy.deepcopy(state)
+            security = changed["security_review"]
+            security["has_any_findings"], security["has_unresolved_findings"] = flags
+            entry = {**self.entry, "body": body.replace(json.dumps(state), json.dumps(changed))}
+            with self.subTest(flags=flags):
+                for rows in ([entry, code], [code, entry]):
+                    self.assertEqual(MODULE.outstanding_bot_concerns([], [], rows, HEAD), ["Codex"])
+
     def test_unknown_security_findings_cannot_be_cleared_by_a_reaction(self) -> None:
         body, state = self.state_body()
         unknown = copy.deepcopy(state)
