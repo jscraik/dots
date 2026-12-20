@@ -27,10 +27,10 @@ jobs:
             temp="$(mktemp -d)"
             cd "$temp"
             for file in evidence_shadow.py pr_evidence.py pr-evidence.v1.json verify_pr.py; do
-              gh api "repos/jscraik/.github/contents/scripts/$file?ref=c68b1188bcb5a05fa8d6f92625fd623d3a41e8e6" --jq '.content' | base64 -d > "$file"
+              gh api "repos/jscraik/.github/contents/scripts/$file?ref=46f546a3dcc21442e3b913543045d2efe4890e88" --jq '.content' | base64 -d > "$file"
             done
             sha256sum -c - <<'PINS'
-            c871f2c6e3f7ba6a12f8800fd31213f256da2a6c9c528a7dafbedd892b48a329  evidence_shadow.py
+            c80d35ef6f3c498f6e13570062a6cc8fbcde64b649d22b6eec499641ff6edf87  evidence_shadow.py
             9820820577e448207fdc76e4c49602936d3044a5bf6fc24f41ccdbde9d60e021  pr_evidence.py
             41f5dd5059c51fac6a4ba27475395c7a99b1f62d618f821507bf0528b75904fc  verify_pr.py
             c4c93e939932d41a4d636353fe3fc9bd0c3de77db263aa8d0d1c9392af35cc02  pr-evidence.v1.json
