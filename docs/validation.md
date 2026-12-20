@@ -593,13 +593,15 @@ container, checksum verification and both secret scans. Hosted timing must confi
 finishes within the job limit; local partition checks do not establish hosted
 or Linux runtime acceptance.
 
-The supply-chain test checks that CircleCI can pass both advisory heredocs
-to Bash. Keep exactly one backslash before each `<<` for `SHADOW` and `PINS`.
-Leave `<< pipeline.parameters.evidence_pr >>` unescaped so CircleCI can expand it.
 Run `python3 -B -m unittest discover -s tests -p test_ci_supply_chain.py`
-to check the escapes and parse both rendered scripts with `bash -n`.
-Confirm the advisory result separately in a hosted run on `main` with a
-positive `evidence_pr`. A successful job alone does not establish the verdict.
+to check the advisory job locally. The test expects two `<<` operators in
+the command, each preceded by one backslash. It checks the unescaped
+`<< pipeline.parameters.evidence_pr >>` reference separately. It then removes
+the backslashes in memory and runs `bash -n` on the outer and inner scripts.
+
+Only a hosted run can confirm that CircleCI processes the configuration.
+On `main`, set `evidence_pr` to the pull request number and inspect the
+advisory verdict even if the job succeeds.
 
 ## Local writer ownership
 
