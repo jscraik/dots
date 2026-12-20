@@ -1167,7 +1167,7 @@
         "Reuse an isolated pinned parser per reply matrix and cross-check the first empty and nonempty result per mode against the normal launcher.",
         "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
       ],
-      "candidate_sha256": "bf96d05858618bab45c067ecacf69aad959a83ba9ada0a2ebde69f75325e82e8"
+      "candidate_sha256": "01fbd41017610a9077e8c0d6800627271fd5059aafc0af01c5960e87b9f5c0d9"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",
