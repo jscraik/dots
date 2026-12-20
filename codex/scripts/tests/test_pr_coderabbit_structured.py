@@ -364,6 +364,7 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             self.assertIsNone(error)
             original = history["userContentEdits"]["nodes"][1]
             self.assertEqual(result["completion_evidence"]["publication_edit_id"], original["id"])
+            self.assertEqual(result["completion_evidence"]["completed_at"], original["editedAt"])
             for bad in ("Review incomplete", "Validation passed. P1: open finding"):
                 changed = body.replace("Validation passed.", bad)
                 self.assertIsNone(self.candidate(body=changed, history=self.refreshed_history(changed))[0])
