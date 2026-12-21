@@ -176,9 +176,11 @@ class ReviewsLaneContext:
     def include_completion(self):
         if self.completion is not None:
             excluded_urls = {self.completion.get("html_url")}
-            code_receipt_url = self.completion.get("completion_evidence", {}).get("code_receipt_url")
-            if isinstance(code_receipt_url, str):
-                excluded_urls.add(code_receipt_url)
+            evidence = self.completion.get("completion_evidence", {})
+            excluded_urls.update(
+                evidence[key] for key in ("code_receipt_url", "security_receipt_url")
+                if isinstance(evidence.get(key), str)
+            )
             self.issue_entries = [
                 entry for entry in self.issue_entries if entry.get("html_url") not in excluded_urls
             ]

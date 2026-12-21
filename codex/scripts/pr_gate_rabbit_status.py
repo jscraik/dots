@@ -112,10 +112,53 @@ def _warning_pending(adapter, nodes, run, slug, head, base):
     return adapter._pending(nodes, line, run, slug, head)
 
 
-def _edited_run(adapter, nodes, checks, pr, slug, head):
+def _same_coverage(latest, original, head):
+    expected = {"sourceCommitId": head, "coveredCommitId": head, "kind": "reviewed"}
+    for body in (latest, original):
+        markers = re.findall(r"<!-- final_review_risk_coverage:(.*?) -->", body)
+        if len(markers) != 1 or json.loads(markers[0], object_pairs_hook=api._unique_provider_object) != expected:
+            return False
+    return True
+
+
+def _verify_request_edit(latest, entry, history):
+    if (latest["diff"] != entry["body"] or latest["editedAt"] != history["lastEditedAt"]
+            or latest["createdAt"] != latest["editedAt"]
+            or latest["editor"] != {"login": "coderabbitai", "__typename": "Bot"}):
+        raise ValueError("inconsistent latest edit")
+
+
+def _changed_explanations(adapter, nodes, pr, slug, head):
+    """Identify an outstanding edit for reinspection only. Never produce a verdict."""
+    latest, original = [item["diff"].replace("\r\n", "\n") for item in nodes[:2]]
+    if adapter._time(nodes[0]["editedAt"]) <= adapter._time(nodes[1]["editedAt"]):
+        return False
+    if not _same_coverage(latest, original, head):
+        return False
+    _, before, _ = adapter._passing_checks(original)
+    _, after, _ = adapter._passing_checks(latest)
+    urls = [adapter._CONTENT._navigation(body, slug, pr["number"])[1] for body in (latest, original)]
+    span = f"Reviewing files that changed from the base of the PR and between {pr['baseRefOid']} and {head}"
+    return (before.keys() == after.keys() and before != after and urls[0] is not None
+            and urls[0] == urls[1] and adapter.PENDING_START not in latest
+            and "recent_review_start" not in latest and original.count("<!-- recent_review_start -->") == 1
+            and [line.removesuffix(".") for line in original.splitlines() if line.startswith("Reviewing files")] == [span])
+
+
+def _publication(adapter, nodes, pr, slug, head):
     body = nodes[0]["diff"].replace("\r\n", "\n")
+    if not _summary_warning(body, head, adapter):
+        if not _changed_explanations(adapter, nodes, pr, slug, head):
+            raise ValueError("no changed check explanation")
+        nodes = nodes[1:]
+        body = nodes[0]["diff"].replace("\r\n", "\n")
+    return nodes, body
+
+
+def _edited_run(adapter, nodes, checks, pr, slug, head):
+    nodes, body = _publication(adapter, nodes, pr, slug, head)
     ids = re.findall(r"^- \*\*Run ID\*\*: `(" + adapter.UUID + r")`$", body, re.MULTILINE)
-    if len(ids) != 1 or not _summary_warning(body, head, adapter):
+    if len(ids) != 1:
         raise ValueError("no current run-specific check warning")
     run = {"run_id": ids[0], "review_url": adapter._CONTENT._navigation(body, slug, pr["number"])[1]}
     pending = _warning_pending(adapter, nodes[1:], run, slug, head, pr["baseRefOid"])
@@ -137,7 +180,7 @@ def edited_warning_start(root, slug, head, entry, pr):
         checks, history = sources
         _verify_warning_identity(adapter, entry, pr, slug, head, history)
         nodes = adapter._edits(entry, history)
-        adapter._verify_latest(nodes, {"summary_body": entry["body"]}, entry)
+        _verify_request_edit(nodes[0], entry, history)
         start = _edited_run(adapter, nodes, checks, pr, slug, head)
         if sources != api._coderabbit_native_sources(root, slug, head, entry):
             raise ValueError("changed inventory")
@@ -147,7 +190,11 @@ def edited_warning_start(root, slug, head, entry, pr):
 
 
 def _verify_warning_identity(adapter, entry, pr, slug, head, history):
-    adapter._verify_author(entry, {"summary_body": entry["body"]}, history)
+    edited = history["lastEditedAt"]
+    delay = (adapter._time(entry["updated_at"]) - adapter._time(edited)).total_seconds()
+    if delay != 0 and (delay != 1 or "Failed checks:" in entry["body"]):
+        raise ValueError("unbound edit timestamp")
+    adapter._verify_author(entry, {"summary_body": entry["body"]}, history, request_edit_time=edited)
     expected = f"https://github.com/{slug}/pull/{pr['number']}#issuecomment-{entry['id']}"
     if entry["html_url"] != expected or pr["headRefOid"] != head or not api._codex_consistent_author(entry):
         raise ValueError("warning identity changed")

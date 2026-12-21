@@ -487,6 +487,41 @@ class StructuredCodeRabbitTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 start(source, source)
 
+    def test_changed_explanation_allows_reinspection_only(self):
+        recent, _ = MODULE._coderabbit_summary_adapter()._block(self.body, "recent_review")
+        compact = self.body.replace(recent, "").replace("Contract preserved.", "Recheck this change.")
+        _, source = self.warning_fixture(compact)
+        hist = source[1]
+        edits = hist["userContentEdits"]
+        latest = edits["nodes"][0]
+        edits["nodes"].insert(1, {**latest, "id": "full", "diff": self.body})
+        edits["totalCount"] += 1
+        stamp = "2026-11-01T10:03:00Z"
+        latest.update(editedAt=stamp, createdAt=stamp, updatedAt=stamp)
+        hist["lastEditedAt"] = stamp
+        entry = {**self.entry, "body": compact}
+
+        def inspect():
+            with patch.object(MODULE, "_coderabbit_native_sources", return_value=source):
+                return MODULE._edited_warning_start(Path.cwd(), self.slug, self.head, entry, self.pr)
+
+        for second in ("00", "01"):
+            updated = "2026-11-01T10:03:" + second + "Z"
+            hist["updatedAt"] = entry["updated_at"] = updated
+            with patch.dict(self.entry, updated_at=updated):
+                self.assertIsNone(self.candidate(body=compact, history=hist)[0])
+            self.assertEqual(inspect().isoformat(), "2026-11-01T10:00:00+00:00")
+            for bad in (compact.replace(self.head, self.base), compact.replace("fixture", "other"),
+                        compact.replace("Recheck this change.", "Contract preserved.")):
+                with (patch.dict(entry, body=bad), patch.dict(hist, body=bad),
+                      patch.dict(latest, diff=bad), self.assertRaises(ValueError)):
+                    inspect()
+            with patch.dict(latest, editor={"login": "other", "__typename": "User"}), self.assertRaises(ValueError):
+                inspect()
+        hist["updatedAt"] = entry["updated_at"] = "2026-11-01T10:03:02Z"
+        with self.assertRaises(ValueError):
+            inspect()
+
     def test_warning_preserves_navigation_scope(self):
         body = self.warning_body()
         unscoped = body.replace("?scope=fixture&amp;", "?")

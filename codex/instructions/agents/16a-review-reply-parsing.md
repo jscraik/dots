@@ -107,8 +107,8 @@ The exact leading `<!-- codex-review-receipt:v1 -->` marker followed by a
 blank line may decorate one supported Codex report or standalone verdict.
 Remove that single prefix only inside the authenticated Codex adapters; retain
 the complete report, head binding and footer checks. Duplicate, altered or
-embedded markers and added findings remain unsupported. A marked security-only
-report stays informational and cannot supply code-review clearance.
+embedded markers and added findings remain unsupported. The receipt marker alone
+cannot establish the trigger or supply code-review clearance.
 
 The authenticated Codex connector's fixed code-review no-issues report may
 also qualify when its reviewed commit matches the current head and its complete
@@ -116,7 +116,14 @@ standard footer is intact. Extra findings, errors or unknown layout fail closed.
 The parser accepts the optional `codex-review-receipt:v1` header and fixed endings
 such as `Another round soon, please!`, `Bravo.` and `What shall we delve into next?`.
 It rejects duplicate or unknown receipt headers and unknown endings.
-Security-only receipts remain informational.
+
+An exact security-only no-findings report labelled `Automatically triggered`
+is informational. An unlabelled report remains blocking unless the matching
+completed `Manual request` row and both authenticated native receipts validate
+for the current head. A later verified combined code and security review for
+the current head may supersede an older manual report. A code-only review
+cannot do so.
+
 Recognise only the fixed report endings, including the observed `Breezy!`, `Swish!`,
 `:rocket:` and `:+1:` variants; these endings do not replace the reviewed-commit
 field, authenticated author or intact footer.
@@ -126,8 +133,8 @@ Its exact current-head clearance statement `No findings for <full head sha>.`
 may also qualify when any trailing text is only its known auto-appended footer
 (a `View task` link and/or the About Codex in GitHub details block). Short
 SHAs, other heads, extra prose, and other authors fail closed.
-Its legacy activity-only summary and security-only no-findings report are
-informational. Explicit versioned code completion follows the native route below.
+Its legacy activity-only summary is informational.
+Security-only reports follow the trigger and pairing rules above. Explicit versioned code completion follows the native route below.
 An exact informational report stays neutral after the PR head advances; its
 recorded commit must remain well-formed and internally consistent, but is not
 clearance for either the old or current head.
@@ -318,6 +325,14 @@ erase another finding, replace current-head coverage, or alter completion time.
 Authenticated App identity, successful inspection phases, immutable history and
 all existing CI, thread and reviewer-quorum requirements remain mandatory.
 Unknown walkthrough, pre-merge, context and merge-risk prose remains blocking.
+
+For reinspection only, a compact CodeRabbit edit that changes a passing check
+explanation can identify an outstanding concern. Require the same check names,
+PR, scope and head, the immediately preceding full report, authenticated
+editor history and the original successful check. Use the original run start
+for request ordering. The latest bot edit may precede the matching REST and
+GraphQL update by one second. This exception supplies no clearance. Changed
+explanations still require independent review.
 
 An earlier draft or on-demand review checkbox click carries no review authority.
 Require the PR author, a single unchecked-to-checked request transition between

@@ -31,9 +31,7 @@ INCLUDED_LIMIT_MARKERS = (
     "<!-- end of auto-generated comment: rate limited by coderabbit.ai -->",
 )
 
-
 INCLUDED_LIMIT_COOLDOWN = re.compile(r"\*\*Next included review available in [0-9]+ minutes?\.\*\*")
-
 
 LIMIT_REVIEW_RANGE = re.compile(
     r"^(?:> )?Reviewing files (?:that changed from the base of the PR and )?"
@@ -41,15 +39,11 @@ LIMIT_REVIEW_RANGE = re.compile(
     re.MULTILINE | re.IGNORECASE,
 )
 
-
 REINSPECTION_SOURCE_ERROR = "reinspection requires an exact-PR CodeRabbit concern source, without clarification"
-
 
 REINSPECTION_CONCERN_ERROR = "reinspection requires one authenticated current-head CodeRabbit concern"
 
-
 REINSPECTION_CLEARED_ERROR = "the selected reinspection concern has already been cleared"
-
 
 FULL_REVIEW_INVOCATION = re.compile(r"\s*@coderabbitai\s+full\s+review(?:\s|$)", re.IGNORECASE)
 
@@ -432,6 +426,15 @@ class CodeRabbitEvidence:
         if not isinstance(pr.get("reviews"), list):
             raise ValueError("reinspection formal review inventory is unavailable")  # noqa: TRY004 -- blocked evidence
 
+    def _edited_source(self, target, evidence):
+        if target.inline or target.formal or not self._has_coderabbit_summary([evidence.entry]):
+            return False
+        body = evidence.entry["body"]
+        return "Failed checks:" in body or (
+            "<!-- recent_review_status_start -->" in body and "<!-- recent_review_start -->" not in body
+            and "<!-- final_review_risk_coverage:" in body and "<!-- pre_merge_checks_walkthrough_start -->" in body
+        )
+
     def _has_coderabbit_summary(self, entries: list[dict]) -> bool:
         marker = "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->"
         return any(self.gate._review_login(item) == "coderabbitai" and marker in self.gate._review_body(item)
@@ -487,7 +490,7 @@ class CodeRabbitEvidence:
         pr = self._current_reinspection_pr(root, args, head, target, receipt_base) if target.formal else None
         evidence = (self._formal_evidence(root, args, head, target, pr) if pr else
                     self._load_reinspection_evidence(root, args, head, entries, target))
-        if self._has_coderabbit_summary([evidence.entry]) and not (target.inline or target.formal) and 'Failed checks:' in evidence.entry['body']:
+        if self._edited_source(target, evidence):
             pr = self._current_reinspection_pr(root, args, head, target, receipt_base)
             evidence = evidence._replace(created=self.gate._edited_warning_start(root, args.repo, head, evidence.entry, pr))
         self._require_reinspection_history(entries, self.actor_reader(root), target, evidence, head)

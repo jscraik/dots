@@ -168,7 +168,6 @@ EXPLICIT_SHA_BINDING_RE = re.compile(
 
 
 
-
 class _GateAPI:
     """Share the entry point's live bindings even under runpy and isolated imports."""
 
@@ -362,7 +361,7 @@ _codex_security_findings = _codex_body_gate._codex_security_findings
 _codex_code_completion = _codex_body_gate._codex_code_completion
 _codex_event_time = _codex_body_gate._codex_event_time
 _codex_service_user = _codex_body_gate._codex_service_user
-_codex_receipts_gate = _component("pr_gate_codex_receipts", "d7e2cebd8c547987f84392135bc8708a0b18d15fdd32b6e66b9f75651a84f3f2")
+_codex_receipts_gate = _component("pr_gate_codex_receipts", "79a9a0ccb1ccdb135c9ba00b02f2be646fcd28b99fa7db302385011c51755a13")
 _codex_reactions = _codex_receipts_gate._codex_reactions
 _codex_matching_reaction = _codex_receipts_gate._codex_matching_reaction
 _codex_completion_snapshot = _codex_receipts_gate._codex_completion_snapshot
@@ -370,7 +369,7 @@ _codex_receipts_unedited = _codex_receipts_gate._codex_receipts_unedited
 _codex_consistent_author = _codex_receipts_gate._codex_consistent_author
 _codex_correlated_receipts = _codex_receipts_gate._codex_correlated_receipts
 codex_completion_review = _codex_receipts_gate.codex_completion_review
-_rabbit_status_gate = _component("pr_gate_rabbit_status", "be869cdb36be3536182005b2f36115bd4b05fecef29ff5ce73908290d1ca2f10")
+_rabbit_status_gate = _component("pr_gate_rabbit_status", "b6fa60993c060bc0a3754ccafe5768932dba6dcc94e6cef11f1dad407e2f9e88")
 _coderabbit_statuses = _rabbit_status_gate._coderabbit_statuses
 _coderabbit_native_sources = _rabbit_status_gate._coderabbit_native_sources
 _edited_warning_start = _rabbit_status_gate.edited_warning_start
@@ -380,8 +379,9 @@ _coderabbit_recent_layout = _rabbit_status_gate._coderabbit_recent_layout
 _coderabbit_status_layout = _rabbit_status_gate._coderabbit_status_layout
 _rabbit_completion_gate = _component("pr_gate_rabbit_completion", "18652a5faaa9675ca0efb4a53d7c2b721dfda549bdb1d5a40821dc8fe0f2cb7f")
 coderabbit_completion_review = _rabbit_completion_gate.coderabbit_completion_review
-_reports_gate = _component("pr_gate_reports", "bd83935653d349c29dbdc26683d769079525ab4c2348bae7027a4d43c1709586")
+_reports_gate = _component("pr_gate_reports", "2ae09925434338beec6ab033548bd058c4ae7fbee99206797e29680087675bcf")
 _codex_state_summary_informational = _reports_gate._codex_state_summary_informational
+_codex_security_report = _reports_gate._codex_security_report
 _codex_informational_report = _reports_gate._codex_informational_report
 _tessl_gate = _component("pr_gate_tessl", "cc7e3cb8e1d225c76fed246a1528f88d74880b9d140b8d25e240dae67c8794f8")
 TESSL_PROJECT_PREFLIGHT_NARRATIVE = _tessl_gate.TESSL_PROJECT_PREFLIGHT_NARRATIVE
@@ -432,7 +432,7 @@ _comment_timestamp = _review_comments_gate._comment_timestamp
 _review_timestamp = _review_comments_gate._review_timestamp
 _ordered_event_time = _review_comments_gate._ordered_event_time
 _review_blocker_shape_hints = _review_comments_gate._review_blocker_shape_hints
-_concerns_gate = _component("pr_gate_concerns", "2829a3692d00a1bc5e9c0e2e47089c1437133213489bc2409c7b2f3d46e2cfec")
+_concerns_gate = _component("pr_gate_concerns", "ee99c68d4eed536d1380c13bfa104a94a18dce70bbfdd2c33a7ef8dd66e6e2db")
 outstanding_bot_concerns = _concerns_gate.outstanding_bot_concerns
 review_clearance_guidance = _concerns_gate.review_clearance_guidance
 native_review_diagnostics = _concerns_gate.native_review_diagnostics
@@ -451,7 +451,7 @@ _normalize_standalone_quota = _inspection_gate._normalize_standalone_quota
 _metadata_verification_matches = _inspection_gate._metadata_verification_matches
 _independent_inspection_report = _inspection_gate._independent_inspection_report
 _inspection_provenance_matches = _inspection_gate._inspection_provenance_matches
-_reviews_gate = _component("pr_gate_reviews", "196a3761913c2ab8a2229989a78d911d1cdd7de6e1d6cf33cd89830a15ad4a45")
+_reviews_gate = _component("pr_gate_reviews", "6600fb6cf3036c1bdfc9f0892f17565e50482d4d000811ddc64962ea6cafa4db")
 reviews_lane = _reviews_gate.reviews_lane
 _results_gate = _component("pr_gate_results", "ee04b9e41705d6e7b08f132b5986c7107d276a281ea4a949db71f52944b6a8c7")
 review_inspection_authority = _results_gate.review_inspection_authority
