@@ -6,12 +6,13 @@ import shlex
 import signal
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
 
+from coverage_fixture import ROOT, fixture_python_no_bytecode
 
-CHECK = Path(__file__).resolve().parents[1] / "scripts/check-browser.py"
+
+CHECK = ROOT / "scripts/check-browser.py"
 DENIAL = "bootstrap_check_in org.chromium.Chromium.MachPortRendezvousServer.123: Permission denied (1100)"
 DOM = "<html><head></head><body></body></html>"
 
@@ -25,7 +26,7 @@ class BrowserProbeTests(unittest.TestCase):
 
     def run_cli(self, *args, data="", exit_code=1):
         env = {"HOME": str(self.root), "TMPDIR": str(self.root), "PRIVATE_TEST": "hidden"}
-        result = subprocess.run([sys.executable, "-B", CHECK, *args], env=env, input=data,
+        result = subprocess.run([*fixture_python_no_bytecode(ROOT), CHECK, *args], env=env, input=data,
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, exit_code, result.stderr)
         self.assertNotIn("hidden", result.stdout + result.stderr)
@@ -66,7 +67,7 @@ echo '<html><head></head><body></body></html>'""")
         pid_file.unlink(missing_ok=True)
         self.fake(f'echo "$$" > {shlex.quote(str(pid_file))}\nkill -{int(signum)} "$PPID"\nexec sleep 4')
         env = {"HOME": str(self.root), "TMPDIR": str(self.root)}
-        result = subprocess.run([sys.executable, "-B", CHECK, "--chromium", self.binary],
+        result = subprocess.run([*fixture_python_no_bytecode(ROOT), CHECK, "--chromium", self.binary],
                                 env=env, capture_output=True, timeout=3)
         self.assertEqual(result.returncode, expected)
         with self.assertRaises(ProcessLookupError):
