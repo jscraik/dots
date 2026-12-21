@@ -17,9 +17,25 @@ loading, 1Password MCP, and native Git signing are independent contracts; see
 ## MCP and API failures
 
 For a Codex startup or MCP failure, inspect `codex mcp list` and use
-`$mcp-startup-triage`. Confirm the first failing layer before retrying. Do not
+`$mcp-startup-triage` if available. Otherwise follow the
+[tool's supported diagnostics](../tooling.md#runtime-failures). Confirm the first failing layer before retrying. Do not
 assume `op account list`, an environment dump, or an unrelated API probe proves
 that an MCP server is authenticated.
+
+For 1Password Environments use the [local MCP server](https://www.1password.dev/environments/mcp-server).
+An enabled entry proves registration only. If tools are missing, check the
+current session's startup result and the configured executable. For a timeout,
+check that Desktop is unlocked and Settings → Developer → Integrate with MCP
+clients is enabled. Retry in a fresh client session with the user present
+for approval. Verify authentication and an authorised names-only lookup
+before reporting recovery. A longer timeout cannot grant access.
+
+For an already authorised command that needs injected variables, use the
+[credential wrapper](../1Password.md#codex-credential-wrapper) with the
+specific child and required names. Request its normal execution approval
+when needed. Do not redirect the user to Terminal merely because MCP is
+unavailable. Respect any denial, keep the FIFO protected and never grant
+workspace socket access as a remedy for an MCP timeout.
 
 ## Hosted CI
 
