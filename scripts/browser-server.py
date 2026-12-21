@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+import pwd
 import shutil
 import signal
 import subprocess
@@ -29,6 +30,11 @@ def guarded(denied, command):
         defines += ["-D", f"DENY{index}={os.path.realpath(path)}"]
         rules.append(f'(deny file-read* file-write* (subpath (param "DENY{index}")))')
     return [SANDBOX_EXEC, *defines, "-p", "".join(rules), *command]
+
+
+def account_home():
+    # HOME is caller controlled; the account record names where the secrets really are.
+    return Path(pwd.getpwuid(os.getuid()).pw_dir)
 
 
 def arguments():
@@ -70,7 +76,7 @@ def main():
     if sys.platform != "darwin" or not node:
         print("This server needs macOS and node on PATH.", file=sys.stderr)
         return 2
-    denied = [Path.home() / name for name in SECRET_PATHS] + args.deny
+    denied = [account_home() / name for name in SECRET_PATHS] + args.deny
     command = guarded(denied, [node, "-e", SERVER, str(args.playwright.resolve()),
                                str(args.chromium.resolve())])
     signal.signal(signal.SIGTERM, stop)

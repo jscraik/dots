@@ -96,6 +96,8 @@ It prints `BROWSER_WS=ws://127.0.0.1:…`. In the test, call
 
 The server and its browser cannot read or write `~/.codex/.env`,
 `~/.codex/auth.json`, `~/.ssh` or `~/.aws`. Add others with `--deny`.
+The rule covers those paths, including through symlinks. An existing hard
+link or copy elsewhere is not covered.
 Everything else your account can access stays reachable, and the Codex
 network allowlist does not apply. Anyone holding the printed address can
 drive the browser. Use it for trusted projects and stop it afterwards.

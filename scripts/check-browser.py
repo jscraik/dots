@@ -37,6 +37,14 @@ def classify(stderr):
     return "unknown_failure"
 
 
+def stop_group(pid):
+    """Kill the browser and any helpers left in its session."""
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 def execute(command, home, timeout):
     env = {"HOME": home, "TMPDIR": home, "PATH": os.defpath}
     with subprocess.Popen(command, cwd=home, env=env, start_new_session=True,
@@ -44,11 +52,11 @@ def execute(command, home, timeout):
         try:
             out, err = child.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            return "timeout", None
+            stop_group(child.pid)
+            known = classify(child.communicate(timeout=5)[1])
+            return ("timeout" if known == "unknown_failure" else known), None
+        finally:
+            stop_group(child.pid)
         if child.returncode:
             return classify(err), child.returncode
         return ("ok" if out.strip() == BLANK else "unexpected_dom"), 0

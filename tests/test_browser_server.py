@@ -1,11 +1,13 @@
 """Check the browser server's path guard with disposable files and no browser."""
 
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/browser-server.py"
@@ -38,11 +40,17 @@ class BrowserServerTests(unittest.TestCase):
     def test_denied_paths_are_unreadable_to_child_processes(self):
         secret, nested, plain = self.write("secret"), self.write("keys/id"), self.write("plain")
         denied = [secret, nested.parent]
-        for path, readable in ((secret, False), (nested, False), (plain, True)):
+        link = self.root / "link"
+        link.symlink_to(secret)
+        for path, readable in ((secret, False), (link, False), (nested, False), (plain, True)):
             command = SERVER.guarded(denied, ["/bin/sh", "-c", '/bin/cat "$0"', str(path)])
             result = subprocess.run(command, capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode == 0, readable, result.stderr)
             self.assertEqual(result.stdout, "dummy" if readable else "")
+
+    def test_default_secrets_ignore_the_home_variable(self):
+        with mock.patch.dict(os.environ, {"HOME": str(self.root)}):
+            self.assertNotEqual(SERVER.account_home(), self.root)
 
     def test_rejects_a_missing_browser(self):
         self.write("package.json")
