@@ -35,6 +35,7 @@
 !/.circleci/
 !/.circleci/config.yml
 !/.circleci/test-durations.json
+!/.circleci/test-suites.yml
 !/.coderabbit.yaml
 !/.coderabbit/
 !/.coderabbit/instructions/
