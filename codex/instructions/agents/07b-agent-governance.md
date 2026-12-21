@@ -46,15 +46,17 @@ coordination without explicit authority.
 
 Mailbox completion is normally sufficient review evidence. Require a durable
 artifact only when the selected repository contract names the artifact path,
-owner, and validator. The coordinator, not a reviewer, owns any required
-durable capture unless the selected contract explicitly delegates it.
+owner, and validator. The coordinator saves review evidence or assigns capture
+to a separate authorised writer when the contract permits. Reviewers return
+findings by message even when given a report path. An assignment cannot
+expand their permissions.
 Before a large swarm, run a one-agent artifact probe only when runtime health
 is uncertain or the selected artifact contract requires it; verify the probe's
 assigned output.
 
 Role names and routing metadata do not assign artifact-writing work. The parent
 must explicitly assign that deliverable and its scope. Implementation children
-may edit assigned source files and tests; reviewers normally remain read-only.
+may edit assigned source files and tests; reviewers remain read-only.
 Preserve attribution in consolidated records: a child-reported result is not
 independently reproduced evidence unless the coordinator actually reruns it.
 The retired role catalog and routing map are removed. Dispatch through the active
@@ -63,7 +65,7 @@ and schemas support explicitly assigned artifacts and historical evidence only.
 The stop hook records lifecycle completion, not acceptance. It does not parse
 completion markers or validate files. For a required report, the coordinator
 runs `python3 scripts/validate-agent-artifacts.py <artifact-path>` from
-`codex/`, then checks candidate binding and provenance before accepting it.
+`codex/` in the [admitted G7 environment](10-agent-testing-gates.md#auto-checks), then checks candidate binding and provenance before accepting it.
 
 ### Artifact-required compatibility controls
 
