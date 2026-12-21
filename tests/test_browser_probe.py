@@ -66,6 +66,11 @@ echo '<html><head></head><body></body></html>'""")
         time.sleep(2)
         self.assertFalse(marker.exists())
 
+    def test_timeout_survives_a_helper_that_escapes_the_group(self):
+        escape = "import os, time; os.fork() and os._exit(0); os.setsid(); time.sleep(8)"
+        self.fake(f"'{sys.executable}' -c '{escape}'\nsleep 30")
+        self.assertEqual(self.run_cli("--chromium", self.binary, "--timeout", "1")["status"], "timeout")
+
     def test_wrong_dom(self):
         self.fake("echo hidden")
         self.assertEqual(self.run_cli("--chromium", self.binary)["status"], "unexpected_dom")

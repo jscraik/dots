@@ -45,6 +45,14 @@ def stop_group(pid):
         pass
 
 
+def late_stderr(child):
+    """Collect what a stopped browser wrote, even if an escaped helper holds the pipes."""
+    try:
+        return child.communicate(timeout=5)[1]
+    except subprocess.TimeoutExpired as late:
+        return late.stderr or b""
+
+
 def execute(command, home, timeout):
     env = {"HOME": home, "TMPDIR": home, "PATH": os.defpath}
     with subprocess.Popen(command, cwd=home, env=env, start_new_session=True,
@@ -53,7 +61,7 @@ def execute(command, home, timeout):
             out, err = child.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             stop_group(child.pid)
-            known = classify(child.communicate(timeout=5)[1])
+            known = classify(late_stderr(child))
             return ("timeout" if known == "unknown_failure" else known), None
         finally:
             stop_group(child.pid)
