@@ -31,10 +31,13 @@ python3 -B "$DOTS_ROOT/scripts/check-browser.py" --chromium "$CHROMIUM_BIN" &&
   ./node_modules/.bin/playwright test --project=chromium
 ```
 
-The probe returns 0 only for a clean exit with the expected blank DOM.
-Failures return 1 and invalid arguments return 2. JSON includes a status,
-the child return code when available (negative for a signal), and advice.
-The probe suppresses raw browser output. A pass covers startup only.
+Completed probes return 0 for a clean exit with the expected blank DOM and 1
+for a failure. The JSON result includes the status, the child return code when
+available (negative if the child exited on a signal), and advice. Invalid
+arguments return 2 and print usage to stderr. If SIGINT or SIGTERM interrupts
+the probe during browser startup, it stops the browser process group, reaps
+the browser child and exits without JSON. Shells report 130 for SIGINT and 143
+for SIGTERM. The probe suppresses raw browser output. A pass covers startup only.
 
 | Status | Next check |
 | --- | --- |
