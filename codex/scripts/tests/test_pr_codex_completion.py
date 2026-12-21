@@ -21,13 +21,13 @@ FIXTURE = Path(__file__).parent / "fixtures/codex-code-completion.txt"
 
 
 class CodexCompletionTests(unittest.TestCase):
-    def test_pixelpals_pr17_exact_review_receipt(self) -> None:
-        """PixelPals PR #17, GitHub issue comment 7780917438."""
-        head = "5fcc995bc65bc12af0e09549016927c68cd97aa1"
+    def test_exact_review_receipt_with_closing_question(self) -> None:
+        """Match the closing question only for the reviewed commit."""
+        head = "a" * 40
         body = (
             "<!-- codex-review-receipt:v1 -->\n\n"
             "Codex Review: Didn't find any major issues. What shall we delve into next?\n\n"
-            "**Reviewed commit:** `5fcc995bc6`\n\n" + MODULE._CODEX_ABOUT_GITHUB_FOOTER
+            f"**Reviewed commit:** `{head[:10]}`\n\n" + MODULE._CODEX_ABOUT_GITHUB_FOOTER
         )
         review = {"body": body, "state": "COMMENTED", "user": {"login": LOGIN}}
         self.assertTrue(MODULE._bot_review_is_acceptable(review, head))
@@ -1122,8 +1122,9 @@ class CodexCompletionTests(unittest.TestCase):
             "updated_at": "2026-10-07T15:58:20Z",
         }
 
-        def inspect(entries: list[dict], resolved: str = HEAD, *, head: str = HEAD) -> dict | None:
+        def inspect(entries: list[dict], resolved: str = HEAD, *, head: str = HEAD, inline=None) -> dict | None:
             pr = {**self.pr, "headRefOid": head}
+            inline = [] if inline is None else inline
             with (
                 patch.object(
                     MODULE,
@@ -1133,16 +1134,38 @@ class CodexCompletionTests(unittest.TestCase):
                 patch.object(MODULE, "git", return_value=resolved),
                 patch.object(MODULE, "gh_pr", return_value=(pr, None)),
                 patch.object(MODULE, "issue_comments", return_value=(entries, None)),
-                patch.object(MODULE, "review_comments", return_value=([], None)),
+                patch.object(MODULE, "review_comments", return_value=(inline, None)),
                 patch.object(MODULE, "_codex_receipts_unedited", return_value=True),
             ):
                 result, error = MODULE.codex_completion_review(
-                    Path.cwd(), pr, head, [], entries
+                    Path.cwd(), pr, head, inline, entries
                 )
             self.assertIsNone(error)
             return result
 
         entries = [summary, code, security]
+        # A draft review on the same commit is not the ready event's code receipt.
+        draft = {**code, "created_at": "2026-10-07T15:31:10Z", "updated_at": "2026-10-07T15:31:10Z"}
+        draft["body"] = code_body.replace("Chef's kiss.", "Keep it up!")
+        self.assertIsNone(inspect([summary, draft, security]))
+        self.assertEqual(inspect([summary])["clearance_scope"], "code_only")
+        self.assertEqual(inspect([summary], inline=[draft])["clearance_scope"], "code_only")
+        for event in (code, security):
+            with self.subTest(completion=event["created_at"]):
+                self.assertIsNone(inspect([summary], inline=[event]))
+                edited = {**draft, "updated_at": event["created_at"]}
+                self.assertIsNone(inspect([summary], inline=[edited]))
+        ready = {**summary, "body": summary["body"].replace("Manual request", "Draft marked ready")}
+        scoped = inspect([ready, draft])
+        self.assertEqual(scoped["clearance_scope"], "code_only")
+        self.assertEqual(scoped["completion_evidence"]["security_findings"], "unknown")
+        self.assertNotIn("code_receipt_url", scoped["completion_evidence"])
+        prior = {**draft, "body": "P1: security finding still open"}
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [prior, scoped], HEAD), ["Codex"])
+        for changed in (summary["body"].replace('"mergeGateEnabled":false', '"mergeGateEnabled":true'),
+                        summary["body"] + "\nP1: unresolved"):
+            self.assertNotEqual(changed, summary["body"])
+            self.assertIsNone(inspect([{**summary, "body": changed}]))
         completed = inspect(entries)
         self.assertIsNotNone(completed)
         self.assertEqual(
@@ -1245,7 +1268,6 @@ class CodexCompletionTests(unittest.TestCase):
         early_update = {**reversed_summary, "updated_at": "2026-10-07T15:58:12Z"}
         self.assertIsNone(inspect([early_update, reversed_security, reversed_code]))
         for altered in (
-            [summary],
             [summary, code],
             [summary, security],
             entries + [security],
