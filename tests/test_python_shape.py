@@ -16,6 +16,9 @@ def fixture(code: str, lines: int = 150) -> str:
 
 
 class PythonShapeTests(unittest.TestCase):
+    def test_intentional_smarter_testing_rerun_probe(self) -> None:
+        self.fail("Expected failure on the isolated Smarter Testing verification branch")
+
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
