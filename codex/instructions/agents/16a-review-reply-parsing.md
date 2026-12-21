@@ -161,9 +161,8 @@ The observed collapsed `Codex Review Summary` details wrapper is presentation
 only: its exact completed label and matching closing tag may surround the same
 validated content. Extra prose, malformed nesting and unknown labels still fail.
 The security state may be the exact all-null shape only when no security row or
-security metadata exists. A completed code or security row with both finding flags null
-is not eligible on its own, including for code-only quorum. It requires the
-independently authenticated reports described below. Mixed null/false, true
+security metadata exists. A completed row with both finding flags null
+cannot establish a clean result for that row. Mixed null/false, true
 flags, incomplete state, enabled merge gates and conflicting identities fail.
 Only explicit false flags or the complete correlated native report join can
 establish no findings; null alone never does.
@@ -172,14 +171,21 @@ to `clearance_scope: code_only`. It may supply code-review quorum but cannot era
 any earlier untyped Codex concern, including a security finding. Required security
 checks and all other gates remain independent. The receipt records code and
 security evidence separately, including when another provider blocks readiness.
-The uncorroborated-unknown-security extension is deferred in this public port;
-the existing strict receipt regressions remain required.
+For [#144](https://github.com/jscraik/dots/pull/144), the policy owner explicitly
+approved counting clean code without paired receipts under these conditions.
+An authenticated App summary can supply code-only quorum when the completed
+code row explicitly reports both flags false, the completed security row
+reports both flags null and its merge gate is disabled. Require both rows
+on the current head, consistent App and PR identity, distinct completion times,
+valid publication timing and no other comments created or updated within
+three seconds of either completion. Record security as unknown. Preserve prior
+concerns and independent security requirements.
 Verify authenticated service identity, same-PR URL, timestamps and an unchanged
 live inventory snapshot. Later security or metadata updates do not move the code
 completion time; later findings still block. No optional reaction is required
 for this explicit state.
 A combined summary with both finding fields null in either completed row may
-qualify only when two exact, unedited native reports independently corroborate
+qualify for combined clearance only when two exact, unedited native reports independently corroborate
 the code and security results. Any other completed row must have both flags
 explicitly false or both null. A code-only summary needs explicit false flags.
 Require one report of each kind from the same authenticated Codex GitHub App and
@@ -212,7 +218,7 @@ diagnostic nor a repeated code-only review changes the security decision.
 A later qualifying combined review with current security evidence can clear the hold.
 
 For a CodeRabbit summary that retains its separate review status, accept a
-single compact checks refresh only when the authenticated original passes,
+single compact or full checks refresh only when the authenticated original passes,
 existing rows and explanations remain intact, and new rows are literal passes.
 Keep the original review time. A new warning in an older comment can support
 reinspection only when the bot edit history and one matching native check

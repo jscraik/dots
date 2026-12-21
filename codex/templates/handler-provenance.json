@@ -338,7 +338,7 @@
     {
       "path": "codex/scripts/pr_gate_codex_receipts.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "d7e2cebd8c547987f84392135bc8708a0b18d15fdd32b6e66b9f75651a84f3f2"
+      "candidate_sha256": "c203ad1d0eae70820eba26ac8f00b3627d1cb2dae0733648076f9089b2433af7"
     },
     {
       "path": "codex/scripts/pr_gate_command.py",
@@ -348,7 +348,7 @@
     {
       "path": "codex/scripts/pr_gate_concerns.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "9722b509388c29a86df186d297073ab451d3af1e1d3577db78533968af3a351a"
+      "candidate_sha256": "77ad18e35a8c4dfd78b84f5b2aa8a8f992c5bd9d471c276831b4c88c14f0bedf"
     },
     {
       "path": "codex/scripts/pr_gate_endorsements.py",
@@ -464,13 +464,13 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection.",
         "Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository.",
-        "Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository. Qualify separately authorised operation-bound lifecycle receipts with exact transitions, five-minute expiry, remote replacement ancestry, original PR/head coverage and post-state readback; these receipts prove no CI, review or merge clearance.",
+        "Qualify separately authorised operation-bound lifecycle receipts with exact transitions, five-minute expiry, remote replacement ancestry, original PR/head coverage and post-state readback; these receipts prove no CI, review or merge clearance.",
         "Report a supersession close on a head outside the receipt using the mutation response or readback.",
         "Use the provider workflow run ID to group reruns and keep checks without a workflow run separate.",
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "fb48caa989e341b4555d735c979feda7cd051295e1219f1c6a52c3db23ee4042"
+      "candidate_sha256": "9f5c3993ca3204f2a1dfd8263e6a7e95ae8496a67c8f417630131787c406a818"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",

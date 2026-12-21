@@ -441,6 +441,20 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         self.assert_refresh_history(refreshed)
         self.assert_refresh_history(refreshed.replace("\n", "\r\n", 1), self.body.replace("\n", "\r\n"))
 
+    def test_additive_check_preserves_rich_review_time_and_findings(self):
+        extra = f"| Validation | ![Passed]({ASSETS}pre-merge-checks-passed.svg) | Validation passed. |"
+        body = self.body.replace("</sup> 1", "</sup> 2").replace("Contract preserved. |", "Contract preserved. |\n" + extra)
+        history = self.refreshed_history(body)
+        with patch.dict(self.entry, {"updated_at": history["updatedAt"]}):
+            result, error = self.candidate(body=body, history=history)
+            self.assertIsNone(error)
+            original = history["userContentEdits"]["nodes"][1]
+            self.assertEqual(result["completion_evidence"]["publication_edit_id"], original["id"])
+            self.assertEqual(result["completion_evidence"]["completed_at"], original["editedAt"])
+            for bad in ("Review incomplete", "Validation passed. P1: open finding"):
+                changed = body.replace("Validation passed.", bad)
+                self.assertIsNone(self.candidate(body=changed, history=self.refreshed_history(changed))[0])
+
     def test_checks_refresh_needs_the_original_authenticated_review(self):
         before, rest = self.body.split("<!-- recent_review_start -->")
         after = rest.split("<!-- recent_review_end -->")[1]
@@ -1000,6 +1014,8 @@ class StructuredCodeRabbitTests(unittest.TestCase):
 
     def test_refresh_cannot_erase_changed_business_content_or_unknown_concerns(self):
         for body in (self.body.replace("Task context", "Changed task context"),
+                     self.body.replace("Contract preserved.", "Validation passed. P1: unresolved finding."),
+                     self.body.replace('"kind": "reviewed"', '"kind": "skipped"'),
                      self.body.replace("Contract preserved.", "A new concern remains."),
                      self.body.replace("A bounded configuration change.", "Changed risk rationale."),
                      self.body + "\nUnclassified concern"):

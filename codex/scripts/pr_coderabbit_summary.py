@@ -22,11 +22,8 @@ def _load_content():
 
 _CONTENT = _load_content()
 UUID = _CONTENT.UUID
-PENDING_START = _CONTENT.PENDING_START
-PENDING_END = _CONTENT.PENDING_END
-_block = _CONTENT._block
-_details = _CONTENT._details
-_wrapper = _CONTENT._wrapper
+PENDING_START, PENDING_END = _CONTENT.PENDING_START, _CONTENT.PENDING_END
+_block, _details, _wrapper = _CONTENT._block, _CONTENT._details, _CONTENT._wrapper
 _without_approval_policy = _CONTENT._without_approval_policy
 _known_provider_assertion = _CONTENT._known_provider_assertion
 
@@ -122,7 +119,7 @@ def _checks_refresh(body, original, slug, number, head):
     before, after = updated.split(recent, 1)
     if "<!-- recent_review_status_start -->" in original:
         after = after.removeprefix("\n")
-    return (body.rstrip() == (before + after).rstrip()
+    return ((body == updated or body.rstrip() == (before + after).rstrip())
             and structured_summary(updated, slug, number, head) is not None)
 
 
@@ -260,9 +257,12 @@ def _versions(nodes, run_line, compact):
 
 
 def _rich_edits(versions, compact, rich_body, slug, pr, head):
-    # Display edits preserve reviewed content and cannot clear later findings.
-    stable_body = _without_approval_policy(versions[-1]["diff"], head)
+    original, latest = versions[-1], versions[0]["diff"]
+    stable_body = _without_approval_policy(original["diff"], head)
     rich_edits = [version for version in versions if not compact(version)]
+    if rich_body is None and len(versions) == 2 and versions[0]["editedAt"] > original["editedAt"]:
+        if _checks_changed(latest, original["diff"]) and _checks_refresh(latest, original["diff"], slug, pr["number"], head):
+            rich_edits = [original]
     if not rich_edits or rich_body is not None and rich_edits != versions[-len(rich_edits):]:
         raise ValueError("inconsistent review evidence")
     for version in rich_edits:

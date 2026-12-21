@@ -21,13 +21,13 @@ FIXTURE = Path(__file__).parent / "fixtures/codex-code-completion.txt"
 
 
 class CodexCompletionTests(unittest.TestCase):
-    def test_pixelpals_pr17_exact_review_receipt(self) -> None:
-        """PixelPals PR #17, GitHub issue comment 7780917438."""
-        head = "5fcc995bc65bc12af0e09549016927c68cd97aa1"
+    def test_exact_review_receipt_with_closing_question(self) -> None:
+        """Match the closing question only for the reviewed commit."""
+        head = "a" * 40
         body = (
             "<!-- codex-review-receipt:v1 -->\n\n"
             "Codex Review: Didn't find any major issues. What shall we delve into next?\n\n"
-            "**Reviewed commit:** `5fcc995bc6`\n\n" + MODULE._CODEX_ABOUT_GITHUB_FOOTER
+            f"**Reviewed commit:** `{head[:10]}`\n\n" + MODULE._CODEX_ABOUT_GITHUB_FOOTER
         )
         review = {"body": body, "state": "COMMENTED", "user": {"login": LOGIN}}
         self.assertTrue(MODULE._bot_review_is_acceptable(review, head))
@@ -1014,14 +1014,17 @@ class CodexCompletionTests(unittest.TestCase):
         self.assertNotIn("fresh Codex security review", guidance)
         self.assertIn("wait for that run", guidance)
 
-    def test_later_code_receipt_finishes_code_with_unknown_security_findings(self):
+    def pending_code_report(self):
         body, state = self.state_body()
         original = json.dumps(state)
         state["code_review"].update(status="running", has_any_findings=None, has_unresolved_findings=None)
         state["security_review"].update(has_any_findings=None, has_unresolved_findings=None)
-        pending = {**self.entry, "user": {"login": LOGIN, "type": "Bot", "id": 123},
-                   "performed_via_github_app": {"id": 1144995, "slug": "chatgpt-codex-connector"},
-                   "updated_at": "2026-10-10T17:39:59Z", "body": body.replace(original, json.dumps(state))}
+        return {**self.entry, "user": {"login": LOGIN, "type": "Bot", "id": 123},
+                "performed_via_github_app": {"id": 1144995, "slug": "chatgpt-codex-connector"},
+                "updated_at": "2026-10-10T17:39:59Z", "body": body.replace(original, json.dumps(state))}
+
+    def test_later_code_receipt_finishes_code_with_unknown_security_findings(self):
+        pending = self.pending_code_report()
         diagnostics = {}
         self.assertEqual(MODULE.outstanding_bot_concerns([], [], [pending], HEAD, diagnostics=diagnostics), ["Codex"])
         self.assertIn("codex_code_review_in_progress", diagnostics["Codex"])
@@ -1032,6 +1035,15 @@ class CodexCompletionTests(unittest.TestCase):
         self.assertNotIn("wait for that run", guidance)
         self.assertIn("fresh Codex security review", guidance)
         self.assertNotIn("codex_code_review_in_progress", diagnostics["Codex"])
+
+    def test_later_standalone_security_receipt_does_not_finish_code(self):
+        pending = self.pending_code_report()
+        body = (FIXTURE.parent / "codex-security.txt").read_text().replace("983e9e55b0", HEAD[:10])
+        security = {**pending, "body": "<!-- codex-review-receipt:v1 -->\n\n" + body,
+                    "created_at": "2026-10-10T17:40:00Z", "updated_at": "2026-10-10T17:40:00Z"}
+        diagnostics = {}
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [pending, security], HEAD, diagnostics=diagnostics), ["Codex"])
+        self.assertIn("codex_code_review_in_progress", diagnostics["Codex"])
 
     def test_stale_security_flags_are_independent_of_code_findings(self):
         entry, state = self.stale_security_report()
@@ -1189,7 +1201,8 @@ class CodexCompletionTests(unittest.TestCase):
             "updated_at": "2026-10-07T15:58:20Z",
         }
 
-        def inspect(entries: list[dict], resolved: str = HEAD) -> dict | None:
+        def inspect(entries: list[dict], resolved: str = HEAD, *, inline=None) -> dict | None:
+            inline = [] if inline is None else inline
             with (
                 patch.object(
                     MODULE,
@@ -1199,16 +1212,38 @@ class CodexCompletionTests(unittest.TestCase):
                 patch.object(MODULE, "git", return_value=resolved),
                 patch.object(MODULE, "gh_pr", return_value=(self.pr, None)),
                 patch.object(MODULE, "issue_comments", return_value=(entries, None)),
-                patch.object(MODULE, "review_comments", return_value=([], None)),
+                patch.object(MODULE, "review_comments", return_value=(inline, None)),
                 patch.object(MODULE, "_codex_receipts_unedited", return_value=True),
             ):
                 result, error = MODULE.codex_completion_review(
-                    Path.cwd(), self.pr, HEAD, [], entries
+                    Path.cwd(), self.pr, HEAD, inline, entries
                 )
             self.assertIsNone(error)
             return result
 
         entries = [summary, code, security]
+        # A draft review on the same commit is not the ready event's code receipt.
+        draft = {**code, "created_at": "2026-10-07T15:31:10Z", "updated_at": "2026-10-07T15:31:10Z"}
+        draft["body"] = code_body.replace("Chef's kiss.", "Keep it up!")
+        self.assertIsNone(inspect([summary, draft, security]))
+        self.assertEqual(inspect([summary])["clearance_scope"], "code_only")
+        self.assertEqual(inspect([summary], inline=[draft])["clearance_scope"], "code_only")
+        for event in (code, security):
+            with self.subTest(completion=event["created_at"]):
+                self.assertIsNone(inspect([summary], inline=[event]))
+                edited = {**draft, "updated_at": event["created_at"]}
+                self.assertIsNone(inspect([summary], inline=[edited]))
+        ready = {**summary, "body": summary["body"].replace("Manual request", "Draft marked ready")}
+        scoped = inspect([ready, draft])
+        self.assertEqual(scoped["clearance_scope"], "code_only")
+        self.assertEqual(scoped["completion_evidence"]["security_findings"], "unknown")
+        self.assertNotIn("code_receipt_url", scoped["completion_evidence"])
+        prior = {**draft, "body": "P1: security finding still open"}
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [prior, scoped], HEAD), ["Codex"])
+        for changed in (summary["body"].replace('"mergeGateEnabled":false', '"mergeGateEnabled":true'),
+                        summary["body"] + "\nP1: unresolved"):
+            self.assertNotEqual(changed, summary["body"])
+            self.assertIsNone(inspect([{**summary, "body": changed}]))
         completed = inspect(entries)
         self.assertIsNotNone(completed)
         self.assertEqual(
@@ -1266,7 +1301,6 @@ class CodexCompletionTests(unittest.TestCase):
         early_update = {**reversed_summary, "updated_at": "2026-10-07T15:58:12Z"}
         self.assertIsNone(inspect([early_update, reversed_security, reversed_code]))
         for altered in (
-            [summary],
             [summary, code],
             [summary, security],
             entries + [security],

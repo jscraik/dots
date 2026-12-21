@@ -69,6 +69,9 @@ class OutstandingBotConcernsContext:
         if api._review_login(entry) != 'chatgpt-codex-connector':
             return False
         body = api._review_body(entry)
+        report = api._codex_receipt_body(body)
+        if report.startswith('### 🛡️ Codex Security Review') and api._codex_informational_report(entry):
+            return security
         if entry.get('clearance_scope') == 'code_only' or api._codex_no_findings_report(body, None):
             # Code evidence can end a running hint only for code at the current head.
             candidate = entry if kind == 'review' else {**entry, 'state': 'COMMENTED'}

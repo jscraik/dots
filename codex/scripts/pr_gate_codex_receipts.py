@@ -161,6 +161,18 @@ class CodexCorrelatedReceiptsContext:
             return decision
         return self.bind_receipts()
 
+    def independent_code_state(self):
+        """An explicit clean code result can stand alone when no receipt is being joined."""
+        if self.read_summary() is not _NEXT or self.correlate_time() is not _NEXT:
+            return False
+        if self.group_entries() is not _NEXT or any(self.matches.values()):
+            return False
+        code = self.state['code_review']
+        security = self.state['security_review']
+        return (code['commit_sha'] == self.head and code['has_any_findings'] is False
+                and code['has_unresolved_findings'] is False and security['commit_sha'] == self.head
+                and security['has_any_findings'] is None and security['has_unresolved_findings'] is None)
+
     def read_summary(self):
         body = api._codex_receipt_body(api._review_body(self.summary))
         self.completion = api._codex_code_completion(body, corroborated_receipts=True)
@@ -170,8 +182,8 @@ class CodexCorrelatedReceiptsContext:
         if self.completion is None or marker is None or self.security_row is None or (not api._codex_service_user(self.summary)) or (not api._codex_consistent_author(self.summary)) or (self.summary['user'].get('type') != 'Bot') or (not isinstance(self.app, dict)) or (type(self.app.get('id')) is not int) or (self.app.get('id') != 1144995) or (self.app.get('slug') != 'chatgpt-codex-connector'):
             return None
         try:
-            state = json.loads(marker[1], object_pairs_hook=api._unique_provider_object)
-            if not any((state[name]['has_any_findings'] is None and state[name]['has_unresolved_findings'] is None for name in ('code_review', 'security_review'))):
+            self.state = json.loads(marker[1], object_pairs_hook=api._unique_provider_object)
+            if not any(row['has_any_findings'] is None and row['has_unresolved_findings'] is None for row in self.state.values()):
                 return None
         except (ValueError, TypeError, KeyError, RecursionError):
             return None
@@ -266,17 +278,19 @@ class CodexCompletionReviewContext:
             if not api._codex_service_user(self.entry):
                 continue
             if api._codex_code_completion(api._codex_receipt_body(api._review_body(self.entry))):
-                candidates.append((self.entry, None))
+                candidates.append((self.entry, None, False))
             elif (paired := api._codex_correlated_receipts(self.root, self.pr, self.head, self.entry, self.entries)):
-                candidates.append((self.entry, paired))
+                candidates.append((self.entry, paired, True))
+            elif CodexCorrelatedReceiptsContext(self.root, self.pr, self.head, self.entry, [*self.entries, *self.inline]).independent_code_state():
+                candidates.append((self.entry, None, True))
         if len(candidates) != 1:
             return (None, None)
-        self.entry, self.receipt_pair = candidates[0]
-        self.report_body = api._codex_receipt_body(api._review_body(self.entry))
-        self.completion = api._codex_code_completion(self.report_body, corroborated_receipts=self.receipt_pair is not None)
+        self.entry, self.receipt_pair, self.allow_unknown = candidates[0]
         return _NEXT
 
     def verify_identity(self):
+        self.report_body = api._codex_receipt_body(api._review_body(self.entry))
+        self.completion = api._codex_code_completion(self.report_body, corroborated_receipts=self.allow_unknown)
         if self.completion is None:
             return (None, 'Codex completion layout changed during parsing')
         prefix, self.completed = self.completion
@@ -300,7 +314,7 @@ class CodexCompletionReviewContext:
         if self.error or host != "github.com" or self.entry.get("html_url") != expected_url:
             return (None, None)
         self.state_head = api._codex_state_summary_body(
-            " ".join(self.report_body.split()), corroborated_receipts=self.receipt_pair is not None
+            " ".join(self.report_body.split()), corroborated_receipts=self.allow_unknown
         )[1]
         self.reactions, self.reaction = (None, None)
         return _NEXT
