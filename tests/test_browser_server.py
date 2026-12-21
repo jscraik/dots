@@ -88,6 +88,22 @@ class BrowserServerTests(unittest.TestCase):
             SERVER.stop(15, None)
         self.assertEqual(stopped.exception.code, 143)
 
+    @unittest.skipUnless(sys.platform == "darwin", "Seatbelt is macOS only")
+    def test_termination_stops_the_running_script(self):
+        self.write("package.json")
+        node = self.write("node")
+        node.write_text("#!/bin/sh\necho ready\nexec /bin/sleep 30\n")
+        node.chmod(0o700)
+        command = [sys.executable, "-B", SCRIPT, "--playwright", self.root, "--chromium", node]
+        env = os.environ | {"PATH": f"{self.root}{os.pathsep}{os.defpath}"}
+        with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, text=True) as script:
+            self.addCleanup(script.kill)
+            self.assertEqual(script.stdout.readline(), "ready\n")
+            script.terminate()
+            # The pipe closes only when the child holding it has stopped too.
+            self.assertEqual(script.communicate(timeout=10)[0], "")
+        self.assertEqual(script.returncode, 143)
+
     def test_rejects_a_missing_browser(self):
         self.write("package.json")
         result = subprocess.run(
