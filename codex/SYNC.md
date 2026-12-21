@@ -129,12 +129,15 @@ git diff --name-status "$previous_revision" HEAD -- codex/config.toml codex/temp
      --state-dir "$state_dir" "${review_args[@]}"
    ```
 
-   Packaged configuration and static rule checks can each take up to ten
-   minutes. Machine preparation allows 40 minutes. The checkout allows up to
-   two hours for each machine apply, check or rollback, including up to one
-   hour for projection. Let preparation finish. If it stops, inspect the private diagnostic
-   in that state directory. Confirm the active pointer before retrying with a
-   fresh directory. Keep the old receipt and leave all checks enabled.
+   The protected toolchain identity check allows two minutes. Packaged
+   configuration and static rule checks each allow ten minutes. Machine
+   preparation allows 40 minutes. The installer's machine apply, check and
+   rollback commands each allow two hours, including up to one hour for
+   projection. In rehearsal mode, the projector stops at 120 seconds even
+   though the packaged validator budgets are longer. Let preparation finish.
+   If it stops, inspect the private diagnostic in that state directory.
+   Confirm the active pointer before retrying with a fresh directory. Keep
+   the old receipt and leave all checks enabled.
 
 6. Require `status: prepared`. Review the private plan, record its
    `plan_digest`, and run apply and check from the same checkout. Both
