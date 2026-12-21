@@ -268,7 +268,19 @@ An explicitly pinned preserving rollback retains a consent-only config in that
 case, restores the other targets, and leaves the original installation receipts
 and absent backup unchanged.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a36031b60dedba8ca000fda15e287aee9835aa842a7bcbc279887a540050c570 -->
+
+The projector has a 120-second limit during rehearsal apply and check.
+That limit includes the packaged validators it runs, so a slow validator can
+cause projection to time out before it reaches its own limit. The
+[two-hour machine operation budget](../codex/SYNC.md#set-up-the-mac)
+applies to machine mode.
+
 For an operator-prepared rehearsal, the command sequence is:
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ```sh
 python3 -B scripts/install-codex.py prepare --mode rehearsal --home TEMP_HOME --state-dir TEMP_HOME/installation/one --bindings BINDINGS_JSON --source-revision REVIEWED_COMMIT
