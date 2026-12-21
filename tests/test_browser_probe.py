@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import signal
 from pathlib import Path
 import subprocess
@@ -55,14 +56,21 @@ echo '<html><head></head><body></body></html>'""")
         self.fake("sleep 30")
         self.assertEqual(self.run_cli("--chromium", self.binary, "--timeout", "1")["status"], "timeout")
 
-        # A browser in a new session does not receive the CLI's Ctrl-C.
-        self.fake('echo "$$" > "$HOME/pid"\nkill -INT "$PPID"\nexec sleep 4')
+        for signum, expected in ((signal.SIGINT, -signal.SIGINT), (signal.SIGTERM, 128 + signal.SIGTERM)):
+            with self.subTest(signum=signum):
+                self.check_interrupt_cleanup(signum, expected)
+
+    def check_interrupt_cleanup(self, signum, expected):
+        # The probe gives the browser a fresh home and a separate session.
+        pid_file = self.root / "pid"
+        pid_file.unlink(missing_ok=True)
+        self.fake(f'echo "$$" > {shlex.quote(str(pid_file))}\nkill -{int(signum)} "$PPID"\nexec sleep 4')
         env = {"HOME": str(self.root), "TMPDIR": str(self.root)}
         result = subprocess.run([sys.executable, "-B", CHECK, "--chromium", self.binary],
                                 env=env, capture_output=True, timeout=3)
-        self.assertEqual(result.returncode, -signal.SIGINT)
+        self.assertEqual(result.returncode, expected)
         with self.assertRaises(ProcessLookupError):
-            os.kill(int((self.root / "pid").read_text()), 0)
+            os.kill(int(pid_file.read_text()), 0)
         self.assertNotIn(b'"status": "timeout"', result.stdout)
         self.assertFalse(list(self.root.glob("dots-browser-*")))
 

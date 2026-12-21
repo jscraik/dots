@@ -37,7 +37,45 @@ def classify(stderr):
     return "unknown_failure"
 
 
+class Cancellation:
+    def __init__(self):
+        self.pending = None
+        self.reading = False
+
+    def request(self, signum, _frame):
+        if self.pending is None:
+            self.pending = signum
+            if self.reading:
+                self.raise_pending()
+
+    def raise_pending(self):
+        if self.pending == signal.SIGINT:
+            raise KeyboardInterrupt
+        if self.pending is not None:
+            raise SystemExit(128 + self.pending)
+
+    def communicate(self, child, timeout):
+        try:
+            self.reading = True
+            self.raise_pending()
+            return child.communicate(timeout=timeout)
+        finally:
+            self.reading = False
+
+
 def execute(command, home, timeout):
+    cancellation = Cancellation()
+    previous = {signum: signal.signal(signum, cancellation.request) for signum in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        result = launch(command, home, timeout, cancellation)
+        cancellation.raise_pending()
+        return result
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+
+
+def launch(command, home, timeout, cancellation):
     env = {"HOME": home, "TMPDIR": home, "PATH": os.defpath}
     with subprocess.Popen(
         command,
@@ -48,24 +86,28 @@ def execute(command, home, timeout):
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     ) as child:
-        return collect(child, timeout)
+        return collect(child, timeout, cancellation)
 
 
-def collect(child, timeout):
+def collect(child, timeout, cancellation):
     try:
-        out, err = child.communicate(timeout=timeout)
-    except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
-        try:
-            os.killpg(child.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        child.wait()
-        if isinstance(error, KeyboardInterrupt):
+        out, err = cancellation.communicate(child, timeout)
+    except (subprocess.TimeoutExpired, KeyboardInterrupt, SystemExit) as error:
+        stop(child)
+        if not isinstance(error, subprocess.TimeoutExpired):
             raise
         return "timeout", None
     if child.returncode:
         return classify(err), child.returncode
     return ("ok" if out.strip() == BLANK else "unexpected_dom"), 0
+
+
+def stop(child):
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    child.wait()
 
 
 def probe(binary, timeout):
