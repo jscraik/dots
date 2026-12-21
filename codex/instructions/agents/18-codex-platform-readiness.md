@@ -18,9 +18,9 @@ symlinks as the canonical local control plane. Validate configuration with
 
 Static validation does not prove Desktop, Browser/Computer Use, plugin, MCP, or
 app-server behavior. Use the relevant isolated runtime smoke check and report
-its result separately. If static configuration passes but startup fails, route
-the remaining issue through `$mcp-startup-triage` rather than changing config
-blindly.
+its result separately. If static configuration passes but startup fails, follow the
+[startup diagnostics](17-external-integrations.md#mcp-and-api-failures)
+before considering configuration changes.
 
 Use the currently exposed tool's documented startup API. For a `cua_repl`
 surface that documents it, `cua.getState()` proves returned discovery data for

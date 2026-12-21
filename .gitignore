@@ -512,3 +512,5 @@
 
 !/scripts/agent-ownership.py
 !/tests/test_agent_ownership.py
+!/scripts/check-instruction-traces.py
+!/tests/test_instruction_behaviour.py

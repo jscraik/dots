@@ -49,8 +49,14 @@ Reuse recorded aggregate coverage for unchanged inputs and scope.
 
 ## Evidence output
 
-Record the tested revision or input, environment and exit code. For each
-executed or blocked check, use this line format in commit and PR evidence:
+Record the tested revision or input, environment and exit code.
+Use exact commands and relevant output when safe for the audience. Never
+persist credentials. If an argument, path or result is private, label a
+sanitised reproduction, identify the omitted category and preserve the check,
+result and limits without the value. This applies to logs, handoffs and
+reports. In strict schemas use permitted fields or a safe evidence reference.
+
+For each executed or blocked check, use this line format in commit and PR evidence:
 
 ```
 Command: <exact command> -> pass|fail|blocked (<reason>)
