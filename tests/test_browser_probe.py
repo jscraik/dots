@@ -56,7 +56,7 @@ echo '<html><head></head><body></body></html>'""")
         self.assertEqual(self.run_cli("--chromium", self.binary, "--timeout", "1")["status"], "timeout")
 
         # A browser in a new session does not receive the CLI's Ctrl-C.
-        self.fake('echo "$$" > "$HOME/../pid"\nkill -INT "$PPID"\nexec sleep 4')
+        self.fake('echo "$$" > "$HOME/pid"\nkill -INT "$PPID"\nexec sleep 4')
         env = {"HOME": str(self.root), "TMPDIR": str(self.root)}
         result = subprocess.run([sys.executable, "-B", CHECK, "--chromium", self.binary],
                                 env=env, capture_output=True, timeout=3)
