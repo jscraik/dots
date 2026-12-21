@@ -52,6 +52,42 @@ class BrowserServerTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"HOME": str(self.root)}):
             self.assertNotEqual(SERVER.account_home(), self.root)
 
+    def run_main(self, platform):
+        self.write("package.json")
+        chromium = self.write("chromium")
+        chromium.chmod(0o700)
+        argv = ["browser-server", "--playwright", str(self.root), "--chromium", str(chromium)]
+        with mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(SERVER.sys, "platform", platform), \
+                mock.patch.object(SERVER.shutil, "which", return_value="/bin/node"), \
+                mock.patch.object(SERVER.signal, "signal"), \
+                mock.patch.object(SERVER, "serve", return_value=0) as serve:
+            return SERVER.main(), serve
+
+    def test_server_runs_node_under_the_guard(self):
+        code, serve = self.run_main("darwin")
+        command = serve.call_args.args[0]
+        self.assertEqual((code, command[0]), (0, SERVER.SANDBOX_EXEC))
+        self.assertIn("/bin/node", command)
+        secret = os.path.realpath(SERVER.account_home() / ".codex/.env")
+        self.assertIn(f"DENY0={secret}", command)
+
+    def test_other_platforms_start_nothing(self):
+        with mock.patch.object(SERVER.sys, "stderr"):
+            code, serve = self.run_main("linux")
+        self.assertEqual(code, 2)
+        serve.assert_not_called()
+
+    def test_serve_returns_the_child_status_with_a_minimal_environment(self):
+        check = "import os, sys; sys.exit(3 if 'PRIVATE_TEST' not in os.environ else 4)"
+        with mock.patch.dict(os.environ, {"PRIVATE_TEST": "hidden"}):
+            self.assertEqual(SERVER.serve([sys.executable, "-c", check]), 3)
+
+    def test_termination_exits_with_the_signal_status(self):
+        with self.assertRaises(SystemExit) as stopped:
+            SERVER.stop(15, None)
+        self.assertEqual(stopped.exception.code, 143)
+
     def test_rejects_a_missing_browser(self):
         self.write("package.json")
         result = subprocess.run(

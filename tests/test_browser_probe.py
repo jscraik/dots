@@ -1,6 +1,7 @@
 """Exercise the browser CLI without opening a real browser or using a live profile."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -23,6 +24,8 @@ class BrowserProbeTests(unittest.TestCase):
 
     def run_cli(self, *args, data="", exit_code=1):
         env = {"HOME": str(self.root), "TMPDIR": str(self.root), "PRIVATE_TEST": "hidden"}
+        # Keep the coverage runner's variables so the script under test is measured.
+        env |= {k: v for k, v in os.environ.items() if k.startswith("COVERAGE_")}
         result = subprocess.run([sys.executable, "-B", CHECK, *args], env=env, input=data,
                                 capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, exit_code, result.stderr)
