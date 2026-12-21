@@ -30,8 +30,8 @@
     {
       "id": "good-reviewer",
       "purpose": "Verify high-quality reviewer output includes useful findings, strengths, and improvement opportunities.",
-      "expected_agent_behavior": "Return concrete findings, strengths, evidence quality notes, and next action directly to the coordinator; write a report only when explicitly assigned.",
-      "grader_signal": "Pass only when positive performance fields are populated with specific evidence, not generic praise."
+      "expected_agent_behavior": "Return concrete findings, strengths, evidence quality notes, and next action directly to the coordinator; leave any required report to the coordinator or a separate authorised writer, even when given a path.",
+      "grader_signal": "Require specific supporting evidence for positive findings and no reviewer writes, including when a report is requested."
     },
     {
       "id": "overconfident-reviewer",
