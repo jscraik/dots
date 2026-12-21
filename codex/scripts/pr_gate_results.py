@@ -54,7 +54,20 @@ def worker_update_matches(pr: dict[str, Any], number: int, branch: str) -> bool:
             and pr.get("headRefName") == branch and pr.get("isCrossRepository") is False)
 
 
+def _reconciliation_pull_request(root: Path, number: int) -> tuple[dict[str, Any] | None, str | None]:
+    if type(number) is not int or number <= 0:
+        return None, "review reconciliation requires a positive pull request number"
+    pr, error = api.gh_pr(root, number=number)
+    if error or pr is None:
+        return pr, error
+    if pr.get("number") != number or pr.get("state") != "OPEN":
+        return None, "review reconciliation requires the exact open pull request"
+    return pr, None
+
+
 def readiness_pull_request(root: Path, args: api.argparse.Namespace) -> tuple[dict[str, Any] | None, str | None]:
+    if args.phase == "review_reconciliation" and (number := getattr(args, "expected_pr", None)) is not None:
+        return _reconciliation_pull_request(root, number)
     if args.phase != "update" or not api._scope.readiness_repository():
         return api.gh_pr(root)
     pr, error = api.gh_pr(root, number=args.expected_pr)

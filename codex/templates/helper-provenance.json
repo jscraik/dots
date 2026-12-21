@@ -823,7 +823,7 @@
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports."
       ],
-      "candidate_sha256": "9f917b72f9852a7c047ba6419f57d915032749f5a2918a08fb152075cf1f6528"
+      "candidate_sha256": "4135712b62bf73ccdbd22978b5bc6df6a58e8acfd11df0f64c197d30462b6bdf"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -1002,7 +1002,7 @@
       "transformations": [
         "Separate results from the PR readiness entry point."
       ],
-      "candidate_sha256": "ee04b9e41705d6e7b08f132b5986c7107d276a281ea4a949db71f52944b6a8c7"
+      "candidate_sha256": "97ad373e8723c1366881bc9e4683d92ad9f55c50f9448d5462c8d6ca4822b9c2"
     },
     {
       "path": "codex/scripts/pr_gate_freshness.py",
@@ -1167,7 +1167,7 @@
         "Reuse an isolated pinned parser per reply matrix and cross-check the first empty and nonempty result per mode against the normal launcher.",
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports."
       ],
-      "candidate_sha256": "01fbd41017610a9077e8c0d6800627271fd5059aafc0af01c5960e87b9f5c0d9"
+      "candidate_sha256": "20ce96186fe1750ead770821e48a73d11a2331dc9d7cd7e510c3edeec0884913"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",
