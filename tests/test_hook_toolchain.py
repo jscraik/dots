@@ -533,7 +533,7 @@ class HookToolchainTests(unittest.TestCase):
             (scripts / '.hook-toolchain.json').write_text(json.dumps(expected))
             frozen = {'revision': 'a' * 40}
             (state / 'origin.json').write_text(json.dumps(frozen))
-            marker = {'home': str(home), 'state_dir': str(state), 'before': {},
+            marker = {'mode': 'machine', 'home': str(home), 'state_dir': str(state), 'before': {},
                       'package_digest': installer.SCOPE.identity(installer.SCOPE.fingerprint(state / 'payload'))}
             plan = {'schema_version': 1, 'home': str(home), 'before': {}, 'expected': {},
                     'package_digest': marker['package_digest'], 'hook_toolchain': expected}
@@ -564,6 +564,7 @@ class HookToolchainTests(unittest.TestCase):
                           mock.patch.object(installer.subprocess, 'run', return_value=SimpleNamespace(
                               returncode=0, stdout='{"ok": true}', stderr='')) as child):
                         self.assertEqual(installer.dispatch(args), {'ok': True})
+                        self.assertEqual(child.call_args.kwargs['timeout'], 7200)
                         self.assertEqual(child.call_args.args[0][0], selected['bin_dir'] + '/python3')
                         self.assertEqual(child.call_args.kwargs['env']['CODEX_VALIDATION_PYTHON'],
                                          selected['bin_dir'] + '/python3')
