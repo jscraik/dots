@@ -17,7 +17,7 @@ MACH_DENIAL = re.compile(
     rb"\s+Permission denied \(1100\)"
 )
 ADVICE = {
-    "ok": "Blank page rendered. Run the browser suite in this same environment.",
+    "ok": "Blank page rendered in isolation. Run the suite separately on this runner.",
     "mach_registration_denied": "Stop retries. Compare the same binary in Terminal or an approved runner.",
     "iab_owner_conflict": "Check the active Desktop task and sidebar ownership before testing CDP.",
     "missing": "Check the runner's pinned Chromium executable path.",

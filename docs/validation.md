@@ -41,7 +41,8 @@ The probe suppresses raw browser output. A pass covers startup only.
 | `missing`, `not_executable`, `launch_error` | Check the exact executable, permissions and temporary storage. |
 | `mach_registration_denied` | Stop retries. Compare the same binary in Terminal and the affected runner. Cache access and local networking do not grant macOS Mach service registration. Keep the sandbox enabled. |
 | `iab_owner_conflict` | Compare Desktop's sidebar owner and the requesting conversation locally. A draft ID on a saved chat route is useful evidence. Keep identifiers private. |
-| `timeout`, `unexpected_dom`, `unknown_failure` | Inspect the original failure before changing configuration. |
+| `timeout`, `unexpected_dom` | The probe discards browser output. Rerun the same binary manually with a fresh profile and capture stdout and stderr locally. |
+| `unknown_failure` | Inspect the original failure before changing configuration. |
 
 Run `python3 -B scripts/check-cli-compatibility.py --installed` separately for
 local policy drift. The existing Codex validator owns the browser cache and

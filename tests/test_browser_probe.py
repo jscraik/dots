@@ -69,6 +69,14 @@ echo '<html><head></head><body></body></html>'""")
             with self.subTest(text=text):
                 self.assertEqual(self.run_cli("--diagnose", data="hidden " + text)["status"], expected)
 
+        limit = 1024 * 1024
+        for offset, expected in [(limit - len(DENIAL), "mach_registration_denied"),
+                                 (limit - len(DENIAL) + 1, "unknown_failure"),
+                                 (limit, "unknown_failure")]:
+            with self.subTest(offset=offset):
+                result = self.run_cli("--diagnose", data=" " * offset + DENIAL)
+                self.assertEqual(result["status"], expected)
+
     def test_reject_invalid_options(self):
         for args in [[], ["--chromium", "relative"], ["--diagnose", "--chromium", self.binary],
                      ["--chromium", self.binary, "--timeout", "0"]]:
