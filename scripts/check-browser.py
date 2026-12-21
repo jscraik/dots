@@ -65,7 +65,10 @@ class Cancellation:
 
 def execute(command, home, timeout):
     cancellation = Cancellation()
-    previous = {signum: signal.signal(signum, cancellation.request) for signum in (signal.SIGINT, signal.SIGTERM)}
+    previous = {
+        signum: signal.signal(signum, cancellation.request)
+        for signum in (signal.SIGINT, signal.SIGTERM)
+    }
     try:
         result = launch(command, home, timeout, cancellation)
         cancellation.raise_pending()
