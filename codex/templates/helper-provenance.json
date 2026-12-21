@@ -816,14 +816,14 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection.",
         "Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository.",
-        "Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository. Qualify separately authorised operation-bound lifecycle receipts with exact transitions, five-minute expiry, remote replacement ancestry, original PR/head coverage and post-state readback; these receipts prove no CI, review or merge clearance.",
+        "Qualify separately authorised operation-bound lifecycle receipts with exact transitions, five-minute expiry, remote replacement ancestry, original PR/head coverage and post-state readback; these receipts prove no CI, review or merge clearance.",
         "Report a supersession close on a head outside the receipt using the mutation response or readback.",
         "Use the provider workflow run ID to group reruns and keep checks without a workflow run separate.",
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
-        "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
+        "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports."
       ],
-      "candidate_sha256": "a2024ac872297902ade815941eb405b5b6cc1237b06ae54f992faa68a9f80fd9"
+      "candidate_sha256": "96df9a6ecbd1291eb34ffd91caeb461a3f65f4b05f929b78d47f679f831f41f5"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -902,7 +902,7 @@
       "origin": "extracted from codex/scripts/pr-readiness.py",
       "transformations": [
         "Separate codex body from the PR readiness entry point.",
-        "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
+        "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports."
       ],
       "candidate_sha256": "3740600518213f266195837f0d575d2426cd98fbf7280dc798637f57927b3e04"
     },
@@ -912,7 +912,7 @@
       "transformations": [
         "Separate codex receipts from the PR readiness entry point."
       ],
-      "candidate_sha256": "79a9a0ccb1ccdb135c9ba00b02f2be646fcd28b99fa7db302385011c51755a13"
+      "candidate_sha256": "0f303d23337924c1e5d9cbeaf6371e74b4402f6434504a0fb7126dd01fcb216f"
     },
     {
       "path": "codex/scripts/pr_gate_rabbit_status.py",
@@ -1044,7 +1044,7 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "cc5a568fcb1b47e525a4ed70fd8c9ba203ce18959282590c0eeae5f7d32ec1fe"
+      "candidate_sha256": "a45925834b2f539d64ba957c198f5eafb2b3e74c133d5e7538feabe7fa75bc27"
     },
     {
       "path": "codex/scripts/pr_coderabbit_content.py",
@@ -1134,7 +1134,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "0112b6f6da9156eb4e3f5734879c3678a3114b80fa8460c7db0c3f51b0c25ebe"
+      "candidate_sha256": "32def2a0d06ecdde0e90c46800e46ffd1570cf86646ec639cc20b15400126a7d"
     },
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",
@@ -1144,9 +1144,9 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks.",
         "Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection.",
-        "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
+        "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports."
       ],
-      "candidate_sha256": "75ffbe51f6dcf341461b05518df302cc810f3492c318e7adbdc125a0f8fd6940"
+      "candidate_sha256": "09ac92102f5a5661a608a82c878ecbefc60ffb647afdccc9ed88bee2caa79c0d"
     },
     {
       "path": "codex/scripts/tests/test_pr_readiness.py",
@@ -1165,7 +1165,7 @@
         "Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance.",
         "Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence.",
         "Reuse an isolated pinned parser per reply matrix and cross-check the first empty and nonempty result per mode against the normal launcher.",
-        "Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports."
+        "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports."
       ],
       "candidate_sha256": "01fbd41017610a9077e8c0d6800627271fd5059aafc0af01c5960e87b9f5c0d9"
     },
