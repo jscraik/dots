@@ -53,21 +53,38 @@ def late_stderr(child):
         return late.stderr or b""
 
 
+def collect(child, timeout):
+    try:
+        out, err = child.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        stop_group(child.pid)
+        known = classify(late_stderr(child))
+        return ("timeout" if known == "unknown_failure" else known), None
+    finally:
+        stop_group(child.pid)
+    if child.returncode:
+        return classify(err), child.returncode
+    return ("ok" if out.strip() == BLANK else "unexpected_dom"), 0
+
+
 def execute(command, home, timeout):
     env = {"HOME": home, "TMPDIR": home, "PATH": os.defpath}
-    with subprocess.Popen(command, cwd=home, env=env, start_new_session=True,
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
-        try:
-            out, err = child.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            stop_group(child.pid)
-            known = classify(late_stderr(child))
-            return ("timeout" if known == "unknown_failure" else known), None
-        finally:
-            stop_group(child.pid)
-        if child.returncode:
-            return classify(err), child.returncode
-        return ("ok" if out.strip() == BLANK else "unexpected_dom"), 0
+    with subprocess.Popen(
+        command,
+        cwd=home,
+        env=env,
+        start_new_session=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as child:
+        return collect(child, timeout)
+
+
+def blank_page_command(binary, home):
+    flags = ["--headless", "--disable-background-networking", "--no-first-run"]
+    profile = f"--user-data-dir={home}/profile"
+    return [str(binary), *flags, profile, "--dump-dom", "about:blank"]
 
 
 def probe(binary, timeout):
@@ -76,17 +93,20 @@ def probe(binary, timeout):
     if not binary.is_file() or not os.access(binary, os.X_OK):
         return "not_executable", None
     with tempfile.TemporaryDirectory(prefix="dots-browser-") as home:
-        command = [str(binary), "--headless", "--disable-background-networking", "--no-first-run",
-                   f"--user-data-dir={home}/profile", "--dump-dom", "about:blank"]
-        return execute(command, home, timeout)
+        return execute(blank_page_command(binary, home), home, timeout)
+
+
+def command_line():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--chromium", type=Path, help="Absolute path to trusted Chromium")
+    mode.add_argument("--diagnose", action="store_true", help="Classify stdin only")
+    parser.add_argument("--timeout", type=int, default=15, metavar="SECONDS")
+    return parser
 
 
 def arguments():
-    parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--chromium", type=Path, help="Absolute path to a trusted Chromium binary (macOS/Linux)")
-    mode.add_argument("--diagnose", action="store_true", help="Classify one failure from stdin, never report success")
-    parser.add_argument("--timeout", type=int, default=15, metavar="SECONDS")
+    parser = command_line()
     args = parser.parse_args()
     if args.chromium and (os.name != "posix" or not args.chromium.is_absolute()):
         parser.error("Provide an absolute executable path on a POSIX runner")

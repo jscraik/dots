@@ -37,14 +37,17 @@ def account_home():
     return Path(pwd.getpwuid(os.getuid()).pw_dir)
 
 
-def arguments():
+def command_line():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--playwright", type=Path, required=True,
-                        help="playwright-core directory, the same version as the client")
-    parser.add_argument("--chromium", type=Path, required=True,
-                        help="trusted chromium-headless-shell executable")
-    parser.add_argument("--deny", type=Path, action="append", default=[],
-                        help="another file or directory to deny; repeatable")
+    add = parser.add_argument
+    add("--playwright", type=Path, required=True, help="playwright-core directory")
+    add("--chromium", type=Path, required=True, help="chromium-headless-shell file")
+    add("--deny", type=Path, action="append", default=[], help="extra path to deny")
+    return parser
+
+
+def arguments():
+    parser = command_line()
     args = parser.parse_args()
     if not (args.playwright / "package.json").is_file():
         parser.error("--playwright must name a playwright-core directory")
@@ -61,7 +64,9 @@ def serve(command):
     with tempfile.TemporaryDirectory(prefix="dots-browser-server-") as home:
         # A minimal environment keeps exported credentials away from the server.
         env = {"HOME": home, "TMPDIR": home, "PATH": os.defpath}
-        with subprocess.Popen(command, cwd=home, env=env, stdin=subprocess.DEVNULL) as server:
+        with subprocess.Popen(
+            command, cwd=home, env=env, stdin=subprocess.DEVNULL
+        ) as server:
             try:
                 return server.wait()
             except KeyboardInterrupt:
@@ -70,17 +75,20 @@ def serve(command):
                 server.terminate()
 
 
+def server_command(node, args):
+    denied = [account_home() / name for name in SECRET_PATHS] + args.deny
+    paths = [str(args.playwright.resolve()), str(args.chromium.resolve())]
+    return guarded(denied, [node, "-e", SERVER, *paths])
+
+
 def main():
     args = arguments()
     node = shutil.which("node")
     if sys.platform != "darwin" or not node:
         print("This server needs macOS and node on PATH.", file=sys.stderr)
         return 2
-    denied = [account_home() / name for name in SECRET_PATHS] + args.deny
-    command = guarded(denied, [node, "-e", SERVER, str(args.playwright.resolve()),
-                               str(args.chromium.resolve())])
     signal.signal(signal.SIGTERM, stop)
-    return serve(command)
+    return serve(server_command(node, args))
 
 
 if __name__ == "__main__":
