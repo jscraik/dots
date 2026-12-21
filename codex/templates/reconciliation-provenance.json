@@ -71,7 +71,7 @@
     {
       "path": "codex/instructions/agents/16a-review-reply-parsing.md",
       "prior_candidate_sha256": "3161d0862dfd778f43b309e4f862371fe24988b2fb05f3a8963c98a3148e4d07",
-      "candidate_sha256": "15526d0f1cdc74aaeb31f3006a6c368d608101d3a80a1b3fc7157fa61abcacf4"
+      "candidate_sha256": "ee6fb01a78a16da18ff3526c04a8c1d2cc3e27a41858fb88240eb0caa47394f7"
     },
     {
       "path": "codex/instructions/managed-configuration.md",
@@ -99,7 +99,7 @@
     {
       "path": "codex/scripts/pr-readiness.py",
       "prior_candidate_sha256": "6c47ce8d869fb46b338f6ed354ec95eb554471c215bc90b9c1d76c69e9cb60ee",
-      "candidate_sha256": "e2307b4221b0559003600c7ef3ba670f3cd959f534141dbe534c00f42088e7a7",
+      "candidate_sha256": "a2024ac872297902ade815941eb405b5b6cc1237b06ae54f992faa68a9f80fd9",
       "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks.; Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks. Accept the observed fixed Codex closing phrases Keep it up! and Nice work! while retaining the complete authenticated, head-bound report and footer contract. Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository. Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository. Qualify separately authorised operation-bound lifecycle receipts with exact transitions, five-minute expiry, remote replacement ancestry, original PR/head coverage and post-state readback; these receipts prove no CI, review or merge clearance. Use the provider workflow run ID to group reruns and keep checks without a workflow run separate. Recognize the observed Tessl project-preflight approval only with a same-head native check attesting the exact formal review ID and zero annotations. Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns. Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory. Retire earlier failed PR checks only after a later successful run of the same job and workflow on the same PR, base and head. Classify only the literal Finder rule appended to an otherwise unchanged regular root .gitignore as routine configuration. Recognise paired unchecked CodeRabbit Simplify code controls. Recognise the exact PixelPals PR #17 Codex closing question and retain rejection of altered reports. Fetch authenticated historical Tessl checks and recognise verified historical authoring reviews as neutral. Diagnose skipped CodeRabbit reviews and differing completed Codex revisions without granting clearance."
     },
     {
@@ -163,7 +163,7 @@
     {
       "path": "codex/scripts/tests/test_pr_coderabbit_structured.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "9684868ff4c3a467926f76cdff660ccb1461c258dca3aa8f5002e03faacc2ff5",
+      "candidate_sha256": "0112b6f6da9156eb4e3f5734879c3678a3114b80fa8460c7db0c3f51b0c25ebe",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Test paired unchecked Simplify code choices with native review evidence. Reject mismatched groups, duplicate identifiers and missing checks."
     },
     {

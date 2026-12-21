@@ -522,6 +522,33 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect()
 
+    def test_changed_explanation_after_compact_publication(self):
+        compact, rich = self.compact_reports(False)
+        changed = compact.replace("Contract preserved.", "Recheck this change.")
+        history = self.compact_history(compact, rich)
+        edits = history["userContentEdits"]["nodes"]
+        edits[0]["diff"] = history["body"] = changed
+        entry = {**self.entry, "body": changed, "updated_at": history["updatedAt"]}
+
+        def inspect(check=None):
+            with patch.object(MODULE, "_coderabbit_native_sources", return_value=([check or self.check], history)):
+                return MODULE._edited_warning_start(Path.cwd(), self.slug, self.head, entry, self.pr)
+
+        self.assertEqual(inspect().isoformat(), "2026-11-01T10:00:02+00:00")
+        with patch.dict(self.entry, updated_at=entry["updated_at"]):
+            self.assertIsNone(self.candidate(body=changed, history=history)[0])
+        for node, replacement in (
+            (edits[1], {"editor": {"login": "owner", "__typename": "User"}}),
+            (edits[1], {"diff": compact.replace("fixture", "other")}),
+            (edits[1], {"diff": rich.replace(self.head, self.base)}),
+            (edits[2], {"diff": compact}),
+            (edits[3], {"diff": ""}),
+        ):
+            with self.subTest(replacement=replacement), patch.dict(node, replacement), self.assertRaises(ValueError):
+                inspect()
+        with self.assertRaises(ValueError):
+            inspect({**self.check, "completed_at": "2026-11-01T10:02:09Z"})
+
     def test_warning_preserves_navigation_scope(self):
         body = self.warning_body()
         unscoped = body.replace("?scope=fixture&amp;", "?")

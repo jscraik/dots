@@ -326,13 +326,21 @@ Authenticated App identity, successful inspection phases, immutable history and
 all existing CI, thread and reviewer-quorum requirements remain mandatory.
 Unknown walkthrough, pre-merge, context and merge-risk prose remains blocking.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a494ec262a13d508d4dffb2b4fa7564a810c7c727cdebfc0db5b030f4ca7ec3a -->
+
 For reinspection only, a compact CodeRabbit edit that changes a passing check
-explanation can identify an outstanding concern. Require the same check names,
-PR, scope and head, the immediately preceding full report, authenticated
-editor history and the original successful check. Use the original run start
-for request ordering. The latest bot edit may precede the matching REST and
-GraphQL update by one second. This exception supplies no clearance. Changed
-explanations still require independent review.
+explanation can identify an outstanding concern. Use the nearest preceding
+full report in strictly ordered edit history, without crossing a pending run.
+Any intervening edits must be unchanged compact publications of that report.
+Require the same check names, PR, scope and head, authenticated editor history,
+the bound pending run and the original successful check. Use the original run
+start for request ordering. The latest bot edit may precede the matching REST
+and GraphQL update by one second. This exception supplies no clearance.
+Changed explanations still require independent review.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 An earlier draft or on-demand review checkbox click carries no review authority.
 Require the PR author, a single unchecked-to-checked request transition between

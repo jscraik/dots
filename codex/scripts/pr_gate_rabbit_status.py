@@ -128,11 +128,8 @@ def _verify_request_edit(latest, entry, history):
         raise ValueError("inconsistent latest edit")
 
 
-def _changed_explanations(adapter, nodes, pr, slug, head):
+def _changed_explanations(adapter, latest, original, pr, slug, head):
     """Identify an outstanding edit for reinspection only. Never produce a verdict."""
-    latest, original = [item["diff"].replace("\r\n", "\n") for item in nodes[:2]]
-    if adapter._time(nodes[0]["editedAt"]) <= adapter._time(nodes[1]["editedAt"]):
-        return False
     if not _same_coverage(latest, original, head):
         return False
     _, before, _ = adapter._passing_checks(original)
@@ -145,26 +142,45 @@ def _changed_explanations(adapter, nodes, pr, slug, head):
             and [line.removesuffix(".") for line in original.splitlines() if line.startswith("Reviewing files")] == [span])
 
 
+def _preceding_full_review(adapter, nodes):
+    """Stop at the nearest full review or a pending run boundary."""
+    for index in range(1, len(nodes)):
+        older = nodes[index]
+        if adapter._time(nodes[index - 1]["editedAt"]) <= adapter._time(older["editedAt"]):
+            break
+        body = older["diff"].replace("\r\n", "\n")
+        if adapter.PENDING_START in body:
+            break
+        if "<!-- recent_review_start -->" in body:
+            return index, body
+    raise ValueError("no preceding full review")
+
+
 def _publication(adapter, nodes, pr, slug, head):
     body = nodes[0]["diff"].replace("\r\n", "\n")
-    if not _summary_warning(body, head, adapter):
-        if not _changed_explanations(adapter, nodes, pr, slug, head):
-            raise ValueError("no changed check explanation")
-        nodes = nodes[1:]
-        body = nodes[0]["diff"].replace("\r\n", "\n")
-    return nodes, body
+    if _summary_warning(body, head, adapter):
+        return nodes, body
+    index, original = _preceding_full_review(adapter, nodes)
+    if not _changed_explanations(adapter, body, original, pr, slug, head):
+        raise ValueError("no changed check explanation")
+    for node in nodes[1:index]:
+        compact = node["diff"]
+        if (not adapter._compact_matches(compact, original, slug, pr["number"], head)
+                or adapter._checks_changed(compact, original)):
+            raise ValueError("intervening edit is not an unchanged compact publication")
+    return nodes[index:], original
 
 
 def _edited_run(adapter, nodes, checks, pr, slug, head):
-    nodes, body = _publication(adapter, nodes, pr, slug, head)
+    publication, body = _publication(adapter, nodes, pr, slug, head)
     ids = re.findall(r"^- \*\*Run ID\*\*: `(" + adapter.UUID + r")`$", body, re.MULTILINE)
     if len(ids) != 1:
         raise ValueError("no current run-specific check warning")
     run = {"run_id": ids[0], "review_url": adapter._CONTENT._navigation(body, slug, pr["number"])[1]}
-    pending = _warning_pending(adapter, nodes[1:], run, slug, head, pr["baseRefOid"])
+    pending = _warning_pending(adapter, publication[1:], run, slug, head, pr["baseRefOid"])
     adapter._verify_editors(nodes, pending, pr, head)
-    start, end = adapter._time(pending["editedAt"]), adapter._time(nodes[0]["editedAt"])
-    check = adapter._temporal_match(checks, [(nodes[0], end)])
+    start, end = adapter._time(pending["editedAt"]), adapter._time(publication[0]["editedAt"])
+    check = adapter._temporal_match(checks, [(publication[0], end)])
     adapter._verify_check(check, head, start)
     adapter._verify_output(adapter._review_url(check, slug, pr, run), check["output"])
     if start >= end or not adapter._association(check, {}, pr, slug, head):
