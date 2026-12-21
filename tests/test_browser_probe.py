@@ -1,6 +1,8 @@
 """Exercise the browser CLI without opening a real browser or using a live profile."""
 
 import json
+import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -52,6 +54,17 @@ echo '<html><head></head><body></body></html>'""")
     def test_timeout(self):
         self.fake("sleep 30")
         self.assertEqual(self.run_cli("--chromium", self.binary, "--timeout", "1")["status"], "timeout")
+
+        # A browser in a new session does not receive the CLI's Ctrl-C.
+        self.fake('echo "$$" > "$HOME/../pid"\nkill -INT "$PPID"\nexec sleep 4')
+        env = {"HOME": str(self.root), "TMPDIR": str(self.root)}
+        result = subprocess.run([sys.executable, "-B", CHECK, "--chromium", self.binary],
+                                env=env, capture_output=True, timeout=3)
+        self.assertEqual(result.returncode, -signal.SIGINT)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int((self.root / "pid").read_text()), 0)
+        self.assertNotIn(b'"status": "timeout"', result.stdout)
+        self.assertFalse(list(self.root.glob("dots-browser-*")))
 
     def test_wrong_dom(self):
         self.fake("echo hidden")
