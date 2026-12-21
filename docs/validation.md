@@ -4,6 +4,54 @@ Run local checks from the repository root. For installation readback and rollbac
 
 ## Local checks
 
+### Chromium and Desktop browser checks
+
+Start with an existing failure when available. Feed one browser's stderr or
+one relevant Desktop log excerpt to the classifier. It reads the first MiB
+from standard input, prints a JSON diagnosis and exits 1 even for an
+unrecognised failure. This mode never launches a browser.
+
+```sh
+python3 -B scripts/check-browser.py --diagnose < chromium.stderr
+```
+
+For a live check, set `CHROMIUM_BIN` to the absolute path of the trusted
+Chromium headless shell used by the suite. Use the same revision in both
+environments. The probe runs the supplied program once on macOS or Linux.
+It uses an isolated home and profile, a minimal environment and a blank page.
+It does not install software, read browser profiles or start a debugging port.
+The deadline defaults to 15 seconds. Set `--timeout` to 1–120 seconds.
+
+Use the same gate locally or before a browser suite on an authorised runner
+with the browser already installed. For example, in a Playwright project
+with the Dots checkout available at `DOTS_ROOT`:
+
+```sh
+python3 -B "$DOTS_ROOT/scripts/check-browser.py" --chromium "$CHROMIUM_BIN" &&
+  ./node_modules/.bin/playwright test --project=chromium
+```
+
+The probe returns 0 only for a clean exit with the expected blank DOM.
+Failures return 1 and invalid arguments return 2. JSON includes a status,
+the child return code when available (negative for a signal), and advice.
+The probe suppresses raw browser output. A pass covers startup only.
+
+| Status | Next check |
+| --- | --- |
+| `missing`, `not_executable`, `launch_error` | Check the exact executable, permissions and temporary storage. |
+| `mach_registration_denied` | Stop retries. Compare the same binary in Terminal and the affected runner. Cache access and local networking do not grant macOS Mach service registration. Keep the sandbox enabled. |
+| `iab_owner_conflict` | Compare Desktop's sidebar owner and the requesting conversation locally. A draft ID on a saved chat route is useful evidence. Keep identifiers private. |
+| `timeout`, `unexpected_dom`, `unknown_failure` | Inspect the original failure before changing configuration. |
+
+Run `python3 -B scripts/check-cli-compatibility.py --installed` separately for
+local policy drift. The existing Codex validator owns the browser cache and
+download rules. For Desktop Browser Use, check browser discovery and try
+`about:blank` in the selected chat. Record whether the browser connected
+before testing CDP. A saved CDP preference cannot prove a working connection.
+
+Run `python3 -B -m unittest discover -s tests -p test_browser_probe.py -v`
+for the disposable CLI regression tests. They require no browser or network.
+
 ### CLI compatibility
 
 Run `python3 -B scripts/check-cli-compatibility.py` before preparing a
