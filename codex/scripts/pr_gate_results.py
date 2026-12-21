@@ -60,7 +60,7 @@ def _reconciliation_pull_request(root: Path, number: int) -> tuple[dict[str, Any
     pr, error = api.gh_pr(root, number=number)
     if error or pr is None:
         return pr, error
-    if pr.get("number") != number or pr.get("state") != "OPEN":
+    if pr.get("number") != number or pr.get("state") != "OPEN" or pr.get("isCrossRepository") is not False:
         return None, "review reconciliation requires the exact open pull request"
     return pr, None
 

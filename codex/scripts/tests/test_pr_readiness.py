@@ -3778,16 +3778,25 @@ class PrReadinessTests(unittest.TestCase):
     def test_reconciliation_selects_the_requested_pr_on_a_shared_branch(self):
         root = Path.cwd()
         args = MODULE.argparse.Namespace(phase="review_reconciliation", expected_pr=248)
-        pr = {"number": 248, "state": "OPEN", "headRefName": "codex/shared", "baseRefName": "main"}
+        pr = {"number": 248, "state": "OPEN", "headRefName": "codex/shared", "baseRefName": "main", "isCrossRepository": False}
         sibling = dict(pr, number=249, baseRefName="codex/parent")
         with patch.object(MODULE, "gh_pr", side_effect=lambda _root, number=None: (pr if number == 248 else sibling, None)) as hosted:
             self.assertEqual(MODULE.readiness_pull_request(root, args), (pr, None))
             hosted.assert_called_once_with(root, number=248)
-        for invalid in (sibling, dict(pr, state="MERGED")):
+        for invalid in (sibling, dict(pr, state="MERGED"), dict(pr, isCrossRepository=True)):
             with self.subTest(pr=invalid), patch.object(MODULE, "gh_pr", return_value=(invalid, None)):
                 selected, error = MODULE.readiness_pull_request(root, args)
                 self.assertIsNone(selected)
                 self.assertIn("exact open pull request", error)
+
+    def test_reconciliation_does_not_fall_back_after_numbered_lookup_error(self):
+        root = Path.cwd()
+        args = MODULE.argparse.Namespace(phase="review_reconciliation", expected_pr=248)
+        failure = (None, "numbered lookup failed")
+        sibling = ({"number": 249, "state": "OPEN"}, None)
+        with patch.object(MODULE, "gh_pr", side_effect=[failure, sibling]) as hosted:
+            self.assertEqual(MODULE.readiness_pull_request(root, args), failure)
+            hosted.assert_called_once_with(root, number=248)
 
     def test_worker_update_fetches_pr_195_by_number_and_blocks_after_merge(self):
         root = Path.cwd()
