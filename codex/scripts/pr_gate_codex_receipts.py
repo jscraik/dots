@@ -241,7 +241,8 @@ class CodexCorrelatedReceiptsContext:
         trigger = api._codex_security_report(receipt_body)
         if trigger == 'manual':
             row = ' '.join(self.security_row.string[self.security_row.end():].split())
-            return bool(re.match(r'\| `(?:[0-9a-f]{7,40}|[0-9a-f]{64})` \| Manual request \|', row))
+            match = re.match(r'\| `([0-9a-f]{7,40}|[0-9a-f]{64})` \| Manual request \|', row)
+            return match is not None and self.head.startswith(match[1])
         return trigger == 'automatic'
 
     def bind_receipts(self):

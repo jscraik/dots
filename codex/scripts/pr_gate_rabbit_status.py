@@ -112,32 +112,106 @@ def _warning_pending(adapter, nodes, run, slug, head, base):
     return adapter._pending(nodes, line, run, slug, head)
 
 
-def _edited_run(adapter, nodes, checks, pr, slug, head):
+def _same_coverage(latest, original, head):
+    expected = {"sourceCommitId": head, "coveredCommitId": head, "kind": "reviewed"}
+    for body in (latest, original):
+        markers = re.findall(r"<!-- final_review_risk_coverage:(.*?) -->", body)
+        if len(markers) != 1 or json.loads(markers[0], object_pairs_hook=api._unique_provider_object) != expected:
+            return False
+    return True
+
+
+def _verify_request_edit(latest, entry, history):
+    if (latest["diff"] != entry["body"] or latest["editedAt"] != history["lastEditedAt"]
+            or latest["createdAt"] != latest["editedAt"]
+            or latest["editor"] != {"login": "coderabbitai", "__typename": "Bot"}):
+        raise ValueError("inconsistent latest edit")
+
+
+def _changed_explanations(adapter, latest, original, pr, slug, head):
+    """Identify an outstanding edit for reinspection only. Never produce a verdict."""
+    if not _same_coverage(latest, original, head):
+        return False
+    _, before, _ = adapter._passing_checks(original)
+    _, after, _ = adapter._passing_checks(latest)
+    urls = [adapter._CONTENT._navigation(body, slug, pr["number"])[1] for body in (latest, original)]
+    span = f"Reviewing files that changed from the base of the PR and between {pr['baseRefOid']} and {head}"
+    return (before.keys() == after.keys() and before != after and urls[0] is not None
+            and urls[0] == urls[1] and adapter.PENDING_START not in latest
+            and "recent_review_start" not in latest and original.count("<!-- recent_review_start -->") == 1
+            and [line.removesuffix(".") for line in original.splitlines() if line.startswith("Reviewing files")] == [span])
+
+
+def _preceding_full_review(adapter, nodes):
+    """Stop at the nearest full review or a pending run boundary."""
+    for index in range(1, len(nodes)):
+        older = nodes[index]
+        if adapter._time(nodes[index - 1]["editedAt"]) <= adapter._time(older["editedAt"]):
+            break
+        body = older["diff"].replace("\r\n", "\n")
+        if adapter.PENDING_START in body:
+            break
+        if "<!-- recent_review_start -->" in body:
+            return index, body
+    raise ValueError("no preceding full review")
+
+
+def _publication(adapter, nodes, pr, slug, head):
     body = nodes[0]["diff"].replace("\r\n", "\n")
+    if _summary_warning(body, head, adapter):
+        return nodes, body, None, False
+    index, original = _preceding_full_review(adapter, nodes)
+    unchanged = (_same_coverage(body, original, head)
+                 and adapter._compact_matches(body, original, slug, pr["number"], head)
+                 and not adapter._checks_changed(body, original))
+    if not unchanged and not _changed_explanations(adapter, body, original, pr, slug, head):
+        raise ValueError("unrecognised compact check explanation")
+    _verify_intervening_compacts(adapter, nodes[1:index], original, pr, slug, head)
+    first_compact = nodes[index - 1] if index > 1 or unchanged else None
+    return nodes[index:], original, first_compact, unchanged
+
+
+def _verify_intervening_compacts(adapter, nodes, original, pr, slug, head):
+    for node in nodes:
+        compact = node["diff"]
+        if (not adapter._compact_matches(compact, original, slug, pr["number"], head)
+                or adapter._checks_changed(compact, original)):
+            raise ValueError("intervening edit is not an unchanged compact publication")
+
+
+def _warning_check(adapter, checks, full, end, first_compact):
+    publications = [(full, end)]
+    if first_compact and 0 < (adapter._time(first_compact["editedAt"]) - end).total_seconds() <= 5:
+        adapter._add_compact_publication(publications, first_compact, end)
+    return adapter._temporal_match(checks, publications)
+
+
+def _edited_run(adapter, nodes, checks, pr, slug, head):
+    publication, body, first_compact, unchanged = _publication(adapter, nodes, pr, slug, head)
     ids = re.findall(r"^- \*\*Run ID\*\*: `(" + adapter.UUID + r")`$", body, re.MULTILINE)
-    if len(ids) != 1 or not _summary_warning(body, head, adapter):
+    if len(ids) != 1:
         raise ValueError("no current run-specific check warning")
     run = {"run_id": ids[0], "review_url": adapter._CONTENT._navigation(body, slug, pr["number"])[1]}
-    pending = _warning_pending(adapter, nodes[1:], run, slug, head, pr["baseRefOid"])
+    pending = _warning_pending(adapter, publication[1:], run, slug, head, pr["baseRefOid"])
     adapter._verify_editors(nodes, pending, pr, head)
-    start, end = adapter._time(pending["editedAt"]), adapter._time(nodes[0]["editedAt"])
-    check = adapter._temporal_match(checks, [(nodes[0], end)])
+    start, end = adapter._time(pending["editedAt"]), adapter._time(publication[0]["editedAt"])
+    check = _warning_check(adapter, checks, publication[0], end, first_compact)
     adapter._verify_check(check, head, start)
     adapter._verify_output(adapter._review_url(check, slug, pr, run), check["output"])
     if start >= end or not adapter._association(check, {}, pr, slug, head):
         raise ValueError("unbound review publication")
-    return min(start, adapter._time(check["started_at"]))
+    return None if unchanged else min(start, adapter._time(check["started_at"]))
 
 
 def edited_warning_start(root, slug, head, entry, pr):
-    """Bind a new warning to the start of its review for reinspection only."""
+    """Bind an edited warning or verify a compact summary has stayed unchanged."""
     adapter = api._coderabbit_summary_adapter()
     try:
         sources = api._coderabbit_native_sources(root, slug, head, entry)
         checks, history = sources
         _verify_warning_identity(adapter, entry, pr, slug, head, history)
         nodes = adapter._edits(entry, history)
-        adapter._verify_latest(nodes, {"summary_body": entry["body"]}, entry)
+        _verify_request_edit(nodes[0], entry, history)
         start = _edited_run(adapter, nodes, checks, pr, slug, head)
         if sources != api._coderabbit_native_sources(root, slug, head, entry):
             raise ValueError("changed inventory")
@@ -147,7 +221,11 @@ def edited_warning_start(root, slug, head, entry, pr):
 
 
 def _verify_warning_identity(adapter, entry, pr, slug, head, history):
-    adapter._verify_author(entry, {"summary_body": entry["body"]}, history)
+    edited = history["lastEditedAt"]
+    delay = (adapter._time(entry["updated_at"]) - adapter._time(edited)).total_seconds()
+    if delay != 0 and (delay != 1 or "Failed checks:" in entry["body"]):
+        raise ValueError("unbound edit timestamp")
+    adapter._verify_author(entry, {"summary_body": entry["body"]}, history, request_edit_time=edited)
     expected = f"https://github.com/{slug}/pull/{pr['number']}#issuecomment-{entry['id']}"
     if entry["html_url"] != expected or pr["headRefOid"] != head or not api._codex_consistent_author(entry):
         raise ValueError("warning identity changed")

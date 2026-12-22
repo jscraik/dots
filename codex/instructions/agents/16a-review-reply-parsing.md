@@ -119,7 +119,8 @@ It rejects duplicate or unknown receipt headers and unknown endings.
 
 An exact security-only no-findings report labelled `Automatically triggered`
 is informational. A completed `Manual request` row and both authenticated
-native receipts can validate an unlabelled report for the current head.
+native receipts can validate an unlabelled report for the current head. The
+security row's commit token must match the current head.
 Validation establishes the report's provenance. Clearing it requires a
 verified combined code and security review for the current head that
 completed after the manual report.
@@ -342,6 +343,28 @@ erase another finding, replace current-head coverage, or alter completion time.
 Authenticated App identity, successful inspection phases, immutable history and
 all existing CI, thread and reviewer-quorum requirements remain mandatory.
 Unknown walkthrough, pre-merge, context and merge-risk prose remains blocking.
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a494ec262a13d508d4dffb2b4fa7564a810c7c727cdebfc0db5b030f4ca7ec3a -->
+
+For reinspection only, a compact CodeRabbit edit that changes a passing check
+explanation can identify an outstanding concern. Use the nearest preceding
+full report in strictly ordered edit history, without crossing a pending run.
+Any intervening edits must be unchanged compact publications of that report.
+Require the same check names, PR, scope and head, authenticated editor history,
+the bound pending run and the original successful check. Use the original run
+start for request ordering. The latest bot edit may precede the matching REST
+and GraphQL update by one second. This exception supplies no clearance.
+Changed explanations still require independent review.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+For reinspection, the native check may also match the first authenticated,
+unchanged compact publication when it follows the full report within five
+seconds. Both publication windows count when rejecting competing checks.
+An authenticated unchanged compact summary follows ordinary request chronology
+and still requires evidence that the selected concern remains outstanding.
 
 An earlier draft or on-demand review checkbox click carries no review authority.
 Require the PR author, a single unchecked-to-checked request transition between

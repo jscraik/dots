@@ -186,12 +186,12 @@ def commit_pull_matches(pulls: list | None, pr: dict, slug: str, head: str) -> b
         return False
 
 
-def _verify_author(entry, structured, history):
+def _verify_author(entry, structured, history, *, request_edit_time=None):
     if (entry["user"] != {**entry["user"], "id": 136622811, "login": "coderabbitai[bot]", "type": "Bot"}
         or history["id"] != entry["node_id"] or history["databaseId"] != entry["id"]
         or history["url"] != entry["html_url"] or history["body"] != structured["summary_body"]
         or history["createdAt"] != entry["created_at"] or history["updatedAt"] != entry["updated_at"]
-        or history["lastEditedAt"] != entry["updated_at"] or history["includesCreatedEdit"] is not True
+        or history["lastEditedAt"] != (request_edit_time or entry["updated_at"]) or history["includesCreatedEdit"] is not True
         or history["author"] != {"login": "coderabbitai", "__typename": "Bot"}):
         raise ValueError("inconsistent review evidence")
 

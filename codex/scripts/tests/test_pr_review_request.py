@@ -1611,6 +1611,24 @@ class InspectionTests(unittest.TestCase):
                 self.assertEqual(
                     self.reinspection_source(Path.cwd(), args, HEAD, entries), selected
                 )
+                if not is_inline:
+                    compact = {
+                        **selected,
+                        "body": selected["body"] + "\n"
+                        "<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n"
+                        "<!-- recent_review_status_start -->\n"
+                        "<!-- final_review_risk_coverage: {} -->\n"
+                        "<!-- pre_merge_checks_walkthrough_start -->",
+                    }
+                    with patch.object(GATE, "_edited_warning_start", return_value=None) as edited:
+                        self.assertEqual(
+                            self.reinspection_source(Path.cwd(), args, HEAD, [prior, compact, summary]),
+                            compact,
+                        )
+                        edited.assert_called_once()
+                        statuses.return_value = [status]
+                        with self.assertRaisesRegex(ValueError, "already been cleared"):
+                            self.reinspection_source(Path.cwd(), args, HEAD, [prior, compact, summary])
                 statuses.return_value = None
                 with self.assertRaisesRegex(
                     ValueError, "status inventory.*unavailable"
