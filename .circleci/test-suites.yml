@@ -1,0 +1,11 @@
+---
+name: python-baseline
+discover: >-
+  printf '%s\n' tests/test_python_shape.py tests/test_ci_supply_chain.py
+run: |
+  set -- << test.atoms >>
+  # An empty assignment must not trigger pytest's default discovery.
+  [ "$#" -gt 0 ] || exit 0
+  exec uv run --locked pytest -o junit_family=xunit1 --junitxml="<< outputs.junit >>" "$@"
+options:
+  store-test-results: true
