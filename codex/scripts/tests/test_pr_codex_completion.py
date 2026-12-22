@@ -998,14 +998,17 @@ class CodexCompletionTests(unittest.TestCase):
         self.assertIn("codex_security_findings_unknown", diagnostics["Codex"])
         self.assertIn("fresh Codex security review", MODULE.review_clearance_guidance(HEAD, ["Codex"], diagnostics=diagnostics))
 
-    def test_later_code_receipt_does_not_finish_running_security(self):
-        entry, _ = self.stale_security_report()
+    def pending_security_report(self):
         body, state = self.state_body()
         running = copy.deepcopy(state)
         running["security_review"].update(status="running", has_any_findings=None, has_unresolved_findings=None)
-        pending = {**self.entry, "user": {"login": LOGIN, "type": "Bot", "id": 123},
+        return {**self.entry, "user": {"login": LOGIN, "type": "Bot", "id": 123},
                    "performed_via_github_app": {"id": 1144995, "slug": "chatgpt-codex-connector"},
                    "updated_at": "2026-10-10T17:39:59Z", "body": body.replace(json.dumps(state), json.dumps(running))}
+
+    def test_later_code_receipt_does_not_finish_running_security(self):
+        entry, _ = self.stale_security_report()
+        pending = self.pending_security_report()
         diagnostics = {}
         reports = [entry, pending, self.later_code_report()]
         self.assertEqual(MODULE.outstanding_bot_concerns([], [], reports, HEAD, diagnostics=diagnostics), ["Codex"])
@@ -1019,9 +1022,11 @@ class CodexCompletionTests(unittest.TestCase):
         body = (FIXTURE.parent / "codex-security.txt").read_text()
         later = {**self.later_code_report(), "body": "<!-- codex-review-receipt:v1 -->\n\n" + body}
         finding = {**later, "body": self.code_finding()["body"]}
+        mixed_head = {**later, "body": self.stale_security_report()[0]["body"]}
         same_time = {**pending, "id": pending["id"] + 100}
         matching = {**later, "body": later["body"].replace("983e9e55b0", HEAD[:10])}
-        for source, should_wait in ((later, True), (finding, True), (same_time, True), (matching, False)):
+        for source, should_wait in ((later, True), (finding, True), (same_time, True),
+                                    (mixed_head, True), (matching, False)):
             with self.subTest(source=source):
                 diagnostics = {}
                 MODULE.outstanding_bot_concerns([], [], [*reports, source], HEAD, diagnostics=diagnostics)

@@ -36,6 +36,15 @@ def _requires_security_evidence(body: str) -> bool:
                 and type(code['has_any_findings']) is bool and type(code['has_unresolved_findings']) is bool)
 
 
+def _summary_tracks_security(report: str, head: str) -> bool:
+    parser = api._codex_body_gate.CodexStateSummaryBodyContext(' '.join(report.split()), False)
+    if parser.read_marker() is not api._codex_body_gate._NEXT:
+        return True
+    state = parser.state['security_review']
+    commit = state.get('commit_sha') if isinstance(state, dict) else None
+    return not parser.code_only and (not isinstance(commit, str) or commit == head)
+
+
 class OutstandingBotConcernsContext:
     def __init__(self, reviews, inline, comments, head_sha, diagnostics):
         self.reviews = reviews
@@ -72,13 +81,18 @@ class OutstandingBotConcernsContext:
         if report.startswith('### 🛡️ Codex Security Review') and api._codex_informational_report(entry):
             commit = re.search(r'\*\*Reviewed commit:\*\* `([0-9a-f]{7,64})`', ' '.join(report.split()))
             return security and commit is not None and self.head_sha.startswith(commit[1])
-        if '<!-- codex-review-state:' in report and not _requires_security_evidence(body):
-            return not security and api._body_has_current_head(body, self.head_sha)
+        if '<!-- codex-review-state:' in report:
+            return self.tracks_summary_activity(report, body, security)
         if entry.get('clearance_scope') == 'code_only' or api._codex_no_findings_report(body, None):
             candidate = entry if kind == 'review' else {**entry, 'state': 'COMMENTED'}
             return (not security and api._review_sha(entry) in (None, '', self.head_sha)
                     and api._bot_review_is_acceptable(candidate, self.head_sha))
         return True
+
+    def tracks_summary_activity(self, report, body, security):
+        if security:
+            return _summary_tracks_security(report, self.head_sha)
+        return _requires_security_evidence(body) or api._body_has_current_head(body, self.head_sha)
 
     def collect_events(self):
         for self.index, self.entry in enumerate(self.entries):
