@@ -1,6 +1,7 @@
 """Exercise the Python source-shape validator through its CLI."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -16,6 +17,7 @@ def fixture(code: str, lines: int = 150) -> str:
 
 
 class PythonShapeTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("DOTS_RERUN_PROBE") == "1", "requires DOTS_RERUN_PROBE=1")
     def test_intentional_smarter_testing_rerun_probe(self) -> None:
         self.fail("Expected failure on the isolated Smarter Testing verification branch")
 
