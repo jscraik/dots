@@ -1013,6 +1013,19 @@ class CodexCompletionTests(unittest.TestCase):
         guidance = MODULE.review_clearance_guidance(HEAD, ["Codex"], diagnostics=diagnostics)
         self.assertNotIn("fresh Codex security review", guidance)
         self.assertIn("wait for that run", guidance)
+        self.check_running_security_activity(reports, pending)
+
+    def check_running_security_activity(self, reports, pending):
+        body = (FIXTURE.parent / "codex-security.txt").read_text()
+        later = {**self.later_code_report(), "body": "<!-- codex-review-receipt:v1 -->\n\n" + body}
+        finding = {**later, "body": self.code_finding()["body"]}
+        same_time = {**pending, "id": pending["id"] + 100}
+        matching = {**later, "body": later["body"].replace("983e9e55b0", HEAD[:10])}
+        for source, should_wait in ((later, True), (finding, True), (same_time, True), (matching, False)):
+            with self.subTest(source=source):
+                diagnostics = {}
+                MODULE.outstanding_bot_concerns([], [], [*reports, source], HEAD, diagnostics=diagnostics)
+                self.assertEqual("codex_security_review_in_progress" in diagnostics["Codex"], should_wait)
 
     def pending_code_report(self):
         body, state = self.state_body()

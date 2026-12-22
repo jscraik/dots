@@ -824,7 +824,7 @@
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports."
       ],
-      "candidate_sha256": "92f3d32f5f251bdf26a654847c54f361e4694a889568d2e73e7330684d1efc34"
+      "candidate_sha256": "3570d1fa701e2e31a3ccd5b15ea157f531594c05e5ead3929d7f4270c29b64f1"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -975,7 +975,7 @@
         "Separate concerns from the PR readiness entry point.",
         "Only a later verified code_and_security completion for the current head can supersede an unmatched manual security report."
       ],
-      "candidate_sha256": "e1aced0c20b9f48f1c0a2c9ea005c9432f5e6e014f33d2aefb4c4c2c837b403c"
+      "candidate_sha256": "46dca835c32170fa5fa68b905559327043e22011c2984e37e507ae6dc3cc768a"
     },
     {
       "path": "codex/scripts/pr_gate_endorsements.py",
@@ -1140,7 +1140,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "e8d71453c97256edecd16e26a1b13490638ba6b65f83e3b5a879079a1ec9bb44"
+      "candidate_sha256": "229a675dda7c66e230a5c39b83f1ad5d46a2eb9d2e07b2de6ec5a756b20a769e"
     },
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",
@@ -1153,7 +1153,7 @@
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports.",
         "Test paired manual security receipts, later combined clearance and code-only scope for mixed legacy summaries."
       ],
-      "candidate_sha256": "d49a4dd2c12f8b9587d2caaf6cd750b1bf8d91595b20cb0fbc12c6d41c4e0a3e"
+      "candidate_sha256": "b96b99f502e4dea5cad3febf31122b2f1a3b914c3eb0b073c504cdd0301ec8dd"
     },
     {
       "path": "codex/scripts/tests/test_pr_readiness.py",

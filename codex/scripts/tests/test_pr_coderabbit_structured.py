@@ -167,7 +167,9 @@ class StructuredCodeRabbitTests(unittest.TestCase):
                          ("risk-link-v1/1.svg", "risk-link-v1/2.svg")):
             self.assertIn(old, body)
             self.assertIsNone(self.candidate(body=body.replace(old, new))[0])
+        self.check_conflicting_linked_risk_heading(body)
 
+    def check_conflicting_linked_risk_heading(self, body):
         conflict = "<details><summary><strong>Merge Risk:</strong> <strong>Low</strong> · up to <code>bbbbb</code></summary></details>"
         badge = f'<a href="{self.review_url.split("?")[0]}/commits/'
         self.assertIn(badge, body)

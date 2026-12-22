@@ -99,7 +99,7 @@
     {
       "path": "codex/scripts/pr-readiness.py",
       "prior_candidate_sha256": "6c47ce8d869fb46b338f6ed354ec95eb554471c215bc90b9c1d76c69e9cb60ee",
-      "candidate_sha256": "92f3d32f5f251bdf26a654847c54f361e4694a889568d2e73e7330684d1efc34",
+      "candidate_sha256": "3570d1fa701e2e31a3ccd5b15ea157f531594c05e5ead3929d7f4270c29b64f1",
       "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks.; Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks. Accept the observed fixed Codex closing phrases Keep it up! and Nice work! while retaining the complete authenticated, head-bound report and footer contract. Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository. Qualify separately authorised operation-bound lifecycle receipts with exact transitions, five-minute expiry, remote replacement ancestry, original PR/head coverage and post-state readback; these receipts prove no CI, review or merge clearance. Use the provider workflow run ID to group reruns and keep checks without a workflow run separate. Recognize the observed Tessl project-preflight approval only with a same-head native check attesting the exact formal review ID and zero annotations. Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns. Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory. Retire earlier failed PR checks only after a later successful run of the same job and workflow on the same PR, base and head. Classify only the literal Finder rule appended to an otherwise unchanged regular root .gitignore as routine configuration. Recognise paired unchecked CodeRabbit Simplify code controls. Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports. Fetch authenticated historical Tessl checks and recognise verified historical authoring reviews as neutral. Diagnose skipped CodeRabbit reviews and differing completed Codex revisions without granting clearance. Match manual request and receipt provenance and classify superseded skips. Bind linked reports and distinguish stale security holds."
     },
     {
@@ -163,13 +163,13 @@
     {
       "path": "codex/scripts/tests/test_pr_coderabbit_structured.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "e8d71453c97256edecd16e26a1b13490638ba6b65f83e3b5a879079a1ec9bb44",
+      "candidate_sha256": "229a675dda7c66e230a5c39b83f1ad5d46a2eb9d2e07b2de6ec5a756b20a769e",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Test paired unchecked Simplify code choices with native review evidence. Reject mismatched groups, duplicate identifiers and missing checks."
     },
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "d49a4dd2c12f8b9587d2caaf6cd750b1bf8d91595b20cb0fbc12c6d41c4e0a3e",
+      "candidate_sha256": "b96b99f502e4dea5cad3febf31122b2f1a3b914c3eb0b073c504cdd0301ec8dd",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks. Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection. Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports. Cover current-head receipt and review matching with synthetic inputs."
     },
     {

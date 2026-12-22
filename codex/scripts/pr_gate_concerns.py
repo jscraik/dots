@@ -62,8 +62,7 @@ class OutstandingBotConcernsContext:
         times = [api._review_timestamp(entry) if kind == 'review' else api._comment_timestamp(entry)
                  for kind, entries in self.sources.items() for entry in entries
                  if self.tracks_codex_activity(kind, entry, security=security)]
-        latest = max(times, default='')
-        return latest if times.count(latest) == 1 else ''
+        return max(times, default='')
 
     def tracks_codex_activity(self, kind, entry, *, security):
         if api._review_login(entry) != 'chatgpt-codex-connector':
@@ -71,12 +70,13 @@ class OutstandingBotConcernsContext:
         body = api._review_body(entry)
         report = api._codex_receipt_body(body)
         if report.startswith('### 🛡️ Codex Security Review') and api._codex_informational_report(entry):
-            return security
+            commit = re.search(r'\*\*Reviewed commit:\*\* `([0-9a-f]{7,64})`', ' '.join(report.split()))
+            return security and commit is not None and self.head_sha.startswith(commit[1])
+        if '<!-- codex-review-state:' in report and not _requires_security_evidence(body):
+            return not security and api._body_has_current_head(body, self.head_sha)
         if entry.get('clearance_scope') == 'code_only' or api._codex_no_findings_report(body, None):
-            # Code evidence can end a running hint only for code at the current head.
             candidate = entry if kind == 'review' else {**entry, 'state': 'COMMENTED'}
-            sha = api._review_sha(entry)
-            return (not security and (not sha or sha == self.head_sha)
+            return (not security and api._review_sha(entry) in (None, '', self.head_sha)
                     and api._bot_review_is_acceptable(candidate, self.head_sha))
         return True
 
