@@ -338,7 +338,7 @@
     {
       "path": "codex/scripts/pr_gate_codex_receipts.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "0f303d23337924c1e5d9cbeaf6371e74b4402f6434504a0fb7126dd01fcb216f"
+      "candidate_sha256": "6191274f72dcc2bf3cc732c7eb2a9cc2b65bfdaf4d0fd2562bc9e025aad16668"
     },
     {
       "path": "codex/scripts/pr_gate_command.py",
@@ -388,7 +388,7 @@
     {
       "path": "codex/scripts/pr_gate_rabbit_status.py",
       "origin": "Extracted PR readiness check required by the isolated receipt handler.",
-      "candidate_sha256": "be869cdb36be3536182005b2f36115bd4b05fecef29ff5ce73908290d1ca2f10"
+      "candidate_sha256": "d19172df17a5b82bc63479eb268b2b21cc604a3727611ae65bda84cb42b43ce4"
     },
     {
       "path": "codex/scripts/pr_gate_receipts.py",
@@ -470,7 +470,7 @@
         "Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns.",
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory."
       ],
-      "candidate_sha256": "6b20065aa55b39f807c1163ccfea87c57a053fc9b0c81fcc25c1c816a30c3010"
+      "candidate_sha256": "2d86dc6d0f4f215d4d01240af1da0bb595294633b6be87618b0f63ee8d924dff"
     },
     {
       "path": "codex/scripts/pr_repair_ci.py",
