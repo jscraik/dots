@@ -552,6 +552,22 @@ class PrReadinessTests(unittest.TestCase):
         skipped, finished = ({**item, "isRequired": False, "required_for_pr": None}
                              for item in (paused, success))
         skipped["coderabbitTitle"] = "Review skipped: reviews are disabled for this base branch"
+        empty = {**skipped, "coderabbitTitle": "No files to review"}
+        current = MODULE._current_check_attempts
+        self.assertEqual(current([empty], head, 7, "b" * 40), [empty])
+        self.assertEqual(current([finished, empty], head, 7, "b" * 40), [finished])
+        for change in ({"conclusion": "failure"}, {"conclusion": "neutral"},
+                       {"coderabbitSuite": 42}, {"coderabbitPullRequest": 8},
+                       {"coderabbitBase": "c" * 40}, {"head_sha": "c" * 40},
+                       {"coderabbitAttempt": finished["coderabbitAttempt"]},
+                       {"completedAt": finished["startedAt"]},
+                       {"coderabbitTitle": "No files to review. Findings remain."}):
+            rows = [{**empty, **change}, finished]
+            self.assertEqual(current(rows, head, 7, "b" * 40), rows)
+        required = [{**paused, "coderabbitTitle": "No files to review"}, success]
+        self.assertEqual(current(required, head, 7, "b" * 40), required)
+        mixed = [empty, success]
+        self.assertEqual(current(mixed, head, 7, "b" * 40), mixed)
         self.assertEqual(MODULE._current_check_attempts([skipped, finished], head, 7, "b" * 40), [finished])
         for changes in (
             {"coderabbitTitle": "Review skipped"},
@@ -3774,6 +3790,29 @@ class PrReadinessTests(unittest.TestCase):
         hosted.assert_called_once_with(
             Path.cwd(), "example/repository", "main"
         )
+
+    def test_reconciliation_selects_the_requested_pr_on_a_shared_branch(self):
+        root = Path.cwd()
+        args = MODULE.argparse.Namespace(phase="review_reconciliation", expected_pr=248)
+        pr = {"number": 248, "state": "OPEN", "headRefName": "codex/shared", "baseRefName": "main", "isCrossRepository": False}
+        sibling = dict(pr, number=249, baseRefName="codex/parent")
+        with patch.object(MODULE, "gh_pr", side_effect=lambda _root, number=None: (pr if number == 248 else sibling, None)) as hosted:
+            self.assertEqual(MODULE.readiness_pull_request(root, args), (pr, None))
+            hosted.assert_called_once_with(root, number=248)
+        for invalid in (sibling, dict(pr, state="MERGED"), dict(pr, isCrossRepository=True)):
+            with self.subTest(pr=invalid), patch.object(MODULE, "gh_pr", return_value=(invalid, None)):
+                selected, error = MODULE.readiness_pull_request(root, args)
+                self.assertIsNone(selected)
+                self.assertIn("exact open pull request", error)
+
+    def test_reconciliation_does_not_fall_back_after_numbered_lookup_error(self):
+        root = Path.cwd()
+        args = MODULE.argparse.Namespace(phase="review_reconciliation", expected_pr=248)
+        failure = (None, "numbered lookup failed")
+        sibling = ({"number": 249, "state": "OPEN"}, None)
+        with patch.object(MODULE, "gh_pr", side_effect=[failure, sibling]) as hosted:
+            self.assertEqual(MODULE.readiness_pull_request(root, args), failure)
+            hosted.assert_called_once_with(root, number=248)
 
     def test_worker_update_fetches_pr_195_by_number_and_blocks_after_merge(self):
         root = Path.cwd()
