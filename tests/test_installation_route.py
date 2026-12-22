@@ -1891,10 +1891,16 @@ class InstallationRouteTests(unittest.TestCase):
         self.require_operator_toolchain()
         if source_pin and args and args[0] in {'prepare', 'prepare-policy-update'} and '--source-revision' not in args:
             args = (*args, '--source-revision', self.source_revision)
-        # Let bounded installer work report its own timeout before the harness does.
+        # Allow time for assembly and sealing before the 2,400-second preparation child starts.
         operation = args[0] if args else None
-        deadline = {'apply': 7260, 'check': 7260, 'rollback': 7260,
-                    'prepare': 2460, 'prepare-policy-update': 2460}.get(operation, 120)
+        deadline = {
+            'apply': 7260,
+            'check': 7260,
+            'rollback': 7260,
+            'prepare': 3600,
+            'prepare-instruction-update': 3600,
+            'prepare-policy-update': 3600,
+        }.get(operation, 120)
         return subprocess.run([*fixture_installer(self.source_root),
             *map(str, args)], cwd=self.source_root, env=self.env,
             text=True, capture_output=True, timeout=deadline, check=False)
