@@ -238,12 +238,17 @@ run `bash scripts/check-python-baseline.sh` from the checkout root.
 The wrapper syncs the development environment from `uv.lock`, runs
 both Ruff lint checks, checks formatting and types for all Python under `scripts/`, runs pytest, and audits
 the installed environment with pip-audit. It returns a failure if any check
-fails. Arguments select pytest cases for local diagnosis. The default runs
-all cases discovered under `tests/`. The default environment is temporary and
+fails. With no arguments, pytest runs all cases under `tests/`. Pass pytest
+arguments to select cases for local diagnosis. Pass `--checks-only` by
+itself to run the other checks without pytest. Combining it with any
+other argument is an error. The default environment is temporary and
 outside the checkout. Set `UV_PROJECT_ENVIRONMENT` to an external directory
-to reuse it. Required CircleCI validation runs the profile on shard zero with
-pytest smoke cases. The full Linux suite retains its existing unittest shards. The protected Linux operator tests
-also require the disposable toolchain described below.
+to reuse it. In CircleCI, shard zero runs the profile's lint, type and audit
+checks with `--checks-only`. CircleCI Smarter Testing splits the two pytest
+files in [python-baseline](../.circleci/test-suites.yml) across the existing
+validation nodes and uploads their JUnit results. The full Linux unittest
+suite runs on five shards and supplies the coverage gate. The protected Linux
+operator tests also require the disposable toolchain described below.
 
 Use Python 3.12 or newer in an existing validation environment containing the
 pins in `requirements/codex-validation.txt`. The instruction-pointer checker
