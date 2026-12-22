@@ -1023,10 +1023,11 @@ class CodexCompletionTests(unittest.TestCase):
         later = {**self.later_code_report(), "body": "<!-- codex-review-receipt:v1 -->\n\n" + body}
         finding = {**later, "body": self.code_finding()["body"]}
         mixed_head = {**later, "body": self.stale_security_report()[0]["body"]}
+        failed = {**later, "body": pending["body"].replace('"status": "running"', '"status": "failed"')}
         same_time = {**pending, "id": pending["id"] + 100}
         matching = {**later, "body": later["body"].replace("983e9e55b0", HEAD[:10])}
         for source, should_wait in ((later, True), (finding, True), (same_time, True),
-                                    (mixed_head, True), (matching, False)):
+                                    (mixed_head, True), (failed, True), (matching, False)):
             with self.subTest(source=source):
                 diagnostics = {}
                 MODULE.outstanding_bot_concerns([], [], [*reports, source], HEAD, diagnostics=diagnostics)

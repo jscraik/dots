@@ -824,7 +824,7 @@
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports."
       ],
-      "candidate_sha256": "4e1919196ae430d2880eb7073fa8bcadb4ea61db77d61ca8bcfacbcf3b39f802"
+      "candidate_sha256": "c070d8086a0ea6e4f848c1878e63a5f110a837ae749e8299bd64f47522714bdc"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -975,7 +975,7 @@
         "Separate concerns from the PR readiness entry point.",
         "Only a later verified code_and_security completion for the current head can supersede an unmatched manual security report."
       ],
-      "candidate_sha256": "1054b8d025451f592c417c8a49e6a2d5adc0b4a0273d007453f646251cf61ad0"
+      "candidate_sha256": "201185ae3a7406c3fe8f700acf83b67ed6ecfb571f04f03673c28d881bdb47d7"
     },
     {
       "path": "codex/scripts/pr_gate_endorsements.py",
@@ -1153,7 +1153,7 @@
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports.",
         "Test paired manual security receipts, later combined clearance and code-only scope for mixed legacy summaries."
       ],
-      "candidate_sha256": "80d968e907ddf7fd39a1e942cc4e7ff878079845912df11b8442b50e6a4b058c"
+      "candidate_sha256": "e7f578f37b75a6416c88f1e3e1c77fdd23c404fa652d377031ecc698057a926e"
     },
     {
       "path": "codex/scripts/tests/test_pr_readiness.py",

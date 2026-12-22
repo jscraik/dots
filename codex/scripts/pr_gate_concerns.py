@@ -39,10 +39,13 @@ def _requires_security_evidence(body: str) -> bool:
 def _summary_tracks_security(report: str, head: str) -> bool:
     parser = api._codex_body_gate.CodexStateSummaryBodyContext(' '.join(report.split()), False)
     if parser.read_marker() is not api._codex_body_gate._NEXT:
-        return True
+        return False
     state = parser.state['security_review']
-    commit = state.get('commit_sha') if isinstance(state, dict) else None
-    return not parser.code_only and (not isinstance(commit, str) or commit == head)
+    return (isinstance(state, dict) and state.get('commit_sha') == head
+            and state.get('status') in ('running', 'completed')
+            and set(state) == {'commit_sha', 'status', 'has_any_findings', 'has_unresolved_findings'}
+            and all(value is None or type(value) is bool
+                    for value in (state['has_any_findings'], state['has_unresolved_findings'])))
 
 
 class OutstandingBotConcernsContext:
