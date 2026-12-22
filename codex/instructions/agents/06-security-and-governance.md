@@ -37,7 +37,7 @@
 
 ## Evidence requirements
 
-- Record commands and outputs used for verification, even when they are short.
+- Record [safe command evidence](../validator-contracts.md#evidence-output) for each verification, including short checks.
 - Cite all command outputs that failed or changed expected behavior.
 - Keep durable policy references in their owning documents. Ordinary findings
   may be returned directly; only a selected artifact contract requires a report.

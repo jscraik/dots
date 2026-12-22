@@ -29,7 +29,7 @@ already covered by meaningful tests. Choose proof proportional to the change.
 
 ## Test quality standards
 
-- Use the Testing skill to choose the smallest real proof. Keep tests deterministic and isolated. Take expected results from the contract or independent examples.
+- Choose the smallest real proof with the Testing skill when available, otherwise use the repository test procedure. Keep tests deterministic and isolated. Take expected results from the contract or independent examples.
 - Use Arrange-Act-Assert structure when practical.
 - Name tests by behavior and expected outcome. For UI, use user-facing queries and observable assertions. See [Testing Library](https://testing-library.com/docs/guiding-principles/) and [Playwright](https://playwright.dev/docs/best-practices).
 - Fix implementation when behavior is wrong; only rewrite tests when assertions are invalid.
@@ -47,6 +47,12 @@ already covered by meaningful tests. Choose proof proportional to the change.
   and relevant cost or latency. Fixture/schema validation is not a behavioural
   eval. Use deterministic checks for objective criteria and calibrated human
   judgement for qualitative outcomes; no universal score threshold is implied.
+- Compare instruction changes on identical held-out tasks and starting states.
+  Vary incidental values across cases. Repeat trials on both versions with
+  the same model and tools. Record tool arguments, side effects, unsupported
+  claims and completion separately. Check grader decisions against human
+  review. Report unrun trials explicitly. Use synthetic data and only
+  authorised environments and inference budgets.
 
 ## Enforcement
 

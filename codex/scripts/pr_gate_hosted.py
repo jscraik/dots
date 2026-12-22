@@ -143,6 +143,8 @@ class GhPrContext:
         self.bound_repository = api._scope.readiness_repository()
         self.command = ["gh", "pr", "view"]
         self.hosted_repository = api._scope.hosted_readiness_repository(self.root)
+        if self.number is not None and not (self.hosted_repository or self.bound_repository):
+            self.fields += ',isCrossRepository'
 
     def query_pull(self):
         if self.hosted_repository:

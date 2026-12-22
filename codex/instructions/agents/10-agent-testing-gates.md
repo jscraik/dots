@@ -18,7 +18,7 @@
 | G4 | Selected audit contract | Manual | Named contract owner | Required `09-audit-trail-policy.md` record complete, only when selected | Contract-required record |
 | G5 | Security posture | Manual | Change owner | No new secrets; selected security review completed when required | Findings and verification |
 | G6 | Governance coherence | Manual | Change owner | Touched guidance agrees with its active authority and executable consumers | Diff and focused proof |
-| G7 | Subagent artifact contract | Auto | Coordinator | Retained templates, manifest schema, eval fixtures, and explicitly supplied artifacts validate without a role registry | `python3 scripts/validate-agent-artifacts.py` output |
+| G7 | Subagent artifact contract (when selected, see Auto checks for context) | Auto | Coordinator | Retained templates, manifest schema, eval fixtures, and explicitly supplied artifacts validate without a role registry | `python3 scripts/validate-agent-artifacts.py` output |
 
 ## Manual checks
 
@@ -43,8 +43,12 @@
 - Verify no stale links from touched docs and root map files.
 - Verify changed references resolve through their relevant routing index; do not
   add every optional document to the global instruction chain.
+- For G7 use the admitted Codex package or disposable fixture with its
+  documented dependencies. The following relative commands start in that
+  package's codex/ directory. For Dots source changes use the
+  [Dots validation route](../../../docs/validation.md#local-checks).
 - Verify explicit artifact contracts with `python3 scripts/validate-agent-artifacts.py`; this checks templates, structured receipts, manifest schema and eval fixtures without requiring role registrations or child-authored files.
-- Verify the aggregate lane includes the artifact contract: `bash scripts/verify-work.sh --fast` must report `agent-artifact-contract-validation` as passed or explicitly blocked.
+- Only for a selected Configs aggregate, verify the aggregate lane includes the artifact contract: `bash scripts/verify-work.sh --fast` must report `agent-artifact-contract-validation` as passed or explicitly blocked.
 
 ## Escalation rule
 
