@@ -210,7 +210,7 @@ changed_file_records = _scope_gate.changed_file_records
 changed_paths = _scope_gate.changed_paths
 worktree_lane = _scope_gate.worktree_lane
 dirty_lane = _scope_gate.dirty_lane
-_hosted_gate = _component("pr_gate_hosted", "1d3483c4cb37d7dd9c874f638be6901fd4d6040ce80ffd775f18cfdc945dd3b1")
+_hosted_gate = _component("pr_gate_hosted", "06a27bd69303b0d1b6a855db1835881a2be3033a5c7c9dc32797e2a2da19603b")
 worker_branch_pr = _hosted_gate.worker_branch_pr
 gh_pr = _hosted_gate.gh_pr
 repository_slug = _hosted_gate.repository_slug
@@ -288,7 +288,7 @@ _latest_observed_check = _workflows_gate._latest_observed_check
 _observed_check_outcomes = _workflows_gate._observed_check_outcomes
 _observed_checks_result = _workflows_gate._observed_checks_result
 observed_checks_lane = _workflows_gate.observed_checks_lane
-_attempts_gate = _component("pr_gate_attempts", "45bcf2d744080bb1d1445ec3f98b280391b0677291e028ca82613f0954e0e0c1")
+_attempts_gate = _component("pr_gate_attempts", "342ba1e007beea35d2e271237b9b00e27d81c8ab0cc504373fb829e3a3a97243")
 _required_policy_shape_matches = _attempts_gate._required_policy_shape_matches
 _required_identities_are_canonical = _attempts_gate._required_identities_are_canonical
 _required_policy_digest = _attempts_gate._required_policy_digest
@@ -361,7 +361,7 @@ _codex_security_findings = _codex_body_gate._codex_security_findings
 _codex_code_completion = _codex_body_gate._codex_code_completion
 _codex_event_time = _codex_body_gate._codex_event_time
 _codex_service_user = _codex_body_gate._codex_service_user
-_codex_receipts_gate = _component("pr_gate_codex_receipts", "0f303d23337924c1e5d9cbeaf6371e74b4402f6434504a0fb7126dd01fcb216f")
+_codex_receipts_gate = _component("pr_gate_codex_receipts", "6191274f72dcc2bf3cc732c7eb2a9cc2b65bfdaf4d0fd2562bc9e025aad16668")
 _codex_reactions = _codex_receipts_gate._codex_reactions
 _codex_matching_reaction = _codex_receipts_gate._codex_matching_reaction
 _codex_completion_snapshot = _codex_receipts_gate._codex_completion_snapshot
@@ -369,7 +369,7 @@ _codex_receipts_unedited = _codex_receipts_gate._codex_receipts_unedited
 _codex_consistent_author = _codex_receipts_gate._codex_consistent_author
 _codex_correlated_receipts = _codex_receipts_gate._codex_correlated_receipts
 codex_completion_review = _codex_receipts_gate.codex_completion_review
-_rabbit_status_gate = _component("pr_gate_rabbit_status", "88cbe944d87e1bb8424b81df0f59d522f7f48cb02916e89b9444e7ef1299c6c4")
+_rabbit_status_gate = _component("pr_gate_rabbit_status", "d19172df17a5b82bc63479eb268b2b21cc604a3727611ae65bda84cb42b43ce4")
 _coderabbit_statuses = _rabbit_status_gate._coderabbit_statuses
 _coderabbit_native_sources = _rabbit_status_gate._coderabbit_native_sources
 _edited_warning_start = _rabbit_status_gate.edited_warning_start
@@ -383,6 +383,7 @@ _reports_gate = _component("pr_gate_reports", "2ae09925434338beec6ab033548bd058c
 _codex_state_summary_informational = _reports_gate._codex_state_summary_informational
 _codex_security_report = _reports_gate._codex_security_report
 _codex_informational_report = _reports_gate._codex_informational_report
+_codex_security_report = _reports_gate._codex_security_report
 _tessl_gate = _component("pr_gate_tessl", "cc7e3cb8e1d225c76fed246a1528f88d74880b9d140b8d25e240dae67c8794f8")
 TESSL_PROJECT_PREFLIGHT_NARRATIVE = _tessl_gate.TESSL_PROJECT_PREFLIGHT_NARRATIVE
 TESSL_MISSING_DESCRIPTION_NARRATIVE = _tessl_gate.TESSL_MISSING_DESCRIPTION_NARRATIVE
@@ -453,7 +454,7 @@ _independent_inspection_report = _inspection_gate._independent_inspection_report
 _inspection_provenance_matches = _inspection_gate._inspection_provenance_matches
 _reviews_gate = _component("pr_gate_reviews", "6600fb6cf3036c1bdfc9f0892f17565e50482d4d000811ddc64962ea6cafa4db")
 reviews_lane = _reviews_gate.reviews_lane
-_results_gate = _component("pr_gate_results", "ee04b9e41705d6e7b08f132b5986c7107d276a281ea4a949db71f52944b6a8c7")
+_results_gate = _component("pr_gate_results", "c9e3cef33386723495e8a877fc4be55c299a2314b27a3a9b7abce5ae3e58022a")
 review_inspection_authority = _results_gate.review_inspection_authority
 review_inspection_lane = _results_gate.review_inspection_lane
 review_reconciliation_lane = _results_gate.review_reconciliation_lane
@@ -484,16 +485,14 @@ _close_unexpected_draft = _lifecycle_gate._close_unexpected_draft
 _command_gate = _component("pr_gate_command", "85d13169e04313e3a56ba40f41a04501cee409f3bac1e972bdcaa008a8a8fe30")
 apply_draft_create = _command_gate.apply_draft_create
 parse_args = _command_gate.parse_args
+require_hosted_repository = _command_gate.require_hosted_repository
+run_readiness = _command_gate.run_readiness
 
 
 def main() -> int:
     args = parse_args()
     with _scope.readiness_resources(args.lifecycle or args.phase):
         return run_readiness(args)
-
-
-require_hosted_repository = _command_gate.require_hosted_repository
-run_readiness = _command_gate.run_readiness
 
 
 if __name__ == "__main__":

@@ -157,7 +157,14 @@ def _superseded_attempt(
     item: dict[str, Any], completed: api.datetime, successes: list[tuple[api.datetime, int]],
 ) -> bool:
     unavailable_titles = api.CODERABBIT_UNAVAILABLE_ATTEMPTS.get(api._check_lifecycle(item), ())
-    return item.get("coderabbitTitle") in unavailable_titles and any(
+    # A base sync can produce a no-files skip before a full review. Only
+    # retire it in this already-bound optional group, never as a pass itself.
+    empty_diff = (
+        item.get("isRequired") is False
+        and api._check_lifecycle(item) == "skipped"
+        and item.get("coderabbitTitle") == "No files to review"
+    )
+    return (empty_diff or item.get("coderabbitTitle") in unavailable_titles) and any(
         completed < started and item["id"] < check_id for started, check_id in successes
     )
 

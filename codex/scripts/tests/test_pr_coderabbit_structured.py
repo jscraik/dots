@@ -544,8 +544,8 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         edits[0]["diff"] = history["body"] = changed
         entry = {**self.entry, "body": changed, "updated_at": history["updatedAt"]}
 
-        def inspect(check=None):
-            with patch.object(MODULE, "_coderabbit_native_sources", return_value=([check or self.check], history)):
+        def inspect(checks=None):
+            with patch.object(MODULE, "_coderabbit_native_sources", return_value=(checks or [self.check], history)):
                 return MODULE._edited_warning_start(Path.cwd(), self.slug, self.head, entry, self.pr)
 
         self.assertEqual(inspect().isoformat(), "2026-11-01T10:00:02+00:00")
@@ -560,8 +560,15 @@ class StructuredCodeRabbitTests(unittest.TestCase):
         ):
             with self.subTest(replacement=replacement), patch.dict(node, replacement), self.assertRaises(ValueError):
                 inspect()
+        compact_check = {**self.check, "completed_at": "2026-11-01T10:02:09Z"}
+        self.assertEqual(inspect([compact_check]), inspect())
         with self.assertRaises(ValueError):
-            inspect({**self.check, "completed_at": "2026-11-01T10:02:09Z"})
+            inspect([self.check, compact_check])
+        with self.assertRaises(ValueError):
+            inspect([{**self.check, "completed_at": "2026-11-01T10:02:11Z"}])
+
+        edits[0]["diff"] = history["body"] = entry["body"] = compact
+        self.assertIsNone(inspect([compact_check]))
 
     def test_warning_preserves_navigation_scope(self):
         body = self.warning_body()

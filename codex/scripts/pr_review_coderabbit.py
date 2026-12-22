@@ -485,14 +485,14 @@ class CodeRabbitEvidence:
 
     def reinspection_source(self, root: Path, args: argparse.Namespace, head: str,
                             entries: list[dict], receipt_base: tuple[str, str] | None) -> dict:
-        """Admit one new inspection for a later, still-outstanding CodeRabbit concern."""
         target = self._reinspection_target(args)
         pr = self._current_reinspection_pr(root, args, head, target, receipt_base) if target.formal else None
         evidence = (self._formal_evidence(root, args, head, target, pr) if pr else
                     self._load_reinspection_evidence(root, args, head, entries, target))
         if self._edited_source(target, evidence):
             pr = self._current_reinspection_pr(root, args, head, target, receipt_base)
-            evidence = evidence._replace(created=self.gate._edited_warning_start(root, args.repo, head, evidence.entry, pr))
+            start = self.gate._edited_warning_start(root, args.repo, head, evidence.entry, pr)
+            evidence = evidence._replace(created=start or evidence.created)
         self._require_reinspection_history(entries, self.actor_reader(root), target, evidence, head)
         pr = pr or self._current_reinspection_pr(root, args, head, target, receipt_base)
         completion = self._reinspection_completion_snapshot(root, args.repo, pr, head, evidence.inline, entries)

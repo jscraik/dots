@@ -118,11 +118,12 @@ such as `Another round soon, please!`, `Bravo.` and `What shall we delve into ne
 It rejects duplicate or unknown receipt headers and unknown endings.
 
 An exact security-only no-findings report labelled `Automatically triggered`
-is informational. An unlabelled report remains blocking unless the matching
-completed `Manual request` row and both authenticated native receipts validate
-for the current head. A later verified combined code and security review for
-the current head may supersede an older manual report. A code-only review
-cannot do so.
+is informational. A completed `Manual request` row and both authenticated
+native receipts can validate an unlabelled report for the current head. The
+security row's commit token must match the current head.
+Validation establishes the report's provenance. Clearing it requires a
+verified combined code and security review for the current head that
+completed after the manual report.
 
 Recognise only the fixed report endings, including the observed `Breezy!`, `Swish!`,
 `:rocket:` and `:+1:` variants; these endings do not replace the reviewed-commit
@@ -347,6 +348,12 @@ and GraphQL update by one second. This exception supplies no clearance.
 Changed explanations still require independent review.
 
 <!-- /coderabbit-ai-generated:v1 -->
+
+For reinspection, the native check may also match the first authenticated,
+unchanged compact publication when it follows the full report within five
+seconds. Both publication windows count when rejecting competing checks.
+An authenticated unchanged compact summary follows ordinary request chronology
+and still requires evidence that the selected concern remains outstanding.
 
 An earlier draft or on-demand review checkbox click carries no review authority.
 Require the PR author, a single unchecked-to-checked request transition between
