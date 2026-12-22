@@ -1530,6 +1530,17 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                     self.assertEqual(target.lstat().st_ino, previous)
 
 
+# Preparation includes assembly and sealing before the 2,400-second child budget.
+INSTALLATION_CLI_DEADLINES = {
+    'apply': 7260,
+    'check': 7260,
+    'rollback': 7260,
+    'prepare': 3600,
+    'prepare-instruction-update': 3600,
+    'prepare-policy-update': 3600,
+}
+
+
 class InstallationRouteTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -1891,16 +1902,8 @@ class InstallationRouteTests(unittest.TestCase):
         self.require_operator_toolchain()
         if source_pin and args and args[0] in {'prepare', 'prepare-policy-update'} and '--source-revision' not in args:
             args = (*args, '--source-revision', self.source_revision)
-        # Allow time for assembly and sealing before the 2,400-second preparation child starts.
         operation = args[0] if args else None
-        deadline = {
-            'apply': 7260,
-            'check': 7260,
-            'rollback': 7260,
-            'prepare': 3600,
-            'prepare-instruction-update': 3600,
-            'prepare-policy-update': 3600,
-        }.get(operation, 120)
+        deadline = INSTALLATION_CLI_DEADLINES.get(operation, 120)
         return subprocess.run([*fixture_installer(self.source_root),
             *map(str, args)], cwd=self.source_root, env=self.env,
             text=True, capture_output=True, timeout=deadline, check=False)
