@@ -182,6 +182,7 @@
 !/scripts/check-source.py
 !/scripts/check-cli-compatibility.py
 !/scripts/check-browser.py
+!/scripts/browser-server.py
 !/scripts/check-python-shape.py
 !/scripts/python-shape-pre-push.sh
 !/scripts/check_ci_coverage.py
@@ -217,6 +218,7 @@
 !/tests/test_policy_generation.py
 !/tests/test_cli_compatibility.py
 !/tests/test_browser_probe.py
+!/tests/test_browser_server.py
 !/tests/test_governance_port.py
 !/tests/hook_fixture.py
 !/tests/coverage_fixture.py

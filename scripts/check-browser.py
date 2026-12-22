@@ -92,25 +92,34 @@ def launch(command, home, timeout, cancellation):
         return collect(child, timeout, cancellation)
 
 
+def stop_group(pid):
+    """Kill the browser and any helpers left in its session."""
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def late_stderr(child):
+    """Collect what a stopped browser wrote, even if an escaped helper holds the pipes."""
+    try:
+        return child.communicate(timeout=5)[1]
+    except subprocess.TimeoutExpired as late:
+        return late.stderr or b""
+
+
 def collect(child, timeout, cancellation):
     try:
         out, err = cancellation.communicate(child, timeout)
-    except (subprocess.TimeoutExpired, KeyboardInterrupt, SystemExit) as error:
-        stop(child)
-        if not isinstance(error, subprocess.TimeoutExpired):
-            raise
-        return "timeout", None
+    except subprocess.TimeoutExpired:
+        stop_group(child.pid)
+        known = classify(late_stderr(child))
+        return ("timeout" if known == "unknown_failure" else known), None
+    finally:
+        stop_group(child.pid)
     if child.returncode:
         return classify(err), child.returncode
     return ("ok" if out.strip() == BLANK else "unexpected_dom"), 0
-
-
-def stop(child):
-    try:
-        os.killpg(child.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    child.wait()
 
 
 def probe(binary, timeout):

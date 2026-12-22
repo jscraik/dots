@@ -7,6 +7,7 @@ import signal
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 
 from coverage_fixture import ROOT, fixture_python_no_bytecode
@@ -74,6 +75,23 @@ echo '<html><head></head><body></body></html>'""")
             os.kill(int(pid_file.read_text()), 0)
         self.assertNotIn(b'"status": "timeout"', result.stdout)
         self.assertFalse(list(self.root.glob("dots-browser-*")))
+
+    def test_timeout_keeps_a_known_failure(self):
+        self.fake(f"echo '{DENIAL}' >&2\nsleep 30")
+        result = self.run_cli("--chromium", self.binary, "--timeout", "1")
+        self.assertEqual(result["status"], "mach_registration_denied")
+
+    def test_helpers_are_stopped_after_a_normal_exit(self):
+        marker = self.root / "survived"
+        self.fake(f"(sleep 1; : > '{marker}') >/dev/null 2>&1 &\necho '{DOM}'")
+        self.run_cli("--chromium", self.binary, exit_code=0)
+        time.sleep(2)
+        self.assertFalse(marker.exists())
+
+    def test_timeout_survives_a_helper_that_escapes_the_group(self):
+        escape = "import os, time; os.fork() and os._exit(0); os.setsid(); time.sleep(8)"
+        self.fake(f"'{fixture_python_no_bytecode(ROOT)[0]}' -c '{escape}'\nsleep 30")
+        self.assertEqual(self.run_cli("--chromium", self.binary, "--timeout", "1")["status"], "timeout")
 
     def test_wrong_dom(self):
         self.fake("echo hidden")
