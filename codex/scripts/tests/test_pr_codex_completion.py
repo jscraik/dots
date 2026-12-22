@@ -1122,7 +1122,8 @@ class CodexCompletionTests(unittest.TestCase):
             "updated_at": "2026-10-07T15:58:20Z",
         }
 
-        def inspect(entries: list[dict], resolved: str = HEAD, *, inline=None) -> dict | None:
+        def inspect(entries: list[dict], resolved: str = HEAD, *, head: str = HEAD, inline=None) -> dict | None:
+            pr = {**self.pr, "headRefOid": head}
             inline = [] if inline is None else inline
             with (
                 patch.object(
@@ -1131,13 +1132,13 @@ class CodexCompletionTests(unittest.TestCase):
                     return_value=("jscraik/Agent-Skills", None),
                 ),
                 patch.object(MODULE, "git", return_value=resolved),
-                patch.object(MODULE, "gh_pr", return_value=(self.pr, None)),
+                patch.object(MODULE, "gh_pr", return_value=(pr, None)),
                 patch.object(MODULE, "issue_comments", return_value=(entries, None)),
                 patch.object(MODULE, "review_comments", return_value=(inline, None)),
                 patch.object(MODULE, "_codex_receipts_unedited", return_value=True),
             ):
                 result, error = MODULE.codex_completion_review(
-                    Path.cwd(), self.pr, HEAD, inline, entries
+                    Path.cwd(), pr, head, inline, entries
                 )
             self.assertIsNone(error)
             return result
@@ -1177,6 +1178,51 @@ class CodexCompletionTests(unittest.TestCase):
         self.assertTrue(MODULE._bot_review_is_acceptable(completed, HEAD))
 
         ending = "What shall we delve into next?"
+        manual = {**security, "body": security_body.replace(" · _Automatically triggered_", "")}
+        manual_lines = lines.copy()
+        manual_lines[security_row] = lines[security_row].rsplit(" | ", 1)[0] + " | Manual request |"
+        requested = {**summary, "body": "\n".join(manual_lines)}
+        manual_entries = [requested, code, manual]
+        manual_completion = inspect(manual_entries)
+        self.assertIsNotNone(manual_completion)
+        self.assertEqual(manual_completion["clearance_scope"], "code_and_security")
+        context = MODULE._reviews_gate.ReviewsLaneContext(Path.cwd(), self.pr, HEAD, None)
+        context.issue_entries = manual_entries
+        context.completion = manual_completion
+        context.include_completion()
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], context.issue_entries, HEAD), [])
+
+        later_code = {**code, "created_at": "2026-10-07T15:59:00Z", "updated_at": "2026-10-07T15:59:00Z"}
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [manual, later_code], HEAD), ["Codex"])
+        older = {**manual, "created_at": "2026-10-07T15:40:00Z", "updated_at": "2026-10-07T15:40:00Z"}
+        concerns = MODULE.outstanding_bot_concerns
+        self.assertEqual(concerns([], [], [older, completed], HEAD), [])
+        self.assertEqual(concerns([], [], [later_code | {"body": manual["body"]}, completed], HEAD), ["Codex"])
+        code_only = {**completed, "clearance_scope": "code_only"}
+        self.assertEqual(concerns([], [], [older, code_only], HEAD), ["Codex"])
+        self.assertIsNone(inspect([requested, manual]))
+
+        head64 = HEAD + "a" * 24
+        summary64 = {**requested, "body": requested["body"].replace(HEAD, head64)}
+        summary64["body"] = summary64["body"].replace(
+            manual_lines[security_row], manual_lines[security_row].replace(HEAD[:7], head64)
+        )
+        self.assertIn(f"`{head64}` | Manual request |", summary64["body"])
+        self.assertIsNotNone(inspect([summary64, code, manual], resolved=head64, head=head64))
+        for changes in (
+            {"body": manual["body"] + " Findings remain."},
+            {"body": manual["body"].replace(HEAD[:10], "b" * 10)},
+            {"updated_at": "2026-10-07T15:58:22Z"},
+            {"performed_via_github_app": {**app, "id": 1}},
+        ):
+            self.assertIsNone(inspect([requested, code, {**manual, **changes}]))
+        other_lines = manual_lines.copy()
+        other_lines[security_row] = manual_lines[security_row].replace("Manual request", "New commits")
+        other = {**summary, "body": "\n".join(other_lines)}
+        self.assertIsNone(inspect([other, code, manual]))
+        spaced_auto = {**security, "body": security_body.replace("· _Automatically triggered_", "·  _Automatically\ttriggered_")}
+        self.assertIsNotNone(inspect([other, code, spaced_auto]))
+        self.assertEqual(MODULE.outstanding_bot_concerns([], [], [spaced_auto], HEAD), [])
         observed = {**code, "body": code_body.replace("Chef's kiss.", ending)}
         self.assertIsNotNone(inspect([summary, observed, security]))
         self.assertIsNone(inspect([summary, observed]))
@@ -1774,6 +1820,8 @@ class CodexCompletionTests(unittest.TestCase):
         review, error = self.candidate()
         self.assertIsNone(error)
         self.assertEqual(review["commit_id"], HEAD)
+        self.assertEqual(review["clearance_scope"], "code_only")
+        self.assertEqual(review["completion_evidence"]["security_findings"], "not_reported")
         self.assertIsNone(self.candidate(reactions=[])[0])
 
     def test_combined_summary_rejects_inconsistent_or_foreign_security_activity(

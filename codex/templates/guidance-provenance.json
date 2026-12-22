@@ -182,8 +182,8 @@
       "source_sha256": "6a70ee53b038854a08a07dec9284f60f7c71d9f63373b1f2ff0cb304a69e8f70",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "dabe9e86eaf4bb08ba18d9a57f60e2d2d68ae39c8224ef8dd4af6b7b1c3c2f2b",
-      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
+      "candidate_sha256": "07e1da4b6416600597c99f985c2821cad4dc55cf662f76fc2277a9505e9b21ef",
+      "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix. Document the required pairing for manual security reports."
     },
     {
       "path": "codex/instructions/agents/17-external-integrations.md",
