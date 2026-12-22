@@ -178,7 +178,7 @@
       "path": "codex/scripts/pr_review_coderabbit.py",
       "origin": "extracted from codex/scripts/pr-review-request.py",
       "transformations": ["Retain authenticated notice matching and source-bound inspection chronology separately from request publication."],
-      "candidate_sha256": "c4d4a486eb53b1c29d2c606a5a7a2d159f6ba7bb0bd78fef27a6f40b3261d4b3"
+      "candidate_sha256": "03c0744c952032d17103df0f7ff92dae01453a55f902b20379fe334dafa73960"
     },
     {
       "path": "codex/scripts/pr_review_codex.py",
@@ -629,7 +629,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "6152fb6b77f284cbc38d8a05100458c795d8df9a334106ccabbe27aa949aff45"
+      "candidate_sha256": "0a9fc983f3bb2407c3020fe791546e2186c7b24779dcefb47214f782f69e31e7"
     },
     {
       "path": "codex/scripts/tests/test_pr_post_merge_reconciliation.py",
@@ -824,7 +824,7 @@
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports."
       ],
-      "candidate_sha256": "6b20065aa55b39f807c1163ccfea87c57a053fc9b0c81fcc25c1c816a30c3010"
+      "candidate_sha256": "2d86dc6d0f4f215d4d01240af1da0bb595294633b6be87618b0f63ee8d924dff"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -915,7 +915,7 @@
         "Separate codex receipts from the PR readiness entry point.",
         "Bind manual reports to the matching security row and restrict combined clearance to verified same-head evidence."
       ],
-      "candidate_sha256": "0f303d23337924c1e5d9cbeaf6371e74b4402f6434504a0fb7126dd01fcb216f"
+      "candidate_sha256": "6191274f72dcc2bf3cc732c7eb2a9cc2b65bfdaf4d0fd2562bc9e025aad16668"
     },
     {
       "path": "codex/scripts/pr_gate_rabbit_status.py",
@@ -923,7 +923,7 @@
       "transformations": [
         "Separate rabbit status from the PR readiness entry point."
       ],
-      "candidate_sha256": "be869cdb36be3536182005b2f36115bd4b05fecef29ff5ce73908290d1ca2f10"
+      "candidate_sha256": "d19172df17a5b82bc63479eb268b2b21cc604a3727611ae65bda84cb42b43ce4"
     },
     {
       "path": "codex/scripts/pr_gate_rabbit_completion.py",
@@ -1050,7 +1050,7 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "c20f8bbef299ddc71990785d0c25fab8aab30bcc3fe3ff8cc7e861bd7a798320"
+      "candidate_sha256": "a45925834b2f539d64ba957c198f5eafb2b3e74c133d5e7538feabe7fa75bc27"
     },
     {
       "path": "codex/scripts/pr_coderabbit_content.py",
@@ -1140,7 +1140,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "6dbd67b952644388f06532ca0d4bdb70a9cd774a3e6af07cec20bc5acccd0447"
+      "candidate_sha256": "3067496f897e5cc1c96e82239deb431b8d4519986e7f5bd26e4b211d53cb35b0"
     },
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",
@@ -1153,7 +1153,7 @@
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports.",
         "Test paired manual security receipts, later combined clearance and code-only scope for mixed legacy summaries."
       ],
-      "candidate_sha256": "09ac92102f5a5661a608a82c878ecbefc60ffb647afdccc9ed88bee2caa79c0d"
+      "candidate_sha256": "23fd626088e3927f3ffc87963d9cc5123698273eae3a2bbd0c2a4439f8b62ede"
     },
     {
       "path": "codex/scripts/tests/test_pr_readiness.py",
