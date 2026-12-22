@@ -361,7 +361,7 @@ _codex_security_findings = _codex_body_gate._codex_security_findings
 _codex_code_completion = _codex_body_gate._codex_code_completion
 _codex_event_time = _codex_body_gate._codex_event_time
 _codex_service_user = _codex_body_gate._codex_service_user
-_codex_receipts_gate = _component("pr_gate_codex_receipts", "0f303d23337924c1e5d9cbeaf6371e74b4402f6434504a0fb7126dd01fcb216f")
+_codex_receipts_gate = _component("pr_gate_codex_receipts", "6191274f72dcc2bf3cc732c7eb2a9cc2b65bfdaf4d0fd2562bc9e025aad16668")
 _codex_reactions = _codex_receipts_gate._codex_reactions
 _codex_matching_reaction = _codex_receipts_gate._codex_matching_reaction
 _codex_completion_snapshot = _codex_receipts_gate._codex_completion_snapshot
@@ -369,7 +369,7 @@ _codex_receipts_unedited = _codex_receipts_gate._codex_receipts_unedited
 _codex_consistent_author = _codex_receipts_gate._codex_consistent_author
 _codex_correlated_receipts = _codex_receipts_gate._codex_correlated_receipts
 codex_completion_review = _codex_receipts_gate.codex_completion_review
-_rabbit_status_gate = _component("pr_gate_rabbit_status", "be869cdb36be3536182005b2f36115bd4b05fecef29ff5ce73908290d1ca2f10")
+_rabbit_status_gate = _component("pr_gate_rabbit_status", "d19172df17a5b82bc63479eb268b2b21cc604a3727611ae65bda84cb42b43ce4")
 _coderabbit_statuses = _rabbit_status_gate._coderabbit_statuses
 _coderabbit_native_sources = _rabbit_status_gate._coderabbit_native_sources
 _edited_warning_start = _rabbit_status_gate.edited_warning_start
@@ -381,6 +381,7 @@ _rabbit_completion_gate = _component("pr_gate_rabbit_completion", "18652a5faaa96
 coderabbit_completion_review = _rabbit_completion_gate.coderabbit_completion_review
 _reports_gate = _component("pr_gate_reports", "2ae09925434338beec6ab033548bd058c4ae7fbee99206797e29680087675bcf")
 _codex_state_summary_informational = _reports_gate._codex_state_summary_informational
+_codex_security_report = _reports_gate._codex_security_report
 _codex_informational_report = _reports_gate._codex_informational_report
 _codex_security_report = _reports_gate._codex_security_report
 _tessl_gate = _component("pr_gate_tessl", "cc7e3cb8e1d225c76fed246a1528f88d74880b9d140b8d25e240dae67c8794f8")
@@ -484,16 +485,14 @@ _close_unexpected_draft = _lifecycle_gate._close_unexpected_draft
 _command_gate = _component("pr_gate_command", "85d13169e04313e3a56ba40f41a04501cee409f3bac1e972bdcaa008a8a8fe30")
 apply_draft_create = _command_gate.apply_draft_create
 parse_args = _command_gate.parse_args
+require_hosted_repository = _command_gate.require_hosted_repository
+run_readiness = _command_gate.run_readiness
 
 
 def main() -> int:
     args = parse_args()
     with _scope.readiness_resources(args.lifecycle or args.phase):
         return run_readiness(args)
-
-
-require_hosted_repository = _command_gate.require_hosted_repository
-run_readiness = _command_gate.run_readiness
 
 
 if __name__ == "__main__":
