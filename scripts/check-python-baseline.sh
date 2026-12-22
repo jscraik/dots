@@ -22,8 +22,6 @@ check ruff check --no-cache --preview --select RUF055 .
 check python -B scripts/check-python-shape.py --all
 check ruff format --check scripts/
 check ty check scripts/
-if [ "${1:-}" != --checks-only ]; then
-  check pytest "$@"
-fi
+check pytest "$@"
 check pip-audit --strict
 exit "$status"

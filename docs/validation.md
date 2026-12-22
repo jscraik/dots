@@ -30,6 +30,82 @@ Also reserve unseen paraphrases with the same decision boundaries. Review
 disagreements manually. A label change alone does not establish generalisation.
 A simulated decision cannot demonstrate tool enforcement or live side effects.
 
+### Chromium and Desktop browser checks
+
+Start with an existing failure when available. Feed one browser's stderr or
+one relevant Desktop log excerpt to the classifier. It reads the first MiB
+from standard input, prints a JSON diagnosis and exits 1 even for an
+unrecognised failure. This mode never launches a browser.
+
+```sh
+python3 -B scripts/check-browser.py --diagnose < chromium.stderr
+```
+
+For a live check, set `CHROMIUM_BIN` to the absolute path of the trusted
+Chromium headless shell used by the suite. Use the same revision in both
+environments. The probe runs the supplied program once on macOS or Linux.
+It uses an isolated home and profile, a minimal environment and a blank page.
+It does not install software, read browser profiles or start a debugging port.
+The deadline defaults to 15 seconds. Set `--timeout` to 1–120 seconds.
+
+Use the same gate locally or before a browser suite on an authorised runner
+with the browser already installed. For example, in a Playwright project
+with the Dots checkout available at `DOTS_ROOT`:
+
+```sh
+python3 -B "$DOTS_ROOT/scripts/check-browser.py" --chromium "$CHROMIUM_BIN" &&
+  ./node_modules/.bin/playwright test --project=chromium
+```
+
+The probe returns 0 only for a clean exit with the expected blank DOM.
+Failures return 1 and invalid arguments return 2. JSON includes a status,
+the child return code when available (negative for a signal), and advice.
+The probe suppresses raw browser output. A pass covers startup only.
+
+| Status | Next check |
+| --- | --- |
+| `missing`, `not_executable`, `launch_error` | Check the exact executable, permissions and temporary storage. |
+| `mach_registration_denied` | Stop retries. Compare the same binary in Terminal and the affected runner. Cache access and local networking do not grant macOS Mach service registration. Keep the sandbox enabled. |
+| `iab_owner_conflict` | Compare Desktop's sidebar owner and the requesting conversation locally. A draft ID on a saved chat route is useful evidence. Keep identifiers private. |
+| `timeout`, `unexpected_dom`, `unknown_failure` | Inspect the original failure before changing configuration. |
+
+Run `python3 -B scripts/check-cli-compatibility.py --installed` separately for
+local policy drift. The existing Codex validator owns the browser cache and
+download rules. For Desktop Browser Use, check browser discovery and try
+`about:blank` in the selected chat. Record whether the browser connected
+before testing CDP. A saved CDP preference cannot prove a working connection.
+
+Run `python3 -B -m unittest discover -s tests -p test_browser_probe.py -v`
+for the disposable CLI regression tests. They require no browser or network.
+
+### Browser server for sandboxed Codex on macOS
+
+Chromium cannot register its Mach service inside the Codex sandbox, so it
+crashes on start. To run headless Playwright checks, start the browser from
+your own terminal and let Codex connect to it. Use the `playwright-core`
+directory and headless shell from the project under test.
+
+```sh
+python3 -B scripts/browser-server.py \
+  --playwright "$PROJECT/node_modules/playwright-core" \
+  --chromium "$CHROMIUM_BIN"
+```
+
+It prints `BROWSER_WS=ws://127.0.0.1:…`. In the test, call
+`chromium.connect()` with that address. Press Ctrl-C to stop the server.
+
+The server and its browser cannot read or write `~/.codex/.env`,
+`~/.codex/auth.json`, `~/.ssh` or `~/.aws`. Add others with `--deny`.
+The rule covers those paths, including through symlinks. An existing hard
+link or copy elsewhere is not covered.
+Everything else your account can access stays reachable, and the Codex
+network allowlist does not apply. Anyone holding the printed address can
+drive the browser. Use it for trusted projects and stop it afterwards.
+Full or headed Chrome is not covered; run those checks in CI or your terminal.
+
+Run `python3 -B -m unittest discover -s tests -p test_browser_server.py -v`
+for the guard tests. They use disposable files and no browser.
+
 ### CLI compatibility
 
 Run `python3 -B scripts/check-cli-compatibility.py` before preparing a
@@ -113,12 +189,13 @@ the installed environment with pip-audit. It returns a failure if any check
 fails. Arguments select pytest cases for local diagnosis. The default runs
 all cases discovered under `tests/`. The default environment is temporary and
 outside the checkout. Set `UV_PROJECT_ENVIRONMENT` to an external directory
-to reuse it. In CircleCI, shard zero runs the profile's lint, type and audit
-checks with `--checks-only`. CircleCI Smarter Testing splits the two pytest
-files in [python-baseline](../.circleci/test-suites.yml) across the existing
-validation nodes and uploads their JUnit results. The full Linux unittest
-suite runs on five shards and supplies the coverage gate. The protected Linux
-operator tests also require the disposable toolchain described below.
+to reuse it. Required CircleCI validation runs the profile and its two pytest
+smoke files on shard zero. The full Linux unittest suite runs on five shards
+and supplies the coverage gate. For the failed-file rerun experiment, trigger
+the probe branch with `run_smarter_testing_probe: true`. That separate
+workflow splits [python-baseline](../.circleci/test-suites.yml) across two
+nodes and deliberately fails one test to produce a rerun target. The
+protected Linux operator tests require the disposable toolchain below.
 
 Use Python 3.12 or newer in an existing validation environment containing the
 pins in `requirements/codex-validation.txt`. The instruction-pointer checker

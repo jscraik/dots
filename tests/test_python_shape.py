@@ -16,11 +16,13 @@ def fixture(code: str, lines: int = 150) -> str:
     return code + "# Fixture file-size boundary\n" * (lines - code.count("\n"))
 
 
-class PythonShapeTests(unittest.TestCase):
-    @unittest.skipUnless(os.environ.get("DOTS_RERUN_PROBE") == "1", "requires DOTS_RERUN_PROBE=1")
-    def test_intentional_smarter_testing_rerun_probe(self) -> None:
-        self.fail("Expected failure on the isolated Smarter Testing verification branch")
+if os.environ.get("DOTS_RERUN_PROBE") == "1":
+    class SmarterTestingRerunProbe(unittest.TestCase):
+        def test_intentional_failure(self) -> None:
+            self.fail("Expected failure on the isolated Smarter Testing verification branch")
 
+
+class PythonShapeTests(unittest.TestCase):
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

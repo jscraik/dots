@@ -4,6 +4,9 @@ parameters:
   evidence_pr:
     type: integer
     default: 0
+  run_smarter_testing_probe:
+    type: boolean
+    default: false
 
 executors:
   validation-linux:
@@ -43,6 +46,8 @@ jobs:
   validate:
     parallelism: &validation_shards 5
     executor: validation-linux
+    environment:
+      DOTS_RERUN_PROBE: "0"
     steps:
       - checkout
       - run:
@@ -166,6 +171,7 @@ jobs:
       - run: &python_baseline_profile
           name: Verify shared Python development profile
           command: |
+            if [ "${DOTS_RERUN_PROBE:-}" != 1 ] && [ "$CIRCLE_NODE_INDEX" != 0 ]; then exit 0; fi
             tool_dir="$(mktemp -d)"
             uv_metadata() {
               python3 -c 'import sys,tomllib; lock=tomllib.load(open("mise/mise.lock","rb")); print(lock["tools"]["uv"][0]["platforms.linux-x64"][sys.argv[1]])' "$1"
@@ -184,12 +190,11 @@ jobs:
             tar -xzf "$tool_dir/uv.tar.gz" -C "$tool_dir" "$uv_dir/uv"
             export PATH="$tool_dir/$uv_dir:$PATH"
             export UV_PYTHON=3.12.16 UV_PROJECT_ENVIRONMENT="$tool_dir/venv"
-            status=0
-            if [ "$CIRCLE_NODE_INDEX" = 0 ] && [ "${DOTS_RERUN_PROBE:-}" != 1 ]; then
-              bash scripts/check-python-baseline.sh --checks-only || status=$?
+            if [ "${DOTS_RERUN_PROBE:-}" = 1 ]; then
+              circleci testsuite run "python-baseline"
+            else
+              bash scripts/check-python-baseline.sh tests/test_python_shape.py tests/test_ci_supply_chain.py
             fi
-            circleci testsuite run "python-baseline" || status=$?
-            exit "$status"
       - run:
           name: Check shell syntax
           command: bash -n scripts/resolve-homebrew-bin.sh
@@ -360,7 +365,9 @@ workflows:
             - validate
   smarter-testing-rerun-proof:
     when:
-      equal: [codex/smarter-testing-rerun-probe, << pipeline.git.branch >>]
+      and:
+        - << pipeline.parameters.run_smarter_testing_probe >>
+        - equal: [codex/smarter-testing-rerun-probe, << pipeline.git.branch >>]
     jobs:
       - smarter-testing-rerun-probe
   repair-verification:
