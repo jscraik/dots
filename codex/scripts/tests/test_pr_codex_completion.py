@@ -1201,6 +1201,10 @@ class CodexCompletionTests(unittest.TestCase):
         code_only = {**completed, "clearance_scope": "code_only"}
         self.assertEqual(concerns([], [], [older, code_only], HEAD), ["Codex"])
         self.assertIsNone(inspect([requested, manual]))
+        wrong_row = manual_lines.copy()
+        wrong_row[security_row] = wrong_row[security_row].replace(HEAD[:7], "b" * 7)
+        self.assertNotEqual(wrong_row[security_row], manual_lines[security_row])
+        self.assertIsNone(inspect([{**requested, "body": "\n".join(wrong_row)}, code, manual]))
 
         head64 = HEAD + "a" * 24
         summary64 = {**requested, "body": requested["body"].replace(HEAD, head64)}
