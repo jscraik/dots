@@ -57,17 +57,21 @@ python3 -B "$DOTS_ROOT/scripts/check-browser.py" --chromium "$CHROMIUM_BIN" &&
   ./node_modules/.bin/playwright test --project=chromium
 ```
 
-The probe returns 0 only for a clean exit with the expected blank DOM.
-Failures return 1 and invalid arguments return 2. JSON includes a status,
-the child return code when available (negative for a signal), and advice.
-The probe suppresses raw browser output. A pass covers startup only.
+Completed probes return 0 for a clean exit with the expected blank DOM and 1
+for a failure. The JSON result includes the status, the child return code when
+available (negative if the child exited on a signal), and advice. Invalid
+arguments return 2 and print usage to stderr. If SIGINT or SIGTERM interrupts
+the probe during browser startup, it stops the browser process group, reaps
+the browser child and exits without JSON. Shells report 130 for SIGINT and 143
+for SIGTERM. The probe suppresses raw browser output. A pass covers startup only.
 
 | Status | Next check |
 | --- | --- |
 | `missing`, `not_executable`, `launch_error` | Check the exact executable, permissions and temporary storage. |
 | `mach_registration_denied` | Stop retries. Compare the same binary in Terminal and the affected runner. Cache access and local networking do not grant macOS Mach service registration. Keep the sandbox enabled. |
 | `iab_owner_conflict` | Compare Desktop's sidebar owner and the requesting conversation locally. A draft ID on a saved chat route is useful evidence. Keep identifiers private. |
-| `timeout`, `unexpected_dom`, `unknown_failure` | Inspect the original failure before changing configuration. |
+| `timeout`, `unexpected_dom` | The probe discards browser output. Rerun the same binary manually with a fresh profile and capture stdout and stderr locally. |
+| `unknown_failure` | For `--diagnose`, inspect the original log. For a live probe, rerun the same binary manually with a fresh profile and capture stdout and stderr locally. |
 
 Run `python3 -B scripts/check-cli-compatibility.py --installed` separately for
 local policy drift. The existing Codex validator owns the browser cache and

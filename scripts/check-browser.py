@@ -17,7 +17,7 @@ MACH_DENIAL = re.compile(
     rb"\s+Permission denied \(1100\)"
 )
 ADVICE = {
-    "ok": "Blank page rendered. Run the browser suite in this same environment.",
+    "ok": "Blank page rendered in isolation. Run the suite separately on this runner.",
     "mach_registration_denied": "Stop retries. Compare the same binary in Terminal or an approved runner.",
     "iab_owner_conflict": "Check the active Desktop task and sidebar ownership before testing CDP.",
     "missing": "Check the runner's pinned Chromium executable path.",
@@ -37,6 +37,60 @@ def classify(stderr):
     return "unknown_failure"
 
 
+class Cancellation:
+    def __init__(self):
+        self.pending = None
+        self.reading = False
+
+    def request(self, signum, _frame):
+        if self.pending is None:
+            self.pending = signum
+            if self.reading:
+                self.raise_pending()
+
+    def raise_pending(self):
+        if self.pending == signal.SIGINT:
+            raise KeyboardInterrupt
+        if self.pending is not None:
+            raise SystemExit(128 + self.pending)
+
+    def communicate(self, child, timeout):
+        try:
+            self.reading = True
+            self.raise_pending()
+            return child.communicate(timeout=timeout)
+        finally:
+            self.reading = False
+
+
+def execute(command, home, timeout):
+    cancellation = Cancellation()
+    previous = {
+        signum: signal.signal(signum, cancellation.request)
+        for signum in (signal.SIGINT, signal.SIGTERM)
+    }
+    try:
+        return launch(command, home, timeout, cancellation)
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+        cancellation.raise_pending()
+
+
+def launch(command, home, timeout, cancellation):
+    env = {"HOME": home, "TMPDIR": home, "PATH": os.defpath}
+    with subprocess.Popen(
+        command,
+        cwd=home,
+        env=env,
+        start_new_session=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as child:
+        return collect(child, timeout, cancellation)
+
+
 def stop_group(pid):
     """Kill the browser and any helpers left in its session."""
     try:
@@ -53,9 +107,9 @@ def late_stderr(child):
         return late.stderr or b""
 
 
-def collect(child, timeout):
+def collect(child, timeout, cancellation):
     try:
-        out, err = child.communicate(timeout=timeout)
+        out, err = cancellation.communicate(child, timeout)
     except subprocess.TimeoutExpired:
         stop_group(child.pid)
         known = classify(late_stderr(child))
@@ -67,46 +121,45 @@ def collect(child, timeout):
     return ("ok" if out.strip() == BLANK else "unexpected_dom"), 0
 
 
-def execute(command, home, timeout):
-    env = {"HOME": home, "TMPDIR": home, "PATH": os.defpath}
-    with subprocess.Popen(
-        command,
-        cwd=home,
-        env=env,
-        start_new_session=True,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as child:
-        return collect(child, timeout)
-
-
-def blank_page_command(binary, home):
-    flags = ["--headless", "--disable-background-networking", "--no-first-run"]
-    profile = f"--user-data-dir={home}/profile"
-    return [str(binary), *flags, profile, "--dump-dom", "about:blank"]
-
-
 def probe(binary, timeout):
     if not binary.exists():
         return "missing", None
     if not binary.is_file() or not os.access(binary, os.X_OK):
         return "not_executable", None
     with tempfile.TemporaryDirectory(prefix="dots-browser-") as home:
-        return execute(blank_page_command(binary, home), home, timeout)
+        return execute(blank_command(binary, home), home, timeout)
 
 
-def command_line():
-    parser = argparse.ArgumentParser(description=__doc__)
+def blank_command(binary, home):
+    return [
+        str(binary),
+        "--headless",
+        "--disable-background-networking",
+        "--no-first-run",
+        f"--user-data-dir={home}/profile",
+        "--dump-dom",
+        "about:blank",
+    ]
+
+
+def add_modes(parser):
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--chromium", type=Path, help="Absolute path to trusted Chromium")
-    mode.add_argument("--diagnose", action="store_true", help="Classify stdin only")
-    parser.add_argument("--timeout", type=int, default=15, metavar="SECONDS")
-    return parser
+    mode.add_argument(
+        "--chromium",
+        type=Path,
+        help="Absolute path to a trusted Chromium binary (macOS/Linux)",
+    )
+    mode.add_argument(
+        "--diagnose",
+        action="store_true",
+        help="Classify one failure from stdin, never report success",
+    )
 
 
 def arguments():
-    parser = command_line()
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_modes(parser)
+    parser.add_argument("--timeout", type=int, default=15, metavar="SECONDS")
     args = parser.parse_args()
     if args.chromium and (os.name != "posix" or not args.chromium.is_absolute()):
         parser.error("Provide an absolute executable path on a POSIX runner")
