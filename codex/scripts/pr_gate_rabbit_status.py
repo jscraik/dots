@@ -286,8 +286,29 @@ class CoderabbitBenignDetailsContext:
         return self.count == int(self.additional[1])
 
 
-def _coderabbit_recent_layout(recent: str, slug: str, head: str, branch: str) -> str | None:
+def _base_source(recent, slug, head, pr):
+    base, branch = pr.get("baseRefOid"), pr.get("baseRefName")
+    if not isinstance(base, str) or not api.SHA_RE.fullmatch(base) or branch != "main":
+        return None
+    url = f"https://github.com/{slug}"
+    config = (f"- **Source mode**: Default branch\n- **Repository**: [{slug}](<{url}>)\n"
+              f"- **Branch**: [main](<{url}/tree/main>)\n"
+              f"- **File**: [.coderabbit.yaml](<{url}/blob/{base}/.coderabbit.yaml>)\n"
+              f"- **Commit**: [{base[:7]}](<{url}/commit/{base}>)\n"
+              "- **Layers**: Repository YAML (base), Repository UI (inherited), Organization UI (inherited); Enforced overrides: Organization")
+    span = f"Reviewing files that changed from the base of the PR and between {base} and {head}."
+    if recent.count(config) != 1 or recent.splitlines().count(span) != 1 or "- **Configuration used**:" in recent:
+        return None
+    return recent.replace(config, f"- **Configuration used**: Repository: {slug}/.coderabbit.yaml")
+
+
+def _coderabbit_recent_layout(recent: str, slug: str, head: str, branch: str, *, pr=None) -> str | None:
     """Adapt observed decoration and head-bound configuration, never erase prose."""
+    recent = recent.replace("<br>", "\n")
+    if "- **Source mode**: Default branch" in recent:
+        recent = _base_source(recent, slug, head, pr or {})
+        if recent is None:
+            return None
     return CoderabbitRecentLayoutContext(recent, slug, head, branch).evaluate()
 
 
@@ -305,7 +326,6 @@ class CoderabbitRecentLayoutContext:
         return self.check_source()
 
     def normalize_layout(self):
-        self.recent = self.recent.replace('<br>', '\n')
         icons = {'info': 'ℹ️', 'cog': '⚙️', 'git-commit-horizontal': '📥', 'file-plus-corner': '📒', 'review-details': '📜', 'message-square-more': ''}
         assets = 'https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/'
         for name, label in icons.items():

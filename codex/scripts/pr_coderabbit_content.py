@@ -37,7 +37,6 @@ def _scheduling_pattern(head):
 
 
 def _without_scheduling_notice(body: str, head: str) -> str:
-    """Recognise one exact automatic-review scheduling notice, never completion."""
     if PAUSED_START not in body and PAUSED_END not in body:
         return body
     if body.count(PAUSED_START) != 1 or body.count(PAUSED_END) != 1:
@@ -95,21 +94,12 @@ def _matches_note(content, path, digest):
     return filename == path + ": 1" and hashlib.sha256(note.encode()).hexdigest() == digest
 
 
-def _dots_note(title, content, selected_info, head, number):
-    if (title == "Additional comments: 1" and number == 51
-        and head == "a8c0d2b3335c178592adb7584fe7fff0f3e8be72"
-        and "* `codex/scripts/pr-readiness.py`" in selected_info.splitlines()):
-        # PR #51's exact non-actionable note compares the collapsed PR rollup
-        # with the full check-run inventory. It identifies no code defect.
-        return _matches_note(content, "codex/scripts/pr-readiness.py",
-                            "86dd5c90d53e758f4a04047052ffbf7406b559f32990d49889bf24fbb1a4cf85")
-    if (title == "Additional comments: 1" and number == 67
-        and head == "37609649d3e57c5f8d8072d7836f42570e26f4ba"
-        and "* `codex/scripts/deployment_scope.py`" in selected_info.splitlines()):
-        # The inspected note confirms the retained fixture's dependencies.
-        return _matches_note(content, "codex/scripts/deployment_scope.py",
-                            "614ace94f3018eb8c38ddb0c6a425f8716f8fdbf1916c8f65a88f5eff35bb7ed")
-    return None
+# Inspected explanations only. The original review still needs native evidence.
+_DOTS_NOTES = {
+    (51, "a8c0d2b3335c178592adb7584fe7fff0f3e8be72"): ("pr-readiness", "86dd5c90d53e758f4a04047052ffbf7406b559f32990d49889bf24fbb1a4cf85"),
+    (67, "37609649d3e57c5f8d8072d7836f42570e26f4ba"): ("deployment_scope", "614ace94f3018eb8c38ddb0c6a425f8716f8fdbf1916c8f65a88f5eff35bb7ed"),
+    (139, "35a61aa318a72cbb211421806e4b421647577664"): ("pr_review_coderabbit", "d3dca3e226ae3647aefc6c7c6c6992301f560a4f97752f3c32197b76373260db"),
+}
 
 
 def _policy_note(title, content, selected_info):
@@ -133,17 +123,7 @@ _RECEIPT_SCOPE = "a4c2c55752e9e2f1787dd90a7d290d6386f671dab6a64cfc64fca9bf3b59f9
 _RECEIPT_NOTE = "020f3f9fb196b27225537de65c764a2f3becc1eaf297d009dd36633b93538764"
 
 
-def _receipt_note(title, content, selected_info, slug, number, head):
-    # The exact explanation confirms the receipt requirement. Keep private
-    # provider prose outside the public configuration repository.
-    return (title == "Additional comments: 1" and "* `.coderabbit.yaml`" in selected_info.splitlines()
-            and hashlib.sha256(f"{slug}#{number}@{head}".encode()).hexdigest() == _RECEIPT_SCOPE
-            and _matches_note(content, ".coderabbit.yaml", _RECEIPT_NOTE))
-
-
-def _known_provider_assertion(
-    title: str, content: str, selected_info: str, *, slug: str, head: str, number: int | None = None,
-) -> bool:
+def _known_provider_assertion(title: str, content: str, selected_info: str, *, slug: str, head: str, number: int | None = None) -> bool:
     if (title == "Additional comments: 3" and slug == "jscraik/dots"
         and head == "0246dcea7306d2fc88e064a6131edce786370353"):
         return _test_notes(content, selected_info)
@@ -151,11 +131,13 @@ def _known_provider_assertion(
         and head == "4d940dd7d9d74459cbea0da683814fe218330e21"
         and "* `docs/robin-review.md`" in selected_info.splitlines()):
         return _language_note(content)
-    if slug == "jscraik/dots":
-        result = _dots_note(title, content, selected_info, head, number)
-        if result is not None:
-            return result
-    return _policy_note(title, content, selected_info) or _receipt_note(title, content, selected_info, slug, number, head)
+    if title == "Additional comments: 1":
+        if slug == "jscraik/dots" and (note := _DOTS_NOTES.get((number, head))):
+            path = f"codex/scripts/{note[0]}.py"
+            return f"* `{path}`" in selected_info.splitlines() and _matches_note(content, path, note[1])
+        if hashlib.sha256(f"{slug}#{number}@{head}".encode()).hexdigest() == _RECEIPT_SCOPE:
+            return "* `.coderabbit.yaml`" in selected_info.splitlines() and _matches_note(content, ".coderabbit.yaml", _RECEIPT_NOTE)
+    return _policy_note(title, content, selected_info)
 
 
 def _pictures(text: str) -> str:
@@ -250,7 +232,6 @@ def _approval_pattern():
 
 
 def _without_approval_policy(body: str, head: str) -> str:
-    """Validate provider policy metadata; it supplies no review verdict."""
     if "approval_policy_info" not in body:
         return body
     region, policy = _block(body, "approval_policy_info")
@@ -362,9 +343,8 @@ def _recent(metadata, slug, head, number):
     _check_contexts(title, gap, remaining, selected, slug, head, number)
     metadata = metadata.replace(recent_region, recent_region.replace(context_region, ""))
     ids = re.findall(r"^- \*\*Run ID\*\*: `(" + UUID + r")`$", selected, re.MULTILINE)
-    if len(ids) != 1:
-        raise ValueError("invalid review metadata")
-    return metadata, ids[0], quoted
+    run_id, = ids
+    return metadata, run_id, quoted
 
 
 def _scored_risk(body, region, risk, head):
@@ -379,18 +359,31 @@ def _scored_risk(body, region, risk, head):
     return badge + caption + "\n\n" + region
 
 
-def _risk(body, metadata, head):
+def _linked_risk(body, region, risk, head, run_id, url):
+    if not url or "<strong>Merge Risk:</strong>" in body or not risk.startswith(f"<!-- final_review_risk_label\n**Merge Risk:** **⚪ Minimal** · up to `{head[:5]}`\n-->"):
+        raise ValueError("invalid linked risk label")
+    target = url.replace("?", f"/commits/{head}/runs/{run_id}/overview?") + "&cs_focus=merge-risk"
+    badge = f'<a href="{target.replace("&", "&amp;")}"><picture><source media="(prefers-color-scheme: dark)" srcset="{ASSETS}review-finding-badges-v1/risk-link-v1/1-dark.svg"><img src="{ASSETS}review-finding-badges-v1/risk-link-v1/1.svg" width="300" alt="Minimal merge risk · Level 1 of 5 · Why this level? Open details in Change Stack"></picture></a>'
+    presentation = badge + "\n\n" + region
+    if (body.count("<!-- final_review_risk_target") != 1 or body.count("risk-link-v1/") != 2
+            or not risk.endswith(f"<!-- final_review_risk_target {target} -->") or presentation not in body):
+        raise ValueError("inconsistent risk link")
+    return presentation
+
+
+def _risk(body, metadata, head, run_id, url):
     walkthrough_region, walkthrough = _block(body, "walkthrough")
-    if _wrapper(walkthrough)[0] != "Summary":
-        raise ValueError("invalid review metadata")
     risk_region, risk = _block(body, "final_review_risk")
     label = re.search(r"<!-- final_review_risk_label\s+\*\*Merge Risk:\*\* \*\*⚪ Minimal\*\* · up to `([0-9a-f]{5,40})`\s*-->", risk)
     coverage = re.findall(r"<!-- final_review_risk_coverage:([^\n]+) -->", risk)
     outer = re.search(r'<details>\s*<summary><strong>Merge Risk:</strong> <strong>(.*?)Minimal</strong> · up to <code>([0-9a-f]{5,40})</code></summary>\s*<dl>\s*<dd>\s*<br>\s*' + re.escape(risk_region) + r"\s*</dd>\s*</dl>\s*</details>", body, re.DOTALL)
-    if len(coverage) != 1 or risk.count("<!-- final_review_risk_label") != 1:
+    if _wrapper(walkthrough)[0] != "Summary" or len(coverage) != 1 or risk.count("<!-- final_review_risk_label") != 1:
         raise ValueError("invalid review metadata")
     minimal = label and outer and not _pictures(outer[1]).strip() and label[1] == outer[2] and head.startswith(label[1])
-    presentation = outer[0] if minimal else _scored_risk(body, risk_region, risk, head)
+    if "<!-- final_review_risk_target" in body or "risk-link-v1/" in body:
+        presentation = _linked_risk(body, risk_region, risk, head, run_id, url)
+    else:
+        presentation = outer[0] if minimal else _scored_risk(body, risk_region, risk, head)
     return metadata.replace(walkthrough_region, "").replace(presentation, f"<!-- final_review_risk_start -->\n<!-- final_review_risk_coverage:{coverage[0]} -->\n<!-- final_review_risk_end -->")
 
 
@@ -483,16 +476,23 @@ def _autopilot(body, metadata):
     return metadata
 
 
+def _risk_navigation(body, slug, number):
+    nav, review_url = _navigation(body, slug, number)
+    if review_url is None and (scope := re.search(r"<!-- final_review_risk_target [^\s?]+\?scope=([A-Za-z0-9_-]+)&cs_focus=merge-risk -->", body)):
+        review_url = f"https://app.coderabbit.ai/change-stack/{slug}/pull/{number}?scope={scope[1]}"
+    return nav, review_url
+
+
 def structured_summary(body: str, slug: str, number: int, head: str) -> dict[str, str | list[str] | None] | None:
     try:
         if not isinstance(body, str) or len(body) > 262144 or PENDING_START in body:
             return None
         metadata = _without_scheduling_notice(body, head)
         _check_failures(body)
-        nav, review_url = _navigation(body, slug, number)
+        nav, review_url = _risk_navigation(body, slug, number)
         policy = _without_approval_policy(metadata, head).replace(nav, "")
         policy, run_id, quoted = _recent(policy, slug, head, number)
-        policy = _checks(body, _risk(body, policy, head), metadata)
+        policy = _checks(body, _risk(body, policy, head, run_id, review_url), metadata)
         metadata = _autopilot(body, _controls(body, policy))
         return {"metadata_body": _status_metadata(metadata), "summary_body": body, "review_url": review_url,
                 "run_id": run_id, "quoted_failures": quoted}

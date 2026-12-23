@@ -98,7 +98,7 @@ class CoderabbitCompletionReviewContext:
 
     def parse_recent(self):
         self.recent = self.body.split(self.markers[2])[1].split(self.markers[3])[0].strip()
-        self.recent = api._coderabbit_recent_layout(self.recent, self.slug, self.head, self.pr.get('headRefName', ''))
+        self.recent = api._coderabbit_recent_layout(self.recent, self.slug, self.head, self.pr.get('headRefName', ''), pr=self.pr if self.structured else None)
         if self.recent is None:
             return _SKIP
         self.verdict = 'No actionable comments were generated in the recent review. 🎉'
