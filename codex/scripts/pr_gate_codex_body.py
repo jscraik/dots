@@ -12,16 +12,21 @@ api: Any = globals()["api"]
 _NEXT = object()
 
 
-_CODEX_ABOUT_GITHUB_FOOTER = (
+_CODEX_ABOUT_GITHUB_INTRO = (
     '<details> <summary>ℹ️ About Codex in GitHub</summary> <br/> '
     '[Your team has set up Codex to review pull requests in this repo]'
     '(https://chatgpt.com/codex/cloud/settings/general). Reviews are triggered when you '
     '- Open a pull request for review - Mark a draft as ready - Comment "@codex review". '
     'If Codex has suggestions, it will comment; otherwise it will react with 👍. '
+)
+_CODEX_ABOUT_GITHUB_COMPACT_FOOTER = _CODEX_ABOUT_GITHUB_INTRO + '</details>'
+_CODEX_ABOUT_GITHUB_FOOTER = _CODEX_ABOUT_GITHUB_INTRO + (
     'Codex can also answer questions or update the PR. Try commenting '
     '"@codex address that feedback". </details>'
 )
 
+
+_CODEX_NATIVE_RECEIPT_FOOTERS = (_CODEX_ABOUT_GITHUB_FOOTER, _CODEX_ABOUT_GITHUB_COMPACT_FOOTER)
 
 _CODEX_VIEW_TASK_FOOTER_RE = re.compile(
     r"\[View task →\]\(https://chatgpt\.com/s/cd_[A-Za-z0-9]+\)"
@@ -96,7 +101,7 @@ def _codex_no_findings_report(body: str, head_sha: str | None) -> bool:
     )
     if not report or (head_sha is not None and not head_sha.lower().startswith(report[1])):
         return False
-    return " ".join(report[2].split()) == _CODEX_ABOUT_GITHUB_FOOTER
+    return " ".join(report[2].split()) in _CODEX_NATIVE_RECEIPT_FOOTERS
 
 
 def _codex_positive_clearance(body: str, head_sha: str | None) -> bool:
