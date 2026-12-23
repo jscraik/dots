@@ -198,8 +198,9 @@ validation nodes and uploads their JUnit results. The full Linux unittest
 suite runs on five shards and supplies the coverage gate. The protected Linux
 operator tests also require the disposable toolchain described below.
 
-For the failed-file rerun experiment, trigger the probe branch with
-`run_smarter_testing_probe: true`. That separate workflow splits
+For the failed-file rerun experiment, run the pipeline on
+`codex/smarter-testing-rerun-probe` with `run_smarter_testing_probe: true`.
+That separate workflow splits
 `python-baseline` across two nodes and deliberately fails one test to
 produce a rerun target.
 
