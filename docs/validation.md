@@ -195,12 +195,18 @@ arguments to select cases for local diagnosis. Pass `--checks-only` by
 itself to run the other checks without pytest. Combining it with any
 other argument is an error. The default environment is temporary and
 outside the checkout. Set `UV_PROJECT_ENVIRONMENT` to an external directory
-to reuse it. In CircleCI, shard zero runs the profile's lint, type and audit
+to reuse it. In required CircleCI validation, shard zero runs the profile's lint, type and audit
 checks with `--checks-only`. CircleCI Smarter Testing splits the two pytest
 files in [python-baseline](../.circleci/test-suites.yml) across the existing
 validation nodes and uploads their JUnit results. The full Linux unittest
 suite runs on five shards and supplies the coverage gate. The protected Linux
 operator tests also require the disposable toolchain described below.
+
+For the failed-file rerun experiment, run the pipeline on
+`codex/smarter-testing-rerun-probe` with `run_smarter_testing_probe: true`
+before the branch is removed. The opt-in workflow sets `DOTS_RERUN_PROBE=1`,
+skips lint, type and dependency audit checks, and splits `python-baseline`
+across two nodes. One test deliberately fails to produce a rerun target.
 
 Use Python 3.12 or newer in an existing validation environment containing the
 pins in `requirements/codex-validation.txt`. The instruction-pointer checker

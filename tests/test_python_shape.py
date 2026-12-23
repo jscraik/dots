@@ -1,6 +1,7 @@
 """Exercise the Python source-shape validator through its CLI."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +14,12 @@ VALIDATOR = Path(__file__).resolve().parents[1] / "scripts/check-python-shape.py
 
 def fixture(code: str, lines: int = 150) -> str:
     return code + "# Fixture file-size boundary\n" * (lines - code.count("\n"))
+
+
+if os.environ.get("DOTS_RERUN_PROBE") == "1":
+    class SmarterTestingRerunProbe(unittest.TestCase):
+        def test_intentional_failure(self) -> None:
+            self.fail("Expected failure on the isolated Smarter Testing verification branch")
 
 
 class PythonShapeTests(unittest.TestCase):
