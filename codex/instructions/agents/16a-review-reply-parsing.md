@@ -219,6 +219,11 @@ remain blocking; null fields alone never establish a clean result.
 Security-only evidence cannot independently fill the code-review quorum.
 A standalone code receipt cannot resolve an unknown security result in a
 combined summary. Keep the original concern until combined evidence qualifies.
+When the code row names the current commit and the completed security row
+names another commit, report the mismatch and any unset flags together.
+Request current security evidence through an authorised route. Neither the
+diagnostic nor a repeated code-only review changes the security decision.
+A later qualifying combined review with current security evidence can clear the hold.
 
 For a CodeRabbit summary that retains its separate review status, accept a
 single compact or full checks refresh only when the authenticated original passes,
@@ -301,6 +306,12 @@ native check timing. Retain both source bodies. The Dots #67 dependency note
 qualifies as informational only for its inspected head, selected file, and exact
 text digest. GitHub's formal decision and unresolved threads remain independent
 requirements.
+For the linked Minimal risk badge, require matching repository, PR, full head,
+run and navigation scope in the badge and target. Default-branch configuration
+must identify the PR base on main, with the complete reviewed range and
+matching pending configuration. Preserve the original bodies for comparison.
+The inspected Dots #139 comment refuting the quoted-warning allegation is
+informational only for its exact digest, selected file, PR and reviewed head.
 The exact automatic-review scheduling notice may remain after a completed manual
 review. Its complete fixed text must name this full head and contain two distinct,
 unchecked UUID controls. Retain it in the raw evidence; it supplies no completion
