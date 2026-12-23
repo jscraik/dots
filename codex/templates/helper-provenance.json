@@ -824,7 +824,7 @@
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports."
       ],
-      "candidate_sha256": "2d86dc6d0f4f215d4d01240af1da0bb595294633b6be87618b0f63ee8d924dff"
+      "candidate_sha256": "39421a46eeea4f3bfaa1bc468b395635f4d27f1f6641137e2c221ec85f36e671"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -923,7 +923,7 @@
       "transformations": [
         "Separate rabbit status from the PR readiness entry point."
       ],
-      "candidate_sha256": "d19172df17a5b82bc63479eb268b2b21cc604a3727611ae65bda84cb42b43ce4"
+      "candidate_sha256": "e5798eed8dfd5607b50e8b0e284fd662e75e4463c996985440c8b485f29bc41d"
     },
     {
       "path": "codex/scripts/pr_gate_rabbit_completion.py",
@@ -931,7 +931,7 @@
       "transformations": [
         "Separate rabbit completion from the PR readiness entry point."
       ],
-      "candidate_sha256": "18652a5faaa9675ca0efb4a53d7c2b721dfda549bdb1d5a40821dc8fe0f2cb7f"
+      "candidate_sha256": "5c75358e70fcd54f92778e0174b771fc29f39ba3dbd53ed6530969c83d2eed23"
     },
     {
       "path": "codex/scripts/pr_gate_reports.py",
@@ -966,7 +966,7 @@
         "Explain skipped CodeRabbit reviews and mismatched Codex commits without granting clearance.",
         "Separate review comments from the PR readiness entry point."
       ],
-      "candidate_sha256": "d01592e0992622d12344b7541f7d095491c53adcc935aa03e64cec6bab4a3ad3"
+      "candidate_sha256": "d7206ad2bdc29bf0fd1a9e0a3970b29fb7aef86023148240cc61013cbe58a614"
     },
     {
       "path": "codex/scripts/pr_gate_concerns.py",
@@ -975,7 +975,7 @@
         "Separate concerns from the PR readiness entry point.",
         "Only a later verified code_and_security completion for the current head can supersede an unmatched manual security report."
       ],
-      "candidate_sha256": "ee99c68d4eed536d1380c13bfa104a94a18dce70bbfdd2c33a7ef8dd66e6e2db"
+      "candidate_sha256": "201185ae3a7406c3fe8f700acf83b67ed6ecfb571f04f03673c28d881bdb47d7"
     },
     {
       "path": "codex/scripts/pr_gate_endorsements.py",
@@ -1050,13 +1050,13 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "a45925834b2f539d64ba957c198f5eafb2b3e74c133d5e7538feabe7fa75bc27"
+      "candidate_sha256": "69d56605ebfa3b3d188bd22c0a1e35c5eb58688da12873ac67e7ad930eb34893"
     },
     {
       "path": "codex/scripts/pr_coderabbit_content.py",
       "origin": "extracted from codex/scripts/pr_coderabbit_summary.py",
       "transformations": ["Separate structured report parsing from native check and history verification."],
-      "candidate_sha256": "ff079693d1595aecf686a05665fa7d3cc071f0d968cb59b6991e602cbcb29d61"
+      "candidate_sha256": "591be147eff0babe163dc3a3f4e7b17db48ce026d0a34d599b8e162d34b71222"
     },
     {
       "path": "codex/scripts/tests/fixtures/coderabbit-completed-source-verdict.txt",
@@ -1140,7 +1140,7 @@
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
         "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
       ],
-      "candidate_sha256": "3067496f897e5cc1c96e82239deb431b8d4519986e7f5bd26e4b211d53cb35b0"
+      "candidate_sha256": "9cd3614ae8b14577648d2555e85865808f1567c9229f6f386ea3e00e2672b39d"
     },
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",
@@ -1153,7 +1153,7 @@
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports.",
         "Test paired manual security receipts, later combined clearance and code-only scope for mixed legacy summaries."
       ],
-      "candidate_sha256": "23fd626088e3927f3ffc87963d9cc5123698273eae3a2bbd0c2a4439f8b62ede"
+      "candidate_sha256": "b2df35e798f078d34572564e4b5361a6563bee10fd07b89e0b1fd748ccabc74d"
     },
     {
       "path": "codex/scripts/tests/test_pr_readiness.py",

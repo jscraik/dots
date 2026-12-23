@@ -257,7 +257,6 @@ def _versions(nodes, run_line, compact):
 
 
 def _rich_edits(versions, compact, rich_body, slug, pr, head):
-    # Preserve original publication time for a single verified additive pass refresh.
     original, latest = versions[-1], versions[0]["diff"]
     stable_body = _without_approval_policy(original["diff"], head)
     rich_edits = [version for version in versions if not compact(version)]
@@ -278,13 +277,10 @@ def _review_edits(nodes, structured, slug, pr, head):
     rich_body = structured.get("rich_summary_body")
 
     def compact(node):
-        return rich_body is not None and _compact_matches(
-            node["diff"], rich_body, slug, pr["number"], head)
-
+        return rich_body is not None and _compact_matches(node["diff"], rich_body, slug, pr["number"], head)
     versions = _versions(nodes, run_line, compact)
     rich = _rich_edits(versions, compact, rich_body, slug, pr, head)
-    pending = _pending(nodes[len(versions):], run_line, structured, slug, head)
-    return versions, rich, pending
+    return versions, rich, _pending(nodes[len(versions):], run_line, structured, slug, head, pr)
 
 
 def _configuration(active):
@@ -299,10 +295,8 @@ def _configuration(active):
 
 
 def _ui_pending(config):
-    ui_config = (
-        "- **Source mode**: Auto\n- **Repository**: Unavailable\n- **Branch**: Unavailable\n"
-        "- **File**: No configuration file from this repository applied\n- **Commit**: Unavailable\n"
-    )
+    ui_config = ("- **Source mode**: Auto\n- **Repository**: Unavailable\n- **Branch**: Unavailable\n"
+                 "- **File**: No configuration file from this repository applied\n- **Commit**: Unavailable\n")
     return config.startswith(ui_config) and re.findall(
         r"^- \*\*Layers\*\*: (.+)$", config, re.MULTILINE
     ) in (["Organization UI; Enforced overrides: Organization"],
@@ -311,27 +305,38 @@ def _ui_pending(config):
 
 def _valid_run(config, structured, slug, head):
     commit = re.findall(r"^- \*\*Commit\*\*: (.+)$", config, re.MULTILINE)
-    ui_pending = _ui_pending(config)
     return (re.findall(r"^- \*\*Run ID\*\*: `(" + UUID + r")`$", config, re.MULTILINE) == [structured["run_id"]]
         and (commit == [f"[{head[:7]}](<https://github.com/{slug}/commit/{head}>)"]
-             or ui_pending and commit == ["Unavailable"])
+             or _ui_pending(config) and commit == ["Unavailable"])
         and all(re.fullmatch(r"- \*\*(?:Configuration used|Source mode|Repository|Branch|File|Commit|Layers|Review profile|Plan|Run ID)\*\*: [^\r\n]+", line)
                 for line in config.splitlines() if line.strip()))
 
 
-def _pending(nodes, run_line, structured, slug, head):
+def _pending_edit(nodes, run_line):
     matches = []
     for node in nodes:
-        text = node["diff"]
+        text = node["diff"].replace("\r\n", "\n")
         if text.count(PENDING_START) == text.count(PENDING_END) == 1:
             active = text.split(PENDING_START)[1].split(PENDING_END)[0]
-            if run_line not in active:
-                continue
-            matches.append((node, active))
+            if run_line in active:
+                matches.append((node, active))
     if len(matches) != 1 or matches[0][0] != nodes[0]:
         raise ValueError("ambiguous pending review")
-    node, active = matches[0]
-    if not _valid_run(_configuration(active), structured, slug, head):
+    return matches[0]
+
+
+def _pending(nodes, run_line, structured, slug, head, pr=None):
+    node, active = _pending_edit(nodes, run_line)
+    config = _configuration(active)
+    recent = _block(structured["metadata_body"], "recent_review")[1].replace("<br>", "\n") if pr else ""
+    if pr is not None and "- **Source mode**: Default branch" in (config + "\n" + recent):
+        base = pr.get("baseRefOid")
+        span = f"Reviewing files that changed from the base of the PR and between {base} and {head}."
+        if (not base or pr.get("baseRefName") != "main" or "- **Source mode**: Default branch" not in config
+                or active.splitlines().count(span) != 1 or recent.count(config) != 1):
+            raise ValueError("inconsistent base configuration")
+        head = base
+    if not _valid_run(config, structured, slug, head):
         raise ValueError("unverified pending review")
     return node
 
@@ -366,8 +371,7 @@ def _add_compact_publication(publications, first_compact, completed):
 
 
 def _temporal_match(checks, publication_edits):
-    # Count possible matches across ALL revision windows before accepting
-    # state/app/URL fields; competing records still make the join ambiguous.
+    # Count competing records across all windows before checking identity or status.
     matches = [check for check in checks if check.get("name") == "CodeRabbit"
                and any(abs((_time(check.get("completed_at")) - timestamp).total_seconds()) <= 5
                        for _, timestamp in publication_edits)]
@@ -377,9 +381,7 @@ def _temporal_match(checks, publication_edits):
 
 
 def _review_url(check, slug, pr, structured):
-    # Scope-less navigation is only presentation. Derive its destination
-    # from the sole temporal check, then authenticate that check below.
-    # Never use URL agreement to filter competing temporal records.
+    # Only the unique temporal match can supply a missing navigation scope.
     review_url = check["details_url"]
     address = urlsplit(review_url)
     query = parse_qs(address.query, strict_parsing=True, keep_blank_values=True)
@@ -458,7 +460,6 @@ def _result(check, association_source, original, terminal, pending, publication_
 
 
 def _verify_quoted_run(structured, checks, head):
-    """Only the original governance publisher can supersede its quoted failure."""
     if "governance_run" not in structured:
         return
     matches = [run for run in checks if str(run.get("id")) == structured["governance_run"]]
