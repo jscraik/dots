@@ -36,6 +36,18 @@ def _requires_security_evidence(body: str) -> bool:
                 and type(code['has_any_findings']) is bool and type(code['has_unresolved_findings']) is bool)
 
 
+def _summary_tracks_security(report: str, head: str) -> bool:
+    parser = api._codex_body_gate.CodexStateSummaryBodyContext(' '.join(report.split()), False)
+    if parser.read_marker() is not api._codex_body_gate._NEXT:
+        return False
+    state = parser.state['security_review']
+    return (isinstance(state, dict) and state.get('commit_sha') == head
+            and state.get('status') in ('running', 'completed')
+            and set(state) == {'commit_sha', 'status', 'has_any_findings', 'has_unresolved_findings'}
+            and all(value is None or type(value) is bool
+                    for value in (state['has_any_findings'], state['has_unresolved_findings'])))
+
+
 class OutstandingBotConcernsContext:
     def __init__(self, reviews, inline, comments, head_sha, diagnostics):
         self.reviews = reviews
@@ -51,13 +63,39 @@ class OutstandingBotConcernsContext:
             self.collect_events()
         self.outstanding: list[str] = []
         self.sources = {'review': self.reviews, 'inline': self.inline, 'comment': self.comments}
-        codex_activity = [api._review_timestamp(entry) if kind == 'review' else api._comment_timestamp(entry) for kind, entries in self.sources.items() for entry in entries if api._review_login(entry) == 'chatgpt-codex-connector'] if self.diagnostics is not None else []
-        self.latest_codex_activity = max(codex_activity, default='')
-        if codex_activity.count(self.latest_codex_activity) != 1:
-            self.latest_codex_activity = ''
+        if self.diagnostics is not None:
+            self.latest_code_activity = self.latest_codex_activity(security=False)
+            self.latest_security_activity = self.latest_codex_activity(security=True)
         for self.login, self.events in self.concerns.items():
             self.reconcile_events()
         return sorted(self.outstanding)
+
+    def latest_codex_activity(self, *, security):
+        times = [api._review_timestamp(entry) if kind == 'review' else api._comment_timestamp(entry)
+                 for kind, entries in self.sources.items() for entry in entries
+                 if self.tracks_codex_activity(kind, entry, security=security)]
+        return max(times, default='')
+
+    def tracks_codex_activity(self, kind, entry, *, security):
+        if api._review_login(entry) != 'chatgpt-codex-connector':
+            return False
+        body = api._review_body(entry)
+        report = api._codex_receipt_body(body)
+        if report.startswith('### 🛡️ Codex Security Review') and api._codex_informational_report(entry):
+            commit = re.search(r'\*\*Reviewed commit:\*\* `([0-9a-f]{7,64})`', ' '.join(report.split()))
+            return security and commit is not None and self.head_sha.startswith(commit[1])
+        if '<!-- codex-review-state:' in report:
+            return self.tracks_summary_activity(report, body, security)
+        if entry.get('clearance_scope') == 'code_only' or api._codex_no_findings_report(body, None):
+            candidate = entry if kind == 'review' else {**entry, 'state': 'COMMENTED'}
+            return (not security and api._review_sha(entry) in (None, '', self.head_sha)
+                    and api._bot_review_is_acceptable(candidate, self.head_sha))
+        return True
+
+    def tracks_summary_activity(self, report, body, security):
+        if security:
+            return _summary_tracks_security(report, self.head_sha)
+        return _requires_security_evidence(body) or api._body_has_current_head(body, self.head_sha)
 
     def collect_events(self):
         for self.index, self.entry in enumerate(self.entries):
@@ -159,8 +197,10 @@ class OutstandingBotConcernsContext:
             for self.timestamp, self.kind, self.index in self.pending:
                 self.entry = self.sources[self.kind][self.index]
                 hints = api._review_blocker_shape_hints(self.login, self.kind, api._review_body(self.entry), self.head_sha, entry=self.entry)
-                if not self.latest_codex_activity or self.timestamp != self.latest_codex_activity:
-                    hints.discard('codex_review_in_progress')
+                if not self.latest_code_activity or self.timestamp != self.latest_code_activity:
+                    hints.discard('codex_code_review_in_progress')
+                if not self.latest_security_activity or self.timestamp != self.latest_security_activity:
+                    hints.discard('codex_security_review_in_progress')
                 categories.update(hints)
             self.diagnostics[self.label] = sorted(categories)
 
@@ -170,7 +210,11 @@ def review_clearance_guidance(head_sha: str, reviewer_names: list[str] | None=No
     reviewer_request = 'request each outstanding or still-missing required reviewer to inspect the current head' if not reviewer_names else f"request current-head inspection from each outstanding or still-missing required reviewer: {', '.join(sorted(set(reviewer_names)))}"
     formal = 'CodeRabbit may supply a verified metadata-only or structured automatic completion, or qualifying formal review evidence; narrative alone cannot clear it. When inspection already completed, use qualifying formal review evidence, or authenticated pr-repair-endorsement/v1 only where the owning repository supports its protected CI route; a coordinator-written note or local digest is not an endorsement. Do not repeat completed inspection merely to change wording. ' if not reviewer_names or 'CodeRabbit' in reviewer_names else ''
     codex = 'When Codex leaves finding flags unset, corroborate the completed summary with both authenticated native reports for the same head, or obtain a later qualifying Codex review. A standalone code receipt cannot settle an unknown security result. ' if not reviewer_names or 'Codex' in reviewer_names else ''
-    codex_pending = f'Check whether Codex is still reviewing {head_sha}. If it is, wait for that run before requesting another Codex review. ' if 'codex_review_in_progress' in (diagnostics or {}).get('Codex', []) else ''
+    hints = (diagnostics or {}).get("Codex", [])
+    security_running = "codex_security_review_in_progress" in hints
+    if not security_running and "codex_security_findings_unknown" in hints:
+        codex = f"Obtain a fresh Codex security review for {head_sha} through an authorised provider route. " + codex
+    codex_pending = f'Check whether Codex is still reviewing security for {head_sha}. If it is, wait for that run before requesting another Codex security review. ' if security_running else ''
     return f"Inspect the outstanding review sources and resolve any findings first. {codex_pending}With matching user authorization and execution approval, {reviewer_request}; do not repeat a reviewer who already provided current-head clearance unless that reviewer subsequently raised an outstanding concern. Review current head {head_sha}; report any remaining findings or publish the normal supported completion result. The explicit statement 'No findings for {head_sha}.' is also supported, not required after native completion. Do not request duplicate clearance when authenticated current-head completion already qualifies. {formal}{codex}If the hosted reviewDecision remains CHANGES_REQUESTED, a comment does not clear it: obtain a formal review update or a separately authorized dismissal that clears that decision. Then rerun readiness against the current head; all other gates still apply. A format label is not clearance."
 
 
