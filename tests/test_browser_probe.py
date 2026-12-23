@@ -2,6 +2,7 @@
 
 import json
 import os
+import runpy
 import shlex
 import signal
 from pathlib import Path
@@ -9,6 +10,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from coverage_fixture import ROOT, fixture_python_no_bytecode
 
@@ -75,6 +77,24 @@ echo '<html><head></head><body></body></html>'""")
             os.kill(int(pid_file.read_text()), 0)
         self.assertNotIn(b'"status": "timeout"', result.stdout)
         self.assertFalse(list(self.root.glob("dots-browser-*")))
+
+    def test_cancellation_during_handler_restoration(self):
+        execute = runpy.run_path(str(CHECK))["execute"]
+        old_handler = object()
+        active_handlers = {}
+
+        def signal_handler(signum, handler):
+            previous = active_handlers.get(signum, old_handler)
+            if signum == signal.SIGTERM and handler is old_handler:
+                previous(signum, None)
+            active_handlers[signum] = handler
+            return previous
+
+        with patch.dict(execute.__globals__, launch=lambda *_: ("ok", 0)):
+            with patch.object(signal, "signal", side_effect=signal_handler):
+                with self.assertRaises(SystemExit) as exit_status:
+                    execute([], str(self.root), 1)
+        self.assertEqual(exit_status.exception.code, 128 + signal.SIGTERM)
 
     def test_timeout_keeps_a_known_failure(self):
         self.fake(f"echo '{DENIAL}' >&2\nsleep 30")
