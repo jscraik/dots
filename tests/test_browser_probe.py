@@ -96,6 +96,22 @@ echo '<html><head></head><body></body></html>'""")
                     execute([], str(self.root), 1)
         self.assertEqual(exit_status.exception.code, 128 + signal.SIGTERM)
 
+    def test_cancellation_takes_precedence_over_launch_failure(self):
+        execute = runpy.run_path(str(CHECK))["execute"]
+
+        def interrupted_launch(*_args, **_kwargs):
+            signal.raise_signal(signal.SIGTERM)
+            raise OSError("synthetic launch failure")
+
+        with patch.object(subprocess, "Popen", side_effect=interrupted_launch):
+            with self.assertRaises(SystemExit) as exit_status:
+                execute([], str(self.root), 1)
+        self.assertEqual(exit_status.exception.code, 128 + signal.SIGTERM)
+
+        with patch.object(subprocess, "Popen", side_effect=OSError("synthetic launch failure")):
+            with self.assertRaisesRegex(OSError, "synthetic launch failure"):
+                execute([], str(self.root), 1)
+
     def test_timeout_keeps_a_known_failure(self):
         self.fake(f"echo '{DENIAL}' >&2\nsleep 30")
         result = self.run_cli("--chromium", self.binary, "--timeout", "1")

@@ -70,12 +70,11 @@ def execute(command, home, timeout):
         for signum in (signal.SIGINT, signal.SIGTERM)
     }
     try:
-        result = launch(command, home, timeout, cancellation)
+        return launch(command, home, timeout, cancellation)
     finally:
         for signum, handler in previous.items():
             signal.signal(signum, handler)
-    cancellation.raise_pending()
-    return result
+        cancellation.raise_pending()
 
 
 def launch(command, home, timeout, cancellation):
