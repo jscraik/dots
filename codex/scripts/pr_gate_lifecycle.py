@@ -121,8 +121,17 @@ class LifecycleSnapshotContext:
     def check_local(self):
         local = api._lifecycle_local_context(self.root, self.args)
         if (granted_repository := api._scope.hosted_readiness_repository(self.root)):
+            if self.args.lifecycle == 'close':
+                self.require_duplicate(granted_repository)
             api.require_hosted_lifecycle_scope(self.root, self.raw, self.target, local, granted_repository)
         return {'repository': self.repo, 'host': 'github.com', 'target': self.target, 'replacement': self.replacement, 'local': local, 'observed': {'ci': 'not accepted by lifecycle evidence', 'reviews': 'not accepted by lifecycle evidence', 'mergeable': self.raw.get('mergeable')}}
+
+
+    def require_duplicate(self, repository):
+        if repository != 'brAInwav-io/RockitHub' or self.target['base'] != 'main':
+            raise ValueError('Managed duplicate closure requires RockitHub main')
+        if self.replacement['head'] != self.target['head']:
+            raise ValueError('Managed duplicate closure requires identical PR heads')
 
 
 def require_hosted_lifecycle_scope(root, raw, target, local, repository):

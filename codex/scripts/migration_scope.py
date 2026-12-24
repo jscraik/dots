@@ -8,11 +8,27 @@ from pathlib import Path
 
 
 _READINESS_MODE = ContextVar('readiness_mode', default=None)
-_HOSTED_READINESS_PHASES = {'update', 'ready', 'review_inspection', 'review_reconciliation'}
+_ROCKITHUB_CLOSE = object()
+_HOSTED_READINESS_PHASES = {'update', 'ready', 'review_inspection', 'review_reconciliation', _ROCKITHUB_CLOSE}
+
+
+def _rockithub_duplicate(args):
+    slug = 'brAInwav-io/RockitHub'
+    if args is None or args.expected_repo != slug or not args.replacement_pr:
+        return False
+    if args.replacement_pr == args.expected_pr or args.receipt is not None:
+        return False
+    binding = getattr(deployment_module(), 'hosted_readiness_binding', None)
+    try:
+        return binding is not None and binding(args.repo_root or Path.cwd()) == slug
+    except (OSError, ValueError):
+        return False
 
 
 @contextmanager
-def readiness_resources(phase):
+def readiness_resources(phase, *, request=None):
+    if phase == 'close' and _rockithub_duplicate(request):
+        phase = _ROCKITHUB_CLOSE
     token = _READINESS_MODE.set(phase)
     try:
         yield

@@ -824,7 +824,7 @@
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports."
       ],
-      "candidate_sha256": "359e170d5194b99c97994d5bd790ceb41965af9f9d901970dfe3fc30e8f99209"
+      "candidate_sha256": "8cd650b1be7543c46dcf5263b3a57c36e293a4bf78a3b014994c3220ade229f2"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -1032,7 +1032,7 @@
       "transformations": [
         "Separate lifecycle from the PR readiness entry point."
       ],
-      "candidate_sha256": "6bde967b966a0aeb3e157b6cc83e744b295df4166dcfe64c42b4b973ce57a680"
+      "candidate_sha256": "d3a19237593e41309d720029a905e54de147a996bb845908ec53a24c5d53e424"
     },
     {
       "path": "codex/scripts/pr_gate_command.py",
@@ -1175,7 +1175,7 @@
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports.",
         "Exercise superseded optional no-files skips and preserve required checks."
       ],
-      "candidate_sha256": "4ef051cd3219fe527042a6f579318815122e9a99001ff3a9cae8b6a3b3b372b9"
+      "candidate_sha256": "df1984681a8ad846d840ebbd4e37e017e03f0e25344b063357e868810ca0ab40"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",

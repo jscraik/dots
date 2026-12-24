@@ -468,7 +468,7 @@ validate_command_target = _freshness_gate.validate_command_target
 _receipts_gate = _component("pr_gate_receipts", "15b5389cd69ff39cec0620cc21a02acaea9d98d8cafea4e93eaa86bf40af8255")
 validate_receipt_schema = _receipts_gate.validate_receipt_schema
 validate_receipt = _receipts_gate.validate_receipt
-_lifecycle_gate = _component("pr_gate_lifecycle", "6bde967b966a0aeb3e157b6cc83e744b295df4166dcfe64c42b4b973ce57a680")
+_lifecycle_gate = _component("pr_gate_lifecycle", "d3a19237593e41309d720029a905e54de147a996bb845908ec53a24c5d53e424")
 LifecycleOutcomeUnverified = _lifecycle_gate.LifecycleOutcomeUnverified
 _lifecycle_request = _lifecycle_gate._lifecycle_request
 _github_repository_matches = _lifecycle_gate._github_repository_matches
@@ -491,7 +491,7 @@ run_readiness = _command_gate.run_readiness
 
 def main() -> int:
     args = parse_args()
-    with _scope.readiness_resources(args.lifecycle or args.phase):
+    with _scope.readiness_resources(args.lifecycle or args.phase, request=args):
         return run_readiness(args)
 
 

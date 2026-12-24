@@ -645,6 +645,70 @@ class PrReadinessTests(unittest.TestCase):
                 self.assertEqual(result['status'], 'blocked')
                 self.assertNotIn('private detail', result['evidence'])
 
+    def test_rockithub_close_requires_bound_request(self):
+        slug = 'brAInwav-io/RockitHub'
+        args, _ = self.lifecycle_data('close')
+        args.expected_repo, args.repo_root, args.receipt = slug, Path('/fixture'), None
+        cases = [({}, slug, True), ({}, 'owner/other', False), ({'expected_repo': 'owner/other'}, slug, False),
+                 ({'replacement_pr': None}, slug, False), ({'replacement_pr': 7}, slug, False),
+                 ({'receipt': Path('other.json')}, slug, False), ({'lifecycle': 'reopen'}, slug, False)]
+        for change, binding, allowed in cases:
+            request = MODULE.argparse.Namespace(**(vars(args) | change))
+            with self.subTest(change=change, binding=binding), patch.object(MODULE._scope, 'deployment_module') as deploy:
+                deploy.return_value.hosted_readiness_binding.return_value = binding
+                with MODULE._scope.readiness_resources(request.lifecycle, request=request):
+                    self.assertEqual(MODULE._scope.hosted_readiness_repository(args.repo_root), slug if allowed else None)
+                self.assertIsNone(MODULE._scope.hosted_readiness_repository(args.repo_root))
+
+    def test_rockithub_close_requires_duplicate_on_main(self):
+        slug = 'brAInwav-io/RockitHub'
+        args, snapshot = self.lifecycle_data('close')
+        ctx = MODULE._lifecycle_gate.LifecycleSnapshotContext(Path('/fixture'), args)
+        ctx.target = snapshot['target']
+        ctx.replacement = snapshot['replacement'] | {'head': ctx.target['head']}
+        ctx.require_duplicate(slug)
+        with self.assertRaises(ValueError):
+            ctx.require_duplicate('owner/other')
+        with patch.dict(ctx.target, base='dev'), self.assertRaises(ValueError):
+            ctx.require_duplicate(slug)
+        with patch.dict(ctx.replacement, head='f' * 40), self.assertRaises(ValueError):
+            ctx.require_duplicate(slug)
+
+    def test_rockithub_close_receipt_requires_matching_replacement(self):
+        args, snapshot = self.lifecycle_data('close')
+        slug = 'brAInwav-io/RockitHub'
+        args.expected_repo, args.repo_root, args.receipt = slug, Path('/fixture'), None
+        target = snapshot['target'] | {'url': f'https://github.com/{slug}/pull/7'}
+        raw = {'head': {'repo': {'full_name': slug}, 'ref': 'topic'}}
+        local = snapshot['local'] | {'head': target['head'], 'branch': 'topic'}
+        merge = 'c' * 40
+        proof = {'merge_commit_sha': merge, 'body': f"| {target['url']} | {target['head']} |"}
+        comparison = {'base_commit': {'sha': merge}, 'merge_base_commit': {'sha': merge},
+                      'status': 'identical', 'behind_by': 0}
+        for head in (target['head'], 'e' * 40):
+            replacement = target | {'number': 9, 'state': 'closed', 'head': head, 'merged_at': '2026-01-01T00:00:00Z'}
+            with self.subTest(head=head), patch.dict(os.environ, {}, clear=True), \
+                    patch.object(MODULE._scope, 'deployment_module') as deploy, \
+                    patch.object(MODULE, '_lifecycle_request', side_effect=[(target, raw), (replacement, proof)]), \
+                    patch.object(MODULE, 'repository_slug', return_value=(slug, None)), \
+                    patch.object(MODULE, '_lifecycle_origin_matches', return_value=True), \
+                    patch.object(MODULE, '_lifecycle_local_context', return_value=local), \
+                    patch.object(MODULE, 'git', return_value='ignored'), \
+                    patch.object(MODULE, 'changed_paths', return_value=local['declared_paths']), \
+                    patch.object(MODULE, 'hosted_remote_sha', return_value=merge), \
+                    patch.object(MODULE, 'run_command', return_value=subprocess.CompletedProcess([], 0, json.dumps(comparison))):
+                deploy.return_value.hosted_readiness_binding.return_value = slug
+                write = deploy.return_value.write_repository_receipt
+                with MODULE._scope.readiness_resources('close', request=args):
+                    if head == target['head']:
+                        result = MODULE._lifecycle_execute(args.repo_root, args, 'identity')
+                        self.assertEqual(result['after']['state'], 'closed')
+                        write.assert_called_once()
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'identical PR heads'):
+                            MODULE._lifecycle_execute(args.repo_root, args, 'identity')
+                        write.assert_not_called()
+
     def test_lifecycle_checkout_requires_the_public_github_host(self):
         for url, accepted in [('https://github.com/o/r', True),
                               ('https://enterprise.example/o/r', False),

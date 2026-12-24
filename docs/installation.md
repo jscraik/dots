@@ -551,7 +551,8 @@ agree on one GitHub origin for fetch and push. Keep scope, draft and receipt
 files inside the worktree. Review the project and intended operation locally
 before publication. A user request to publish, the applicable receipt or
 body preflight, and verification of the hosted head are still required.
-General helper reads, lifecycle close and reopen gain no new access.
+General helper reads and reopen gain no new access. The RockitHub duplicate
+exception below is the only additional managed close operation.
 
 Existing sealed operation grants remain valid. For a legacy installation
 that requires an explicit create binding for a native-only Git checkout, set
@@ -581,8 +582,18 @@ the same checkout. Lifecycle
 `ready` also requires the current local branch and head to match the target
 PR. Keep the lifecycle receipt in the ignored worktree-local
 `.tmp/pr-lifecycle.v1.json` location. Existing update review checks and
-lifecycle readback still apply. The grant does not admit lifecycle close or
-reopen, siblings, general helper inputs, or event hooks.
+lifecycle readback still apply. The grant excludes reopen, siblings, general
+helper inputs and event hooks.
+
+For `brAInwav-io/RockitHub` only, a managed checkout bound to that exact
+repository can close a duplicate targeting `main`. Use the
+[supersession procedure](../codex/instructions/agents/16-git-and-release.md#operation-bound-lifecycle-transitions)
+from the duplicate's clean branch. Fetch the merged base first. Both PRs
+must have the same head commit. Keep the default ignored receipt path
+`.tmp/pr-lifecycle.v1.json`. Check it with `git check-ignore .tmp/pr-lifecycle.v1.json`
+before preparation. The replacement must already be merged into
+`main` and identify the original PR and commit in its coverage table.
+This operation leaves both branches intact.
 
 If prompt hooks need to run in one existing native-only checkout, set
 `hook_event_directory` in the reviewed proof to that checkout's canonical
