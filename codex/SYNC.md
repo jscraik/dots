@@ -1,8 +1,7 @@
 # Use Codex in ChatGPT Desktop on a Mac
 
 ChatGPT Desktop supplies the Codex runtime. Each Mac keeps its own
-sign-in, project paths, plugin installs,
-automations and hook approvals.
+sign-in, project paths, plugin installs, automations and hook approvals.
 
 Use a clean checkout of the same reviewed commit on each Mac. Keep a private
 record of its revision, Desktop build, architecture, state directory and plan
@@ -37,7 +36,7 @@ LaunchAgent, inspect its state without starting it.
 ```sh
 domain="gui/$(id -u)"
 label=com.jscraik.dots-instruction-updater
-launchctl print-disabled "$domain" | grep -F "$label"
+launchctl print-disabled "$domain" | awk -v job="$label" '$1 == "\"" job "\"" && $2 == "=>" && ($3 == "disabled" || $3 == "true")'
 launchctl print "$domain/$label"
 ```
 
@@ -103,9 +102,12 @@ printf '%s\n' 'Review project trust and the following hooks in ChatGPT Desktop o
 jq -r '.hooks | to_entries[] | .key as $event | .value[].hooks[] | [$event, .command] | @tsv' codex/templates/hooks.json
 ```
 
-For an update with a known installed revision:
+For an update with a known installed revision, review each commit across
+the repository before selecting a route. The log shows changes even if a
+later commit reverted them. The diff shows the net change to Codex.
 
 ```sh
+git log --oneline --name-status --diff-merges=first-parent "$previous_revision..HEAD" --
 git diff --name-status "$previous_revision" HEAD -- codex/
 ```
 
