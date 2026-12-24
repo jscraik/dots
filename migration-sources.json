@@ -12,7 +12,7 @@
       "source": "mise/config.toml",
       "destination": "home/private_dot_config/mise/config.toml",
       "source_sha256": "ed53d871da86c0160a95b17e274643165351809e3c2ecdfff05c4502ca4b4a3d",
-      "candidate_sha256": "5dcb723785ec327ddb67c17b977cbf100b7e90465dc7c0e54e7589ec88e41d47",
+      "candidate_sha256": "06947426f9a0eea847ea73e3f57ba5dbc0c320668ad437a5e50e7cfff7b5aee9",
       "transformation": "Pin reviewed tools and the gh-stack task, exclude standalone Codex and restrict op-beta to native Apple silicon."
     },
     {
