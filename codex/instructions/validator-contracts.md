@@ -48,7 +48,7 @@ If the runner cannot register Electron with macOS, keep that failure and
 offer the [Terminal procedure](https://github.com/jscraik/dots/blob/main/docs/validation.md#external-electron-verification-on-macos)
 for a trusted npm project with a reviewed `test:desktop` script. Give the
 user the complete command with the actual Dots helper path, project root
-and full reviewed commit. Ask for the final `ELECTRON_RESULT` line only.
+and full reviewed commit. Ask for the final `ELECTRON_RESULT` line and any necessary redacted failure details.
 Use a clean checkout with its locked dependencies. Never send a browser
 endpoint or disable a sandbox for this check.
 
