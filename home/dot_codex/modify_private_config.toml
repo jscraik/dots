@@ -1,0 +1,8 @@
+{{- /* chezmoi:modify-template */ -}}
+{{- /* Overlay the shared settings and keep every other setting on this Mac.
+       If they already match, return the file as Codex wrote it. */ -}}
+{{- $homeKey := printf "\"%s/" .chezmoi.homeDir -}}
+{{- $shared := includeTemplate "codex-config.toml" . | replace "\"~/" $homeKey | fromToml -}}
+{{- $before := .chezmoi.stdin | fromToml | toToml -}}
+{{- $after := mergeOverwrite (.chezmoi.stdin | fromToml) $shared | toToml -}}
+{{- if eq $before $after -}}{{ .chezmoi.stdin }}{{- else -}}{{ $after }}{{- end -}}

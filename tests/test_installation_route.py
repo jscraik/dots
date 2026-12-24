@@ -791,6 +791,22 @@ class DesktopProposalPublicationTests(unittest.TestCase):
                   self.assertRaisesRegex(ValueError, 'fallback names must preserve canonical order and membership')):
                 self.installer.instruction_delta(ROOT, 'before', 'after')
 
+    def test_workstation_layout_changes_never_update_instructions_automatically(self):
+        guidance = ['codex/AGENTS.md', 'codex/instructions/tooling.md']
+
+        def delta(paths):
+            with mock.patch.object(self.installer, 'git_output', side_effect=['\0'.join(paths) + '\0']):
+                return self.installer.instruction_delta(ROOT, 'before', 'after')
+
+        self.assertTrue(delta(guidance))
+        for path in ('.chezmoiroot', 'Brewfile', 'home/dot_Brewfile', 'home/dot_zshenv',
+                     'home/private_dot_config/mise/config.toml', 'home/dot_codex/AGENTS.md',
+                     'home/dot_codex/instructions/tooling.md', '.circleci/config.yml'):
+            for paths in ([path], [*guidance, path]):
+                with (self.subTest(paths=paths),
+                      self.assertRaisesRegex(ValueError, 'outside canonical instructions')):
+                    delta(paths)
+
     def test_failed_sync_leaves_final_absent_and_retry_succeeds(self):
         path = self.root / 'desktop-review.json'
         with mock.patch.object(self.installer.os, 'fsync', side_effect=OSError('injected sync failure')):

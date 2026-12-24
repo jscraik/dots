@@ -1,0 +1,16 @@
+# Minimal environment for every zsh invocation, including Codex non-interactive
+# shells such as `zsh -lc`. Keep this file fast and side-effect free.
+[ -r "$HOME/.local/bin/env" ] && . "$HOME/.local/bin/env"
+
+# Give non-interactive Codex shells the pinned Dots tools before mise shims.
+# Macs without these tools skip this block.
+if [[ ! -o interactive && -x /opt/dots-hook-tools/current/bin/gh ]]; then
+  path=(/opt/dots-hook-tools/current/bin ${path:#/opt/dots-hook-tools/current/bin})
+  # Make the pinned Git validators available without interactive mise activation.
+  for dots_validator_dir in "$HOME/.local/share/mise/installs/ruff/0.17.7/ruff-aarch64-apple-darwin" "$HOME/.local/share/mise/installs/cargo-prek/0.3.10/bin"; do
+    if [[ -d $dots_validator_dir && ${path[(Ie)$dots_validator_dir]} == 0 ]]; then
+      path+=("$dots_validator_dir")
+    fi
+  done
+  unset dots_validator_dir
+fi

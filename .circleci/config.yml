@@ -92,7 +92,7 @@ jobs:
           command: /tmp/dots-validation-venv/bin/python -B scripts/check-project-docs.py codex codex/scripts docs scripts tests
       - restore_cache:
           keys:
-            - 'dots-policy-archives-linux-x64-v1-{{ checksum "mise/mise.lock" }}-{{ checksum ".circleci/config.yml" }}-end'
+            - 'dots-policy-archives-linux-x64-v1-{{ checksum "home/private_dot_config/mise/mise.lock" }}-{{ checksum ".circleci/config.yml" }}-end'
       - run:
           name: Install pinned policy-checking tools
           command: |
@@ -114,9 +114,9 @@ jobs:
               printf '%s  %s\n' "${digest#sha256:}" "$archive" | sha256sum --check --status
             }
             for tool in fd ripgrep; do
-              version="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["version"])' "$tool")"
-              url="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["platforms.linux-x64"]["url"])' "$tool")"
-              digest="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["platforms.linux-x64"]["checksum"])' "$tool")"
+              version="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("home/private_dot_config/mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["version"])' "$tool")"
+              url="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("home/private_dot_config/mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["platforms.linux-x64"]["url"])' "$tool")"
+              digest="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("home/private_dot_config/mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["platforms.linux-x64"]["checksum"])' "$tool")"
               archive="/tmp/dots-ci-downloads/${tool}.tar.gz"
               verified_archive "$tool" "$version" "$url" "$digest" "$archive"
               if [ "$tool" = fd ]; then
@@ -142,7 +142,7 @@ jobs:
             /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all /tmp/dots-ci-tools/bwrap --help | grep -- --perms
             /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all /tmp/dots-ci-tools/bwrap --help | grep -- --as-pid-1
       - save_cache:
-          key: 'dots-policy-archives-linux-x64-v1-{{ checksum "mise/mise.lock" }}-{{ checksum ".circleci/config.yml" }}-end'
+          key: 'dots-policy-archives-linux-x64-v1-{{ checksum "home/private_dot_config/mise/mise.lock" }}-{{ checksum ".circleci/config.yml" }}-end'
           paths:
             - /tmp/dots-ci-downloads
       - run:
@@ -154,7 +154,7 @@ jobs:
           command: |
             tool_dir="$(mktemp -d)"
             uv_metadata() {
-              python3 -c 'import sys,tomllib; lock=tomllib.load(open("mise/mise.lock","rb")); print(lock["tools"]["uv"][0]["platforms.linux-x64"][sys.argv[1]])' "$1"
+              python3 -c 'import sys,tomllib; lock=tomllib.load(open("home/private_dot_config/mise/mise.lock","rb")); print(lock["tools"]["uv"][0]["platforms.linux-x64"][sys.argv[1]])' "$1"
             }
             uv_release="$(uv_metadata url)"
             uv_checksum="$(uv_metadata checksum)"

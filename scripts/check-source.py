@@ -8,6 +8,15 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / "codex/templates"
+HOME_CONFIG = "home/.chezmoitemplates/codex-config.toml"
+HOME_SERVERS_OFF = (
+    "1password",
+    "context7",
+    "linear",
+    "mobbin",
+    "spiral",
+    "tessl-docs",
+)
 
 
 def read_json(path: Path) -> dict:
@@ -107,6 +116,68 @@ def check_reconciliation_provenance():
     )
 
 
+def expected_home_config(settings):
+    """Apply the reviewed differences between Dots and chezmoi settings."""
+    # Desktop owns these two, so chezmoi leaves each Mac's choice alone.
+    for name in ("model_verbosity", "model_reasoning_summary"):
+        del settings[name]
+    # An enabled server can ask for sign-in at startup.
+    for server in HOME_SERVERS_OFF:
+        settings["mcp_servers"][server]["enabled"] = False
+    settings["experimental_compact_prompt_file"] = (
+        "~/.codex/instructions/compact-prompt.md"
+    )
+    return settings
+
+
+def typed(settings):
+    # Python treats False and 0 as equal; their JSON text differs.
+    return json.dumps(settings, sort_keys=True, default=repr)
+
+
+def original_codex_files():
+    """Map each path under home/dot_codex to its original."""
+    codex = ROOT / "codex"
+    originals = {Path("AGENTS.md"): codex / "AGENTS.md"}
+    for name in ("instructions", "model-catalogs", "rules"):
+        for path in (codex / name).rglob("*"):
+            if path.is_file():
+                originals[path.relative_to(codex)] = path
+    for rule in TEMPLATES.glob("rules/*.rules"):
+        suffix = ".tmpl" if rule.name == "default.rules" else ""
+        originals[Path("rules", rule.name + suffix)] = rule
+    return originals
+
+
+def same_file(original, copy):
+    if original is None or not copy.is_file():
+        return False
+    source = original.read_text()
+    # chezmoi fills in the home folder where the installer used its own markers.
+    source = source.replace("@CODEX_SOURCE@", "@HOME@/.codex")
+    return source.replace("@HOME@", "{{ .chezmoi.homeDir }}") == copy.read_text()
+
+
+def home_config_matches():
+    original = tomllib.loads((ROOT / "codex/config.toml").read_text())
+    copy = tomllib.loads((ROOT / HOME_CONFIG).read_text())
+    return typed(expected_home_config(original)) == typed(copy)
+
+
+def check_home_copies():
+    """Stop the two Codex copies drifting until chezmoi owns the only one."""
+    home = ROOT / "home/dot_codex"
+    originals = original_codex_files()
+    copies = {path.relative_to(home) for path in home.rglob("*") if path.is_file()}
+    # This script merges HOME_CONFIG, which is compared separately.
+    copies.discard(Path("modify_private_config.toml"))
+    for name in sorted(copies | originals.keys()):
+        if not same_file(originals.get(name), home / name):
+            raise SystemExit("Codex copies differ: home/dot_codex/" + name.as_posix())
+    if not home_config_matches():
+        raise SystemExit("Codex copies differ: " + HOME_CONFIG)
+
+
 def check_node_artifacts(lock, version):
     node = next(item for item in lock["tools"]["node"] if item["version"] == version)
     for platform in ("macos-arm64", "macos-x64"):
@@ -118,8 +189,8 @@ def check_node_artifacts(lock, version):
 
 
 def check_mise_pins():
-    config = (ROOT / "mise/config.toml").read_bytes()
-    lock = (ROOT / "mise/mise.lock").read_bytes()
+    config = (ROOT / "home/private_dot_config/mise/config.toml").read_bytes()
+    lock = (ROOT / "home/private_dot_config/mise/mise.lock").read_bytes()
     stage = runpy.run_path(str(ROOT / "scripts/stage-home.py"))
     try:
         stage["verify_mise_pair"](config, lock)
@@ -160,6 +231,7 @@ def main() -> None:
     check_guidance_provenance()
     check_helper_provenance()
     check_reconciliation_provenance()
+    check_home_copies()
     check_mise_pins()
     check_working_tree()
     print(

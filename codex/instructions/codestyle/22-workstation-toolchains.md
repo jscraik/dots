@@ -1,9 +1,9 @@
 # Workstation toolchains and package manifests
 
 Use the [shared standards](../CODESTYLE.md) and the project's declared runtime.
-For Dots, the [Brewfile](https://github.com/jscraik/dots/blob/main/Brewfile) owns Homebrew workstation
-dependencies. [mise/config.toml](https://github.com/jscraik/dots/blob/main/mise/config.toml) and
-[mise.lock](https://github.com/jscraik/dots/blob/main/mise/mise.lock) own managed executable requests and their
+For Dots, the [Brewfile](https://github.com/jscraik/dots/blob/main/home/dot_Brewfile) owns Homebrew workstation
+dependencies. [mise/config.toml](https://github.com/jscraik/dots/blob/main/home/private_dot_config/mise/config.toml) and
+[mise.lock](https://github.com/jscraik/dots/blob/main/home/private_dot_config/mise/mise.lock) own managed executable requests and their
 resolved versions. A project's own mise files and language lockfiles stay in
 that project.
 
