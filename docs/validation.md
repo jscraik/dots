@@ -195,12 +195,18 @@ arguments to select cases for local diagnosis. Pass `--checks-only` by
 itself to run the other checks without pytest. Combining it with any
 other argument is an error. The default environment is temporary and
 outside the checkout. Set `UV_PROJECT_ENVIRONMENT` to an external directory
-to reuse it. In CircleCI, shard zero runs the profile's lint, type and audit
+to reuse it. In required CircleCI validation, shard zero runs the profile's lint, type and audit
 checks with `--checks-only`. CircleCI Smarter Testing splits the two pytest
 files in [python-baseline](../.circleci/test-suites.yml) across the existing
 validation nodes and uploads their JUnit results. The full Linux unittest
 suite runs on five shards and supplies the coverage gate. The protected Linux
 operator tests also require the disposable toolchain described below.
+
+For the failed-file rerun experiment, run the pipeline on
+`codex/smarter-testing-rerun-probe` with `run_smarter_testing_probe: true`
+before the branch is removed. The opt-in workflow sets `DOTS_RERUN_PROBE=1`,
+skips lint, type and dependency audit checks, and splits `python-baseline`
+across two nodes. One test deliberately fails to produce a rerun target.
 
 Use Python 3.12 or newer in an existing validation environment containing the
 pins in `requirements/codex-validation.txt`. The instruction-pointer checker
@@ -375,8 +381,8 @@ old and proposed pins, supported hosts, test results and rollback revision.
 
 | Dependency | Source of truth | What travels together |
 | --- | --- | --- |
-| Workstation executables | [mise config](../mise/config.toml) | Update the exact request and regenerate [mise.lock](../mise/mise.lock) using mise lock for the selected tools. Compare provider, version, platform URLs and checksums. Preserve Intel coverage and verify the fd artifact for each platform. |
-| Homebrew formulae and casks | [Brewfile](../Brewfile) | Review changes to the package list or taps. Check Ruby syntax locally. Verify installed versions on each Mac during a separately authorised sync. |
+| Workstation executables | [mise config](../home/private_dot_config/mise/config.toml) | Update the exact request and regenerate [mise.lock](../home/private_dot_config/mise/mise.lock) using mise lock for the selected tools. Compare provider, version, platform URLs and checksums. Preserve Intel coverage and verify the fd artifact for each platform. |
+| Homebrew formulae and casks | [Brewfile](../home/dot_Brewfile) | Review changes to the package list or taps. Check Ruby syntax locally. Verify installed versions on each Mac during a separately authorised sync. |
 | Document and OCR libraries | [Document pins](../requirements/python-document-reading.txt) | Resolve all pins together against the mise Python version for each Mac architecture. Check imports and a representative document before rollout. |
 | Shared Python validation | [Direct requirements](../requirements/codex-validation.txt) | Regenerate both hash locks. Align the [validation wrapper](../codex/scripts/codex-validation-python-uv.sh), [installer pins](../codex/scripts/install-hook-toolchain.py), readiness parser and worker tests. |
 | Linux validation | [CI inputs](../requirements/codex-validation-ci.in) | Keep Ruff aligned with mise. Pin jsonschema here and test the hash-locked Linux environment. |
@@ -411,7 +417,8 @@ uv pip compile --generate-hashes --python-version 3.12 --python-platform x86_64-
 python3 -B -m unittest discover -s tests -p test_ci_supply_chain.py
 ```
 
-The staging command copies only mise/config.toml and mise/mise.lock.
+The staging command copies every file in the `FILES` table of
+`scripts/stage-home.py`, plus the dependency files that the mise lock names.
 Before writing any defaults it checks that every requested tool has an
 exact matching version and rejects lock entries with external aube or uv files.
 Keep the last reviewed two-file pair until a separate change covers those

@@ -99,7 +99,7 @@
     {
       "path": "codex/scripts/pr-readiness.py",
       "prior_candidate_sha256": "6c47ce8d869fb46b338f6ed354ec95eb554471c215bc90b9c1d76c69e9cb60ee",
-      "candidate_sha256": "39421a46eeea4f3bfaa1bc468b395635f4d27f1f6641137e2c221ec85f36e671",
+      "candidate_sha256": "359e170d5194b99c97994d5bd790ceb41965af9f9d901970dfe3fc30e8f99209",
       "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks.; Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks. Accept the observed fixed Codex closing phrases Keep it up! and Nice work! while retaining the complete authenticated, head-bound report and footer contract. Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository. Qualify separately authorised operation-bound lifecycle receipts with exact transitions, five-minute expiry, remote replacement ancestry, original PR/head coverage and post-state readback; these receipts prove no CI, review or merge clearance. Use the provider workflow run ID to group reruns and keep checks without a workflow run separate. Recognize the observed Tessl project-preflight approval only with a same-head native check attesting the exact formal review ID and zero annotations. Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns. Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory. Retire earlier failed PR checks only after a later successful run of the same job and workflow on the same PR, base and head. Classify only the literal Finder rule appended to an otherwise unchanged regular root .gitignore as routine configuration. Recognise paired unchecked CodeRabbit Simplify code controls. Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports. Fetch authenticated historical Tessl checks and recognise verified historical authoring reviews as neutral. Diagnose skipped CodeRabbit reviews and differing completed Codex revisions without granting clearance. Match manual request and receipt provenance and classify superseded skips. Bind manual reports and verify edited CodeRabbit explanations against their preceding full review. Bind linked reports and distinguish stale security holds."
     },
     {
@@ -169,7 +169,7 @@
     {
       "path": "codex/scripts/tests/test_pr_codex_completion.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "b2df35e798f078d34572564e4b5361a6563bee10fd07b89e0b1fd748ccabc74d",
+      "candidate_sha256": "d2782b721781da4b8beaa4c83611a8d479b3a963cc7444f4fe00b7fc41accce2",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks. Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection. Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports. Cover current-head receipt and review matching with synthetic inputs."
     },
     {
@@ -203,7 +203,7 @@
     {
       "path": "scripts/check-source.py",
       "prior_candidate_sha256": "d2d73789fc5d3efdc30ce71ca0160e7bdbe10c3bcce3089413456f4de41b31a2",
-      "candidate_sha256": "5c0289fd80e7fa2100c54acdd242282543beec40e17df0488742b32e5f6e8928"
+      "candidate_sha256": "f66710f97c872e01371d58c71786a5f7b1683f70159c090fabdf9d94cff2763c"
     },
     {
       "path": "tests/test_helper_dependencies.py",

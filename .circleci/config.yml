@@ -4,6 +4,9 @@ parameters:
   evidence_pr:
     type: integer
     default: 0
+  run_smarter_testing_probe:
+    type: boolean
+    default: false
 
 executors:
   validation-linux:
@@ -43,6 +46,8 @@ jobs:
   validate:
     parallelism: &validation_shards 5
     executor: validation-linux
+    environment:
+      DOTS_RERUN_PROBE: "0"
     steps:
       - checkout
       - run:
@@ -87,7 +92,7 @@ jobs:
           command: /tmp/dots-validation-venv/bin/python -B scripts/check-project-docs.py codex codex/scripts docs scripts tests
       - restore_cache:
           keys:
-            - 'dots-policy-archives-linux-x64-v1-{{ checksum "mise/mise.lock" }}-{{ checksum ".circleci/config.yml" }}-end'
+            - 'dots-policy-archives-linux-x64-v1-{{ checksum "home/private_dot_config/mise/mise.lock" }}-{{ checksum ".circleci/config.yml" }}-end'
       - run:
           name: Install pinned policy-checking tools
           command: |
@@ -109,9 +114,9 @@ jobs:
               printf '%s  %s\n' "${digest#sha256:}" "$archive" | sha256sum --check --status
             }
             for tool in fd ripgrep; do
-              version="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["version"])' "$tool")"
-              url="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["platforms.linux-x64"]["url"])' "$tool")"
-              digest="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["platforms.linux-x64"]["checksum"])' "$tool")"
+              version="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("home/private_dot_config/mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["version"])' "$tool")"
+              url="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("home/private_dot_config/mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["platforms.linux-x64"]["url"])' "$tool")"
+              digest="$(python3 -c 'import sys,tomllib; d=tomllib.load(open("home/private_dot_config/mise/mise.lock","rb")); print(d["tools"][sys.argv[1]][0]["platforms.linux-x64"]["checksum"])' "$tool")"
               archive="/tmp/dots-ci-downloads/${tool}.tar.gz"
               verified_archive "$tool" "$version" "$url" "$digest" "$archive"
               if [ "$tool" = fd ]; then
@@ -137,19 +142,19 @@ jobs:
             /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all /tmp/dots-ci-tools/bwrap --help | grep -- --perms
             /usr/bin/setpriv --inh-caps=-all --ambient-caps=-all /tmp/dots-ci-tools/bwrap --help | grep -- --as-pid-1
       - save_cache:
-          key: 'dots-policy-archives-linux-x64-v1-{{ checksum "mise/mise.lock" }}-{{ checksum ".circleci/config.yml" }}-end'
+          key: 'dots-policy-archives-linux-x64-v1-{{ checksum "home/private_dot_config/mise/mise.lock" }}-{{ checksum ".circleci/config.yml" }}-end'
           paths:
             - /tmp/dots-ci-downloads
       - run:
           name: Verify public guidance and instruction links
           command: /tmp/dots-validation-venv/bin/python -B scripts/check-public-guidance.py
       # Enter the shared Smarter Testing window before the uneven unittest shards.
-      - run:
+      - run: &python_baseline_profile
           name: Verify shared Python development profile
           command: |
             tool_dir="$(mktemp -d)"
             uv_metadata() {
-              python3 -c 'import sys,tomllib; lock=tomllib.load(open("mise/mise.lock","rb")); print(lock["tools"]["uv"][0]["platforms.linux-x64"][sys.argv[1]])' "$1"
+              python3 -c 'import sys,tomllib; lock=tomllib.load(open("home/private_dot_config/mise/mise.lock","rb")); print(lock["tools"]["uv"][0]["platforms.linux-x64"][sys.argv[1]])' "$1"
             }
             uv_release="$(uv_metadata url)"
             uv_checksum="$(uv_metadata checksum)"
@@ -166,7 +171,7 @@ jobs:
             export PATH="$tool_dir/$uv_dir:$PATH"
             export UV_PYTHON=3.12.16 UV_PROJECT_ENVIRONMENT="$tool_dir/venv"
             status=0
-            if [ "$CIRCLE_NODE_INDEX" = 0 ]; then
+            if [ "${DOTS_RERUN_PROBE:-0}" != 1 ] && [ "$CIRCLE_NODE_INDEX" = 0 ]; then
               bash scripts/check-python-baseline.sh --checks-only || status=$?
             fi
             circleci testsuite run "python-baseline" || status=$?
@@ -198,6 +203,16 @@ jobs:
           root: .tmp
           paths:
             - ci-coverage
+
+  smarter-testing-rerun-probe:
+    executor: validation-linux
+    parallelism: 2
+    environment:
+      DOTS_RERUN_PROBE: "1"
+    steps:
+      - checkout
+      - run: *validation_toolchain
+      - run: *python_baseline_profile
 
   coverage:
     executor: validation-linux
@@ -349,6 +364,13 @@ workflows:
       - coverage:
           requires:
             - validate
+  smarter-testing-rerun-proof:
+    when:
+      and:
+        - << pipeline.parameters.run_smarter_testing_probe >>
+        - equal: [codex/smarter-testing-rerun-probe, << pipeline.git.branch >>]
+    jobs:
+      - smarter-testing-rerun-probe
   repair-verification:
     jobs:
       - verify-review-repairs:

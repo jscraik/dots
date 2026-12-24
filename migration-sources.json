@@ -3,49 +3,50 @@
   "files": [
     {
       "source": "Brewfile",
-      "destination": "Brewfile",
+      "destination": "home/dot_Brewfile",
       "source_sha256": "1449ad5d7e0f9f568315840bf5ca2cf35cbaf08dbf8f35fc611a36c44be264d3",
-      "candidate_sha256": "acb169eeeb2f3d084059e1ccd0d794a8f2bff9ee4f7b53dc3a8f3ead87a6df7b",
-      "transformation": "Install Ghostty with the shared terminal configuration."
+      "candidate_sha256": "316e9c4dff1e63882e9a7b051c11dff21fb4591ab8c7bfb11a58b082a2c494ea",
+      "transformation": "Install Ghostty with the shared terminal configuration, and chezmoi to copy the shared files."
     },
     {
       "source": "mise/config.toml",
-      "destination": "mise/config.toml",
+      "destination": "home/private_dot_config/mise/config.toml",
       "source_sha256": "ed53d871da86c0160a95b17e274643165351809e3c2ecdfff05c4502ca4b4a3d",
-      "candidate_sha256": "034c5a5a8c1f2458a5d4ff395bb694d3f6eb4f36e74fc868b386efda640c3054",
+      "candidate_sha256": "5dcb723785ec327ddb67c17b977cbf100b7e90465dc7c0e54e7589ec88e41d47",
       "transformation": "Pin reviewed tools and the gh-stack task, exclude standalone Codex and restrict op-beta to native Apple silicon."
     },
     {
       "source": "mise/mise.lock",
-      "destination": "mise/mise.lock",
+      "destination": "home/private_dot_config/mise/mise.lock",
       "source_sha256": "510b9b6d522b3a50a19f9ed05b43738ceb5efa07f7107f59437e735f1795d279",
       "candidate_sha256": "aafe9a6888fe2849bb49eeec5cc419bce4a15d923ca560c626da03fa6c17ae6d",
       "transformation": "Upgrade to lock format 5 with reviewed versions and companion npm and Python dependency locks. Exclude the standalone Codex CLI."
     },
     {
       "source": "terminal/ghostty/config.ghostty",
-      "destination": "terminal/ghostty/config.ghostty",
+      "destination": "home/private_dot_config/ghostty/config",
       "source_sha256": "30c97dbff2c1550a1b8043a1e226f38b9513fb3ef786eec5e202eb5e8f17c532",
       "candidate_sha256": "30c97dbff2c1550a1b8043a1e226f38b9513fb3ef786eec5e202eb5e8f17c532"
     },
     {
       "source": "terminal/zellij/config.kdl",
-      "destination": "terminal/zellij/config.kdl",
+      "destination": "home/private_dot_config/zellij/config.kdl",
       "source_sha256": "91c4453bf0bc4bd5cbe26b3b02404cc65bbb7cfca4066b23661fd18ba7f543b0",
       "candidate_sha256": "91c4453bf0bc4bd5cbe26b3b02404cc65bbb7cfca4066b23661fd18ba7f543b0"
     },
     {
       "source": "terminal/shell/env",
-      "destination": "terminal/shell/env",
+      "destination": "home/dot_local/bin/env",
       "source_sha256": "88dfe2a132c202fc64248217e676743ee8c856fede385a17415d70c489e08dea",
       "candidate_sha256": "2f061eae23fed30b4c15c56d9899f2f44a9a473dc957dab2c947f8fbec9da4e7",
       "transformation": "Select the native Homebrew executable on Intel and Apple silicon."
     },
     {
       "source": "terminal/shell/zshenv",
-      "destination": "terminal/shell/zshenv",
+      "destination": "home/dot_zshenv",
       "source_sha256": "8fa124aaa236bea2722b14e4411ecdd5c3646ea4b278e9b4466f096326470eb4",
-      "candidate_sha256": "8fa124aaa236bea2722b14e4411ecdd5c3646ea4b278e9b4466f096326470eb4"
+      "candidate_sha256": "ca9d3711651087ee18686554c5603bc89eac81fdeaf8eb0da054d60d417b97ca",
+      "transformation": "Load the shared environment, then put pinned Dots tools first in non-interactive shells that have them. Git validators follow the existing PATH."
     },
     {
       "source": "scripts/resolve-homebrew-bin.sh",

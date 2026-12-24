@@ -17,8 +17,8 @@ scope: workstation routing, not an installed-package inventory
 
 Resolve the toolchain from the owning repository's manifests, lockfiles and
 documented scripts. Dots pins workstation tools in
-[`mise/config.toml`](https://github.com/jscraik/dots/blob/main/mise/config.toml) and
-[`mise/mise.lock`](https://github.com/jscraik/dots/blob/main/mise/mise.lock). Use the active project's package
+[`mise/config.toml`](https://github.com/jscraik/dots/blob/main/home/private_dot_config/mise/config.toml) and
+[`mise/mise.lock`](https://github.com/jscraik/dots/blob/main/home/private_dot_config/mise/mise.lock). Use the active project's package
 manager and wrappers.
 
 Use `command -v <tool>` to check what the current shell resolves. Check the
@@ -43,7 +43,7 @@ the current environment can run.
 Use the active project's browser or Computer Use workflow. When the selected
 harness uses `agent-browser`, `agentation`, or `agentation-mcp`, resolve the
 tools from its declared pins. Dots records those pins in
-[`mise/config.toml`](https://github.com/jscraik/dots/blob/main/mise/config.toml). When a harness requires rendered
+[`mise/config.toml`](https://github.com/jscraik/dots/blob/main/home/private_dot_config/mise/config.toml). When a harness requires rendered
 evidence, preserve the output and its specified metadata.
 
 ## Authentication and integrations

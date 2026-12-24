@@ -72,7 +72,8 @@ of source; never exercise a hook fixture against the caller's live home.
 
 ## Deterministic toolchain lock
 
-Dots pins tools in `mise/config.toml` and `mise/mise.lock`, and Python validation
+Dots pins tools in `config.toml` and `mise.lock` under
+`home/private_dot_config/mise`, and Python validation
 dependencies in `requirements/codex-validation.txt`. Keep each configured pin
 and lock consistent using the owning project's tooling. Other repositories may
 adopt a harness contract; its existence elsewhere is not a prerequisite here.
