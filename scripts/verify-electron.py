@@ -1,6 +1,7 @@
 """Run the reviewed npm desktop test once from the user's macOS Terminal."""
 
 import argparse
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
@@ -88,15 +89,19 @@ def bounded(command, root, env, output, timeout):
 
 
 def communicate_with_deadline(child, timeout):
+    previous = {sig: signal.getsignal(sig) for sig in (signal.SIGHUP, signal.SIGTERM)}
     try:
+        for sig in previous:
+            signal.signal(sig, signal.default_int_handler)
         stdout, _ = child.communicate(timeout=timeout)
         return stdout
     except (subprocess.TimeoutExpired, KeyboardInterrupt):
-        try:
+        with suppress(ProcessLookupError):
             os.killpg(child.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
         raise
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 def execute(root, env, command, capture=False):
