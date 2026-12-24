@@ -118,8 +118,8 @@ def check_node_artifacts(lock, version):
 
 
 def check_mise_pins():
-    config = (ROOT / "mise/config.toml").read_bytes()
-    lock = (ROOT / "mise/mise.lock").read_bytes()
+    config = (ROOT / "home/private_dot_config/mise/config.toml").read_bytes()
+    lock = (ROOT / "home/private_dot_config/mise/mise.lock").read_bytes()
     stage = runpy.run_path(str(ROOT / "scripts/stage-home.py"))
     try:
         stage["verify_mise_pair"](config, lock)

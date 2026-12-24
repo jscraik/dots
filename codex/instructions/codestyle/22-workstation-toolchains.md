@@ -1,9 +1,9 @@
 # Workstation toolchains and package manifests
 
 Use the [shared standards](../CODESTYLE.md) and the project's declared runtime.
-For Dots, the [Brewfile](https://github.com/jscraik/dots/blob/main/Brewfile) owns Homebrew workstation
-dependencies. [mise/config.toml](https://github.com/jscraik/dots/blob/main/mise/config.toml) and
-[mise.lock](https://github.com/jscraik/dots/blob/main/mise/mise.lock) own managed executable requests and their
+For Dots, the [Brewfile](https://github.com/jscraik/dots/blob/main/home/dot_Brewfile) owns Homebrew workstation
+dependencies. [mise/config.toml](https://github.com/jscraik/dots/blob/main/home/private_dot_config/mise/config.toml) and
+[mise.lock](https://github.com/jscraik/dots/blob/main/home/private_dot_config/mise/mise.lock) own managed executable requests and their
 resolved versions. A project's own mise files and language lockfiles stay in
 that project.
 
@@ -39,13 +39,13 @@ that project.
 ## Deterministic checks
 
 From Dots, run `python3 -B scripts/check-source.py` for source and mise lock
-consistency. Run `ruby -c Brewfile` for Ruby syntax without executing the
+consistency. Run `ruby -c home/dot_Brewfile` for Ruby syntax without executing the
 manifest. The [staging tests](https://github.com/jscraik/dots/blob/main/tests/test_stage_home.py) verify the
 disposable projection. Use the exact resolved binary's `--version` or documented
 equivalent for PATH and runtime proof.
 
 [Homebrew Bundle](https://docs.brew.sh/Brew-Bundle-and-Brewfile) provides
-`brew bundle check --file=Brewfile` for the installed inventory on the target
+`brew bundle check --file="$HOME/.Brewfile"` for the installed inventory on the target
 host after reviewing the Brewfile. That checks local package satisfaction.
 Use the owning tool's compile, runtime or compatibility check for claims beyond
 inventory and syntax.

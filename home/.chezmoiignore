@@ -1,0 +1,22 @@
+README.md
+{{- /* chezmoi runs this template before every diff, status or apply. */ -}}
+
+{{- /* Symlink check: chezmoi would replace a linked file or folder without
+       asking, so stop first. Paths are relative to the folder being changed,
+       which --destination can move away from home. */ -}}
+{{- $target := .chezmoi.destDir -}}
+{{- $paths := list ".Brewfile" ".zshenv" ".config" ".config/ghostty" ".config/ghostty/**"
+      ".config/zellij" ".config/zellij/**" ".config/mise" ".config/mise/**"
+      ".local" ".local/bin" ".local/bin/env" -}}
+{{- $links := list -}}
+{{- range $path := $paths -}}
+{{-   $found := list (joinPath $target $path) -}}
+{{-   if hasSuffix "**" $path -}}{{- $found = glob (joinPath $target $path) -}}{{- end -}}
+{{-   range $file := $found -}}
+{{-     $info := lstat $file -}}
+{{-     if and $info (eq $info.type "symlink") -}}{{- $links = append $links $file -}}{{- end -}}
+{{-   end -}}
+{{- end -}}
+{{- if $links -}}
+{{-   fail (printf "symlinks found where Dots needs real files: %s. Replace each one with a real copy first." ($links | uniq | join ", ")) -}}
+{{- end -}}

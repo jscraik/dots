@@ -173,7 +173,7 @@ class CiSupplyChainTests(unittest.TestCase):
             if requirement and not requirement.startswith(("#", "-r ")):
                 name, version = requirement.split("==", 1)
                 self.assertEqual(packages.get(name), version)
-        ruff_version = tomllib.loads((ROOT / "mise/config.toml").read_text())["tools"]["ruff"]
+        ruff_version = tomllib.loads((ROOT / "home/private_dot_config/mise/config.toml").read_text())["tools"]["ruff"]
         self.assertEqual(packages.get("ruff"), ruff_version)
         self.assert_development_pins({**direct_pins, "ruff": ruff_version})
 

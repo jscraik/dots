@@ -56,7 +56,7 @@
         "../../package.json",
         "../../pnpm-lock.yaml"
       ],
-      "candidate_sha256": "d5121be1b2d0526fc8db5b3bf7d76096b835cb948ad152b5baed58c2ca165315"
+      "candidate_sha256": "00ee42cb50db9e3d04d431f95c20df5430f227da9532abf0c7c658722a95dfd0"
     },
     {
       "path": "codex/instructions/README.checklist.md",
@@ -103,7 +103,7 @@
       "source_sha256": "52c77daee8643e82b6b8d49fe75a3bfd7f5ffc96a82e4c93b5fe552395a24fd6",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "4c0aaa58a9634b199470d0dc6edfdff28a6220deaf6b0e1654238f1ebd2aebab"
+      "candidate_sha256": "6f07304d84de9411d394cdcf873c901685475a048180999870014e99e199d6a4"
     },
     {
       "path": "codex/instructions/agents/05-contradictions-and-cleanup.md",
@@ -399,7 +399,7 @@
       "source_sha256": "f6f0d2ed5cb959f601eca9686b3cdea91ca4fc18012eae3646efacd3a577eb18",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "3e8775bc05725cda5cda89c95ade9c21db1bc06a62e512ca5780ae6f30f7e2c9",
+      "candidate_sha256": "20bf0dc962288a94d1e87788942e8b912a32c1f8234bfc459f98dd4e4fe1e676",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
@@ -558,7 +558,7 @@
       "path": "codex/instructions/codestyle/22-workstation-toolchains.md",
       "origin": "local Dots guidance",
       "decision": "Document mise and Brewfile ownership and deterministic checks",
-      "candidate_sha256": "3606a03bb03970d804179b22870a334026021d511e2699b2b7c60676894f2d87"
+      "candidate_sha256": "7dea826eb14f5eed7af28882a32e0bebefa98810ec528e8b82d345108dd65ded"
     },
     {
       "path": "codex/instructions/project-baselines.md",
