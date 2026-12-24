@@ -39,7 +39,7 @@ fails to start. CLI availability and Desktop signing are separate checks.
 
 ## Codex credential wrapper
 
-Use [run-auth-backed.sh](https://github.com/jscraik/dots/blob/main/codex/scripts/run-auth-backed.sh) from the policy source
+Use [run-auth-backed.sh](../scripts/run-auth-backed.sh) from the policy source
 selected for the session. The examples use `CODEX_POLICY_SOURCE` for that
 Codex source directory. The wrapper accepts only the default FIFO path. Use the
 exact configured command when relying on a fixed-output canary rule.

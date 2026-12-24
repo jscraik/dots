@@ -800,8 +800,7 @@ class DesktopProposalPublicationTests(unittest.TestCase):
 
         self.assertTrue(delta(guidance))
         for path in ('.chezmoiroot', 'Brewfile', 'home/dot_Brewfile', 'home/dot_zshenv',
-                     'home/private_dot_config/mise/config.toml', 'home/dot_codex/AGENTS.md',
-                     'home/dot_codex/instructions/tooling.md', '.circleci/config.yml'):
+                     'home/private_dot_config/mise/config.toml', '.circleci/config.yml'):
             for paths in ([path], [*guidance, path]):
                 with (self.subTest(paths=paths),
                       self.assertRaisesRegex(ValueError, 'outside canonical instructions')):

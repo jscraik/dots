@@ -30,7 +30,7 @@
 ## Auto checks
 
 - Dots CircleCI defines `validate` and `secret-scan` in
-  [its configuration](https://github.com/jscraik/dots/blob/main/.circleci/config.yml). Validation checks provenance,
+  [its configuration](../../../.circleci/config.yml). Validation checks provenance,
   Python style, guidance, the full fixture suite with the pinned Linux CLI, and
   shell syntax. The separate job scans committed history and checked-out files.
   No dots `pnpm check`, typecheck job or source-only CI graph test is implied.
@@ -46,7 +46,7 @@
 - For G7 use the admitted Codex package or disposable fixture with its
   documented dependencies. The following relative commands start in that
   package's codex/ directory. For Dots source changes use the
-  [Dots validation route](https://github.com/jscraik/dots/blob/main/docs/validation.md#local-checks).
+  [Dots validation route](../../../docs/validation.md#local-checks).
 - Verify explicit artifact contracts with `python3 scripts/validate-agent-artifacts.py`; this checks templates, structured receipts, manifest schema and eval fixtures without requiring role registrations or child-authored files.
 - Only for a selected Configs aggregate, verify the aggregate lane includes the artifact contract: `bash scripts/verify-work.sh --fast` must report `agent-artifact-contract-validation` as passed or explicitly blocked.
 

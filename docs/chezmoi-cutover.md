@@ -17,8 +17,6 @@ days, then do the next.
   a working check.
 - Paste each block whole. A block stops at its first error. A switch block also
   stops if its backup already exists, so it cannot overwrite a good one.
-- If stage 3 stops partway, do not rerun it. Compare `~/.codex` with
-  `~/dots-cutover-backup/stage3` and move back whatever is there.
 
 ## Who owns each file
 
@@ -48,7 +46,6 @@ Stages 1 and 2 do not depend on these. Stage 3 does.
 2. **Hooks.** Stage 3 turns off the command guard and the other Codex hooks.
    Codex's own sandbox, approval settings and rules still apply. Decide whether
    that is enough, or which hooks to rebuild without the old package.
-
 3. **Sign-in helper.** `run-auth-backed.sh` also stops working after stage 3,
    because it runs the same package check. Two command rules and the shared
    instructions refer to it. Replace it or remove those references.
@@ -58,33 +55,12 @@ covers all of them, so a partial move blocks Codex commands.
 
 ## Prepare
 
-- [x] Add a switch to `home/.chezmoiignore` that skips `.codex` until a Mac
-      opts in. A plain `chezmoi apply` cannot reach Codex before stage 3.
-- [x] Remove `model_verbosity` and `model_reasoning_summary` from the shared
-      settings. The Desktop app owns them.
 - [x] Refuse to apply when a managed path is a symlink. chezmoi replaces links
       without asking.
-- [ ] Add the seven Codex profiles, and compare them with the output of the
-      existing policy generator.
 - [x] Add `chezmoi` to the Brewfile.
 - [x] Keep `~/.config` private. The `private_` prefix on its source folder stops
       chezmoi from opening it to other accounts.
-- [ ] Before stage 3, replace or remove the Aikido command and the policy source
-      setting in `config.toml`. Both point to the old package, and the Aikido
-      script stops working after stage 3.
-- [ ] Before stage 3 turns the hooks off, cover the commands that only the hooks
-      catch. The rules miss `git branch --delete main` and
-      `git push --force-with-lease` with an arbitrary commit. They only ask
-      before `git branch -D main`, but forbid `git branch -d main`. Also check
-      other argument orders, such as `git push -f origin topic` and
-      `gh api ENDPOINT -X DELETE`.
-- [ ] Before stage 3, update the shared instructions that rely on the installer,
-      hooks or scripts: `rules/workflow-guardrails.md`, and `work-rules.md`,
-      `managed-configuration.md`, `agents/08-release-and-change-control.md` and
-      `agents/16-git-and-release.md` under `instructions`.
 - [x] Keep one copy of the stage 1 and 2 files, in `home/`.
-- [ ] Remove the original Codex files in stage 6. Until then, edit both copies.
-      `scripts/check-source.py` fails if they differ in an unreviewed way.
 - [ ] Run the full test suite, then merge the layout into `main`.
 - [ ] Copy the backup of unpublished Dots commits to another drive.
 - [ ] On each Mac, check that a recent system backup exists.
@@ -175,95 +151,19 @@ cp -p ~/dots-cutover-backup/stage2/.zshenv ~/.zshenv
 
 ## Stage 3: Codex
 
-Settle "Decide first" and finish "Prepare" before this stage. Quit the Codex
-app and every Codex session. Run the commands in Terminal, not in Codex.
+The layout does not include Codex yet, so stages 1 and 2 cannot change it. A
+[draft of the files and steps](https://github.com/jscraik/dots/blob/c95fb58cc194529e6a3870f73207b792d09f7e89/docs/chezmoi-cutover.md#stage-3-codex)
+is saved for this stage. Settle "Decide first" before adding it, then:
 
-Stop the updater, so that it cannot write to Codex files. On a Mac where it is
-already stopped, this only confirms it. Continue when it prints
-`Updater stopped`:
-
-```bash
-(
-set -e
-job=gui/$(id -u)/com.jscraik.dots-instruction-updater
-launchctl disable $job
-if launchctl print $job >/dev/null 2>&1; then launchctl bootout $job; fi
-if launchctl print $job >/dev/null 2>&1; then echo "Still running"; exit 1; fi
-echo "Updater stopped"
-)
-```
-
-Opt this Mac in to the Codex files. If the settings file already exists, this
-stops: add `codex = true` under `[data]` by hand instead.
-
-<!-- stage3-optin -->
-```bash
-(
-set -eC
-mkdir -p ~/.config/chezmoi
-printf '[data]\ncodex = true\n' > ~/.config/chezmoi/chezmoi.toml
-)
-```
-
-Then read `chezmoi diff ~/.codex` before you continue.
-
-Park the old files and apply the new ones. The old folders are read-only, so
-they need unlocking before they can move.
-
-<!-- stage3-switch -->
-```bash
-(
-set -e
-b=~/dots-cutover-backup/stage3
-mkdir -p -m 700 ~/dots-cutover-backup
-mkdir -m 700 $b
-cp -p ~/.codex/config.toml $b/
-cp -p ~/.codex/*.config.toml $b/
-cp -RpL ~/.codex/browser $b/browser-files
-cp -RpL ~/.codex/pets $b/pets-files
-chmod u+w ~/.codex/instructions ~/.codex/rules ~/.codex/model-catalogs
-for f in hooks.json AGENTS.md instructions rules model-catalogs browser pets; do mv ~/.codex/$f $b/; done
-cp -Rp $b/browser-files ~/.codex/browser
-cp -Rp $b/pets-files ~/.codex/pets
-chezmoi apply ~/.codex
-)
-```
-
-Check:
-
-- `chezmoi diff ~/.codex` prints nothing.
-- `codex mcp list` loads, with the servers you expect turned on.
-- In a new chat, Codex follows the shared instructions and runs a command.
-- Your project trust and pets are still there.
-
-Undo, with Codex closed:
-
-<!-- stage3-undo -->
-```bash
-(
-set -e
-b=~/dots-cutover-backup/stage3
-mkdir -m 700 $b/after
-for f in AGENTS.md instructions rules model-catalogs browser pets config.toml; do mv ~/.codex/$f $b/after/; done
-for f in hooks.json AGENTS.md instructions rules model-catalogs browser pets; do mv $b/$f ~/.codex/; done
-cp -p $b/config.toml ~/.codex/config.toml
-for f in $b/*.config.toml; do cp -pf $f ~/.codex/; done
-chmod 500 ~/.codex/instructions ~/.codex/rules ~/.codex/model-catalogs
-)
-```
-
-Then set `codex = false` in `~/.config/chezmoi/chezmoi.toml`, so that chezmoi
-leaves the Codex files alone again.
-
-Undo restores `config.toml` from before the switch. Settings that Codex saved
-since then, such as new project trust, are in `$b/after/config.toml`.
-
-Restart the updater only if you want it back:
-
-```bash
-launchctl enable gui/$(id -u)/com.jscraik.dots-instruction-updater
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.jscraik.dots-instruction-updater.plist
-```
+- Add the seven Codex profiles, and compare them with the output of the
+  existing policy generator.
+- Replace or remove the Aikido command and the policy source setting in
+  `config.toml`. Both point to the old package.
+- Cover the commands that only the hooks catch. The rules miss
+  `git branch --delete main`, `git push -f origin topic`,
+  `gh api ENDPOINT -X DELETE` and `git push --force-with-lease` with an
+  arbitrary commit.
+- Update the shared instructions that rely on the installer, hooks or scripts.
 
 ## Stage 4: the other Macs
 

@@ -9,14 +9,14 @@ unavailable for the affected check and continue independent work.
 
 Before changing a Codex installation, verify that Mac's active and rollback
 state from its local installation receipt. Use the
-[installation guide](https://github.com/jscraik/dots/blob/main/docs/installation.md) for authorized changes and
+[installation guide](../../docs/installation.md) for authorized changes and
 recovery. Run previews and fixture checks in a disposable home. A rehearsal
 establishes only the behavior it exercises. Publication, installation on a
 real home and managed-system changes each require their own authority.
 
 ## Checks and dependencies
 
-Use [Dots validation](https://github.com/jscraik/dots/blob/main/docs/validation.md#local-checks) for this checkout.
+Use [Dots validation](../../docs/validation.md#local-checks) for this checkout.
 Require actual CLI execution before reporting a native check as passed.
 [Git and release governance](agents/16-git-and-release.md) owns hosted
 review and release checks.
@@ -36,7 +36,7 @@ review and release checks.
 Follow [command rules](work-rules.md) for rule matching and authorization.
 Native rule checks prove matching for the tested invocation. Runtime
 enforcement and administrative adoption require their own evidence.
-[Managed requirements and fixture boundaries](https://github.com/jscraik/dots/blob/main/docs/policy-reference.md#public-instructions-rules-and-managed-constraints)
+[Managed requirements and fixture boundaries](../../docs/policy-reference.md#public-instructions-rules-and-managed-constraints)
 describes where requirements are rendered and what the fixtures prove.
 
 ## Helper boundary decisions
@@ -47,10 +47,10 @@ annotations apply to specific lines, including callback failures that become
 blocking violations, fail-closed CLI reporting, and `ValueError` for invalid
 review evidence. Preserve snapshot execution from the validated file
 descriptor in the inert cache fixture. The
-[helper provenance](https://github.com/jscraik/dots/blob/main/codex/templates/helper-provenance.json) records the imported
+[helper provenance](../templates/helper-provenance.json) records the imported
 checks and fixture boundaries.
 
 For the Configs baseline and later imports, see the
-[policy reference](https://github.com/jscraik/dots/blob/main/docs/policy-reference.md),
-[guidance provenance](https://github.com/jscraik/dots/blob/main/codex/templates/guidance-provenance.json), and
-[reconciliation provenance](https://github.com/jscraik/dots/blob/main/codex/templates/reconciliation-provenance.json).
+[policy reference](../../docs/policy-reference.md),
+[guidance provenance](../templates/guidance-provenance.json), and
+[reconciliation provenance](../templates/reconciliation-provenance.json).

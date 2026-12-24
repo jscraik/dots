@@ -191,7 +191,6 @@
 !/scripts/link-configs.sh
 !/tests/
 !/tests/test_stage_home.py
-!/tests/test_home_copies.py
 !/tests/test_python_shape.py
 !/tests/test_typescript_shape.mjs
 !/tests/test_project_docs.py
@@ -502,13 +501,11 @@
 !/scripts/check-instruction-traces.py
 !/tests/test_instruction_behaviour.py
 
-# chezmoi layout. A full copy of the live Codex config stays ignored.
+# chezmoi layout
 !/.chezmoiroot
 !/home/
 !/home/README.md
 !/home/.chezmoiignore
-!/home/.chezmoitemplates/
-!/home/.chezmoitemplates/codex-config.toml
 !/home/dot_Brewfile
 !/home/dot_zshenv
 !/home/private_dot_config/
@@ -532,16 +529,3 @@
 !/home/dot_local/
 !/home/dot_local/bin/
 !/home/dot_local/bin/env
-!/home/dot_codex/
-!/home/dot_codex/AGENTS.md
-!/home/dot_codex/modify_private_config.toml
-!/home/dot_codex/instructions/
-!/home/dot_codex/instructions/**/
-!/home/dot_codex/instructions/**/*.md
-!/home/dot_codex/instructions/pr-evidence.v1.json
-!/home/dot_codex/rules/
-!/home/dot_codex/rules/*.rules
-!/home/dot_codex/rules/default.rules.tmpl
-!/home/dot_codex/rules/workflow-guardrails.md
-!/home/dot_codex/model-catalogs/
-!/home/dot_codex/model-catalogs/*.json

@@ -43,7 +43,7 @@
       "deferred_context_pointers": [
         "../../docs/adr/0001-native-git-1password-signing.md"
       ],
-      "candidate_sha256": "de16b55cbacaa30c9b4f0a971338505c3cf2a81b0b9cc7dc72ade159fa8441dc",
+      "candidate_sha256": "25af00847199e86eba0dff86af94b0648625ccf9db35ffd818e7609b69e548db",
       "transformation": "Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {
@@ -158,7 +158,7 @@
       "source_sha256": "31189d0b77220092c6d3cd2a0216377d906dc085c4bb1db2acccd616eb8dcf4c",
       "decision": "Public paths and scoped source recipes; safeguards preserved; November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status",
       "deferred_context_pointers": [],
-      "candidate_sha256": "217af27130792c0b6b1a1087a82c7ce4142f71a601228507c11bd14a48cfb3be",
+      "candidate_sha256": "8ee89c5829fa1a304f90f5ce0f3eff35ab2eee67b21c75aab6be4e7ce194587f",
       "transformation": "Consolidate shared guidance and command policy. Preserve the strictest decision for each command prefix."
     },
     {
@@ -526,7 +526,7 @@
       "path": "codex/instructions/migration-scope.md",
       "origin": "local migration adaptation",
       "decision": "Explicit public scope, serialization and proving checks; no new live authority",
-      "candidate_sha256": "4aa23f621f72076a0833e48fa20754da857076b05af7fe4f7bd40aa614f630eb",
+      "candidate_sha256": "12a38242c9770b079f11ac1cfc53cc8389e26a1041a8172f9b7cb1aac7b42b3e",
       "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks.; Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.; Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. State installation authority separately from each machine's verified active or rollback state. Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance."
     },
     {

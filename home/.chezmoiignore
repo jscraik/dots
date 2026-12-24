@@ -1,13 +1,6 @@
 README.md
 {{- /* chezmoi runs this template before every diff, status or apply. */ -}}
 
-{{- /* Safety switch: leave Codex alone until this Mac opts in with
-       codex = true under [data] in ~/.config/chezmoi/chezmoi.toml. */ -}}
-{{- $codex := eq (toString (get . "codex")) "true" }}
-{{ if not $codex }}.codex
-.codex/**
-{{ end -}}
-
 {{- /* Symlink check: chezmoi would replace a linked file or folder without
        asking, so stop first. Paths are relative to the folder being changed,
        which --destination can move away from home. */ -}}
@@ -15,11 +8,6 @@ README.md
 {{- $paths := list ".Brewfile" ".zshenv" ".config" ".config/ghostty" ".config/ghostty/**"
       ".config/zellij" ".config/zellij/**" ".config/mise" ".config/mise/**"
       ".local" ".local/bin" ".local/bin/env" -}}
-{{- if $codex -}}
-{{-   $paths = concat $paths (list ".codex" ".codex/AGENTS.md" ".codex/config.toml"
-        ".codex/instructions" ".codex/instructions/**" ".codex/rules" ".codex/rules/**"
-        ".codex/model-catalogs" ".codex/model-catalogs/**") -}}
-{{- end -}}
 {{- $links := list -}}
 {{- range $path := $paths -}}
 {{-   $found := list (joinPath $target $path) -}}
