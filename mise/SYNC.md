@@ -104,8 +104,24 @@ and any link target before manually merging the staged source line.
 Preserve existing customisations and protected tool paths.
 
 The terminal step installs and verifies the staged `.zshenv` when no file or
-link exists. It loads `~/.local/bin/env`. On an existing account, review how
+link exists. It loads `~/.local/bin/env`, except in login shells, where macOS
+would then put system tools before mise. On an existing account, review how
 that file is sourced and preserve the order of any protected tool paths.
+
+After copying, check that login shells load it from `~/.zprofile`:
+
+```sh
+env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -lfxc '. ~/.zprofile' 2>&1 |
+  grep -qF "+$HOME/.local/bin/env:" && echo "Login shells load it"
+```
+
+If this prints nothing, as on a new account, add this line to the end of
+`~/.zprofile` and check again:
+
+```sh
+. "$HOME/.local/bin/env"
+```
+
 Check `brew --prefix` and `command -v mise` in a new native shell.
 The native Homebrew prefix is `/usr/local` on Intel and `/opt/homebrew`
 on Apple silicon. Use a native shell and verify `brew --prefix` first.
