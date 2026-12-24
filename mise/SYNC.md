@@ -108,15 +108,16 @@ link exists. It loads `~/.local/bin/env`, except in login shells, where macOS
 would then put system tools before mise. On an existing account, review how
 that file is sourced and preserve the order of any protected tool paths.
 
-After copying, check that login shells load it from `~/.zprofile`:
+After copying, check that login shells load it from `.zprofile`:
 
 ```sh
-env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -lfxc '. ~/.zprofile' 2>&1 |
+env -i HOME="$HOME" ZDOTDIR="${ZDOTDIR:-$HOME}" PATH=/usr/bin:/bin \
+  zsh -lfxc '. "$ZDOTDIR/.zprofile"' 2>&1 |
   grep -qF "+$HOME/.local/bin/env:" && echo "Login shells load it"
 ```
 
 If this prints nothing, as on a new account, add this line to the end of
-`~/.zprofile` and check again:
+`${ZDOTDIR:-$HOME}/.zprofile` and check again:
 
 ```sh
 . "$HOME/.local/bin/env"

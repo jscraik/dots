@@ -133,17 +133,19 @@ chezmoi diff --recursive ~/.zshenv ~/.local/bin/env ~/.config/mise
 ```bash
 (
 set -e
+[ "${ZDOTDIR:-$HOME}" = "$HOME" ] || {
+  echo "zsh reads its files from $ZDOTDIR, not your home. Merge the changes by hand." >&2
+  exit 1
+}
 # Trace a clean login shell to see that it runs ~/.local/bin/env.
 env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -lfxc '. ~/.zprofile' 2>&1 | grep -qF "+$HOME/.local/bin/env:" || {
   echo "Load ~/.local/bin/env from ~/.profile, and ~/.profile from ~/.zprofile" >&2
   exit 1
 }
-python_path=$(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'command -v python3')
 mkdir -p -m 700 ~/dots-cutover-backup
 mkdir -m 700 ~/dots-cutover-backup/stage2
 cp -p ~/.zshenv ~/.local/bin/env ~/dots-cutover-backup/stage2/
 cp -Rp ~/.config/mise ~/dots-cutover-backup/stage2/
-echo "$python_path" > ~/dots-cutover-backup/stage2/python-path
 chezmoi apply ~/.zshenv ~/.local/bin/env ~/.config/mise
 )
 ```
@@ -153,13 +155,13 @@ Do not run `mise prune` until this stage has settled, because undo needs the
 old versions.
 
 Check: `mise ls --missing` prints nothing, `git --version` and `gh auth status`
-work, and Codex can still run a command. This prints nothing if login shells
-still find the same Python as before, starting from a clean environment:
+work, and Codex can still run a command. This should print
+`.local/share/mise/shims/python3` in your home folder. If it prints another
+path, a login file puts other tools before mise, so undo this stage:
 
 <!-- stage2-check -->
 ```bash
-env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'command -v python3' \
-  | diff ~/dots-cutover-backup/stage2/python-path -
+env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'command -v python3'
 ```
 
 Undo, then open a new terminal:
