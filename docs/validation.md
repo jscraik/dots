@@ -425,6 +425,9 @@ Keep the last reviewed two-file pair until a separate change covers those
 files in source control, staging, sync and rollback. Run
 `python3 -B -m unittest discover -s tests -p test_stage_home.py` to check
 that a mismatched pair leaves the disposable target untouched.
+It also checks the order of mise tools and Python environments in login shells,
+where zsh is available. On a Mac, [stage 2 of the chezmoi plan](chezmoi-cutover.md#stage-2-shell-and-mise)
+checks that login shells load the shared environment, before it changes a file.
 
 For document processing, compare both wheel resolutions. These commands target
 Apple silicon and Intel Sequoia. Match the Python minor version to the selected
