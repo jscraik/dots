@@ -73,8 +73,7 @@ prerequisite for Direct Work.
 - Historical Local Memory evidence remains historical; the retired service is not required for new provenance.
 - Coordinators that spawn agents must preserve a ledger using `agents/templates/coordinator-ledger.md` when more than one role is requested or when any role blocks.
 - `unknown` provenance is acceptable only for early-failure remediation runs where:
-  - `outcome = "failed"`, and
-  - `exit.classification = "validation_failed"`, and
+  - `status = "failed_artifact_validation"`,
   - `provenance.unknownProvenanceReason` explains why repository metadata could not be captured.
 - Failed runs with unknown provenance may be committed to VCS only as temporary forensic artifacts when they include:
   - current `contract.hash` and `provenance.repoContractHash` matching `harness.contract.json`,
