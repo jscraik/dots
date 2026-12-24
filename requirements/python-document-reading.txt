@@ -1,13 +1,10 @@
-# Import-only Python document/OCR/image reading libraries for the global
+# Import-only Python document and image reading libraries for the global
 # mise-managed Python user site. Install with:
 #   eval "$(mise activate zsh)"
 #   python3 -m pip install --user -r requirements/python-document-reading.txt
 defusedxml==0.7.1
-pillow==13.0.0
 pypdf==7.2.0
 pdfminer.six==20260107
 pymupdf==1.28.2
-pdf2image==1.17.1
-pytesseract==0.3.13
 opencv-python==4.14.0.94
 numpy==2.5.5
