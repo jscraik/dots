@@ -20,7 +20,7 @@ to check what Desktop loads.
 | Only workstation files changed | Follow [workstation sync](../mise/SYNC.md). Leave Codex in place. |
 | Only instructions changed since the installed revision | For a verified full installation, follow [instruction-only updates](../docs/installation.md#instruction-only-updates). Check the entire revision range, including intervening changes. |
 | Workstation files and Codex files changed | Follow [workstation sync](../mise/SYNC.md) for the workstation files. Review a full Codex update using [steps 4–7](#set-up-the-mac) after checking the prerequisites. |
-| Codex configuration, profiles, rules, hooks or scripts changed without workstation changes | Review a full update using [steps 4–7](#set-up-the-mac) after checking the prerequisites. |
+| Codex configuration, profiles, rules, hooks, scripts, schemas, model catalogs or templates changed without workstation changes | Review a full update using [steps 4–7](#set-up-the-mac) after checking the prerequisites. |
 | Instructions changed alongside other repository files outside the routes above | If you need the new instructions, follow the same full update procedure. |
 | Installed files differ from the receipt | Keep the live files and receipt. [Review the differences](#review-a-blocked-update) before preparing anything. |
 
