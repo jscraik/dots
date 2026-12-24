@@ -12,7 +12,7 @@
       "source": "mise/config.toml",
       "destination": "home/private_dot_config/mise/config.toml",
       "source_sha256": "ed53d871da86c0160a95b17e274643165351809e3c2ecdfff05c4502ca4b4a3d",
-      "candidate_sha256": "034c5a5a8c1f2458a5d4ff395bb694d3f6eb4f36e74fc868b386efda640c3054",
+      "candidate_sha256": "5dcb723785ec327ddb67c17b977cbf100b7e90465dc7c0e54e7589ec88e41d47",
       "transformation": "Pin reviewed tools and the gh-stack task, exclude standalone Codex and restrict op-beta to native Apple silicon."
     },
     {
@@ -45,7 +45,7 @@
       "source": "terminal/shell/zshenv",
       "destination": "home/dot_zshenv",
       "source_sha256": "8fa124aaa236bea2722b14e4411ecdd5c3646ea4b278e9b4466f096326470eb4",
-      "candidate_sha256": "9d7999148f40201a330d7edd3960d368c71a1d87d231f7cf49c7cbbc9ac471f6",
+      "candidate_sha256": "ca9d3711651087ee18686554c5603bc89eac81fdeaf8eb0da054d60d417b97ca",
       "transformation": "Load the shared environment, then put pinned Dots tools first in non-interactive shells that have them. Git validators follow the existing PATH."
     },
     {
