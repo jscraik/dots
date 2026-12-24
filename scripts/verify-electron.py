@@ -66,8 +66,12 @@ def expected_version(root):
     return "v" + version
 
 
+def sibling(name):
+    return runpy.run_path(str(Path(__file__).with_name(name)))
+
+
 def guarded(command):
-    browser = runpy.run_path(str(Path(__file__).with_name("browser-server.py")))
+    browser = sibling("browser-server.py")
     home = browser["account_home"]()
     return browser["guarded"](
         [home / name for name in browser["SECRET_PATHS"]], command
@@ -75,6 +79,22 @@ def guarded(command):
 
 
 def bounded(command, root, env, output, timeout):
+    """Run one command, and leave none of its processes behind if it is stopped."""
+    cancellation = sibling("check-browser.py")["Cancellation"]()
+    # A signal during startup waits until the child can be stopped too.
+    previous = {
+        signum: signal.signal(signum, cancellation.request)
+        for signum in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)
+    }
+    try:
+        return launch(command, root, env, output, timeout, cancellation)
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
+        cancellation.raise_pending()
+
+
+def launch(command, root, env, output, timeout, cancellation):
     with subprocess.Popen(
         command,
         cwd=root,
@@ -84,24 +104,17 @@ def bounded(command, root, env, output, timeout):
         text=True,
         start_new_session=True,
     ) as child:
-        stdout = communicate_with_deadline(child, timeout)
+        stdout = communicate(child, timeout, cancellation)
         return subprocess.CompletedProcess(command, child.returncode, stdout)
 
 
-def communicate_with_deadline(child, timeout):
-    previous = {sig: signal.getsignal(sig) for sig in (signal.SIGHUP, signal.SIGTERM)}
+def communicate(child, timeout, cancellation):
     try:
-        for sig in previous:
-            signal.signal(sig, signal.default_int_handler)
-        stdout, _ = child.communicate(timeout=timeout)
-        return stdout
-    except (subprocess.TimeoutExpired, KeyboardInterrupt):
+        return cancellation.communicate(child, timeout)[0]
+    except BaseException:
         with suppress(ProcessLookupError):
             os.killpg(child.pid, signal.SIGKILL)
         raise
-    finally:
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
 
 
 def execute(root, env, command, capture=False):

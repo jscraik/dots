@@ -1,31 +1,20 @@
 """Exercise the Terminal verifier with synthetic tools, never real Electron."""
 
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
 import runpy
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
-
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts/verify-electron.py"
-
-# Other hosts can exercise the CLI with the same disposable synthetic tools.
-# macOS still runs the actual Seatbelt guard.
-PORTABLE_PROBE = """
-import runpy
-import sys
 from unittest.mock import patch
 
-main = runpy.run_path(sys.argv.pop(1))["main"]
-with patch.object(sys, "platform", "darwin"), patch.dict(
-    main.__globals__, {"guarded": lambda command: command}
-):
-    sys.exit(main())
-"""
-
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/verify-electron.py"
 
 class ProcessDeadline(unittest.TestCase):
     def test_timeout_stops_child_before_it_can_write(self):
@@ -69,17 +58,30 @@ class DesktopVerification(unittest.TestCase):
         self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
         self.head = self.git("rev-parse", "HEAD")
 
+    def run_main(self, *options):
+        """Call the CLI in this process, so that coverage can see it."""
+        main = runpy.run_path(str(SCRIPT))["main"]
+        # Only macOS has the real file guard. Other hosts run the tools directly.
+        guard = {} if sys.platform == "darwin" else {"guarded": lambda command: command}
+        argv = [str(SCRIPT), "--project", str(self.root), "--head", self.head, *options]
+        with (tempfile.TemporaryFile("w+") as stderr, contextlib.redirect_stdout(io.StringIO()) as stdout,
+              contextlib.redirect_stderr(stderr), patch.object(sys, "platform", "darwin"),
+              patch.object(sys, "argv", argv), patch.dict(os.environ, self.env, clear=True),
+              patch.dict(main.__globals__, guard)):
+            try:
+                code = main()
+            except SystemExit as stopped:
+                code = stopped.code
+            stderr.seek(0)
+            return code, stdout.getvalue(), stderr.read()
+
     def probe(self, expected, status, *options):
-        cmd = [sys.executable, "-I", "-B"]
-        if sys.platform != "darwin":
-            cmd.extend(["-c", PORTABLE_PROBE])
-        cmd.extend([str(SCRIPT), "--project", str(self.root), "--head", self.head])
-        result = subprocess.run(cmd + list(options), capture_output=True, env=self.env, text=True, timeout=20)
-        self.assertEqual(result.returncode, expected, result.stderr)
-        self.assertTrue(result.stdout.startswith("ELECTRON_RESULT="))
-        report = json.loads(result.stdout.split("=", 1)[1])
-        self.assertEqual(report["status"], status, result.stderr)
-        self.assertNotIn(str(self.root), result.stdout)
+        code, stdout, stderr = self.run_main(*options)
+        self.assertEqual(code, expected, stderr)
+        self.assertTrue(stdout.startswith("ELECTRON_RESULT="))
+        report = json.loads(stdout.split("=", 1)[1])
+        self.assertEqual(report["status"], status, stderr)
+        self.assertNotIn(str(self.root), stdout)
         return report
 
     def test_clean_success(self):
@@ -134,3 +136,29 @@ class DesktopVerification(unittest.TestCase):
         self.write("package.json", '{"scripts":{}}')
         self.commit()
         self.probe(2, "blocked")
+
+    def test_stop_signals_kill_the_suite_and_keep_their_exit_code(self):
+        for name, expected in (("INT", 2), ("HUP", 128 + signal.SIGHUP), ("TERM", 128 + signal.SIGTERM)):
+            with self.subTest(signal=name):
+                late = self.root / "late"
+                self.tool("bin/npm", f"(sleep 1; touch '{late}') & kill -{name} $PPID; wait")
+                self.commit()
+                handler = signal.getsignal(signal.SIGTERM)
+                self.assertEqual(self.probe(expected, "blocked")["stage"], "test:desktop")
+                self.assertEqual(signal.getsignal(signal.SIGTERM), handler)
+                time.sleep(1.2)
+                self.assertFalse(late.exists())
+
+    def test_signal_during_startup_waits_for_the_child(self):
+        script = runpy.run_path(str(SCRIPT))
+        real, started = subprocess.Popen, []
+
+        def popen(*args, **kwargs):
+            os.kill(os.getpid(), signal.SIGTERM)
+            started.append(real(*args, **kwargs))
+            return started[0]
+
+        with patch.object(subprocess, "Popen", popen), self.assertRaises(SystemExit) as stopped:
+            script["bounded"](["/bin/sleep", "30"], self.root, {"PATH": os.defpath}, subprocess.DEVNULL, 10)
+        self.assertEqual(stopped.exception.code, 128 + signal.SIGTERM)
+        self.assertEqual(started[0].returncode, -signal.SIGKILL)

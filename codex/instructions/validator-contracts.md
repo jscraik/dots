@@ -50,7 +50,9 @@ for a trusted npm project with a reviewed `test:desktop` script. Give the
 user the complete command with the actual Dots helper path, project root
 and full reviewed commit. Ask for the final `ELECTRON_RESULT` line and any necessary redacted failure details.
 Use a clean checkout with its locked dependencies. Never send a browser
-endpoint or disable a sandbox for this check.
+endpoint for this check, and keep Electron's own sandbox enabled. Offer
+`--trusted-terminal`, which removes the outer macOS file guard, only with the
+user's explicit approval.
 
 Check the reported commit against the current clean checkout. Record a
 successful desktop test as user-reported local evidence only. A version

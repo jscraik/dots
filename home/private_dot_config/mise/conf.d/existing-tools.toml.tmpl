@@ -1,0 +1,10 @@
+{{- /* Keep these tools only on Macs that already have them. New installs omit
+       them because their dependencies are not locked. */ -}}
+{{- $installs := joinPath .chezmoi.homeDir ".local/share/mise/installs" -}}
+{{- $semgrep := stat (joinPath $installs "semgrep/1.161.0") -}}
+{{- $cairosvg := stat (joinPath $installs "pipx-cairosvg/2.9.1") -}}
+{{- if or $semgrep $cairosvg -}}
+[tools]
+{{ if $semgrep }}semgrep = "1.161.0"
+{{ end }}{{ if $cairosvg }}"pipx:cairosvg" = "2.9.1"
+{{ end }}{{ end -}}
