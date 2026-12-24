@@ -45,7 +45,7 @@ disposable projection. Use the exact resolved binary's `--version` or documented
 equivalent for PATH and runtime proof.
 
 [Homebrew Bundle](https://docs.brew.sh/Brew-Bundle-and-Brewfile) provides
-`brew bundle check --file=home/dot_Brewfile` for the installed inventory on the target
+`brew bundle check --file="$HOME/.Brewfile"` for the installed inventory on the target
 host after reviewing the Brewfile. That checks local package satisfaction.
 Use the owning tool's compile, runtime or compatibility check for claims beyond
 inventory and syntax.

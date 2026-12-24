@@ -558,7 +558,7 @@
       "path": "codex/instructions/codestyle/22-workstation-toolchains.md",
       "origin": "local Dots guidance",
       "decision": "Document mise and Brewfile ownership and deterministic checks",
-      "candidate_sha256": "b9e5b21c78ae5a349124899d5acb1670bb53fbb3c415fc8e72f48397850f2807"
+      "candidate_sha256": "7dea826eb14f5eed7af28882a32e0bebefa98810ec528e8b82d345108dd65ded"
     },
     {
       "path": "codex/instructions/project-baselines.md",

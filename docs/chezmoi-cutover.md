@@ -75,9 +75,11 @@ covers all of them, so a partial move blocks Codex commands.
 - [ ] Before stage 3 turns the hooks off, cover the commands that only the hooks
       catch. The rules miss `git branch --delete main` and
       `git push --force-with-lease` with an arbitrary commit. They only ask
-      before `git branch -D main`, but forbid `git branch -d main`.
+      before `git branch -D main`, but forbid `git branch -d main`. Also check
+      other argument orders, such as `git push -f origin topic` and
+      `gh api ENDPOINT -X DELETE`.
 - [ ] Before stage 3, update the shared instructions that rely on the installer,
-      hooks or scripts: `rules/workflow-guardrails.md`, and
+      hooks or scripts: `rules/workflow-guardrails.md`, and `work-rules.md`,
       `managed-configuration.md`, `agents/08-release-and-change-control.md` and
       `agents/16-git-and-release.md` under `instructions`.
 - [x] Keep one copy of the stage 1 and 2 files, in `home/`.

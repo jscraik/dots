@@ -6,6 +6,10 @@
 # Macs without these tools skip this block.
 if [[ ! -o interactive && -x /opt/dots-hook-tools/current/bin/gh ]]; then
   path=(/opt/dots-hook-tools/current/bin ${path:#/opt/dots-hook-tools/current/bin})
+  # An active Python environment still comes before the pinned tools.
+  if [[ -n $VIRTUAL_ENV ]]; then
+    path=("$VIRTUAL_ENV/bin" ${path:#$VIRTUAL_ENV/bin})
+  fi
   # Git hooks need these validators. They go last, so that a project's own
   # version still wins.
   for dots_validator_dir in "$HOME/.local/share/mise/installs/ruff/0.17.7/ruff-aarch64-apple-darwin" "$HOME/.local/share/mise/installs/ruff/0.17.7/ruff-x86_64-apple-darwin" "$HOME/.local/share/mise/installs/cargo-prek/0.3.10/bin"; do

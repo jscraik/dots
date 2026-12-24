@@ -16,8 +16,18 @@ current installer.
 
 ## Daily use
 
-Run `chezmoi diff` first. Then use `chezmoi re-add FILE` to copy a change
-into Dots, or `chezmoi update` to bring changes from Dots to this Mac.
+To copy a change from this Mac into Dots, run `chezmoi diff`, then
+`chezmoi re-add FILE`.
+
+To bring changes from Dots to this Mac, fetch them, preview, then apply:
+
+```bash
+chezmoi update --apply=false
+chezmoi diff FILE
+chezmoi apply FILE
+```
+
+Plain `chezmoi update` applies everything before you can preview it.
 
 - Change shared Codex settings in `.chezmoitemplates/codex-config.toml`.
 - Until the installer is retired, make every Codex change in `codex/` too.
