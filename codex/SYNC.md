@@ -19,8 +19,9 @@ to check what Desktop loads.
 | New Mac | Follow [Set up the Mac](#set-up-the-mac). Keep any existing unmanaged files for the adoption review in step 5. |
 | Only workstation files changed | Follow [workstation sync](../mise/SYNC.md). Leave Codex in place. |
 | Only instructions changed since the installed revision | For a verified full installation, follow [instruction-only updates](../docs/installation.md#instruction-only-updates). Check the entire revision range, including intervening changes. |
-| Only other Codex files changed, such as the canonical TOML or hook code | Review a full update using steps 4–7 below after checking the prerequisites. |
-| The range mixes instructions with other changes | If you need the new Codex files, review a full update using steps 4–7 below after checking the prerequisites. |
+| Workstation files and Codex files changed | Follow [workstation sync](../mise/SYNC.md) for the workstation files. Review a full Codex update using [steps 4–7](#set-up-the-mac) after checking the prerequisites. |
+| Codex configuration, profiles, rules, hooks or scripts changed without workstation changes | Review a full update using [steps 4–7](#set-up-the-mac) after checking the prerequisites. |
+| Instructions changed alongside other repository files outside the routes above | If you need the new instructions, follow the same full update procedure. |
 | Installed files differ from the receipt | Keep the live files and receipt. [Review the differences](#review-a-blocked-update) before preparing anything. |
 
 Keep `~/.codex` outside any chezmoi workstation rollout while the Dots
