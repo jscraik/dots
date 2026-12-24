@@ -9,7 +9,8 @@ days, then do the next.
 ## Rules
 
 - Each file has one owner. The installer and chezmoi never manage the same file.
-- Run `chezmoi diff` before every `chezmoi apply`, and name the files.
+- Run `chezmoi diff --recursive` before every `chezmoi apply`, and name the
+  files. Without `--recursive`, changes inside a folder are not shown.
 - Move the Codex files in one go. The installed hooks compare the Codex
   folders with the old package. If one folder changes, they refuse every command.
 - Keep the old package and backups until every Mac has finished.
@@ -84,7 +85,7 @@ chezmoi init https://github.com/jscraik/dots.git
 Preview, then apply:
 
 ```bash
-chezmoi diff ~/.Brewfile ~/.config/ghostty ~/.config/zellij ~/.local/bin/env
+chezmoi diff --recursive ~/.Brewfile ~/.config/ghostty ~/.config/zellij ~/.local/bin/env
 ```
 
 <!-- stage1-switch -->
@@ -98,7 +99,7 @@ chezmoi apply ~/.Brewfile ~/.config/ghostty ~/.config/zellij ~/.local/bin/env
 )
 ```
 
-Check: `chezmoi diff` with the same files prints nothing, and a new terminal
+Check: the same preview command prints nothing, and a new terminal
 window opens normally. This stage does not run Homebrew.
 
 Undo:
@@ -116,17 +117,36 @@ cp -p ~/dots-cutover-backup/stage1/env ~/.local/bin/env
 
 ## Stage 2: shell and mise
 
-Preview with `chezmoi diff ~/.zshenv ~/.config/mise`, then apply:
+Login shells need `~/.profile` to load `~/.local/bin/env`, and `~/.zprofile` to
+load `~/.profile`. chezmoi does not manage those two files, so the block below
+checks them in a login shell and stops before changing anything if they do not
+load it. This stage also updates `~/.local/bin/env`, for Macs that finished stage
+1 with an older copy.
+
+Preview, then apply:
+
+```bash
+chezmoi diff --recursive ~/.zshenv ~/.local/bin/env ~/.config/mise
+```
 
 <!-- stage2-switch -->
 ```bash
 (
 set -e
+[ "${ZDOTDIR:-$HOME}" = "$HOME" ] || {
+  echo "zsh reads its files from $ZDOTDIR, not your home. Merge the changes by hand." >&2
+  exit 1
+}
+# Trace a clean login shell to see that it runs ~/.local/bin/env.
+env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -lfxc '. ~/.zprofile' 2>&1 | grep -qF "+$HOME/.local/bin/env:" || {
+  echo "Load ~/.local/bin/env from ~/.profile, and ~/.profile from ~/.zprofile" >&2
+  exit 1
+}
 mkdir -p -m 700 ~/dots-cutover-backup
 mkdir -m 700 ~/dots-cutover-backup/stage2
-cp -p ~/.zshenv ~/dots-cutover-backup/stage2/
+cp -p ~/.zshenv ~/.local/bin/env ~/dots-cutover-backup/stage2/
 cp -Rp ~/.config/mise ~/dots-cutover-backup/stage2/
-chezmoi apply ~/.zshenv ~/.config/mise
+chezmoi apply ~/.zshenv ~/.local/bin/env ~/.config/mise
 )
 ```
 
@@ -135,7 +155,14 @@ Do not run `mise prune` until this stage has settled, because undo needs the
 old versions.
 
 Check: `mise ls --missing` prints nothing, `git --version` and `gh auth status`
-work, and Codex can still run a command.
+work, and Codex can still run a command. This should print
+`.local/share/mise/shims/python3` in your home folder. If it prints another
+path, a login file puts other tools before mise, so undo this stage:
+
+<!-- stage2-check -->
+```bash
+env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'command -v python3'
+```
 
 Undo, then open a new terminal:
 
@@ -146,6 +173,7 @@ set -e
 mv ~/.config/mise ~/dots-cutover-backup/stage2/mise-after
 cp -Rp ~/dots-cutover-backup/stage2/mise ~/.config/mise
 cp -p ~/dots-cutover-backup/stage2/.zshenv ~/.zshenv
+cp -p ~/dots-cutover-backup/stage2/env ~/.local/bin/env
 )
 ```
 
@@ -170,7 +198,7 @@ is saved for this stage. Settle "Decide first" before adding it, then:
 Repeat stages 1 to 3 on each Mac, one at a time. Before starting on a Mac:
 
 - Look for Dots commits that exist only there, and back them up.
-- Read the whole `chezmoi diff`. Its files may have drifted differently.
+- Read the whole `chezmoi diff --recursive`. Its files may have drifted differently.
 - Copy anything worth sharing into Dots before you apply.
 
 ## Stage 5: Claude

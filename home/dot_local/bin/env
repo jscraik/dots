@@ -22,4 +22,12 @@ case ":${PATH:-}:" in
   *) export PATH="$HOME/.local/share/mise/shims${PATH:+:$PATH}" ;;
 esac
 
+# An active Python environment comes first, also after macOS has reordered PATH.
+if [ -n "${VIRTUAL_ENV:-}" ]; then
+  case ":${PATH:-}:" in
+    ":$VIRTUAL_ENV/bin:"*) ;;
+    *) export PATH="$VIRTUAL_ENV/bin${PATH:+:$PATH}" ;;
+  esac
+fi
+
 export COREPACK_HOME="${COREPACK_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/corepack}"

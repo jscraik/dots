@@ -1,4 +1,7 @@
 import importlib.util
+import os
+import shutil
+import subprocess
 import tempfile
 import tomllib
 import unittest
@@ -173,6 +176,31 @@ class StagingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 MODULE.stage(target)
             self.assertTrue(link.is_symlink())
+
+    def shell_home(self, home):
+        """Stage a home where, as on macOS, a system folder goes first after .zshenv has run."""
+        MODULE.stage(home)
+        (home / '.zprofile').write_text('PATH="$HOME/system:$PATH"\n. "$HOME/.local/bin/env"\n')
+        shims, venv = home / '.local/share/mise/shims', home / 'venv/bin'
+        for folder in (shims, venv, home / 'system'):
+            folder.mkdir(parents=True)
+            (folder / 'dots-probe').write_text('#!/bin/sh\n')
+            (folder / 'dots-probe').chmod(0o700)
+        return shims, venv
+
+    @unittest.skipUnless(shutil.which('zsh'), 'Needs zsh')
+    def test_mise_tools_come_before_system_tools(self):
+        with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
+            shims, venv = self.shell_home(Path(directory))
+            plain = {'HOME': directory, 'PATH': f'{directory}/system:{os.defpath}'}
+            active = {**plain, 'VIRTUAL_ENV': str(venv.parent)}
+            venv_first = {**active, 'PATH': f"{venv}:{plain['PATH']}"}
+            venv_later = {**active, 'PATH': f"{plain['PATH']}:{venv}"}
+            for env, first in ((plain, shims), (active, venv), (venv_first, venv), (venv_later, venv)):
+                for mode in ('-c', '-lc'):
+                    found = subprocess.run([shutil.which('zsh'), mode, 'command -v dots-probe'], env=env,
+                                           capture_output=True, text=True, timeout=10)
+                    self.assertEqual(found.stdout.strip(), str(first / 'dots-probe'), (mode, found.stderr))
 
     def test_source_is_not_a_target(self):
         with self.assertRaises(ValueError):
