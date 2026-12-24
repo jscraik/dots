@@ -19,6 +19,7 @@ to check what Desktop loads.
 | New Mac | Follow [Set up the Mac](#set-up-the-mac). Keep any existing unmanaged files for the adoption review in step 5. |
 | Only workstation files changed | Follow [workstation sync](../mise/SYNC.md). Leave Codex in place. |
 | Only instructions changed since the installed revision | For a verified full installation, follow [instruction-only updates](../docs/installation.md#instruction-only-updates). Check the entire revision range, including intervening changes. |
+| Only other Codex files changed, such as the canonical TOML or hook code | Review a full update using steps 4–7 below after checking the prerequisites. |
 | The range mixes instructions with other changes | If you need the new Codex files, review a full update using steps 4–7 below after checking the prerequisites. |
 | Installed files differ from the receipt | Keep the live files and receipt. [Review the differences](#review-a-blocked-update) before preparing anything. |
 
@@ -102,13 +103,19 @@ printf '%s\n' 'Review project trust and the following hooks in ChatGPT Desktop o
 jq -r '.hooks | to_entries[] | .key as $event | .value[].hooks[] | [$event, .command] | @tsv' codex/templates/hooks.json
 ```
 
-For an update with a known installed revision, review each commit across
-the repository before selecting a route. The log shows changes even if a
-later commit reverted them. The diff shows the net change to Codex.
+For an update with a known installed revision, first verify that it is an
+ancestor of the reviewed checkout. If that check fails, stop and review
+the revisions separately before selecting an update route. Otherwise, review
+each commit across the repository. The log shows changes even if a later
+commit reverted them. The diff shows the net change to Codex.
 
 ```sh
-git log --oneline --name-status --diff-merges=first-parent "$previous_revision..HEAD" --
-git diff --name-status "$previous_revision" HEAD -- codex/
+if git merge-base --is-ancestor "$previous_revision" HEAD; then
+  git log --oneline --name-status --diff-merges=first-parent "$previous_revision..HEAD" --
+  git diff --name-status "$previous_revision" HEAD -- codex/
+else
+  printf '%s\n' 'Stop: Could not verify that the installed revision is an ancestor of HEAD. Review the revisions separately.' >&2
+fi
 ```
 
 ## Set up the Mac
