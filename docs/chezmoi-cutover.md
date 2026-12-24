@@ -72,6 +72,14 @@ covers all of them, so a partial move blocks Codex commands.
 - [ ] Before stage 3, replace or remove the Aikido command and the policy source
       setting in `config.toml`. Both point to the old package, and the Aikido
       script stops working after stage 3.
+- [ ] Before stage 3 turns the hooks off, cover the commands that only the hooks
+      catch. The rules miss `git branch --delete main` and
+      `git push --force-with-lease` with an arbitrary commit. They only ask
+      before `git branch -D main`, but forbid `git branch -d main`.
+- [ ] Before stage 3, update the shared instructions that rely on the installer,
+      hooks or scripts: `rules/workflow-guardrails.md`, and
+      `managed-configuration.md`, `agents/08-release-and-change-control.md` and
+      `agents/16-git-and-release.md` under `instructions`.
 - [x] Keep one copy of the stage 1 and 2 files, in `home/`.
 - [ ] Remove the original Codex files in stage 6. Until then, edit both copies.
       `scripts/check-source.py` fails if they differ in an unreviewed way.
@@ -169,11 +177,18 @@ Settle "Decide first" and finish "Prepare" before this stage. Quit the Codex
 app and every Codex session. Run the commands in Terminal, not in Codex.
 
 Stop the updater, so that it cannot write to Codex files. On a Mac where it is
-already stopped, `bootout` reports an error that you can ignore:
+already stopped, this only confirms it. Continue when it prints
+`Updater stopped`:
 
 ```bash
-launchctl disable gui/$(id -u)/com.jscraik.dots-instruction-updater
-launchctl bootout gui/$(id -u)/com.jscraik.dots-instruction-updater
+(
+set -e
+job=gui/$(id -u)/com.jscraik.dots-instruction-updater
+launchctl disable $job
+if launchctl print $job >/dev/null 2>&1; then launchctl bootout $job; fi
+if launchctl print $job >/dev/null 2>&1; then echo "Still running"; exit 1; fi
+echo "Updater stopped"
+)
 ```
 
 Opt this Mac in to the Codex files. If the settings file already exists, this

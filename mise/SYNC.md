@@ -17,7 +17,8 @@ python3 -B scripts/stage-home.py --target-home "$dots_preview"
 
 Continue when those workstation inputs match the reviewed commit. Review the files below and any
 target-local overrides in `~/.config/mise/conf.d/`. The manifest and lockfile
-belong together with the referenced `.mise/locks/` dependency files.
+belong together with the referenced dependency files in
+`home/private_dot_config/mise/dot_mise/locks/`.
 Start with a fresh preview so it contains only the reviewed files.
 Keep the checkout separate from the installed files.
 

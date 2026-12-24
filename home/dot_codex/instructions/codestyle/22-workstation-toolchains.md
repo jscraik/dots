@@ -39,13 +39,13 @@ that project.
 ## Deterministic checks
 
 From Dots, run `python3 -B scripts/check-source.py` for source and mise lock
-consistency. Run `ruby -c Brewfile` for Ruby syntax without executing the
+consistency. Run `ruby -c home/dot_Brewfile` for Ruby syntax without executing the
 manifest. The [staging tests](https://github.com/jscraik/dots/blob/main/tests/test_stage_home.py) verify the
 disposable projection. Use the exact resolved binary's `--version` or documented
 equivalent for PATH and runtime proof.
 
 [Homebrew Bundle](https://docs.brew.sh/Brew-Bundle-and-Brewfile) provides
-`brew bundle check --file=Brewfile` for the installed inventory on the target
+`brew bundle check --file=home/dot_Brewfile` for the installed inventory on the target
 host after reviewing the Brewfile. That checks local package satisfaction.
 Use the owning tool's compile, runtime or compatibility check for claims beyond
 inventory and syntax.

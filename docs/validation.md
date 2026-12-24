@@ -417,7 +417,8 @@ uv pip compile --generate-hashes --python-version 3.12 --python-platform x86_64-
 python3 -B -m unittest discover -s tests -p test_ci_supply_chain.py
 ```
 
-The staging command copies only the mise files listed in its `FILES` table and their locks.
+The staging command copies every file in the `FILES` table of
+`scripts/stage-home.py`, plus the dependency files that the mise lock names.
 Before writing any defaults it checks that every requested tool has an
 exact matching version and rejects lock entries with external aube or uv files.
 Keep the last reviewed two-file pair until a separate change covers those

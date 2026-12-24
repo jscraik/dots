@@ -45,8 +45,8 @@
       "source": "terminal/shell/zshenv",
       "destination": "home/dot_zshenv",
       "source_sha256": "8fa124aaa236bea2722b14e4411ecdd5c3646ea4b278e9b4466f096326470eb4",
-      "candidate_sha256": "2a6645a91ed16dac6b159d94f69682a365121c486bf09117c14564ab21f02642",
-      "transformation": "Load the shared environment, then put pinned Dots tools first in non-interactive shells that have them."
+      "candidate_sha256": "21e42350ba679b7e5666a46b810af1e78b23c75f22c58e5035e2bc773ab98115",
+      "transformation": "Load the shared environment, then put pinned Dots tools first in non-interactive shells that have them. Git validators follow the existing PATH."
     },
     {
       "source": "scripts/resolve-homebrew-bin.sh",

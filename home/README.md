@@ -1,8 +1,9 @@
-# chezmoi layout (trial)
+# chezmoi layout
 
 chezmoi copies these files into your home folder. It makes real copies, not
-symlinks. This is a trial: do not use it on a Mac where the Dots installer
-still manages Codex.
+symlinks. Follow the [cutover plan](../docs/chezmoi-cutover.md) to move a Mac
+to it. Leave Codex switched off until stage 3, because the Dots installer still
+manages those files.
 
 | Kind | Files | What happens |
 | --- | --- | --- |
@@ -19,6 +20,8 @@ Run `chezmoi diff` first. Then use `chezmoi re-add FILE` to copy a change
 into Dots, or `chezmoi update` to bring changes from Dots to this Mac.
 
 - Change shared Codex settings in `.chezmoitemplates/codex-config.toml`.
+- Until the installer is retired, make every Codex change in `codex/` too.
+  `python3 -B scripts/check-source.py` names any file that does not match.
 - Never run `chezmoi add ~/.codex/config.toml`. It would replace the merge rule
   with a full copy of the live file. Git ignores that copy because this
   repository is public.

@@ -502,7 +502,7 @@
 !/scripts/check-instruction-traces.py
 !/tests/test_instruction_behaviour.py
 
-# chezmoi trial. A full copy of the live Codex config stays ignored.
+# chezmoi layout. A full copy of the live Codex config stays ignored.
 !/.chezmoiroot
 !/home/
 !/home/README.md
@@ -522,7 +522,13 @@
 !/home/private_dot_config/mise/conf.d/
 !/home/private_dot_config/mise/conf.d/existing-tools.toml.tmpl
 !/home/private_dot_config/mise/dot_mise/
-!/home/private_dot_config/mise/dot_mise/**
+!/home/private_dot_config/mise/dot_mise/locks/
+!/home/private_dot_config/mise/dot_mise/locks/*/
+!/home/private_dot_config/mise/dot_mise/locks/*/*/
+!/home/private_dot_config/mise/dot_mise/locks/*/*/package.json
+!/home/private_dot_config/mise/dot_mise/locks/*/*/aube-lock.yaml
+!/home/private_dot_config/mise/dot_mise/locks/*/*/pyproject.toml
+!/home/private_dot_config/mise/dot_mise/locks/*/*/uv.lock
 !/home/dot_local/
 !/home/dot_local/bin/
 !/home/dot_local/bin/env
@@ -530,7 +536,9 @@
 !/home/dot_codex/AGENTS.md
 !/home/dot_codex/modify_private_config.toml
 !/home/dot_codex/instructions/
-!/home/dot_codex/instructions/**
+!/home/dot_codex/instructions/**/
+!/home/dot_codex/instructions/**/*.md
+!/home/dot_codex/instructions/pr-evidence.v1.json
 !/home/dot_codex/rules/
 !/home/dot_codex/rules/*.rules
 !/home/dot_codex/rules/default.rules.tmpl
