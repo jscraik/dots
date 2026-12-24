@@ -118,7 +118,8 @@ cp -p ~/dots-cutover-backup/stage1/env ~/.local/bin/env
 ## Stage 2: shell and mise
 
 Login shells need `~/.profile` to load `~/.local/bin/env`, and `~/.zprofile` to
-load `~/.profile`. chezmoi does not manage those two files, so check them first.
+load `~/.profile`. chezmoi does not manage those two files, so the block below
+checks them and stops before changing anything if mise tools would be missing.
 
 Preview with `chezmoi diff --recursive ~/.zshenv ~/.config/mise`, then apply:
 
@@ -126,6 +127,9 @@ Preview with `chezmoi diff --recursive ~/.zshenv ~/.config/mise`, then apply:
 ```bash
 (
 set -e
+env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -fc '. ~/.zprofile
+case ":$PATH:" in *":$HOME/.local/share/mise/shims:"*) ;;
+*) echo "Load ~/.local/bin/env from ~/.profile, and ~/.profile from ~/.zprofile" >&2; exit 1 ;; esac'
 mkdir -p -m 700 ~/dots-cutover-backup
 mkdir -m 700 ~/dots-cutover-backup/stage2
 cp -p ~/.zshenv ~/dots-cutover-backup/stage2/

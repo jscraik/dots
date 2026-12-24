@@ -38,8 +38,8 @@
       "source": "terminal/shell/env",
       "destination": "home/dot_local/bin/env",
       "source_sha256": "88dfe2a132c202fc64248217e676743ee8c856fede385a17415d70c489e08dea",
-      "candidate_sha256": "2f061eae23fed30b4c15c56d9899f2f44a9a473dc957dab2c947f8fbec9da4e7",
-      "transformation": "Select the native Homebrew executable on Intel and Apple silicon."
+      "candidate_sha256": "27f5dfd4f2549c2abe98c9441293d6c26584d8c091a93fed47bda921a3b02c73",
+      "transformation": "Select the native Homebrew executable on Intel and Apple silicon, and keep an active Python environment first."
     },
     {
       "source": "terminal/shell/zshenv",
