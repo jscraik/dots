@@ -110,6 +110,53 @@ Full or headed Chrome is not covered; run those checks in CI or your terminal.
 Run `python3 -B -m unittest discover -s tests -p test_browser_server.py -v`
 for the guard tests. They use disposable files and no browser.
 
+### External Electron verification on macOS
+
+If Electron aborts during application registration in the runner, compare
+the same locked executable from a graphical Terminal. A successful version
+probe proves startup only. An Electron test owns its desktop process.
+Do not substitute a Chromium connection or open a debugging port.
+
+Use this route only for a trusted, reviewed npm checkout with a committed
+`package-lock.json`, local locked dependencies and a `test:desktop` script.
+From the Dots checkout, give the user one command with both absolute paths
+and the full reviewed commit filled in. The user runs it in Terminal.
+For example, with the project path and expected commit already set:
+
+```bash
+python3 -I -B "$PWD/scripts/verify-electron.py" --project "$PROJECT" --head "$REVIEWED_HEAD"
+```
+
+The helper checks the clean checkout, probes the locked Electron version,
+runs `npm run test:desktop` once and checks the checkout again. It uses
+the browser helper's macOS path restrictions, a temporary home and a
+minimal environment. The probe has 30 seconds and the suite has five minutes.
+Ctrl+C, closing the Terminal window or a timeout stops the test process group
+and blocks verification.
+It runs trusted project code with the user's tools.
+Ignored files and installed dependencies still matter. Review the script
+and lockfile first. This route covers local tests only. It omits credentials,
+remote targets and optional managed environments.
+
+If GPU and network processes report sandbox initialisation failures, the
+outer macOS file guard can conflict with Electron’s own sandbox. With the
+user’s explicit approval for a trusted checkout, append `--trusted-terminal`
+to the command above for one run. The version probe stays guarded. The npm
+suite and its dependencies then have normal Terminal file access, including
+outside the temporary home. Review them first. Keep Electron’s own sandbox
+enabled. The helper reports the selected mode in `suite_access`. Never
+retry automatically or use this option for untrusted code.
+
+Share only the final `ELECTRON_RESULT=` line and any necessary redacted
+failure details. Check its head against the current clean checkout. A
+missing result, stale revision, startup error, timeout or failed assertion
+cannot count as a pass. Investigate the first failing step. Keep the
+original runner result alongside this user-reported observation.
+The summary is not authenticated and grants no CI, policy or review credit.
+
+Run `python3 -B -m unittest discover -s tests -p test_electron_verification.py -v`
+for the disposable regression tests. They launch no real Electron application.
+
 ### CLI compatibility
 
 Run `python3 -B scripts/check-cli-compatibility.py` before preparing a
