@@ -92,7 +92,7 @@ yq = "4.54.1"
 # The OpenAI API CLI is Homebrew-managed in Brewfile; the Python SDK no longer
 # provides a console entrypoint. Keep Python tools with CLI entrypoints here.
 
-# Import-only Python document/OCR/image reading libraries do not belong in pipx
+# Import-only Python document and image reading libraries do not belong in pipx
 # because several have no CLI entrypoint. Keep them in the activated mise Python
 # user site using requirements/python-document-reading.txt.
 
