@@ -1,7 +1,6 @@
 """Run the reviewed npm desktop test once from the user's macOS Terminal."""
 
 import argparse
-from contextlib import suppress
 import json
 import os
 from pathlib import Path
@@ -79,7 +78,7 @@ def guarded(command):
 
 
 def bounded(command, root, env, output, timeout):
-    """Run one command, and leave none of its processes behind if it is stopped."""
+    """Run one command, and leave none of its processes behind."""
     cancellation = sibling("check-browser.py")["Cancellation"]()
     # A signal during startup waits until the child can be stopped too.
     previous = {
@@ -111,10 +110,8 @@ def launch(command, root, env, output, timeout, cancellation):
 def communicate(child, timeout, cancellation):
     try:
         return cancellation.communicate(child, timeout)[0]
-    except BaseException:
-        with suppress(ProcessLookupError):
-            os.killpg(child.pid, signal.SIGKILL)
-        raise
+    finally:
+        sibling("check-browser.py")["stop_group"](child.pid)
 
 
 def execute(root, env, command, capture=False):

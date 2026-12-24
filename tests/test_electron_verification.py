@@ -27,6 +27,16 @@ class ProcessDeadline(unittest.TestCase):
             time.sleep(1)
             self.assertFalse(marker.exists())
 
+    def test_normal_exit_stops_remaining_processes(self):
+        bounded = runpy.run_path(str(SCRIPT))["bounded"]
+        with tempfile.TemporaryDirectory() as directory:
+            for code in (0, 3):
+                command = ["/bin/sh", "-c", f"(sleep 1 && touch late) & exit {code}"]
+                done = bounded(command, directory, {"PATH": os.defpath}, subprocess.DEVNULL, 5)
+                self.assertEqual(done.returncode, code)
+            time.sleep(1.2)
+            self.assertFalse((Path(directory) / "late").exists())
+
 
 class DesktopVerification(unittest.TestCase):
     def setUp(self):
