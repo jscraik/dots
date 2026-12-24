@@ -1275,6 +1275,19 @@ class CodexCompletionTests(unittest.TestCase):
         )
         self.assertTrue(MODULE._bot_review_is_acceptable(completed, HEAD))
 
+        optional_help = (
+            "Codex can also answer questions or update the PR. Try commenting "
+            '"@codex address that feedback".\n\n'
+        )
+        compact_footer = code_body.replace(optional_help, "")
+        compact = {**code, "body": compact_footer}
+        self.assertEqual(inspect([summary, compact, security]), completed)
+        for invalid_footer in (
+            compact_footer.replace("</details>", "A finding remains.\n</details>"),
+            compact_footer.replace("chatgpt.com", "example.org"),
+        ):
+            self.assertIsNone(inspect([summary, {**compact, "body": invalid_footer}, security]))
+
         ending = "What shall we delve into next?"
         manual = {**security, "body": security_body.replace(" · _Automatically triggered_", "")}
         manual_lines = lines.copy()
