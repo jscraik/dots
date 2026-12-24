@@ -138,12 +138,12 @@ env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -lfxc '. ~/.zprofile' 2>&1 | grep -qF
   echo "Load ~/.local/bin/env from ~/.profile, and ~/.profile from ~/.zprofile" >&2
   exit 1
 }
+python_path=$(env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'command -v python3')
 mkdir -p -m 700 ~/dots-cutover-backup
 mkdir -m 700 ~/dots-cutover-backup/stage2
 cp -p ~/.zshenv ~/.local/bin/env ~/dots-cutover-backup/stage2/
 cp -Rp ~/.config/mise ~/dots-cutover-backup/stage2/
-env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'command -v python3' \
-  > ~/dots-cutover-backup/stage2/python-path
+echo "$python_path" > ~/dots-cutover-backup/stage2/python-path
 chezmoi apply ~/.zshenv ~/.local/bin/env ~/.config/mise
 )
 ```
