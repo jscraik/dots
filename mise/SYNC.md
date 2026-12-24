@@ -10,14 +10,15 @@ environment. Start in the checkout root, using a native Terminal on the target.
 git rev-parse HEAD
 git status --short
 uname -m
-git diff --exit-code HEAD -- Brewfile mise/config.toml mise/mise.lock terminal
+git diff --exit-code HEAD -- home
 dots_preview=$(mktemp -d /private/tmp/dots-workstation.XXXXXXXX)
 python3 -B scripts/stage-home.py --target-home "$dots_preview"
 ```
 
 Continue when those workstation inputs match the reviewed commit. Review the files below and any
 target-local overrides in `~/.config/mise/conf.d/`. The manifest and lockfile
-belong together with the referenced `mise/.mise/locks/` dependency files.
+belong together with the referenced dependency files in
+`home/private_dot_config/mise/dot_mise/locks/`.
 Start with a fresh preview so it contains only the reviewed files.
 Keep the checkout separate from the installed files.
 
@@ -168,8 +169,8 @@ Check the installed list again. Launch Codex from ChatGPT Desktop.
 
 **Updates.** Repeat this guide on each Mac after reviewing a new Dots
 revision. The locked mise install and Homebrew's `--no-upgrade` do not
-refresh the tracked files. Review changes to `mise/config.toml` and
-`mise/mise.lock` and its `.mise/locks/` directories together. Use mise
+refresh the tracked files. Review changes to `config.toml`,
+`mise.lock` and `dot_mise/locks/` in `home/private_dot_config/mise` together. Use mise
 2026.12.6 or a compatible v5 reader. Installing Python dependency locks
 requires uv 0.12.10 or newer. To regenerate ts-node's TypeScript 5.9.3 peer independently
 of the TypeScript 7 CLI, run `mise lock --bump npm:ts-node --minimum-release-age 2025-12-20`
@@ -178,7 +179,7 @@ in the maintenance copy and rerun the tool check.
 Local Semgrep and CairoSVG are temporarily omitted pending upstream
 dependency fixes. Hosted scanning continues. Leave existing local
 installations intact and avoid running a blanket prune during sync.
-Review changes to package selection in `Brewfile`
+Review changes to package selection in `home/dot_Brewfile`
 separately from upgrading installed packages. If a dependency fails a
 publisher trust check, keep the last verified pins and investigate the
 release before changing them.

@@ -11,14 +11,15 @@ from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+MISE = "home/private_dot_config/mise"
 FILES = {
-    "Brewfile": ".Brewfile",
-    "mise/config.toml": ".config/mise/config.toml",
-    "mise/mise.lock": ".config/mise/mise.lock",
-    "terminal/ghostty/config.ghostty": ".config/ghostty/config",
-    "terminal/zellij/config.kdl": ".config/zellij/config.kdl",
-    "terminal/shell/env": ".local/bin/env",
-    "terminal/shell/zshenv": ".zshenv",
+    "home/dot_Brewfile": ".Brewfile",
+    f"{MISE}/config.toml": ".config/mise/config.toml",
+    f"{MISE}/mise.lock": ".config/mise/mise.lock",
+    "home/private_dot_config/ghostty/config": ".config/ghostty/config",
+    "home/private_dot_config/zellij/config.kdl": ".config/zellij/config.kdl",
+    "home/dot_local/bin/env": ".local/bin/env",
+    "home/dot_zshenv": ".zshenv",
     "codex/policy.md": ".codex/AGENTS.md",
 }
 
@@ -94,7 +95,8 @@ def locked_pair(kind, reference):
     ):
         raise ValueError("Invalid mise dependency path")
     lock, project = LOCK_FILES[kind]
-    source = ROOT / "mise" / folder
+    # chezmoi stores the hidden .mise folder as dot_mise.
+    source = ROOT / MISE / folder.replace(".mise/", "dot_mise/", 1)
     payload = read_regular(source / lock)
     if "sha256:" + hashlib.sha256(payload).hexdigest() != reference["digest"]:
         raise ValueError("Dependency lock digest mismatch: " + folder)
@@ -144,9 +146,9 @@ def verify_mise_pair(config_bytes, lock_bytes):
 def stage_payloads(preview):
     """Load every source before starting any writes to the target."""
     sources = {name: read_regular(ROOT / name) for name in FILES}
-    verify_mise_pair(sources["mise/config.toml"], sources["mise/mise.lock"])
+    verify_mise_pair(sources[f"{MISE}/config.toml"], sources[f"{MISE}/mise.lock"])
     payloads = [(relative, sources[name]) for name, relative in FILES.items()]
-    payloads.extend(mise_dependencies(sources["mise/mise.lock"]))
+    payloads.extend(mise_dependencies(sources[f"{MISE}/mise.lock"]))
     if preview is not None:
         if not isinstance(preview, bytes):
             raise ValueError("Preview must be validated bytes")

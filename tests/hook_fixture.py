@@ -53,7 +53,7 @@ class HookFixture:
         jq = shutil.which('jq')
         mise = shutil.which('mise')
         if jq and mise and Path(jq).resolve() == Path(mise).resolve():
-            tools = tomllib.loads((ROOT / 'mise/config.toml').read_text())['tools']
+            tools = tomllib.loads((ROOT / 'home/private_dot_config/mise/config.toml').read_text())['tools']
             resolved = subprocess.run([mise, 'which', 'jq', '--tool', 'jq@' + tools['jq']], cwd=Path.home(),
                 env=os.environ.copy(), text=True, capture_output=True,
                 timeout=20, check=False)

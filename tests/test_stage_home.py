@@ -48,12 +48,12 @@ class StagingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
             target = Path(directory)
             (target / 'machine.local').write_text('retain this override')
-            graph = list((MODULE.ROOT / 'mise/.mise/locks').glob('*/*/*'))
+            graph = list((MODULE.ROOT / MODULE.MISE / 'dot_mise/locks').glob('*/*/*'))
             self.assertTrue(graph)
             count = len(MODULE.FILES) + len(graph)
             self.assertEqual(MODULE.stage(target), count)
             for path in graph:
-                staged = target / '.config' / path.relative_to(MODULE.ROOT)
+                staged = target / '.config/mise/.mise' / path.relative_to(MODULE.ROOT / MODULE.MISE / 'dot_mise')
                 self.assertEqual(staged.read_bytes(), path.read_bytes())
             snapshot = {p.relative_to(target): p.read_bytes() for p in target.rglob('*') if p.is_file()}
             self.assertEqual(MODULE.stage(target), count)
@@ -126,8 +126,8 @@ class StagingTests(unittest.TestCase):
                 MODULE.main()
             self.assertEqual(result.exception.code, 1)
             self.assertEqual(stderr.getvalue(), 'Staging failed: injected write failure\n')
-            self.assertEqual(first.read_bytes(), (MODULE.ROOT / 'Brewfile').read_bytes())
-            payload = (MODULE.ROOT / 'mise/config.toml').read_bytes()
+            self.assertEqual(first.read_bytes(), (MODULE.ROOT / 'home/dot_Brewfile').read_bytes())
+            payload = (MODULE.ROOT / MODULE.MISE / 'config.toml').read_bytes()
             self.assertEqual(partial.read_bytes(), payload[:1])
             with self.assertRaisesRegex(ValueError, 'Existing different file preserved'):
                 MODULE.stage(target)

@@ -148,9 +148,9 @@ never flow back into the Git source automatically.
 
 | Selected component | Source and operation | Evidence on the target Mac |
 | --- | --- | --- |
-| Homebrew | Copy the shared [Brewfile](Brewfile), check native Homebrew, install missing declarations and recheck. | The installed file matches Dots and Bundle reports its inventory satisfied. Compare versions the development environment depends on. A required version mismatch leaves parity unverified even if Bundle passes. |
-| mise | Copy the [manifest](mise/config.toml), [v5 lockfile](mise/mise.lock) and its [dependency files](mise/.mise/locks/) together. Install the locked tools and run the `dots-gh-stack` task. | Check tool pins, dependency digests and `gh stack --help`. Report local overrides. |
-| Terminals | Compare the [terminal files](terminal) with their destinations, preserve local startup settings and copy the selected files. | File contents match and a fresh shell or terminal loads the intended configuration. |
+| Homebrew | Copy the shared [Brewfile](home/dot_Brewfile), check native Homebrew, install missing declarations and recheck. | The installed file matches Dots and Bundle reports its inventory satisfied. Compare versions the development environment depends on. A required version mismatch leaves parity unverified even if Bundle passes. |
+| mise | Copy the [manifest](home/private_dot_config/mise/config.toml), [v5 lockfile](home/private_dot_config/mise/mise.lock) and its [dependency files](home/private_dot_config/mise/dot_mise/locks/) together. Install the locked tools and run the `dots-gh-stack` task. | Check tool pins, dependency digests and `gh stack --help`. Report local overrides. |
+| Terminals | Compare the [Ghostty](home/private_dot_config/ghostty/config), [Zellij](home/private_dot_config/zellij/config.kdl), [shared environment](home/dot_local/bin/env) and [shell startup](home/dot_zshenv) files with their destinations, preserve local startup settings and copy the selected files. | File contents match and a fresh shell or terminal loads the intended configuration. |
 | Codex | Stage the canonical TOML verbatim, prepare reviewed account settings and install the full [Codex folder inventory](codex/SYNC.md#what-each-mac-gets) from the same revision. Obtain required native consent on the target. | Verify the staged TOML against Git, then compare the installed file and all six managed folder trees with the prepared plan. Read back effective permissions in Desktop and run both probes in a fresh thread. |
 
 **Output.** Report the component, Mac architecture, revision, what changed,
@@ -170,8 +170,8 @@ later step can rely on the tools installed by the earlier one.
    prerequisite if bootstrap is needed. Verify the selected executable and
    `brew --prefix` even when another Homebrew installation exists.
 2. **Brewfile.** From the reviewed checkout, install the declared packages
-   with `brew bundle install --file=Brewfile`, then run
-   `brew bundle check --file=Brewfile`. Verify that this supplies mise.
+   with `brew bundle install --file=home/dot_Brewfile`, then run
+   `brew bundle check --file=home/dot_Brewfile`. Verify that this supplies mise.
    If the legacy CircleCI preview cask conflicts, show the conflicting
    installation before changing it. A failed package leaves this component pending.
 3. **mise.** Copy the manifest and lockfile together as regular files.

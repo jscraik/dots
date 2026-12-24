@@ -31,12 +31,12 @@ gh = "2.102.0"
 ffmpeg = "9.0.2"
 yt-dlp = { version = "2026.08.19", rename_exe = "yt-dlp" }
 
-# PDF / OCR reading tooling is Homebrew-managed in the repo-root Brewfile, not mise.
+# PDF / OCR reading tooling is Homebrew-managed in the Brewfile, not mise.
 # On Intel Sequoia hosts, if Homebrew requests packages.dunno_sequoia.jws.json,
 # run brew commands with HOMEBREW_MACOS_VERSION=15 for that command.
 # See Brewfile for the annotated formula list and run brew bundle --global.
 
-# Network tooling is Homebrew-managed in the repo-root Brewfile when no mise
+# Network tooling is Homebrew-managed in the Brewfile when no mise
 # provider is used. See Brewfile for annotated formulae.
 
 # Dev Tools
@@ -161,7 +161,7 @@ gh extension list | awk -v version="$version" '
 gh stack --help >/dev/null
 '''
 
-# Security / RE tools are Homebrew-managed in the repo-root Brewfile when they
+# Security / RE tools are Homebrew-managed in the Brewfile when they
 # are available through brew or cask.
 # IDA Pro - manual download from Hex-Rays (paid)
 # Burp Suite Pro - manual download from PortSwigger (paid)

@@ -1,5 +1,5 @@
 # Homebrew Bundle source for workstation tools that are intentionally not
-# managed by mise/config.toml.
+# managed by mise (private_dot_config/mise/config.toml).
 # One-time migration for machines with the legacy CircleCI preview cask:
 #   brew uninstall --cask circleci@next
 # Then apply globally (installs the stable CircleCI formula):
@@ -17,8 +17,9 @@ brew "imagemagick" # image normalization and conversion
 brew "pandoc" # document conversion
 
 # Network and infrastructure CLIs.
+brew "chezmoi" # copies these Dots files into the home folder
 brew "mise" # bootstrap runtime/tool manager
-cask "ghostty" # terminal configured by terminal/ghostty/
+cask "ghostty" # terminal configured by private_dot_config/ghostty/
 brew "mole" # SSH tunnel manager
 brew "doctl" # DigitalOcean CLI
 brew "infisical" # Infisical secrets CLI
