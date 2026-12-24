@@ -20,7 +20,8 @@ def _rockithub_duplicate(args):
         return False
     binding = getattr(deployment_module(), 'hosted_readiness_binding', None)
     try:
-        return binding is not None and binding(args.repo_root or Path.cwd()) == slug
+        root = (args.repo_root or Path.cwd()).expanduser().resolve()
+        return binding is not None and binding(root) == slug
     except (OSError, ValueError):
         return False
 
@@ -258,7 +259,10 @@ def policy_repository_receipt(repository, fallback):
 
 def policy_repository_identity(repository):
     module = deployment_module()
-    return None if module is None else module.repository_identity(repository, **_readiness_options())
+    identity = None if module is None else module.repository_identity(repository, **_readiness_options())
+    if identity is not None and _READINESS_MODE.get() == 'close':
+        raise ValueError('Managed close requires a bound RockitHub duplicate and the default receipt.')
+    return identity
 
 
 def require_policy_repository_identity(repository, expected):
@@ -302,7 +306,11 @@ def create_readiness_repository(root):
 
 def hosted_readiness_repository(root):
     binding = getattr(deployment_module(), 'hosted_readiness_binding', None)
-    return binding(root) if _READINESS_MODE.get() in _HOSTED_READINESS_PHASES and binding is not None else None
+    mode = _READINESS_MODE.get()
+    repository = binding(root) if mode in _HOSTED_READINESS_PHASES and binding is not None else None
+    if mode is _ROCKITHUB_CLOSE and repository != 'brAInwav-io/RockitHub':
+        raise ValueError('RockitHub duplicate close lost its repository binding.')
+    return repository
 
 
 def body_repair_repository(root):

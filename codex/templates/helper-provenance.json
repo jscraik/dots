@@ -1175,7 +1175,7 @@
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports.",
         "Exercise superseded optional no-files skips and preserve required checks."
       ],
-      "candidate_sha256": "df1984681a8ad846d840ebbd4e37e017e03f0e25344b063357e868810ca0ab40"
+      "candidate_sha256": "f06781ecc4fff48872128f852865d9bdfac98d74e627af0ccacdd66105fce84b"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",
