@@ -1,4 +1,7 @@
 import importlib.util
+import os
+import shutil
+import subprocess
 import tempfile
 import tomllib
 import unittest
@@ -173,6 +176,25 @@ class StagingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 MODULE.stage(target)
             self.assertTrue(link.is_symlink())
+
+    @unittest.skipUnless(shutil.which('zsh'), 'Needs zsh')
+    def test_mise_tools_come_before_system_tools(self):
+        with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
+            home = Path(directory)
+            MODULE.stage(home)
+            # Like macOS, put the system folder first after .zshenv has run.
+            (home / '.zprofile').write_text('PATH="$HOME/system:$PATH"\n. "$HOME/.local/bin/env"\n')
+            shims = home / '.local/share/mise/shims'
+            for folder in (shims, home / 'system'):
+                folder.mkdir(parents=True)
+                (folder / 'dots-probe').write_text('#!/bin/sh\n')
+                (folder / 'dots-probe').chmod(0o700)
+            env = {'HOME': directory, 'PATH': f'{home}/system:{os.defpath}'}
+            for mode in ('-c', '-lc'):
+                with self.subTest(mode=mode):
+                    found = subprocess.run([shutil.which('zsh'), mode, 'command -v dots-probe'], env=env,
+                                           capture_output=True, text=True, timeout=10)
+                    self.assertEqual(found.stdout.strip(), str(shims / 'dots-probe'), found.stderr)
 
     def test_source_is_not_a_target(self):
         with self.assertRaises(ValueError):

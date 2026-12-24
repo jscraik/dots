@@ -9,7 +9,8 @@ days, then do the next.
 ## Rules
 
 - Each file has one owner. The installer and chezmoi never manage the same file.
-- Run `chezmoi diff` before every `chezmoi apply`, and name the files.
+- Run `chezmoi diff --recursive` before every `chezmoi apply`, and name the
+  files. Without `--recursive`, changes inside a folder are not shown.
 - Move the Codex files in one go. The installed hooks compare the Codex
   folders with the old package. If one folder changes, they refuse every command.
 - Keep the old package and backups until every Mac has finished.
@@ -84,7 +85,7 @@ chezmoi init https://github.com/jscraik/dots.git
 Preview, then apply:
 
 ```bash
-chezmoi diff ~/.Brewfile ~/.config/ghostty ~/.config/zellij ~/.local/bin/env
+chezmoi diff --recursive ~/.Brewfile ~/.config/ghostty ~/.config/zellij ~/.local/bin/env
 ```
 
 <!-- stage1-switch -->
@@ -98,7 +99,7 @@ chezmoi apply ~/.Brewfile ~/.config/ghostty ~/.config/zellij ~/.local/bin/env
 )
 ```
 
-Check: `chezmoi diff` with the same files prints nothing, and a new terminal
+Check: the same preview command prints nothing, and a new terminal
 window opens normally. This stage does not run Homebrew.
 
 Undo:
@@ -116,7 +117,10 @@ cp -p ~/dots-cutover-backup/stage1/env ~/.local/bin/env
 
 ## Stage 2: shell and mise
 
-Preview with `chezmoi diff ~/.zshenv ~/.config/mise`, then apply:
+Login shells need `~/.profile` to load `~/.local/bin/env`, and `~/.zprofile` to
+load `~/.profile`. chezmoi does not manage those two files, so check them first.
+
+Preview with `chezmoi diff --recursive ~/.zshenv ~/.config/mise`, then apply:
 
 <!-- stage2-switch -->
 ```bash
@@ -135,7 +139,12 @@ Do not run `mise prune` until this stage has settled, because undo needs the
 old versions.
 
 Check: `mise ls --missing` prints nothing, `git --version` and `gh auth status`
-work, and Codex can still run a command.
+work, and Codex can still run a command. `zsh -lc 'command -v python3'` should
+name the same file as before, also when run with a short PATH:
+
+```bash
+env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'command -v python3'
+```
 
 Undo, then open a new terminal:
 
@@ -170,7 +179,7 @@ is saved for this stage. Settle "Decide first" before adding it, then:
 Repeat stages 1 to 3 on each Mac, one at a time. Before starting on a Mac:
 
 - Look for Dots commits that exist only there, and back them up.
-- Read the whole `chezmoi diff`. Its files may have drifted differently.
+- Read the whole `chezmoi diff --recursive`. Its files may have drifted differently.
 - Copy anything worth sharing into Dots before you apply.
 
 ## Stage 5: Claude
