@@ -80,7 +80,15 @@ def desktop(root, head, env, report):
     report["electron"] = version
     check_source(root, head)
     report["stage"] = "test:desktop"
-    return execute(root, env, ["npm", "run", "test:desktop"]).returncode
+    return run_suite(root, env, report["suite_access"])
+
+
+def run_suite(root, env, access):
+    command = ["npm", "run", "test:desktop"]
+    if access == "trusted-terminal":
+        print("Trusted suite uses normal Terminal file access.", file=sys.stderr)
+        return bounded(command, root, env, sys.stderr, 300).returncode
+    return execute(root, env, command).returncode
 
 
 def verify(root, head, report):
@@ -94,9 +102,11 @@ def verify(root, head, report):
 
 
 def arguments():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--project", required=True, type=Path)
     parser.add_argument("--head", required=True)
+    parser.add_argument("--trusted-terminal", action="store_true",
+                        help="Allow the reviewed npm suite normal Terminal file access for this run only.")
     return parser.parse_args()
 
 
@@ -120,6 +130,7 @@ def run(args, report):
         raise ValueError("Use macOS Terminal.")
     root = args.project.resolve(strict=True)
     check_source(root, args.head)
+    report["suite_access"] = "trusted-terminal" if args.trusted_terminal else "guarded"
     report["head"] = args.head
     return verify(root, args.head, report)
 

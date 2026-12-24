@@ -137,6 +137,15 @@ Ignored files and installed dependencies still matter. Review the script
 and lockfile first. This route covers local tests only. It omits credentials,
 remote targets and optional managed environments.
 
+If GPU and network processes report sandbox initialisation failures, the
+outer macOS file guard can conflict with Electron’s own sandbox. With the
+user’s explicit approval for a trusted checkout, append `--trusted-terminal`
+to the command above for one run. The version probe stays guarded. The npm
+suite and its dependencies then have normal Terminal file access, including
+outside the temporary home. Review them first. Keep Electron’s own sandbox
+enabled. The helper reports the selected mode in `suite_access`. Never
+retry automatically or use this option for untrusted code.
+
 Share only the final `ELECTRON_RESULT=` line and any necessary redacted
 failure details. Check its head against the current clean checkout. A
 missing result, stale revision, startup error, timeout or failed assertion

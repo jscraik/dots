@@ -56,9 +56,9 @@ class DesktopVerification(unittest.TestCase):
         self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture")
         self.head = self.git("rev-parse", "HEAD")
 
-    def probe(self, expected, status):
+    def probe(self, expected, status, *options):
         cmd = [sys.executable, "-I", "-B", str(SCRIPT), "--project", str(self.root), "--head", self.head]
-        result = subprocess.run(cmd, capture_output=True, env=self.env, text=True, timeout=20)
+        result = subprocess.run(cmd + list(options), capture_output=True, env=self.env, text=True, timeout=20)
         self.assertEqual(result.returncode, expected, result.stderr)
         self.assertTrue(result.stdout.startswith("ELECTRON_RESULT="))
         report = json.loads(result.stdout.split("=", 1)[1])
@@ -68,7 +68,22 @@ class DesktopVerification(unittest.TestCase):
 
     def test_clean_success(self):
         info = self.probe(0, "pass")
+        self.assertEqual(info["suite_access"], "guarded")
         self.assertEqual((info["head"], info["stage"], info["electron"]), (self.head, "test:desktop", "v1.2.3"))
+
+    def test_explicit_terminal_keeps_suite_and_propagates_failure(self):
+        info = self.probe(0, "pass", "--trusted-terminal")
+        self.assertEqual(info["suite_access"], "trusted-terminal")
+        self.tool("bin/npm", "exit 17")
+        self.commit()
+        self.assertEqual(self.probe(17, "fail", "--trusted-terminal")["exit"], 17)
+
+    def test_explicit_terminal_still_checks_version_and_clean_source(self):
+        self.tool("node_modules/.bin/electron", "echo v9.9.9")
+        self.commit()
+        self.assertEqual(self.probe(2, "blocked", "--trusted-terminal")["stage"], "startup")
+        self.write("untracked", "keep")
+        self.assertEqual(self.probe(2, "blocked", "--trusted-terminal")["stage"], "preflight")
 
     def test_timeout_after_startup(self):
         self.tool("bin/npm", "echo 'locator.click: Timeout' >&2; exit 1")
