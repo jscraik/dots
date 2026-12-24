@@ -38,7 +38,8 @@ def expected_version(root):
     script = manifest(root, "package.json")["scripts"]["test:desktop"]
     if not isinstance(script, str) or not script.strip():
         raise ValueError("Missing test:desktop script.")
-    version = manifest(root, "package-lock.json")["packages"]["node_modules/electron"]["version"]
+    lock = manifest(root, "package-lock.json")
+    version = lock.get("packages", {}).get("node_modules/electron", {}).get("version") or lock.get("dependencies", {}).get("electron", {}).get("version")
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[\w.-]+)?", version):
         raise ValueError("Expected an exact locked Electron version.")
     return "v" + version
