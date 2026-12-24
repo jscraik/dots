@@ -1,13 +1,73 @@
 # Use Codex in ChatGPT Desktop on a Mac
 
-Use the same reviewed Dots revision on each Mac. ChatGPT Desktop supplies the
-Codex runtime. Each Mac keeps its own sign-in, project paths, plugin installs,
+ChatGPT Desktop supplies the Codex runtime. Each Mac keeps its own
+sign-in, project paths, plugin installs,
 automations and hook approvals.
 
 Use a clean checkout of the same reviewed commit on each Mac. Keep a private
 record of its revision, Desktop build, architecture, state directory and plan
 digest. Repeat [verification](#desktop-hook-verification) on each Mac and
 after each Desktop update. Never copy another Mac's receipt or consent.
+
+## Choose how to update this Mac
+
+A merge to `main` changes the source. Check this Mac's installation receipt
+to see what is on disk, then use [fresh threads](#desktop-hook-verification)
+to check what Desktop loads.
+
+| Situation | Next step |
+| --- | --- |
+| New Mac | Follow [Set up the Mac](#set-up-the-mac). Keep any existing unmanaged files for the adoption review in step 5. |
+| Only workstation files changed | Follow [workstation sync](../mise/SYNC.md). Leave Codex in place. |
+| Only instructions changed since the installed revision | For a verified full installation, follow [instruction-only updates](../docs/installation.md#instruction-only-updates). Check the entire revision range, including intervening changes. |
+| The range mixes instructions with other changes | If you need the new Codex files, review a full update using steps 4–7 below after checking the prerequisites. |
+| Installed files differ from the receipt | Keep the live files and receipt. [Review the differences](#review-a-blocked-update) before preparing anything. |
+
+Keep `~/.codex` outside any chezmoi workstation rollout while the Dots
+installer owns it. The package checks instructions, rules, hooks and helpers
+together. Copying one folder separately can block hook commands and the
+`run-auth-backed.sh` sign-in helper. Leave existing `browser` and `pets`
+links in place until a separate Codex migration is approved.
+
+### Check the optional five-minute updater
+
+The installer does not schedule updates. On Macs with the separate user
+LaunchAgent, inspect its state without starting it.
+
+```sh
+domain="gui/$(id -u)"
+label=com.jscraik.dots-instruction-updater
+launchctl print-disabled "$domain" | grep -F "$label"
+launchctl print "$domain/$label"
+```
+
+A disabled entry and a service lookup that reports no such service confirm
+suspension for this account. A loaded job can be idle between runs. A missing
+service alone does not establish that it was disabled. Leave a suspended job
+paused unless resuming it is separately authorised.
+
+### Review a blocked update
+
+1. Check the last run privately in `~/.local/share/dots/instruction-updater/status.json`
+   if present. A saved `blocked` result can outlast suspension. If `pending.json`
+   exists alongside it, investigate the interrupted update before starting
+   another. Preserve the recovery files.
+2. Follow `state_dir` in `~/.codex/.dots-package.json`. For a full install,
+   read the revision in `origin.json` and use the [installed package check](#verify-the-folder-inventory).
+   Compare the live TOML privately with that receipt's `prepared-desktop-config.toml`.
+   Desktop owns `model_verbosity` and `model_reasoning_summary` under the
+   [local settings rules](instructions/managed-configuration.md#projection-write-boundary).
+   Review changes to `model`, `model_reasoning_effort` and project trust separately.
+3. For the optional updater, verify that its dedicated checkout is at the
+   installed revision and its `accepted-main` tree matches the installed tree.
+   A manual installation can leave these out of sync. Keep the updater paused
+   until the baseline and the full revision range have been reviewed.
+
+You can keep using the current installation while investigating a blocked
+update. Preserve local choices and rollback evidence. Avoid uninstalling,
+resetting the live TOML or editing receipts to clear the block.
+
+## Before installing or updating Codex
 
 When using 1Password beta Environments, connect the environment on each Mac
 through 1Password. Check the runtime endpoint with `test -p "$HOME/.codex/.env"`.
@@ -46,7 +106,7 @@ jq -r '.hooks | to_entries[] | .key as $event | .value[].hooks[] | [$event, .com
 For an update with a known installed revision:
 
 ```sh
-git diff --name-status "$previous_revision" HEAD -- codex/config.toml codex/templates/policy-bundle.json codex/templates/hooks.json codex/hooks codex/scripts
+git diff --name-status "$previous_revision" HEAD -- codex/
 ```
 
 ## Set up the Mac
@@ -221,7 +281,7 @@ loads the policy and hooks in a fresh thread.
 | What changed | What to do on this Mac |
 | --- | --- |
 | Fresh install or newly selected private checkout | Open that checkout in Desktop. Review the exact path and the requested hooks. Keep declined or deferred approvals local and report which feature is pending. |
-| Dots revision, with identical Codex configuration and hook implementation | Leave the live TOML and its recognised local approvals in place. Check the new revision's managed files and rerun both probes. |
+| Instruction-only update applied | Check instruction freshness and rerun both probes. Keep recognised local approvals in place. |
 | Canonical TOML, hook definitions or handler code | Review added, changed and removed hooks and the existing local approvals before staging. After apply, read back selected project trust and the hooks loaded by Desktop. Review changed code even when its manifest command stayed the same. Reapprove in Desktop where required. |
 | Desktop app build only | Keep the installed Dots files. Reopen the checkout, inspect the hooks loaded for the new thread, and run both probes. Review locally if Desktop again requires consent. |
 
