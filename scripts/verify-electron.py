@@ -11,9 +11,25 @@ import subprocess
 import sys
 import tempfile
 
+STATUS_ARGS = (
+    "status",
+    "--porcelain",
+    "--untracked-files=all",
+    "--ignore-submodules=none",
+)
+VERIFICATION_ERRORS = (
+    ValueError,
+    OSError,
+    KeyError,
+    TypeError,
+    subprocess.CalledProcessError,
+)
+
 
 def git(root, *args):
-    return subprocess.check_output(["git", *args], cwd=root, text=True, env={"PATH": os.defpath}).strip()
+    return subprocess.check_output(
+        ["git", *args], cwd=root, text=True, env={"PATH": os.defpath}
+    ).strip()
 
 
 def check_source(root, head):
@@ -23,8 +39,10 @@ def check_source(root, head):
         raise ValueError("Run at the project root.")
     if git(root, "rev-parse", "HEAD") != head:
         raise ValueError("HEAD differs from the requested commit.")
-    if git(root, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"):
-        raise ValueError("The checkout has changes. Preserve them and use a clean checkout.")
+    if git(root, *STATUS_ARGS):
+        raise ValueError(
+            "The checkout has changes. Preserve them and use a clean checkout."
+        )
 
 
 def manifest(root, name):
@@ -39,7 +57,9 @@ def expected_version(root):
     if not isinstance(script, str) or not script.strip():
         raise ValueError("Missing test:desktop script.")
     lock = manifest(root, "package-lock.json")
-    version = lock.get("packages", {}).get("node_modules/electron", {}).get("version") or lock.get("dependencies", {}).get("electron", {}).get("version")
+    version = lock.get("packages", {}).get("node_modules/electron", {}).get(
+        "version"
+    ) or lock.get("dependencies", {}).get("electron", {}).get("version")
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[\w.-]+)?", version):
         raise ValueError("Expected an exact locked Electron version.")
     return "v" + version
@@ -48,21 +68,35 @@ def expected_version(root):
 def guarded(command):
     browser = runpy.run_path(str(Path(__file__).with_name("browser-server.py")))
     home = browser["account_home"]()
-    return browser["guarded"]([home / name for name in browser["SECRET_PATHS"]], command)
+    return browser["guarded"](
+        [home / name for name in browser["SECRET_PATHS"]], command
+    )
 
 
 def bounded(command, root, env, output, timeout):
-    with subprocess.Popen(command, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=output,
-                          text=True, start_new_session=True) as child:
-        try:
-            stdout, _ = child.communicate(timeout=timeout)
-        except (subprocess.TimeoutExpired, KeyboardInterrupt):
-            try:
-                os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            raise
+    with subprocess.Popen(
+        command,
+        cwd=root,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=output,
+        text=True,
+        start_new_session=True,
+    ) as child:
+        stdout = communicate_with_deadline(child, timeout)
         return subprocess.CompletedProcess(command, child.returncode, stdout)
+
+
+def communicate_with_deadline(child, timeout):
+    try:
+        stdout, _ = child.communicate(timeout=timeout)
+        return stdout
+    except (subprocess.TimeoutExpired, KeyboardInterrupt):
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        raise
 
 
 def execute(root, env, command, capture=False):
@@ -73,7 +107,9 @@ def execute(root, env, command, capture=False):
 def desktop(root, head, env, report):
     version = expected_version(root)
     report["stage"] = "startup"
-    probe = execute(root, env, [str(root / "node_modules/.bin/electron"), "--version"], True)
+    probe = execute(
+        root, env, [str(root / "node_modules/.bin/electron"), "--version"], True
+    )
     if probe.returncode:
         return probe.returncode
     if probe.stdout.strip() != version:
@@ -106,8 +142,11 @@ def arguments():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--project", required=True, type=Path)
     parser.add_argument("--head", required=True)
-    parser.add_argument("--trusted-terminal", action="store_true",
-                        help="Allow the reviewed npm suite normal Terminal file access for this run only.")
+    parser.add_argument(
+        "--trusted-terminal",
+        action="store_true",
+        help="Allow the reviewed npm suite normal Terminal file access for this run only.",
+    )
     return parser.parse_args()
 
 
@@ -119,7 +158,7 @@ def main():
     except (KeyboardInterrupt, subprocess.TimeoutExpired):
         print("Desktop check interrupted or timed out.", file=sys.stderr)
         return 2
-    except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+    except VERIFICATION_ERRORS as error:
         print("Verification blocked:", error, file=sys.stderr)
         return 2
     finally:
