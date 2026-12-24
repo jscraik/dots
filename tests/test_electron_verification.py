@@ -12,6 +12,20 @@ import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/verify-electron.py"
 
+# Other hosts can exercise the CLI with the same disposable synthetic tools.
+# macOS still runs the actual Seatbelt guard.
+PORTABLE_PROBE = """
+import runpy
+import sys
+from unittest.mock import patch
+
+main = runpy.run_path(sys.argv.pop(1))["main"]
+with patch.object(sys, "platform", "darwin"), patch.dict(
+    main.__globals__, {"guarded": lambda command: command}
+):
+    sys.exit(main())
+"""
+
 
 class ProcessDeadline(unittest.TestCase):
     def test_timeout_stops_child_before_it_can_write(self):
@@ -25,7 +39,6 @@ class ProcessDeadline(unittest.TestCase):
             self.assertFalse(marker.exists())
 
 
-@unittest.skipUnless(sys.platform == "darwin", "Requires the macOS path guard")
 class DesktopVerification(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -57,7 +70,10 @@ class DesktopVerification(unittest.TestCase):
         self.head = self.git("rev-parse", "HEAD")
 
     def probe(self, expected, status, *options):
-        cmd = [sys.executable, "-I", "-B", str(SCRIPT), "--project", str(self.root), "--head", self.head]
+        cmd = [sys.executable, "-I", "-B"]
+        if sys.platform != "darwin":
+            cmd.extend(["-c", PORTABLE_PROBE])
+        cmd.extend([str(SCRIPT), "--project", str(self.root), "--head", self.head])
         result = subprocess.run(cmd + list(options), capture_output=True, env=self.env, text=True, timeout=20)
         self.assertEqual(result.returncode, expected, result.stderr)
         self.assertTrue(result.stdout.startswith("ELECTRON_RESULT="))
