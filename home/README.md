@@ -16,7 +16,7 @@ To bring changes from Dots to this Mac, fetch them, preview, then apply:
 
 ```bash
 chezmoi update --apply=false
-chezmoi diff FILE
+chezmoi diff --recursive FILE
 chezmoi apply FILE
 ```
 

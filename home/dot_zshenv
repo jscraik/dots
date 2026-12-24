@@ -1,6 +1,8 @@
 # Minimal environment for every zsh invocation, including Codex non-interactive
 # shells such as `zsh -lc`. Keep this file fast and side-effect free.
-[ -r "$HOME/.local/bin/env" ] && . "$HOME/.local/bin/env"
+# Login shells load this later, from ~/.profile: macOS reorders PATH after this
+# file, which would put system tools before mise.
+[[ ! -o login && -r "$HOME/.local/bin/env" ]] && . "$HOME/.local/bin/env"
 
 # Put the pinned Dots tools first in non-interactive Codex shells.
 # Macs without these tools skip this block.
