@@ -53,7 +53,7 @@ class DesktopVerification(unittest.TestCase):
 
     def commit(self):
         self.git("add", ".")
-        self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture")
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
         self.head = self.git("rev-parse", "HEAD")
 
     def probe(self, expected, status, *options):
