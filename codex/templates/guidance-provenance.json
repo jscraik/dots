@@ -407,7 +407,7 @@
       "source_sha256": "d71677815765125f4514293d83b772b0fcb3c3dc2f311c1b449a6e548773a5a0",
       "decision": "Public paths and scoped source recipes; safeguards preserved",
       "deferred_context_pointers": [],
-      "candidate_sha256": "cbdfcdc6d145ef91a37326c0d301f4949fd996c6349e3395a2818fc50f05b349"
+      "candidate_sha256": "d049be058bcb8f81b29d95549c277f3a83533a80a25779a537173034f51060ef"
     },
     {
       "path": "codex/instructions/work-rules.md",
