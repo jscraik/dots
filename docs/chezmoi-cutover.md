@@ -133,20 +133,17 @@ chezmoi diff --recursive ~/.zshenv ~/.local/bin/env ~/.config/mise
 ```bash
 (
 set -e
-# Only ~/.local/bin/env sets COREPACK_HOME, so this shows that it loaded.
-env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -lfc '. ~/.zprofile; [[ -n $COREPACK_HOME ]]' || {
+# Trace a clean login shell to see that it runs ~/.local/bin/env.
+env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -lfxc '. ~/.zprofile' 2>&1 | grep -qF "+$HOME/.local/bin/env:" || {
   echo "Load ~/.local/bin/env from ~/.profile, and ~/.profile from ~/.zprofile" >&2
   exit 1
-}
-python_paths() {
-  zsh -lc 'command -v python3'
-  env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'command -v python3'
 }
 mkdir -p -m 700 ~/dots-cutover-backup
 mkdir -m 700 ~/dots-cutover-backup/stage2
 cp -p ~/.zshenv ~/.local/bin/env ~/dots-cutover-backup/stage2/
 cp -Rp ~/.config/mise ~/dots-cutover-backup/stage2/
-python_paths > ~/dots-cutover-backup/stage2/python-paths
+env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'command -v python3' \
+  > ~/dots-cutover-backup/stage2/python-path
 chezmoi apply ~/.zshenv ~/.local/bin/env ~/.config/mise
 )
 ```
@@ -157,17 +154,12 @@ old versions.
 
 Check: `mise ls --missing` prints nothing, `git --version` and `gh auth status`
 work, and Codex can still run a command. This prints nothing if login shells
-still find the same Python as before:
+still find the same Python as before, starting from a clean environment:
 
 <!-- stage2-check -->
 ```bash
-(
-python_paths() {
-  zsh -lc 'command -v python3'
-  env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'command -v python3'
-}
-python_paths | diff ~/dots-cutover-backup/stage2/python-paths -
-)
+env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'command -v python3' \
+  | diff ~/dots-cutover-backup/stage2/python-path -
 ```
 
 Undo, then open a new terminal:

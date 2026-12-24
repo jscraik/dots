@@ -194,7 +194,9 @@ class StagingTests(unittest.TestCase):
             shims, venv = self.shell_home(Path(directory))
             plain = {'HOME': directory, 'PATH': f'{directory}/system:{os.defpath}'}
             active = {**plain, 'VIRTUAL_ENV': str(venv.parent)}
-            for env, first in ((plain, shims), (active, venv)):
+            venv_first = {**active, 'PATH': f"{venv}:{plain['PATH']}"}
+            venv_later = {**active, 'PATH': f"{plain['PATH']}:{venv}"}
+            for env, first in ((plain, shims), (active, venv), (venv_first, venv), (venv_later, venv)):
                 for mode in ('-c', '-lc'):
                     found = subprocess.run([shutil.which('zsh'), mode, 'command -v dots-probe'], env=env,
                                            capture_output=True, text=True, timeout=10)
