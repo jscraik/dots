@@ -119,22 +119,35 @@ cp -p ~/dots-cutover-backup/stage1/env ~/.local/bin/env
 
 Login shells need `~/.profile` to load `~/.local/bin/env`, and `~/.zprofile` to
 load `~/.profile`. chezmoi does not manage those two files, so the block below
-checks them and stops before changing anything if mise tools would be missing.
+checks them in a login shell and stops before changing anything if they do not
+load it. This stage also updates `~/.local/bin/env`, for Macs that finished stage
+1 with an older copy.
 
-Preview with `chezmoi diff --recursive ~/.zshenv ~/.config/mise`, then apply:
+Preview, then apply:
+
+```bash
+chezmoi diff --recursive ~/.zshenv ~/.local/bin/env ~/.config/mise
+```
 
 <!-- stage2-switch -->
 ```bash
 (
 set -e
-env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -fc '. ~/.zprofile
-case ":$PATH:" in *":$HOME/.local/share/mise/shims:"*) ;;
-*) echo "Load ~/.local/bin/env from ~/.profile, and ~/.profile from ~/.zprofile" >&2; exit 1 ;; esac'
+# Only ~/.local/bin/env sets COREPACK_HOME, so this shows that it loaded.
+env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -lfc '. ~/.zprofile; [[ -n $COREPACK_HOME ]]' || {
+  echo "Load ~/.local/bin/env from ~/.profile, and ~/.profile from ~/.zprofile" >&2
+  exit 1
+}
+python_paths() {
+  zsh -lc 'command -v python3'
+  env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'command -v python3'
+}
 mkdir -p -m 700 ~/dots-cutover-backup
 mkdir -m 700 ~/dots-cutover-backup/stage2
-cp -p ~/.zshenv ~/dots-cutover-backup/stage2/
+cp -p ~/.zshenv ~/.local/bin/env ~/dots-cutover-backup/stage2/
 cp -Rp ~/.config/mise ~/dots-cutover-backup/stage2/
-chezmoi apply ~/.zshenv ~/.config/mise
+python_paths > ~/dots-cutover-backup/stage2/python-paths
+chezmoi apply ~/.zshenv ~/.local/bin/env ~/.config/mise
 )
 ```
 
@@ -143,11 +156,18 @@ Do not run `mise prune` until this stage has settled, because undo needs the
 old versions.
 
 Check: `mise ls --missing` prints nothing, `git --version` and `gh auth status`
-work, and Codex can still run a command. `zsh -lc 'command -v python3'` should
-name the same file as before, also when run with a short PATH:
+work, and Codex can still run a command. This prints nothing if login shells
+still find the same Python as before:
 
+<!-- stage2-check -->
 ```bash
-env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'command -v python3'
+(
+python_paths() {
+  zsh -lc 'command -v python3'
+  env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin zsh -lc 'command -v python3'
+}
+python_paths | diff ~/dots-cutover-backup/stage2/python-paths -
+)
 ```
 
 Undo, then open a new terminal:
@@ -159,6 +179,7 @@ set -e
 mv ~/.config/mise ~/dots-cutover-backup/stage2/mise-after
 cp -Rp ~/dots-cutover-backup/stage2/mise ~/.config/mise
 cp -p ~/dots-cutover-backup/stage2/.zshenv ~/.zshenv
+cp -p ~/dots-cutover-backup/stage2/env ~/.local/bin/env
 )
 ```
 

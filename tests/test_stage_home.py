@@ -177,27 +177,28 @@ class StagingTests(unittest.TestCase):
                 MODULE.stage(target)
             self.assertTrue(link.is_symlink())
 
+    def shell_home(self, home):
+        """Stage a home where, as on macOS, a system folder goes first after .zshenv has run."""
+        MODULE.stage(home)
+        (home / '.zprofile').write_text('PATH="$HOME/system:$PATH"\n. "$HOME/.local/bin/env"\n')
+        shims, venv = home / '.local/share/mise/shims', home / 'venv/bin'
+        for folder in (shims, venv, home / 'system'):
+            folder.mkdir(parents=True)
+            (folder / 'dots-probe').write_text('#!/bin/sh\n')
+            (folder / 'dots-probe').chmod(0o700)
+        return shims, venv
+
     @unittest.skipUnless(shutil.which('zsh'), 'Needs zsh')
     def test_mise_tools_come_before_system_tools(self):
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
-            home = Path(directory)
-            MODULE.stage(home)
-            # Like macOS, put the system folder first after .zshenv has run.
-            (home / '.zprofile').write_text('PATH="$HOME/system:$PATH"\n. "$HOME/.local/bin/env"\n')
-            shims = home / '.local/share/mise/shims'
-            venv = home / 'venv'
-            for folder in (shims, home / 'system', venv / 'bin'):
-                folder.mkdir(parents=True)
-                (folder / 'dots-probe').write_text('#!/bin/sh\n')
-                (folder / 'dots-probe').chmod(0o700)
-            env = {'HOME': directory, 'PATH': f'{home}/system:{os.defpath}'}
-            active = {**env, 'VIRTUAL_ENV': str(venv)}
-            for mode, env, first in (('-c', env, shims), ('-lc', env, shims),
-                                     ('-c', active, venv / 'bin'), ('-lc', active, venv / 'bin')):
-                with self.subTest(mode=mode, first=first.name):
+            shims, venv = self.shell_home(Path(directory))
+            plain = {'HOME': directory, 'PATH': f'{directory}/system:{os.defpath}'}
+            active = {**plain, 'VIRTUAL_ENV': str(venv.parent)}
+            for env, first in ((plain, shims), (active, venv)):
+                for mode in ('-c', '-lc'):
                     found = subprocess.run([shutil.which('zsh'), mode, 'command -v dots-probe'], env=env,
                                            capture_output=True, text=True, timeout=10)
-                    self.assertEqual(found.stdout.strip(), str(first / 'dots-probe'), found.stderr)
+                    self.assertEqual(found.stdout.strip(), str(first / 'dots-probe'), (mode, found.stderr))
 
     def test_source_is_not_a_target(self):
         with self.assertRaises(ValueError):
