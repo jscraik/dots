@@ -7,6 +7,7 @@
 - [Contract: codex config validation](#contract-codex-config-validation)
 - [Contract: plan graph lint](#contract-plan-graph-lint)
 - [Contract: verify-work](#contract-verify-work)
+- [External Electron checks](#external-electron-checks)
 - [Failure policy](#failure-policy)
 - [Evidence output](#evidence-output)
 
@@ -40,6 +41,21 @@ An aggregate covers the component checks recorded as passed for the tested
 revision and selected options. Check the summary for the components your
 change requires. Keep skipped or blocked components visible with their
 reasons.
+
+## External Electron checks
+
+If the runner cannot register Electron with macOS, keep that failure and
+offer the [Terminal procedure](https://github.com/jscraik/dots/blob/main/docs/validation.md#external-electron-verification-on-macos)
+for a trusted npm project with a reviewed `test:desktop` script. Give the
+user the complete command with the actual Dots helper path, project root
+and full reviewed commit. Ask for the final `ELECTRON_RESULT` line only.
+Use a clean checkout with its locked dependencies. Never send a browser
+endpoint or disable a sandbox for this check.
+
+Check the reported commit against the current clean checkout. Record a
+successful desktop test as user-reported local evidence only. A version
+probe cannot establish workflow success. Keep failures, stale or missing
+results and untested paths explicit. Do not override required gates.
 
 ## Failure policy
 
