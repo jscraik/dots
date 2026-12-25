@@ -145,10 +145,10 @@ silicon. Each Mac keeps its own 1Password integration and credential pipe.
 If GitHub CLI asks you to sign in, use `gh auth login` on that Mac and rerun
 the extension task. Never copy the sign-in state between machines.
 
-chezmoi keeps Semgrep 1.161.0 and CairoSVG 2.9.1 on Macs that already have
-them. It lists them in `~/.config/mise/conf.d/existing-tools.local.toml`, and
-mise records them in that Mac's own `mise.local.lock`. An older
-`existing-tools.toml` puts them in the shared lock instead. With mise
+chezmoi keeps Semgrep 1.161.0 on Macs that already have it. It lists it in
+`~/.config/mise/conf.d/existing-tools.local.toml`, and mise records it in that
+Mac's own `mise.local.lock`. An older `existing-tools.toml` puts it in the
+shared lock instead. With mise
 2026.12.13 or newer, run this before `install --locked`. It keeps the old file
 as a backup that mise ignores, then creates the local lock. It does nothing on
 a Mac with neither file:
@@ -210,8 +210,7 @@ requires uv 0.12.10 or newer. To regenerate ts-node's TypeScript 5.9.3 peer inde
 of the TypeScript 7 CLI, run `mise lock --bump npm:ts-node --minimum-release-age 2025-12-20`
 in the maintenance copy and rerun the tool check.
 
-Local Semgrep and CairoSVG are temporarily omitted pending upstream
-dependency fixes. Hosted scanning continues. Leave existing local
+Local Semgrep is temporarily omitted pending upstream dependency fixes. Hosted scanning continues. Leave existing local
 installations intact and avoid running a blanket prune during sync.
 Review changes to package selection in `home/dot_Brewfile`
 separately from upgrading installed packages. If a dependency fails a
