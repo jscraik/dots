@@ -147,13 +147,15 @@ the extension task. Never copy the sign-in state between machines.
 
 chezmoi keeps Semgrep 1.161.0 and CairoSVG 2.9.1 on Macs that already have
 them. It lists them in `~/.config/mise/conf.d/existing-tools.local.toml`, and
-mise records them in that Mac's own `mise.local.lock`. An older
-`existing-tools.toml` in the same folder puts them back in the shared lock, so
-move it to your backup folder first. Then create the local lock before
-`install --locked`. This does nothing on a Mac with neither tool:
+mise records them in that Mac's own `mise.local.lock` (tested with 2026.12.13).
+An older `existing-tools.toml` has the same contents but uses the shared lock,
+so rename it. Then create the local lock before `install --locked`. This does
+nothing on a Mac with neither file:
 
 ```sh
+dots_old="$HOME/.config/mise/conf.d/existing-tools.toml"
 dots_tools="$HOME/.config/mise/conf.d/existing-tools.local.toml"
+[ ! -f "$dots_old" ] || mv "$dots_old" "$dots_tools"
 [ ! -f "$dots_tools" ] || "$(brew --prefix)/bin/mise" -C "$HOME" lock --global \
   $(sed -n 's/^"*\([^" ]*\)"* = .*/\1/p' "$dots_tools")
 ```
