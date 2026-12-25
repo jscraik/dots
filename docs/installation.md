@@ -547,7 +547,10 @@ change helper access through an existing project alias.
 For Desktop projects, use a managed linked worktree whose directory name
 matches the source repository. Trust the exact source in Desktop. An
 explicitly distrusted worktree stays blocked. The source and worktree must
-agree on one GitHub origin for fetch and push. Keep scope, draft and receipt
+agree on one GitHub origin for fetch and push. Use GitHub's repository
+spelling in the origin URL. The checkout directory may differ from that
+name in ASCII letter case, for example `rsearch` for `rSearch`. Dots keeps
+the origin spelling for hosted checks. Keep scope, draft and receipt
 files inside the worktree. Review the project and intended operation locally
 before publication. A user request to publish, the applicable receipt or
 body preflight, and verification of the hosted head are still required.
