@@ -83,7 +83,9 @@ each Mac keeps its own sign-ins. Finish one Mac before starting the next.
    git log --branches --not --remotes --oneline
    ```
 
-2. **Install the tools.** Use mise 2026.12.13 or newer, the version tested with
+2. **Install the tools.** If this Mac has no Homebrew, first
+   [install it](https://docs.brew.sh/Installation) and follow the steps it prints
+   to add `brew` to your `PATH`. Use mise 2026.12.13 or newer, the version tested with
    the current lock file. `chezmoi init` makes its own clone of `main` and
    changes none of your settings. The last command shows the commit it will use.
    Use the same commit for Codex. If your other Macs are on an older one, update
@@ -113,6 +115,14 @@ each Mac keeps its own sign-ins. Finish one Mac before starting the next.
    Create it empty, using `mkdir -p` for `~/.config/mise` and any other missing
    folder, and `touch` for a file. Rename the unfinished
    `~/dots-cutover-backup/stage1` or `stage2` folder, then paste the block again.
+
+   On a new account, stage 2 can stop because no login file loads
+   `~/.local/bin/env`. Add this line to the end of `~/.zprofile`, keeping what is
+   already there, then paste the block again:
+
+   ```bash
+   . "$HOME/.local/bin/env"
+   ```
 
 5. **Install the apps and tools.** Applying the files installs nothing. Open a
    new terminal and check the notes at the top of `~/.Brewfile` for one-time

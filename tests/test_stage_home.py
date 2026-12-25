@@ -78,8 +78,9 @@ class StagingTests(unittest.TestCase):
         tools = tomllib.loads((mise / 'config.toml').read_text())['tools']
         locks = tomllib.loads((mise / 'mise.lock').read_text())['tools']
         self.assertEqual(tools['npm:agentation-mcp']['allow_builds'], ['better-sqlite3'])
-        self.assertNotIn('semgrep', tools)
-        self.assertNotIn('semgrep', locks)
+        for deferred in ('pipx:cairosvg', 'semgrep'):
+            self.assertNotIn(deferred, tools)
+            self.assertNotIn(deferred, locks)
         ts = mise / locks['npm:ts-node'][0]['aube']['path']
         self.assertIn('(typescript@5.9.3)', (ts / 'aube-lock.yaml').read_text())
         for suffix in ('~bad', '~12345678/..', '~deadbeef~deadbeef'):
