@@ -116,17 +116,16 @@ each Mac keeps its own sign-ins. Finish one Mac before starting the next.
 
 5. **Install the apps and tools.** Applying the files installs nothing. Open a
    new terminal and check the notes at the top of `~/.Brewfile` for one-time
-   steps. Then install anything missing from it. Existing packages keep their
-   versions.
+   steps. Then install anything missing from it. Homebrew upgrades an existing
+   package only if a new one needs it.
 
    ```bash
    brew bundle install --file="$HOME/.Brewfile" --no-upgrade
    ```
 
-   Next, install the mise tools. If
-   `~/.config/mise/conf.d/existing-tools.local.toml` exists, first run the
+   Next, run the
    [local lock step](../mise/SYNC.md#install-and-check-the-selected-component).
-   Without that lock, the install fails.
+   It does nothing on a Mac that does not need it. Then install the mise tools:
 
    ```bash
    mise -C "$HOME" install --locked
@@ -142,6 +141,13 @@ each Mac keeps its own sign-ins. Finish one Mac before starting the next.
    chezmoi status
    mise -C "$HOME" ls --missing
    gh auth status
+   ```
+
+   Once `gh` is signed in, test the tools and install the `gh stack` extension:
+
+   ```bash
+   mise -C "$HOME" run dots-check-tools
+   mise -C "$HOME" run dots-gh-stack
    ```
 
 After that, get later changes by following [daily use](../home/README.md#daily-use).
