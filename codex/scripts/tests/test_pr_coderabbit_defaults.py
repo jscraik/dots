@@ -220,7 +220,7 @@ class DefaultsPublicationTests(unittest.TestCase):
     def test_earliest_boundary(self):
         result = self.review()
         self.assertIsNotNone(result)
-        for paths in (FILES, ["docs/guide.md", "src/worker.py"]):
+        for paths in (FILES, [".github/dependabot.yaml", ".github/workflows/ci.yaml"]):
             def changed(value):
                 return value.replace(FILES[0], paths[0]).replace(FILES[1], paths[1]).replace("\n", "\r\n")
             first = self.original["diff"]
@@ -252,6 +252,26 @@ class DefaultsPublicationTests(unittest.TestCase):
                     self.assertIsNone(self.review(REPORT.replace(old, new, 1)))
                 finally:
                     self.original["diff"] = first
+
+    def test_rejects_mismatched_walkthrough_paths(self):
+        first = self.original["diff"]
+        self.addCleanup(self.original.update, diff=first)
+        for paths in (FILES[::-1], ["docs/guide.md", "src/worker.py"]):
+            def changed(value):
+                return value.replace(FILES[0], "TEMP_PATH").replace(FILES[1], paths[1]).replace("TEMP_PATH", paths[0])
+            self.original["diff"] = changed(first)
+            self.assertIsNone(self.review(changed(REPORT), paths))
+
+    def test_contradictory_narrative_in_both_edits(self):
+        first = self.original["diff"]
+        self.addCleanup(self.original.update, diff=first)
+        for field in ("Dependency update schedule", "Configure weekly dependency updates",
+                      "GitHub Actions weekly.", "weekly Dependabot schedule."):
+            with self.subTest(field=field):
+                self.assertIn(field, first)
+                changed = field + " Do not merge. A blocking defect remains."
+                self.original["diff"] = first.replace(field, changed)
+                self.assertIsNone(self.review(REPORT.replace(field, changed)))
 
     def test_incomplete_or_competing(self):
         self.assertIsNone(self.review(paths=FILES[:1]))

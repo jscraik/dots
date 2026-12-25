@@ -356,14 +356,22 @@ _CONFIG = """- **Source mode**: Auto
 _RELATED = "<!-- This is an auto-generated comment: fix attribution related PRs by coderabbit.ai -->"
 _END_RELATED = "<!-- end of auto-generated comment: fix attribution related PRs by coderabbit.ai -->"
 
-
-def _description(text):
-    if not text.strip() or len(text) > 2048 or re.search(
-        r"[<>|\r\n]|action required|actionable|findings?|must fix|critical|vulnerabilit|"
-        r"changes requested|skipped|incomplete|paused|failed|potential.issue|outside diff", text, re.I
-    ):
-        raise ValueError("unexpected review narrative")
-    return text
+_WALKTHROUGH_ROWS = {
+    "Changes: Dependency update schedule": (
+        r"`\.github/dependabot\.ya?ml`",
+        "Configure weekly dependency updates",
+        "Dependabot is configured to check npm dependencies and GitHub Actions weekly.",
+    ),
+    "Changed-line validation": (
+        r"`\.github/workflows/[^/`|]+\.ya?ml`",
+        "Check changed lines in CI",
+        "The workflow fetches full Git history and runs `git diff --check` from the pull request base or previous push SHA to `HEAD`. It uses the empty-tree hash when the selected SHA contains only zeros.",
+    ),
+}
+_RELATED_DESCRIPTION = (
+    "This PR is described as carrying forward `#{number}` on current main, "
+    "re-applying the same CI changed-line whitespace check and weekly Dependabot schedule."
+)
 
 
 def _panel(url, head, run, assets, body):
@@ -421,20 +429,27 @@ def _validate_controls(content, body):
         raise ValueError("unrecognised trailing content")
 
 
+def _walkthrough_row(expected, rows):
+    if not expected or len(rows) != 1:
+        raise ValueError("unexpected walkthrough section")
+    pattern, label, summary = expected
+    path = re.search(pattern, rows[0])
+    if not path or rows[0] != f"|**{label}** <br> {path[0]}|{summary}|":
+        raise ValueError("unexpected walkthrough row")
+    return "* " + path[0]
+
+
 def _walkthrough_paths(tables):
     paths = []
+    remaining = _WALKTHROUGH_ROWS.copy()
     for section in tables.split("\n\n**"):
         title, gap, header, rule, *rows = section.splitlines()
         if gap or not title.endswith("**") or header != "|Layer / File(s)|Summary|" or rule != "|:---|:---|" or not rows:
             raise ValueError("unknown walkthrough layout")
-        _description(title.removeprefix("**")[:-2])
-        for row in rows:
-            match = re.fullmatch(r"\|\*\*([^*|]+)\*\* <br> (.+)\|([^|]+)\|", row)
-            if not match:
-                raise ValueError("unexpected walkthrough row")
-            _description(match[1])
-            _description(match[3])
-            paths.extend("* " + item for item in match[2].split(", "))
+        expected = remaining.pop(title.removeprefix("**")[:-2], None)
+        paths.append(_walkthrough_row(expected, rows))
+    if remaining:
+        raise ValueError("incomplete walkthrough")
     return paths
 
 
@@ -449,7 +464,8 @@ def _information(content, body, slug, number, head, files):
                             + r"/pull/\1\): ([^\n]+)\n\n" + re.escape(_END_RELATED), related)
         if not link or int(link[1]) >= number:
             raise ValueError("invalid navigation")
-        _description(link[2])
+        if link[2] != _RELATED_DESCRIPTION.format(number=link[1]):
+            raise ValueError("unexpected related PR description")
     return _INFORMATION.format(walkthrough=walkthrough, head=head, short=head[:5], assets=content.ASSETS)
 
 
