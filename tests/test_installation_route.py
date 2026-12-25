@@ -3040,10 +3040,7 @@ raise SystemExit(module.main())
         self.source_revision = self.source_git('rev-parse', 'HEAD').decode().strip()
         self.source_tree = self.source_git('rev-parse', 'HEAD^{tree}').decode().strip()
 
-    def runner_predecessor(self):
-        overlay, live = self.helper_overlay_fixture()
-        original = self.state
-        servers = live['mcp_servers']
+    def runner_predecessor_servers(self, servers):
         installer = self.import_installer(self.source_root)
         policy = installer.module('runner_governance', self.source_root / 'codex/scripts/config_governance_policy.py')
         tools = {name: {'approval_mode': mode} for (service, name), mode in
@@ -3055,12 +3052,20 @@ raise SystemExit(module.main())
         servers['node_repl']['env'] = {
             'BROWSER_USE_CODEX_APP_VERSION': '1.0', 'NODE_REPL_TRUSTED_SERVICES': 'fixture-old',
         }
+
+    def runner_bind_machine_policy(self, config):
+        bindings = json.loads(self.bindings.read_text())
+        bindings['reviewed_machine_policy'] = {k: config[k] for k in ('mcp_servers', 'projects')}
+        self.bindings.write_text(json.dumps(bindings))
+
+    def runner_predecessor(self):
+        overlay, live = self.helper_overlay_fixture()
+        original = self.state
+        self.runner_predecessor_servers(live['mcp_servers'])
         self.second_installation()
         config = self.runtime / 'config.toml'
         config.write_text(GEN.toml_document(live))
-        bindings = json.loads(self.bindings.read_text())
-        bindings['reviewed_machine_policy'] = {k: live[k] for k in ('mcp_servers', 'projects')}
-        self.bindings.write_text(json.dumps(bindings))
+        self.runner_bind_machine_policy(live)
         return self.runner_adopt(overlay, original, config)
 
     def runner_adopt(self, overlay, original, config):
@@ -3104,11 +3109,14 @@ raise SystemExit(module.main())
         data['tui']['model_availability_nux']['gpt-6.1-sol'] = 1
         catalog = data['marketplaces']['openai-bundled']
         del catalog['last_revision'], catalog['last_updated']
+        return self.runner_observed_projects(data['projects'])
+
+    def runner_observed_projects(self, projects):
         additions = [str(self.home / 'Documents' / str(i)) for i in range(4)]
         for path in additions:
             Path(path).mkdir(parents=True)
-            data['projects'][path] = {'trust_level': 'trusted'}
-        data['projects'][str(self.home)] = {'trust_level': 'trusted'}
+            projects[path] = {'trust_level': 'trusted'}
+        projects[str(self.home)] = {'trust_level': 'trusted'}
         return additions
 
     def runner_proof(self, baseline, digest, config, additions, successor):
@@ -3125,41 +3133,49 @@ raise SystemExit(module.main())
                 'studio': {'catalogs': catalogs, 'desktop_paths': [['model'], ['mcp_servers', 'node_repl']],
                            'retire_legacy_notifier': False}}
 
-    def test_runner_machine_replacement(self):
-        template = (self.source_root / 'codex/config.toml').read_text()
-        hosts = ('cloud-images.ubuntu.com', 'keyserver.ubuntu.com', 'osv-vulnerabilities.storage.googleapis.com',
-                 'ports.ubuntu.com', 'mcp.eu.tessl.io')
+    RUNNER_HOSTS = ('cloud-images.ubuntu.com', 'keyserver.ubuntu.com', 'osv-vulnerabilities.storage.googleapis.com',
+                    'ports.ubuntu.com', 'mcp.eu.tessl.io')
+
+    def runner_select_installation(self, name):
+        self.state = self.home / 'installation' / name
+        self.payload = self.state / 'payload'
+
+    def runner_apply_reviewed_update(self, digest, name):
+        pin = self.success(self.operation('prepare-desktop-review', digest))['review_sha256']
+        self.runner_select_installation(name)
+        update = self.success(self.prepare_reviewed_update(pin))['plan_digest']
+        self.success(self.operation('apply', update))
+        return update
+
+    def runner_baseline(self, template, config):
         previous = template
-        for host in hosts[:-1]:
+        for host in self.RUNNER_HOSTS[:-1]:
             previous = previous.replace(f'"{host}" = "allow"\n', '')
         self.runner_source(previous)
         digest = self.runner_predecessor()
-        config = self.runtime / 'config.toml'
         avatar = tomllib.loads(config.read_text())
         avatar['desktop']['selected-avatar-id'] = 'fixture-avatar'
         config.write_text(GEN.toml_document(avatar))
-        pin = self.success(self.operation('prepare-desktop-review', digest))['review_sha256']
-        self.state = self.home / 'installation/runner-baseline'
-        self.payload = self.state / 'payload'
-        digest = self.success(self.prepare_reviewed_update(pin))['plan_digest']
-        self.success(self.operation('apply', digest))
+        return self.runner_apply_reviewed_update(digest, 'runner-baseline')
+
+    def runner_replacement_evidence(self, template, config, digest):
         baseline = config.read_text()
         data = tomllib.loads(baseline)
         additions = self.runner_observed(data)
         config.write_text(GEN.toml_document(data))
         del data['projects'][str(self.home)]
         data['mcp_servers']['safari-mcp'].update(required=False, startup_timeout_sec=30)
-        data['permissions']['workspace-net']['network']['domains'].update(dict.fromkeys(hosts, 'allow'))
+        data['permissions']['workspace-net']['network']['domains'].update(dict.fromkeys(self.RUNNER_HOSTS, 'allow'))
         successor = hashlib.sha256(GEN.toml_document(json.loads(json.dumps(data, sort_keys=True))).encode()).hexdigest()
-        bindings = json.loads(self.bindings.read_text())
-        bindings['reviewed_machine_policy'] = {k: data[k] for k in ('mcp_servers', 'projects')}
-        self.bindings.write_text(json.dumps(bindings))
+        self.runner_bind_machine_policy(data)
         self.runner_source(template)
         proof = self.runner_proof(baseline, digest, config, additions, successor)
         evidence = self.home / 'runner-proof.json'
         evidence.write_text(json.dumps(proof))
-        self.state = self.home / 'installation/runner'
-        self.payload = self.state / 'payload'
+        return data, evidence, successor
+
+    def runner_prepare_replacement(self, evidence, successor):
+        self.runner_select_installation('runner')
         args = ('prepare', '--home', self.home, '--state-dir', self.state, '--mode', 'rehearsal',
                 '--bindings', self.bindings, '--reviewed-project-trust', evidence)
         before = self.snapshot()
@@ -3168,20 +3184,36 @@ raise SystemExit(module.main())
             self.assertNotEqual(refusal.returncode, 0)
             self.assertFalse(self.state.exists())
         result = self.success(self.run_cli(*args, '--runner-successor-sha256', successor))
-        digest = result['plan_digest']
+        return result['plan_digest'], before
+
+    def assert_runner_config(self, installed, expected):
+        expected['mcp_servers']['aikido']['command'] = str(self.payload / 'codex/scripts/aikido-mcp.sh')
+        for key in ('projects', 'mcp_servers', 'desktop', 'marketplaces', 'model', 'tui', 'permissions'):
+            self.assertEqual(installed[key], expected[key])
+
+    def runner_resume_interrupted_apply(self, digest):
         self.interrupt_before_copy(digest)
         self.success(self.operation('apply', digest))
         self.success(self.operation('check', digest))
+
+    def test_runner_machine_replacement(self):
+        template = (self.source_root / 'codex/config.toml').read_text()
+        config = self.runtime / 'config.toml'
+        baseline = self.runner_baseline(template, config)
+        expected, evidence, successor = self.runner_replacement_evidence(template, config, baseline)
+        digest, before = self.runner_prepare_replacement(evidence, successor)
+        self.runner_resume_interrupted_apply(digest)
         installed = tomllib.loads(config.read_text())
         self.assertNotIn(str(self.home), installed['projects'])
-        data['mcp_servers']['aikido']['command'] = str(self.payload / 'codex/scripts/aikido-mcp.sh')
-        for key in ('projects', 'mcp_servers', 'desktop', 'marketplaces', 'model', 'tui', 'permissions'):
-            self.assertEqual(installed[key], data[key])
+        self.assert_runner_config(installed, expected)
         self.runner_ordinary_update(installed, config)
         self.runner_timestamp_update(config, digest)
+        self.runner_rollback(digest, before)
+        self.success(self.operation('rollback', digest))
+
+    def runner_rollback(self, digest, before):
         self.success(self.operation('rollback', digest))
         self.assert_restored_snapshot(before)
-        self.success(self.operation('rollback', digest))
 
     def runner_timestamp_update(self, config, digest):
         original, raw = (self.state, self.payload), config.read_bytes()
@@ -3189,11 +3221,7 @@ raise SystemExit(module.main())
         timestamp = '2026-07-04T17:07:48Z'
         data['marketplaces']['openai-bundled']['last_updated'] = timestamp
         config.write_text(GEN.toml_document(data))
-        pin = self.success(self.operation('prepare-desktop-review', digest))['review_sha256']
-        self.state = self.home / 'installation/runner-timestamp'
-        self.payload = self.state / 'payload'
-        update = self.success(self.prepare_reviewed_update(pin))['plan_digest']
-        self.success(self.operation('apply', update))
+        update = self.runner_apply_reviewed_update(digest, 'runner-timestamp')
         self.success(self.operation('check', update))
         self.assertEqual(tomllib.loads(config.read_text())['marketplaces']['openai-bundled']['last_updated'], timestamp)
         self.success(self.operation('rollback', update))
@@ -3202,11 +3230,8 @@ raise SystemExit(module.main())
 
     def runner_ordinary_update(self, installed, config):
         original = self.state, self.payload
-        bindings = json.loads(self.bindings.read_bytes())
-        bindings['reviewed_machine_policy'] = {key: installed[key] for key in ('mcp_servers', 'projects')}
-        self.bindings.write_text(json.dumps(bindings))
-        self.state = self.home / 'installation/runner-ordinary'
-        self.payload = self.state / 'payload'
+        self.runner_bind_machine_policy(installed)
+        self.runner_select_installation('runner-ordinary')
         before = self.snapshot()
         plan = self.success(self.run_cli('prepare', '--home', self.home, '--state-dir', self.state,
             '--mode', 'rehearsal', '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid'))
@@ -3214,11 +3239,8 @@ raise SystemExit(module.main())
         self.success(self.operation('apply', digest))
         self.success(self.operation('check', digest))
         after = tomllib.loads(config.read_text())
-        installed['mcp_servers']['aikido']['command'] = str(self.payload / 'codex/scripts/aikido-mcp.sh')
-        for key in ('projects', 'mcp_servers', 'desktop', 'marketplaces', 'model', 'tui', 'permissions'):
-            self.assertEqual(after[key], installed[key])
-        self.success(self.operation('rollback', digest))
-        self.assert_restored_snapshot(before)
+        self.assert_runner_config(after, installed)
+        self.runner_rollback(digest, before)
         self.state, self.payload = original
 
     def interrupt_before_copy(self, combined):
