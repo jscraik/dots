@@ -519,8 +519,8 @@
       "path": "codex/SYNC.md",
       "origin": "local Dots specification",
       "decision": "Route provision and update work through the existing installer while preserving machine-local configuration and consent.",
-      "candidate_sha256": "c10cf44a5fef9abe067b5b3b799ebe0c753d0cf8e22485b7bd6c6364219a92fc",
-      "transformation": "Describe the Desktop setup and fresh-thread hook check. Route workstation copies and installer recovery to their owning guides."
+      "candidate_sha256": "204a709e19c6d6cce01dfac143c4ed284307d284224b5177b9694161f317e67d",
+      "transformation": "Describe the Desktop setup and fresh-thread hook check. Keep the steps for a blocked update here. Route workstation copies and detailed installer recovery to their owning guides."
     },
     {
       "path": "codex/instructions/migration-scope.md",
