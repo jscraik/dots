@@ -653,10 +653,13 @@ backend = "npm:react-native-cli"
 specifiers = ["2.0.1"]
 
 [[tools."npm:semver"]]
-version = "7.7.4"
-aube = { path = ".mise/locks/npm-semver/7.7.4", digest = "sha256:a825386f954fd8d0dddd4d6aab07d688948fafe1206d9b6065ff6ac9f3d8757e" }
+version = "7.8.6"
+aube = { path = ".mise/locks/npm-semver/7.8.6", digest = "sha256:10b2b9d5c02ccb0fd603bc350b0fdceb282455b92f2e8a34e70fea28b1dc6594" }
 backend = "npm:semver"
-specifiers = ["7.7.4"]
+specifiers = ["7.8.6"]
+
+[tools."npm:semver".provenance]
+repository = "github.com/npm/node-semver"
 
 [[tools."npm:storybook"]]
 version = "10.6.2"
