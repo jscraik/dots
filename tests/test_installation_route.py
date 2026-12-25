@@ -3178,9 +3178,27 @@ raise SystemExit(module.main())
         for key in ('projects', 'mcp_servers', 'desktop', 'marketplaces', 'model', 'tui', 'permissions'):
             self.assertEqual(installed[key], data[key])
         self.runner_ordinary_update(installed, config)
+        self.runner_timestamp_update(config, digest)
         self.success(self.operation('rollback', digest))
         self.assert_restored_snapshot(before)
         self.success(self.operation('rollback', digest))
+
+    def runner_timestamp_update(self, config, digest):
+        original, raw = (self.state, self.payload), config.read_bytes()
+        data = tomllib.loads(raw.decode())
+        timestamp = '2026-07-04T17:07:48Z'
+        data['marketplaces']['openai-bundled']['last_updated'] = timestamp
+        config.write_text(GEN.toml_document(data))
+        pin = self.success(self.operation('prepare-desktop-review', digest))['review_sha256']
+        self.state = self.home / 'installation/runner-timestamp'
+        self.payload = self.state / 'payload'
+        update = self.success(self.prepare_reviewed_update(pin))['plan_digest']
+        self.success(self.operation('apply', update))
+        self.success(self.operation('check', update))
+        self.assertEqual(tomllib.loads(config.read_text())['marketplaces']['openai-bundled']['last_updated'], timestamp)
+        self.success(self.operation('rollback', update))
+        self.state, self.payload = original
+        config.write_bytes(raw)
 
     def runner_ordinary_update(self, installed, config):
         original = self.state, self.payload

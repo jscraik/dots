@@ -118,6 +118,18 @@ def rebase_hook_states(states, old_prefix, new_prefix):
     return rebased
 
 
+def reviewed_runner_preferences(policy):
+    preferences = api.runner_preferences()
+    if 'runner_successor' in (policy.get('project_review') or {}):
+        return preferences
+    review = api.packaged_previous_review()
+    timestamp = ('marketplaces', 'openai-bundled', 'last_updated')
+    for row in review['changes'] if review else ():
+        if tuple(row['path']) == timestamp:
+            preferences[timestamp] = row['after']
+    return preferences
+
+
 def machine_desktop_review():
     path = api.ROOT / api.MACHINE_POLICY
     if not path.exists():
@@ -130,7 +142,7 @@ def machine_desktop_review():
     rows = machine.desktop_rows(policy, canonical, compat, api.LOCAL_DESKTOP_PATHS,
                                 api.studio_baseline_preferences(compat), api.LOCAL_DESKTOP_PLUGINS)
     if policy.get('runner_policy'):
-        for key, after in api.runner_preferences().items():
+        for key, after in reviewed_runner_preferences(policy).items():
             rows.append({'path': list(key), 'before': compat.get(canonical, key), 'after': after})
     return {'state_dir': str(api.ROOT.parent), 'changes': rows}
 
