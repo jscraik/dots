@@ -310,6 +310,21 @@ def _socket_drift(shell_set: object, expected_socket: str | None) -> list[str]:
     return drift
 
 
+def _socket_differences(profile, sockets):
+    prefix = f'permissions.{profile}.network.unix_sockets'
+    approved = {api.CANONICAL_MACOS_ONEPASSWORD_AGENT_SOCKET: 'allow'}
+    if profile == 'workspace-net':
+        profiles = _read_canonical_config().get('permissions', {})
+        expected = profiles.get(profile, {}).get('network', {}).get('unix_sockets')
+        if expected == approved:
+            return [] if sockets == approved else [f'{prefix}.requires_review']
+    if sockets is None or sockets == {}:
+        return []
+    if isinstance(sockets, dict) and set(sockets).issubset(api.ONEPASSWORD_SOCKET_PATHS):
+        return [f'{prefix}.1password']
+    return [f'{prefix}.requires_review']
+
+
 def _network_drift(config: dict[str, object]) -> list[str]:
     drift: list[str] = []
     features = config.get('features')
@@ -320,8 +335,7 @@ def _network_drift(config: dict[str, object]) -> list[str]:
         profile = permissions.get(profile_name) if isinstance(permissions, dict) else None
         network = profile.get('network') if isinstance(profile, dict) else None
         unix_sockets = network.get('unix_sockets') if isinstance(network, dict) else None
-        if isinstance(unix_sockets, dict) and any(socket_path in unix_sockets for socket_path in api.ONEPASSWORD_SOCKET_PATHS):
-            drift.append(f'permissions.{profile_name}.network.unix_sockets.1password')
+        drift.extend(_socket_differences(profile_name, unix_sockets))
         if isinstance(network, dict) and network.get('dangerously_allow_all_unix_sockets'):
             drift.append(f'permissions.{profile_name}.network.dangerously_allow_all_unix_sockets')
     return drift

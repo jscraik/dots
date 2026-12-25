@@ -301,6 +301,13 @@ class GovernancePortTests(unittest.TestCase):
             self.assertEqual(result.returncode, 65, result.stdout + result.stderr)
 
     def test_networked_profiles_deny_auth_fifo(self):
+        socket = str(self.home / 'Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock')
+        for name, path, status in (('workspace-net', socket, 0), ('readonly-net', socket, 65),
+                                   ('workspace-net', socket + '.other', 65)):
+            candidate = tomllib.loads(self.generated['config'])
+            candidate['permissions'][name]['network']['unix_sockets'] = {path: 'allow'}
+            result = self.validate(GEN.toml_document(candidate))
+            self.assertEqual(result.returncode, status, result.stdout + result.stderr)
         fifo = str(self.home / '.codex/.env')
         for profile_name in ('workspace-net', 'readonly-net'):
             with self.subTest(profile=profile_name):
@@ -381,6 +388,11 @@ class GovernancePortTests(unittest.TestCase):
         profile_path.write_text(self.generated['oss-cloud'])
 
     def test_runtime_repair_preserves_policy_and_state(self):
+        agent = str(self.home / 'Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock')
+        network = self.root['permissions']['workspace-net']['network']
+        network['unix_sockets'] = {agent: 'allow'}
+        self.generated['config'] = GEN.toml_document(self.root)
+        (self.codex / 'config.toml').write_text(self.generated['config'])
         _source, target = self.runtime_fixture()
         runtime = target.parent / 'config.toml'
         runtime.write_text(runtime.read_text().replace('approval_policy = "on-request"',
@@ -390,6 +402,16 @@ class GovernancePortTests(unittest.TestCase):
             capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(tomllib.loads(runtime.read_text())['approval_policy'], 'on-request')
+        actual = tomllib.loads(runtime.read_text())['permissions']['workspace-net']['network']
+        self.assertEqual(actual['unix_sockets'], {agent: 'allow'})
+        for changed in ({}, {agent: 'allow', agent + '.other': 'allow'}):
+            network['unix_sockets'] = changed
+            original = GEN.toml_document(self.root)
+            runtime.write_text(original)
+            blocked = subprocess.run(result.args, env=self.env, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(blocked.returncode, 0)
+            self.assertIn('unix_sockets.requires_review', blocked.stdout + blocked.stderr)
+            self.assertEqual(runtime.read_text(), original)
         self.assertEqual((target.parent / 'auth.json').read_bytes(), b'caller-owned synthetic sentinel')
 
     def test_generated_project_paths_exist_in_disposable_home(self):

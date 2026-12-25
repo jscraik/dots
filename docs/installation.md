@@ -4,6 +4,15 @@ Use this reference for an authorised managed installation, upgrade or rollback. 
 
 ## First-machine installation candidate
 
+For a Mac that needs SSH through 1Password, set `workspace_onepassword_ssh`
+to `true` in its private installation bindings. Omit it to keep agent access
+off. This gives commands in `workspace-net` access to the account's 1Password
+SSH agent, including public identity listing and signature requests subject
+to the agent's existing authorisation settings. Review the absolute socket
+path before applying. Other profiles retain their existing permissions.
+After restarting Desktop, verify GitHub authentication through the active
+Codex network proxy. Keep host key verification enabled.
+
 ### Protected hook tools prerequisite
 
 Prepare the complete Python, jq and GitHub CLI payload on its native platform

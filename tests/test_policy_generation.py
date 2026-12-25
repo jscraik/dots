@@ -109,6 +109,13 @@ class PolicyGenerationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'account-relative permission path'):
             GEN.render(self.path, target_home=self.path.parent / 'another-account')
         self.assertEqual(shared_path.read_bytes(), source)
+        self.bindings["workspace_onepassword_ssh"] = True
+        self.path.write_text(json.dumps(self.bindings))
+        opted = GEN.render(self.path, target_home=self.path.parent)
+        self.assertEqual(GEN.render(self.path), opted)
+        agent = self.path.parent / "Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+        effective["permissions"]["workspace-net"]["network"]["unix_sockets"] = {str(agent): "allow"}
+        self.assertEqual(tomllib.loads(opted["config"]), effective)
 
     def test_additional_trust_is_explicit_and_leaves_other_policy_unchanged(self):
         before = self.render()

@@ -394,6 +394,46 @@ def bind_policy_source(bundle, public_path):
     )
 
 
+def preview_home(bindings):
+    """Derive a preview account from the common root of all permission paths."""
+    slots = read_json(ROOT / "codex/templates/policy-provenance.json")[
+        "permission_path_slots"
+    ]
+    homes = set()
+    for path, token in slots.items():
+        absolute = bindings[token.removeprefix("@local:")]
+        if not isinstance(absolute, str) or not absolute.endswith(path[1:]):
+            raise ValueError("Invalid SSH preview path")
+        homes.add(Path(absolute.removesuffix(path[1:])))
+    if len(homes) != 1:
+        raise ValueError("Inconsistent target home for SSH agent")
+    return homes.pop()
+
+
+def configure_ssh_agent(bundle, enabled, home):
+    """Only an opted-in machine may request its own 1Password agent."""
+    if type(enabled) is not bool:
+        raise ValueError("workspace_onepassword_ssh must be a boolean")
+    if not enabled:
+        return
+    if home is None or not home.is_absolute() or ".." in home.parts:
+        raise ValueError("SSH agent requires a verified target home")
+    socket = home / "Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+    network = bundle["config"]["permissions"]["workspace-net"]["network"]
+    if "unix_sockets" in network:
+        raise ValueError("SSH agent conflicts with existing socket policy")
+    network["unix_sockets"] = {str(socket): "allow"}
+
+
+def bind_account(bundle, bindings, target_home):
+    agent = bindings.pop("workspace_onepassword_ssh", False)
+    account = (
+        preview_home(bindings) if agent is True and target_home is None else target_home
+    )
+    verify_home(bindings, account)
+    configure_ssh_agent(bundle, agent, account)
+
+
 def render(bindings_path, *, public_path=None, target_home=None):
     bindings = read_json(bindings_path)
     if not isinstance(bindings, dict):
@@ -403,7 +443,7 @@ def render(bindings_path, *, public_path=None, target_home=None):
     local_defaults = bindings.pop("omitted_desktop_device_preferences", [])
     require_additional_projects(projects)
     bundle = read_bundle(omitted, local_defaults, public_path)
-    verify_home(bindings, target_home)
+    bind_account(bundle, bindings, target_home)
     if target_home is not None and public_path is not None:
         bind_policy_source(bundle, public_path)
     return render_bundle(bundle, bindings, projects)
