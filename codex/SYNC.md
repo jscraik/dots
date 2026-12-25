@@ -14,7 +14,7 @@ Merging to `main` changes no Mac. Use the same reviewed Dots commit on each one.
 | Only workstation files changed | Follow [daily use](../home/README.md#daily-use). Leave Codex in place. |
 | Only Codex instructions changed since the installed revision | Follow [instruction-only updates](../docs/installation.md#instruction-only-updates). |
 | Any other managed Codex file changed | Review a full update using [steps 3–6](#set-up-the-mac). |
-| Both workstation and Codex files changed | Follow daily use, then the Codex row that applies. |
+| Both workstation and Codex files changed | Follow [daily use](../home/README.md#daily-use), then review a full update using [steps 3–6](#set-up-the-mac). |
 | Installed files differ from the receipt | [Review the differences](#review-a-blocked-update) first. |
 
 Do not manage `~/.codex` with chezmoi while the Dots installer owns it. The
@@ -209,8 +209,8 @@ access to it.
    in the state directory with the live settings. Check project trust, helper
    roots, session storage, service registrations and hook consent. Stop at any
    mismatch, and start again if the live file changes. Set `plan_digest` to the
-   returned digest, then apply. Both installer commands should report
-   `status: applied`.
+   returned digest and record it privately, then apply. Both installer commands
+   should report `status: applied`.
 
    ```sh
    cmp codex/config.toml "$state_dir/payload/codex/templates/desktop-source.toml"
@@ -218,8 +218,7 @@ access to it.
    "$python" -I -B scripts/install-codex.py check --state-dir "$state_dir" --plan-digest "$plan_digest"
    ```
 
-   Record `plan_digest` privately. Keep the plan and the previous installation for
-   rollback.
+   Keep the plan and the previous installation for rollback.
 
 6. In Desktop, review trust for each private checkout and approve the hooks you
    want. Then run the [verification](#desktop-hook-verification).
@@ -252,18 +251,22 @@ Let a normal turn finish, and record any `Stop` hook warning.
 These commands are for a full installation. If the `state_dir` in
 `~/.codex/.dots-package.json` holds a `hook-plan.json`, a hook-only release is active.
 Skip them and run [that release's check](../docs/installation.md#hook-only-updates)
-before and after the chat instead. It does not count temporary projects.
+before and after the chat instead, from its own signed checkout and with its recorded
+digest. Both runs should report `applied`. It does not count temporary projects, so
+compare approvals and helper roots privately.
 
-In a new Terminal, go to the Dots checkout and find the active installation again:
+In a new Terminal, find the active installation and the checkout it came from:
 
 ```sh
 python=/opt/dots-hook-tools/current/bin/python3
 state_dir=$(jq -er '.state_dir' "$HOME/.codex/.dots-package.json")
 plan_digest=$(shasum -a 256 "$state_dir/plan.json" | cut -d ' ' -f 1)
 printf '%s\n' "$state_dir" "$plan_digest"
+jq -r '.root, .revision' "$state_dir/origin.json"
 ```
 
-Stop if the digest differs from the one you recorded.
+Stop if the digest differs from the one you recorded. Go to that exact checkout. It
+must be clean and at that revision, because the check rejects any other.
 
 Run this check and note `temporary_projects`:
 
