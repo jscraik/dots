@@ -147,10 +147,10 @@ access to it.
 2. Prepare the [protected hook tools](../docs/installation.md#protected-hook-tools-prerequisite)
    and this account's private bindings.
 
-3. If `~/.local/share/dots/instruction-updater/pending.json` exists, stop and
-   [finish that interrupted update](#finish-an-interrupted-update) first. Then, in a
-   clean Dots checkout at the reviewed commit, check the source and find the
-   current installation, if there is one.
+3. If `~/.local/share/dots/instruction-updater/pending.json` exists, follow
+   [Finish an interrupted update](#finish-an-interrupted-update) until it tells you to
+   continue. Then, in a clean Dots checkout at the reviewed commit, check the source
+   and find the current installation, if there is one.
 
    ```sh
    git status --short
@@ -332,8 +332,10 @@ itself after a successful update. Never delete or edit that file.
 2. If it reports `applied`, continue. If it reports `blocked`, keep `pending.json` and
    the `generations` folder, then run the
    [installation check](#verify-a-new-projectless-chat).
-3. If that check passes, the active installation is intact. Keep the updater paused
-   and continue with a full update. If it fails, stop and review the reported reason.
+3. If that check fails, stop and review the reported reason. If it passes, the active
+   installation is intact. Confirm that the updater is suspended, then continue with a
+   full update. The installer does not read `pending.json`, so leave it in place.
+   Keep the updater suspended afterwards until that record has been reviewed.
 
 ## Working-directory errors
 
