@@ -147,8 +147,10 @@ access to it.
 2. Prepare the [protected hook tools](../docs/installation.md#protected-hook-tools-prerequisite)
    and this account's private bindings.
 
-3. In a clean Dots checkout at the reviewed commit, check the source and
-   find the current installation, if there is one.
+3. If `~/.local/share/dots/instruction-updater/pending.json` exists, stop and
+   [resolve that interrupted update](#review-a-blocked-update) first. Then, in a
+   clean Dots checkout at the reviewed commit, check the source and find the
+   current installation, if there is one.
 
    ```sh
    git status --short
@@ -183,8 +185,9 @@ access to it.
    private bindings file. A new setup or an unchanged managed installation needs
    no proof. Otherwise, set the proof's absolute path and uncomment its line:
 
-   - Existing files that Dots did not install: use an
-     [adoption proof](../docs/installation.md#adopt-an-unmanaged-first-installation).
+   - Existing files that Dots did not install, or an earlier adoption that kept local
+     rules: use an [adoption proof](../docs/installation.md#adopt-an-unmanaged-first-installation).
+     For an update, include the previous plan and config evidence.
    - Local settings to keep on a managed Mac: use a
      [project trust proof](../docs/installation.md#instruction-only-updates).
    - An active hook-only release: [roll it back](../docs/installation.md#hook-only-updates)
@@ -202,7 +205,7 @@ access to it.
      --state-dir "$state_dir" "${review_args[@]}"
    ```
 
-   If this fails, read the private diagnostic in the state directory and retry
+   Let it finish, which can take several minutes. If it fails, read the private diagnostic in the state directory and retry
    with a new one. Keep the old receipt and leave every check enabled.
 
 5. Require `status: prepared`. Privately compare `prepared-desktop-config.toml`
@@ -221,7 +224,8 @@ access to it.
    Keep the plan and the previous installation for rollback.
 
 6. In Desktop, review trust for each private checkout and approve the hooks you
-   want. Then run the [verification](#desktop-hook-verification).
+   want. After an update, check that session storage, service registrations and the
+   settings you kept are unchanged, and that removed hooks are gone. Then run the [verification](#desktop-hook-verification).
 
 ## What each Mac gets
 
@@ -290,7 +294,9 @@ the live settings or edit receipts to clear the block.
    `origin.json`. Run the [installation check](#verify-a-new-projectless-chat).
 2. Privately compare the live settings with `prepared-desktop-config.toml` there.
    Desktop owns `model_verbosity` and `model_reasoning_summary`. Review changes to
-   the model, reasoning effort and project trust separately.
+   the model, reasoning effort and project trust separately. If Desktop changed a
+   registration, use the
+   [Desktop review procedure](../docs/installation.md#desktop-restart-compatibility-candidate).
 3. If this Mac has the five-minute updater, read
    `~/.local/share/dots/instruction-updater/status.json`. If `pending.json` is beside
    it, resolve that interrupted update first and keep its files. Check that the
