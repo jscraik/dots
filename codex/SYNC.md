@@ -14,6 +14,7 @@ Merging to `main` changes no Mac. Use the same reviewed Dots commit on each one.
 | Only workstation files changed | Follow [daily use](../home/README.md#daily-use). Leave Codex in place. |
 | Only Codex instructions changed since the installed revision | Follow [instruction-only updates](../docs/installation.md#instruction-only-updates). |
 | Any other managed Codex file changed | Review a full update using [steps 3–6](#set-up-the-mac). |
+| Both workstation and Codex files changed | Follow daily use, then the Codex row that applies. |
 | Installed files differ from the receipt | [Review the differences](#review-a-blocked-update) first. |
 
 Do not manage `~/.codex` with chezmoi while the Dots installer owns it. The
@@ -187,7 +188,8 @@ access to it.
    - Local settings to keep on a managed Mac: use a
      [project trust proof](../docs/installation.md#instruction-only-updates).
    - An active hook-only release: [roll it back](../docs/installation.md#hook-only-updates)
-     to the full installation first.
+     to the full installation first. If preparation then fails, reapply that release
+     with the same receipts.
 
    Stop if an existing receipt is missing or unreadable.
 
@@ -216,7 +218,8 @@ access to it.
    "$python" -I -B scripts/install-codex.py check --state-dir "$state_dir" --plan-digest "$plan_digest"
    ```
 
-   Keep the plan and the previous installation for rollback.
+   Record `plan_digest` privately. Keep the plan and the previous installation for
+   rollback.
 
 6. In Desktop, review trust for each private checkout and approve the hooks you
    want. Then run the [verification](#desktop-hook-verification).
@@ -246,6 +249,18 @@ Let a normal turn finish, and record any `Stop` hook warning.
 
 ### Verify a new projectless chat
 
+In a new Terminal, go to the Dots checkout and find the active installation again:
+
+```sh
+python=/opt/dots-hook-tools/current/bin/python3
+state_dir=$(jq -er '.state_dir' "$HOME/.codex/.dots-package.json")
+plan_digest=$(shasum -a 256 "$state_dir/plan.json" | cut -d ' ' -f 1)
+printf '%s\n' "$state_dir" "$plan_digest"
+```
+
+Stop if the digest differs from the one you recorded. A hook-only release has no
+`plan.json`, so use [its own check](../docs/installation.md#hook-only-updates).
+
 Run this check and note `temporary_projects`:
 
 ```sh
@@ -253,7 +268,8 @@ Run this check and note `temporary_projects`:
 ```
 
 Open a new projectless chat. Ask it to create and read back `studio-check.txt` in
-its outputs folder. When the turn ends, run the check again. Both runs should
+its outputs folder. When the turn ends, record any `Stop` hook warning and run the
+check again. Both runs should
 report `applied`, `temporary_projects` should rise by one, and approvals and
 helper roots should not change. If not, find the exact change. Never approve the
 parent folder or give helpers access to a temporary one.
@@ -264,13 +280,16 @@ Keep using the current installation while you investigate. Do not uninstall, res
 the live settings or edit receipts to clear the block.
 
 1. Follow `state_dir` in `~/.codex/.dots-package.json` and read the revision in
-   `origin.json`. Run the check above with that installation's plan digest.
+   `origin.json`. Run the [installation check](#verify-a-new-projectless-chat).
 2. Privately compare the live settings with `prepared-desktop-config.toml` there.
    Desktop owns `model_verbosity` and `model_reasoning_summary`. Review changes to
    the model, reasoning effort and project trust separately.
 3. If this Mac has the five-minute updater, read
    `~/.local/share/dots/instruction-updater/status.json`. If `pending.json` is beside
-   it, resolve that interrupted update first and keep its files.
+   it, resolve that interrupted update first and keep its files. Check that the
+   updater's own checkout is at the installed revision and its `accepted-main` tree
+   matches the installed tree. A manual install can leave them out of step. Keep the
+   updater paused until they match and every commit in between is reviewed.
 
 To see whether the updater is suspended, without starting it:
 
