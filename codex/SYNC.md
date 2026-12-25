@@ -110,7 +110,16 @@ each Mac keeps its own sign-ins. Finish one Mac before starting the next.
    Create that file empty, rename the unfinished `~/dots-cutover-backup/stage1`
    or `stage2` folder, and paste the block again.
 
-5. **Install the mise tools.** Open a new terminal. If
+5. **Install the apps and tools.** Applying the files installs nothing. Open a
+   new terminal and check the notes at the top of `~/.Brewfile` for one-time
+   steps. Then install anything missing from it. Existing packages keep their
+   versions.
+
+   ```bash
+   brew bundle install --file="$HOME/.Brewfile" --no-upgrade
+   ```
+
+   Next, install the mise tools. If
    `~/.config/mise/conf.d/existing-tools.local.toml` exists, first run the
    [local lock step](../mise/SYNC.md#install-and-check-the-selected-component).
    Without that lock, the install fails.
@@ -188,7 +197,8 @@ fi
 
 ## Set up the Mac
 
-1. [Set up the shared files with chezmoi](#set-up-another-mac-with-chezmoi). Install ChatGPT Desktop in
+1. If this Mac does not use chezmoi yet, first
+   [set up the shared files](#set-up-another-mac-with-chezmoi). Install ChatGPT Desktop in
    `/Applications/ChatGPT.app` using the [official download](https://chatgpt.com/download/).
    Open Codex in the app once to initialise the local account. The new app
    supports Apple silicon and Intel on macOS 14 or later. Use the same Dots

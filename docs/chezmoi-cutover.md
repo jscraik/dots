@@ -1,6 +1,7 @@
 # chezmoi cutover plan
 
-Status: stages 1 and 2 are done on the first Mac. Stage 3 is still a draft.
+Status: stages 1 and 2 were applied to the first Mac on 24 December 2026.
+Stage 3 is still a draft.
 
 This plan replaces the Dots installer with chezmoi, one group of files at a
 time. Each stage needs its own go-ahead. Do one Mac first, use it for a few
