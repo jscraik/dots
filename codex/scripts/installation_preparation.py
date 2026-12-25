@@ -127,7 +127,10 @@ def prepare_config_merge(context, runtime, inputs):
         if first_adoption['proof']['retire_legacy_notifier']:
             view.pop('notify')
     local_review = check_local_preferences(first_adoption, desktop, view, descriptor)
-    return reviewed_config_merge(canonical, original, local_review, desktop), original_bytes
+    merged = reviewed_config_merge(canonical, original, local_review, desktop)
+    if project_review and 'runner_successor' in project_review:
+        api.verify_runner_result(original, merged, project_review, runtime.parent, desktop)
+    return merged, original_bytes
 
 
 def reviewed_config_merge(canonical, original, local_review, desktop):
@@ -427,7 +430,23 @@ def allowed_staging_policy(public, merged, compat):
     for path in sorted(paths):
         if compat.get(source, path)['present']:
             compat.put(source, path, compat.get(effective, path))
+    review_runner_staging(source, effective, compat)
     return source
+
+
+def review_runner_staging(source, effective, compat):
+    policy = api.ROOT / api.MACHINE_POLICY
+    if not policy.exists():
+        return
+    saved = api.read_json(policy)
+    api.SCOPE._load_sibling('installation_machine').validate_policy(saved)
+    if 'runner_policy' not in saved:
+        return
+    # Only the machine-reviewed providers can replace corresponding portable defaults.
+    for name in api.runner_provider_names():
+        path = ('mcp_servers', name)
+        if compat.get(source, path)['present']:
+            compat.put(source, path, compat.get(effective, path))
 
 
 def stage_desktop_config(state, home, effective):

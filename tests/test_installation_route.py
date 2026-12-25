@@ -33,6 +33,20 @@ def write_registrations(db, settings):
 class DesktopProposalPublicationTests(unittest.TestCase):
     """Publication component checks do not need an installed toolchain."""
 
+    def test_runner_machine_policy_requires_matching_digest(self):
+        machine = self.installer.SCOPE._load_sibling('installation_machine')
+        base = dict(schema_version=1, desktop=[], upstream={}, predecessor={})
+        reviewed = base | {'project_review': {'runner_successor': 'a' * 64}}
+        machine.validate_policy(base)
+        for policy in (base, reviewed):
+            machine.validate_policy(policy | {'runner_policy': 'a' * 64})
+            for bad in (None, True, {}, [], 1, '', 'a' * 63, 'A' * 64, 'x' * 64, 'a' * 64 + '\n'):
+                with self.assertRaisesRegex(ValueError, 'runner approval'):
+                    machine.validate_policy(policy | {'runner_policy': bad})
+        for bad in (reviewed, reviewed | {'runner_policy': 'b' * 64}):
+            with self.assertRaisesRegex(ValueError, 'runner approval'):
+                machine.validate_policy(bad)
+
     def test_studio_shared_reconciliation_uses_only_selected_defaults(self):
         installer = self.installer
         compat = installer.module('studio_shared_fixture', ROOT / 'codex/scripts/desktop_compatibility.py')
@@ -3018,6 +3032,193 @@ raise SystemExit(module.main())
         config.write_bytes(original)
         database.unlink()
 
+    def runner_source(self, template):
+        (self.source_root / 'codex/config.toml').write_text(template)
+        self.source_git('add', 'codex/config.toml')
+        self.source_git('-c', 'user.name=Dots Test', '-c', 'user.email=dots-test@example.invalid',
+                        'commit', '-qm', 'fixture runner policy')
+        self.source_revision = self.source_git('rev-parse', 'HEAD').decode().strip()
+        self.source_tree = self.source_git('rev-parse', 'HEAD^{tree}').decode().strip()
+
+    def runner_predecessor(self):
+        overlay, live = self.helper_overlay_fixture()
+        original = self.state
+        servers = live['mcp_servers']
+        installer = self.import_installer(self.source_root)
+        policy = installer.module('runner_governance', self.source_root / 'codex/scripts/config_governance_policy.py')
+        tools = {name: {'approval_mode': mode} for (service, name), mode in
+                 policy.REQUIRED_MCP_TOOL_APPROVALS.items() if service == 'github'}
+        servers['github'] = {'command': '/fixture/github', 'env_vars': ['FIXTURE'], 'tools': tools,
+                             'required': False, 'startup_timeout_sec': 30}
+        servers['repo-prompt'] = {'command': '/fixture/repompt', 'required': False, 'startup_timeout_sec': 30}
+        servers['aikido']['command'] = '/fixture/aikido'
+        servers['node_repl']['env'] = {
+            'BROWSER_USE_CODEX_APP_VERSION': '1.0', 'NODE_REPL_TRUSTED_SERVICES': 'fixture-old',
+        }
+        self.second_installation()
+        config = self.runtime / 'config.toml'
+        config.write_text(GEN.toml_document(live))
+        bindings = json.loads(self.bindings.read_text())
+        bindings['reviewed_machine_policy'] = {k: live[k] for k in ('mcp_servers', 'projects')}
+        self.bindings.write_text(json.dumps(bindings))
+        return self.runner_adopt(overlay, original, config)
+
+    def runner_adopt(self, overlay, original, config):
+        def sha(path):
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+        proof = self.home / 'helper-adoption.json'
+        proof.write_text(json.dumps({
+            'devices': {'recorded': overlay['pairs']['reference']['new']['identity'][0],
+                        'observed': (self.runtime / '.dots-package.json').lstat().st_dev},
+            'retire_legacy_notifier': True, 'bindings_sha256': sha(self.bindings),
+            'plan_sha256': sha(original / 'helper-plan.json'), 'result_sha256': sha(original / 'helper-result.json'),
+            'config_sha256': sha(config)}))
+        digest = self.success(self.run_cli('prepare', '--home', self.home, '--state-dir', self.state,
+            '--bindings', self.bindings, '--mode', 'rehearsal', '--helper-adoption', proof))['plan_digest']
+        self.success(self.operation('apply', digest))
+        return digest
+
+    def runner_providers(self, servers):
+        selection = ['--account', 'fixture', 'run', '--environment', 'fixture']
+        python = ['/usr/bin/python3', '-I', '-S', '-c', 'raise SystemExit(1)']
+        for key in ('context7', 'linear', 'codex-repo'):
+            variable = servers[key].pop('bearer_token_env_var')
+            servers[key]['http_headers_helper'] = shlex.join([
+                '/usr/bin/env', 'OP_BIOMETRIC_UNLOCK_ENABLED=true', '/opt/homebrew/bin/op',
+                *selection, '--no-masking', '--', *python, variable])
+        servers['aikido']['command'] = str(self.payload / 'codex/scripts/aikido-mcp.sh')
+        args = [*selection, '--', *python, str(self.home), '/opt/homebrew/bin/github-mcp-server', 'stdio']
+        servers['github'].update(command='/opt/homebrew/bin/op', args=args,
+                                 env={'OP_BIOMETRIC_UNLOCK_ENABLED': 'true'}, env_vars=[])
+        servers['tessl-docs'].update(url='https://mcp.eu.tessl.io/mcp', disabled_tools=['execute_write'])
+        del servers['ditto-local'], servers['repo-prompt']
+        servers['safari-mcp'] = {'command': '/usr/bin/safaridriver', 'args': ['--mcp']}
+
+    def runner_observed(self, data):
+        self.runner_providers(data['mcp_servers'])
+        data['model'] = 'fixture-new-model'
+        data['mcp_servers']['node_repl']['env'].update(
+            BROWSER_USE_CODEX_APP_VERSION='2.0', NODE_REPL_TRUSTED_SERVICES='fixture-new')
+        data['desktop']['selected-avatar-id'] = 'fixture-avatar-new'
+        data['tui']['screen_reader_detection_done'] = True
+        data['tui']['model_availability_nux']['gpt-6.1-sol'] = 1
+        catalog = data['marketplaces']['openai-bundled']
+        del catalog['last_revision'], catalog['last_updated']
+        additions = [str(self.home / 'Documents' / str(i)) for i in range(4)]
+        for path in additions:
+            Path(path).mkdir(parents=True)
+            data['projects'][path] = {'trust_level': 'trusted'}
+        data['projects'][str(self.home)] = {'trust_level': 'trusted'}
+        return additions
+
+    def runner_proof(self, baseline, digest, config, additions, successor):
+        original = tomllib.loads(baseline)
+        catalogs = {name: {k: original['marketplaces'][name][k] for k in ('source', 'last_revision')}
+                    for name in ('openai-bundled', 'openai-primary-runtime')}
+        def sha(path):
+            return hashlib.sha256(path.read_bytes()).hexdigest()
+        return {'reference_sha256': sha(self.runtime / '.dots-package.json'), 'plan_sha256': digest,
+                'observed_config_sha256': sha(config), 'baseline_config': baseline,
+                'source_revision': self.source_revision, 'reviewed_source_tree': self.source_tree,
+                'additional_projects': additions, 'bindings_sha256': sha(self.bindings),
+                'runner_successor': successor,
+                'studio': {'catalogs': catalogs, 'desktop_paths': [['model'], ['mcp_servers', 'node_repl']],
+                           'retire_legacy_notifier': False}}
+
+    def test_runner_machine_replacement(self):
+        template = (self.source_root / 'codex/config.toml').read_text()
+        hosts = ('cloud-images.ubuntu.com', 'keyserver.ubuntu.com', 'osv-vulnerabilities.storage.googleapis.com',
+                 'ports.ubuntu.com', 'mcp.eu.tessl.io')
+        previous = template
+        for host in hosts[:-1]:
+            previous = previous.replace(f'"{host}" = "allow"\n', '')
+        self.runner_source(previous)
+        digest = self.runner_predecessor()
+        config = self.runtime / 'config.toml'
+        avatar = tomllib.loads(config.read_text())
+        avatar['desktop']['selected-avatar-id'] = 'fixture-avatar'
+        config.write_text(GEN.toml_document(avatar))
+        pin = self.success(self.operation('prepare-desktop-review', digest))['review_sha256']
+        self.state = self.home / 'installation/runner-baseline'
+        self.payload = self.state / 'payload'
+        digest = self.success(self.prepare_reviewed_update(pin))['plan_digest']
+        self.success(self.operation('apply', digest))
+        baseline = config.read_text()
+        data = tomllib.loads(baseline)
+        additions = self.runner_observed(data)
+        config.write_text(GEN.toml_document(data))
+        del data['projects'][str(self.home)]
+        data['mcp_servers']['safari-mcp'].update(required=False, startup_timeout_sec=30)
+        data['permissions']['workspace-net']['network']['domains'].update(dict.fromkeys(hosts, 'allow'))
+        successor = hashlib.sha256(GEN.toml_document(json.loads(json.dumps(data, sort_keys=True))).encode()).hexdigest()
+        bindings = json.loads(self.bindings.read_text())
+        bindings['reviewed_machine_policy'] = {k: data[k] for k in ('mcp_servers', 'projects')}
+        self.bindings.write_text(json.dumps(bindings))
+        self.runner_source(template)
+        proof = self.runner_proof(baseline, digest, config, additions, successor)
+        evidence = self.home / 'runner-proof.json'
+        evidence.write_text(json.dumps(proof))
+        self.state = self.home / 'installation/runner'
+        self.payload = self.state / 'payload'
+        args = ('prepare', '--home', self.home, '--state-dir', self.state, '--mode', 'rehearsal',
+                '--bindings', self.bindings, '--reviewed-project-trust', evidence)
+        before = self.snapshot()
+        for extra in ((), ('--runner-successor-sha256', '0' * 64)):
+            refusal = self.run_cli(*args, *extra)
+            self.assertNotEqual(refusal.returncode, 0)
+            self.assertFalse(self.state.exists())
+        result = self.success(self.run_cli(*args, '--runner-successor-sha256', successor))
+        digest = result['plan_digest']
+        self.interrupt_before_copy(digest)
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('check', digest))
+        installed = tomllib.loads(config.read_text())
+        self.assertNotIn(str(self.home), installed['projects'])
+        data['mcp_servers']['aikido']['command'] = str(self.payload / 'codex/scripts/aikido-mcp.sh')
+        for key in ('projects', 'mcp_servers', 'desktop', 'marketplaces', 'model', 'tui', 'permissions'):
+            self.assertEqual(installed[key], data[key])
+        self.runner_ordinary_update(installed, config)
+        self.success(self.operation('rollback', digest))
+        self.assert_restored_snapshot(before)
+        self.success(self.operation('rollback', digest))
+
+    def runner_ordinary_update(self, installed, config):
+        original = self.state, self.payload
+        bindings = json.loads(self.bindings.read_bytes())
+        bindings['reviewed_machine_policy'] = {key: installed[key] for key in ('mcp_servers', 'projects')}
+        self.bindings.write_text(json.dumps(bindings))
+        self.state = self.home / 'installation/runner-ordinary'
+        self.payload = self.state / 'payload'
+        before = self.snapshot()
+        plan = self.success(self.run_cli('prepare', '--home', self.home, '--state-dir', self.state,
+            '--mode', 'rehearsal', '--bindings', self.bindings, '--braid-bin', self.fixture.bin / 'braid'))
+        digest = plan['plan_digest']
+        self.success(self.operation('apply', digest))
+        self.success(self.operation('check', digest))
+        after = tomllib.loads(config.read_text())
+        installed['mcp_servers']['aikido']['command'] = str(self.payload / 'codex/scripts/aikido-mcp.sh')
+        for key in ('projects', 'mcp_servers', 'desktop', 'marketplaces', 'model', 'tui', 'permissions'):
+            self.assertEqual(after[key], installed[key])
+        self.success(self.operation('rollback', digest))
+        self.assert_restored_snapshot(before)
+        self.state, self.payload = original
+
+    def interrupt_before_copy(self, combined):
+        interruption = """
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+import os, sys
+spec = spec_from_file_location('interrupted_studio', Path(sys.argv[1]))
+installer = module_from_spec(spec)
+spec.loader.exec_module(installer)
+installer.publish_copy = lambda *args, **kwargs: os._exit(87)
+installer.apply(Path(sys.argv[2]), sys.argv[3])
+"""
+        stopped = subprocess.run([sys.executable, '-B', '-c', interruption,
+            str(self.payload / 'codex/scripts/install-codex.py'), str(self.state), combined],
+            cwd=self.payload, env=self.installed_env(), capture_output=True, text=True, timeout=90, check=False)
+        self.assertEqual(stopped.returncode, 87, stopped.stdout + stopped.stderr)
+
     def test_studio_combined_update_interruption_rerun_and_rollback(self):
         overlay, live = self.helper_overlay_fixture()
         helper_state = self.state
@@ -3217,20 +3418,7 @@ raise SystemExit(module.main())
         self.assert_restored_snapshot(before)
         self.assertIn('marketplace', (self.state / 'diagnostic.json').read_text())
         catalog_file.write_bytes(pinned_bytes)
-        interruption = """
-from importlib.util import module_from_spec, spec_from_file_location
-from pathlib import Path
-import os, sys
-spec = spec_from_file_location('interrupted_studio', Path(sys.argv[1]))
-installer = module_from_spec(spec)
-spec.loader.exec_module(installer)
-installer.publish_copy = lambda *args, **kwargs: os._exit(87)
-installer.apply(Path(sys.argv[2]), sys.argv[3])
-"""
-        stopped = subprocess.run([sys.executable, '-B', '-c', interruption,
-            str(self.payload / 'codex/scripts/install-codex.py'), str(self.state), combined],
-            cwd=self.payload, env=self.installed_env(), capture_output=True, text=True, timeout=90, check=False)
-        self.assertEqual(stopped.returncode, 87, stopped.stdout + stopped.stderr)
+        self.interrupt_before_copy(combined)
         self.success(self.operation('apply', combined))
         self.success(self.operation('apply', combined))
         self.success(self.operation('check', combined))

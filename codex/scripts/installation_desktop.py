@@ -129,6 +129,9 @@ def machine_desktop_review():
     canonical = tomllib.loads(api.SCOPE.read_regular(api.ROOT / 'codex/config.toml').decode())
     rows = machine.desktop_rows(policy, canonical, compat, api.LOCAL_DESKTOP_PATHS,
                                 api.studio_baseline_preferences(compat), api.LOCAL_DESKTOP_PLUGINS)
+    if policy.get('runner_policy'):
+        for key, after in api.runner_preferences().items():
+            rows.append({'path': list(key), 'before': compat.get(canonical, key), 'after': after})
     return {'state_dir': str(api.ROOT.parent), 'changes': rows}
 
 

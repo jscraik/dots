@@ -24,8 +24,7 @@ def helper_children(scope, parent, previous_projects, excluded, preserved):
 
 
 def upstream_digests(template, tables):
-    return {key: hashlib.sha256(json.dumps(template[key], sort_keys=True).encode()).hexdigest()
-                for key in tables}
+    return {key: hashlib.sha256(json.dumps(template[key], sort_keys=True).encode()).hexdigest() for key in tables}
 
 
 def observed_policy(compat, observed, upstream, paths, tables):
@@ -78,8 +77,7 @@ def previous_policy(previous, upstream, tables):
 
 
 def apply_review(policy, expected, project_review, desktop_review):
-    additions = project_review['additional_projects']
-    expected['projects'].update({name: {'trust_level': 'trusted'} for name in additions})
+    expected['projects'].update({name: {'trust_level': 'trusted'} for name in project_review['additional_projects']})
     policy['project_review'] = project_review
     if project_review.get('studio', {}).get('use_shared_pr_instructions') is True:
         policy['desktop'] = [row for row in policy['desktop'] if row['path'] != ['desktop', 'git-pr-instructions']]
@@ -109,12 +107,18 @@ def overlay(generated, policy, expected, approved, aikido_launcher, compat, tabl
 
 def validate_policy(policy):
     if (type(policy) is not dict or set(policy) - {'instruction_update', 'project_review', 'native_only_projects',
-                                      'native_only_project_exceptions', 'braid_retirement',
+                                      'native_only_project_exceptions', 'braid_retirement', 'runner_policy',
                                       'create_readiness_project', 'body_repair_project',
                                       'hosted_readiness_project', 'hook_event_directory'} != {'schema_version', 'upstream', 'desktop', 'predecessor'}
             or type(policy['schema_version']) is not int or policy['schema_version'] != 1
             or type(policy['desktop']) is not list):
         raise ValueError('Invalid installation-local policy')
+    review = policy.get('project_review')
+    pinned = isinstance(review, dict) and 'runner_successor' in review
+    digest = policy.get('runner_policy')
+    valid = isinstance(digest, str) and re.fullmatch('[a-f0-9]{64}', digest)
+    if (pinned or 'runner_policy' in policy) and (not valid or pinned and digest != review['runner_successor']):
+        raise ValueError('Invalid installation-local runner approval')
 
 
 def validate_baseline(key, before, compat):
@@ -379,11 +383,8 @@ def validate_catalog_location(name, source, selection, live, home, mode, bundled
 
 def reviewed_repl_env(old, new):
     """Admit Desktop's complete audio registration once, keeping existing values pinned."""
-    audio = {
-        'SKY_ENABLE_AUDIO': '1',
-        'NODE_REPL_ENABLE_AUDIO': '1',
-        'SKY_AUDIO_MODEL_ALLOWLIST': '["gpt-6.3-astra"]',
-    }
+    audio = {'SKY_ENABLE_AUDIO': '1', 'NODE_REPL_ENABLE_AUDIO': '1',
+             'SKY_AUDIO_MODEL_ALLOWLIST': '["gpt-6.3-astra"]'}
     if type(old) is not dict or type(new) is not dict:
         raise ValueError('Studio node_repl review requires Desktop environment tables')
     if old.keys().isdisjoint(audio) and all(new.get(k) == v for k, v in audio.items()):
