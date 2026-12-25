@@ -39,6 +39,76 @@ trust_level = "trusted"
 selected-avatar-id = "test"
 """
 
+    def seal_package(self, state, before, policy):
+        payload = state / "payload"
+        codex = payload / "codex"
+        codex.mkdir(parents=True)
+        if policy:
+            path = payload / self.api.MACHINE_POLICY
+            path.write_text(json.dumps(policy))
+            path.chmod(0o444)
+        files = self.api.SCOPE.fingerprint(payload)
+        digest = self.api.SCOPE.identity(files)
+        marker = dict(schema_version=2, mode="machine", home=str(self.home), state_dir=str(state),
+                      files=files, package_digest=digest, retained=[], before=before, session_evidence_root=None)
+        path = codex / ".deployment.json"
+        path.write_text(json.dumps(marker))
+        path.chmod(0o444)
+        for folder in (codex, payload):
+            self.addCleanup(folder.chmod, 0o700)
+            folder.chmod(0o555)
+        return digest
+
+    def generation(self, state, before, policy=None):
+        digest = self.seal_package(state, before, policy)
+        ref = json.dumps({"state_dir": str(state)}).encode()
+        expected = {
+            key: dict(kind="file", sha256=review.sha(raw), size=len(raw))
+            for key, raw in ((".dots-package.json", ref), ("config.toml", self.baseline))
+        }
+        plan = dict(schema_version=1, home=str(self.home), package_digest=digest,
+                    before=before, expected=expected)
+        raw = json.dumps(plan).encode()
+        (state / "plan.json").write_bytes(raw)
+        (state / "result.json").write_text(json.dumps(dict(status="applied", after=expected)))
+        return ref, review.sha(raw), expected
+
+    def migration_inputs(self):
+        self.baseline = b"[projects]\n[permissions]\n[hooks]\n"
+        absent = {key: {"kind": "absent"} for key in (".dots-package.json", "config.toml")}
+        ref, plan, before = self.generation(self.home / "prior", absent)
+        predecessor = dict(reference_sha256=review.sha(ref), plan_sha256=plan)
+        proof = dict(**predecessor, studio={}, observed_config_sha256=review.sha(self.baseline),
+                     bindings_sha256=review.sha(b"{}"), baseline_config=self.baseline.decode(),
+                     additional_projects=[], source_revision="a" * 40)
+        (self.home / "bindings").write_bytes(b"{}")
+        (self.home / "consent").write_text(json.dumps(proof))
+        state = self.home / "current"
+        (state / "backups").mkdir(parents=True)
+        (state / "backups/.dots-package.json").write_bytes(ref)
+        (state / "backups/config.toml").write_bytes(self.baseline)
+        (state / "prepared-desktop-config.toml").write_bytes(self.baseline)
+        return self.generation(state, before, dict(project_review=proof, predecessor=predecessor))
+
+    def snapshot(self):
+        return {path: path.read_bytes() if path.is_file() else None for path in self.home.rglob("*")}
+
+    def test_cli_reviews_valid_lineage_without_writes(self):
+        ref, plan, _ = self.migration_inputs()
+        (self.home / ".codex/.dots-package.json").write_bytes(ref)
+        (self.home / ".codex/config.toml").write_text(self.text)
+        before = self.snapshot()
+        args = [sys.executable, "-I", "-B", str(SCRIPT), "--home", str(self.home),
+                "--bindings", str(self.home / "bindings"), "--consent", str(self.home / "consent"),
+                "--marker", review.sha(ref), "--plan", plan, "--observed", review.sha(self.text.encode())]
+        result = subprocess.run(args, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["status"], "review_required")
+        self.assertIs(report["activation"], False)
+        self.assertEqual(report["remaining_project_hashes"], [review.sha(str(self.home / "project").encode())])
+        self.assertEqual(self.snapshot(), before)
+
     def test_only_home_omitted(self):
         proposed, paths = review.proposal(self.api, self.home, self.base, self.text)
         self.assertEqual(paths, [review.sha(str(self.home / "project").encode())])
