@@ -84,8 +84,10 @@ each Mac keeps its own sign-ins. Finish one Mac before starting the next.
    ```
 
 2. **Install the tools.** Use mise 2026.12.13 or newer, the version tested with
-   the current lock file. The last command makes chezmoi's own clone of `main`
-   and changes none of your settings.
+   the current lock file. `chezmoi init` makes its own clone of `main` and
+   changes none of your settings. The last command shows the commit it will use.
+   Use the same commit for Codex. If your other Macs are on an older one, update
+   them through [daily use](../home/README.md#daily-use) once this Mac works.
 
    ```bash
    brew update
@@ -93,6 +95,7 @@ each Mac keeps its own sign-ins. Finish one Mac before starting the next.
    brew upgrade mise
    mise --version
    chezmoi init https://github.com/jscraik/dots.git
+   chezmoi git -- log -1 --oneline
    ```
 
 3. **Read the whole preview.** Lines starting with `-` are what this Mac has now.
@@ -106,9 +109,10 @@ each Mac keeps its own sign-ins. Finish one Mac before starting the next.
 4. **Back up and apply.** Follow [stage 1](../docs/chezmoi-cutover.md#stage-1-homebrew-and-terminal),
    then the preview and apply blocks in
    [stage 2](../docs/chezmoi-cutover.md#stage-2-shell-and-mise). Each stage has
-   its own undo steps. If `cp` says a file does not exist, nothing was applied.
-   Create that file empty, rename the unfinished `~/dots-cutover-backup/stage1`
-   or `stage2` folder, and paste the block again.
+   its own undo steps. If `cp` says something does not exist, nothing was applied.
+   Create it empty, using `mkdir -p` for `~/.config/mise` and any other missing
+   folder, and `touch` for a file. Rename the unfinished
+   `~/dots-cutover-backup/stage1` or `stage2` folder, then paste the block again.
 
 5. **Install the apps and tools.** Applying the files installs nothing. Open a
    new terminal and check the notes at the top of `~/.Brewfile` for one-time
