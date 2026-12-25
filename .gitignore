@@ -519,7 +519,7 @@
 !/home/private_dot_config/mise/config.toml
 !/home/private_dot_config/mise/mise.lock
 !/home/private_dot_config/mise/conf.d/
-!/home/private_dot_config/mise/conf.d/existing-tools.toml.tmpl
+!/home/private_dot_config/mise/conf.d/existing-tools.local.toml.tmpl
 !/home/private_dot_config/mise/dot_mise/
 !/home/private_dot_config/mise/dot_mise/locks/
 !/home/private_dot_config/mise/dot_mise/locks/*/

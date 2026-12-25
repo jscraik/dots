@@ -145,6 +145,15 @@ silicon. Each Mac keeps its own 1Password integration and credential pipe.
 If GitHub CLI asks you to sign in, use `gh auth login` on that Mac and rerun
 the extension task. Never copy the sign-in state between machines.
 
+chezmoi keeps Semgrep 1.161.0 and CairoSVG 2.9.1 on Macs that already have
+them. It lists them in `~/.config/mise/conf.d/existing-tools.local.toml`, and
+mise records them in that Mac's own `mise.local.lock`. If the file exists,
+create that lock before `install --locked`, naming only the tools it lists:
+
+```sh
+"$(brew --prefix)/bin/mise" -C "$HOME" lock --global semgrep pipx:cairosvg
+```
+
 ```sh
 dots_mise="$(brew --prefix)/bin/mise"
 "$dots_mise" -C "$HOME" install --locked
