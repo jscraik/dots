@@ -148,7 +148,7 @@ access to it.
    and this account's private bindings.
 
 3. If `~/.local/share/dots/instruction-updater/pending.json` exists, stop and
-   [resolve that interrupted update](#review-a-blocked-update) first. Then, in a
+   [finish that interrupted update](#finish-an-interrupted-update) first. Then, in a
    clean Dots checkout at the reviewed commit, check the source and find the
    current installation, if there is one.
 
@@ -224,8 +224,11 @@ access to it.
    Keep the plan and the previous installation for rollback.
 
 6. In Desktop, review trust for each private checkout and approve the hooks you
-   want. After an update, check that session storage, service registrations and the
-   settings you kept are unchanged, and that removed hooks are gone. Then run the [verification](#desktop-hook-verification).
+   want. After an update, compare session storage, service registrations and the
+   settings you kept with `prepared-desktop-config.toml`, and check that removed
+   hooks are gone. If Desktop changed a registration, use the
+   [Desktop review procedure](../docs/installation.md#desktop-restart-compatibility-candidate).
+   Then run the [verification](#desktop-hook-verification).
 
 ## What each Mac gets
 
@@ -299,7 +302,7 @@ the live settings or edit receipts to clear the block.
    [Desktop review procedure](../docs/installation.md#desktop-restart-compatibility-candidate).
 3. If this Mac has the five-minute updater, read
    `~/.local/share/dots/instruction-updater/status.json`. If `pending.json` is beside
-   it, resolve that interrupted update first and keep its files. Check that the
+   it, [finish that interrupted update](#finish-an-interrupted-update) first. Check that the
    updater's own checkout is at the installed revision and its `accepted-main` tree
    matches the installed tree. A manual install can leave them out of step. Keep the
    updater paused until they match and every commit in between is reviewed.
@@ -315,6 +318,22 @@ launchctl print "$domain/$label"
 
 A disabled entry and a missing service together confirm that it is. Leave it
 suspended unless resuming it is separately authorised.
+
+### Finish an interrupted update
+
+The updater leaves `pending.json` when it stops partway. Running it once more
+finishes the update, or rolls it back if a check fails. It deletes `pending.json`
+itself after a successful update. Never delete or edit that file.
+
+1. This run can change the installed files, so get approval first. In Terminal, run
+   the command in `ProgramArguments` from
+   `~/Library/LaunchAgents/com.jscraik.dots-instruction-updater.plist` once. This
+   does not resume a suspended schedule.
+2. If it reports `applied`, continue. If it reports `blocked`, keep `pending.json` and
+   the `generations` folder, then run the
+   [installation check](#verify-a-new-projectless-chat).
+3. If that check passes, the active installation is intact. Keep the updater paused
+   and continue with a full update. If it fails, stop and review the reported reason.
 
 ## Working-directory errors
 
