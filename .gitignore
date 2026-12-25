@@ -463,6 +463,7 @@
 !/codex/scripts/tests/fixtures/tessl-name-mismatch-clean.txt
 !/codex/scripts/tests/test_pending_hook_findings.py
 !/codex/scripts/tests/test_pr_coderabbit_structured.py
+!/codex/scripts/tests/test_pr_coderabbit_defaults.py
 !/codex/scripts/tests/test_pr_codex_completion.py
 !/codex/scripts/tests/test_pr_readiness.py
 !/codex/templates/reconciliation-provenance.json

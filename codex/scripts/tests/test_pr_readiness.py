@@ -158,6 +158,87 @@ def required_check_pr(
     }
 
 
+class AdvisoryNoticeTests(unittest.TestCase):
+    head = "a" * 40
+    url = "https://github.com/o/r/runs/15"
+
+    def setUp(self):
+        self.job = dict(name="Greptile Review", id=10, node_id="job", head_sha=self.head,
+                        details_url="https://github.com/o/r/actions/runs/50/job/10",
+                        status="completed", conclusion="success", started_at="2026-12-10T12:00:00Z",
+                        completed_at="2026-12-10T12:00:04Z", app={"id": 15368, "slug": "github-actions"})
+        self.output = dict(title="Greptile Review Pending", text=None, annotations_count=0,
+                           summary="Greptile has not yet reviewed this PR. The check will update automatically "
+                           "when Greptile posts a review. Merge is allowed but Greptile review is still expected.")
+        self.notice = dict(self.job, id=15, node_id="note", details_url=self.url, external_id="",
+                           conclusion="neutral", output=self.output, completed_at="2026-12-10T12:00:05Z")
+
+
+    def evaluate(self, pr):
+        return MODULE.checks_lane(pr, self.head)["status"]
+
+    def cubic(self, host="github.com", **changes):
+        output = dict(title="Automatic AI review not started after branch rewrite", text=None, annotations_count=0,
+                      summary="This push rewrote the branch history, so cubic did not start an automatic review. "
+                      "Trigger a manual review to review the rewritten content.")
+        link = dict(number=7, url="https://api.github.com/repos/o/r/pulls/7",
+                    head=dict(sha=self.head), base=dict(sha="b" * 40))
+        raw = dict(self.notice, name="cubic · AI code reviewer", output=output, pull_requests=[link],
+                   app=dict(id=1082092, slug="cubic-dev-ai"), details_url="https://www.cubic.dev/pr/o/r/pull/7")
+        raw.update(changes)
+        row, ci = MODULE._collect_check_runs([{"check_runs": [raw, dict(self.job, name="validate")]}],
+                                             "o/r", self.head, host, 7)
+        row.update(isRequired=False, required_for_pr=None)
+        pr = required_check_pr([row, ci], self.head, [{"context": "validate", "app_id": 15368}])
+        pr.update(url="https://github.com/o/r/pull/7", statusCheckRollup=[dict(row, detailsUrl=raw["details_url"]), ci])
+        return pr, output
+
+    def test_optional_cubic_skip(self):
+        pr, output = self.cubic()
+        result = MODULE.checks_lane(pr, self.head)
+        self.assertEqual(result["status"], "pass", result)
+        self.assertIn("No review credit", result["details"]["optional_notices"][0])
+        for key, value in [("title", "other"), ("summary", "finding"), ("text", "note"), ("annotations_count", 1)]:
+            self.assertNotEqual(self.evaluate(self.cubic(output={**output, key: value})[0]), "pass")
+        for change in [dict(host="elsewhere"), dict(app=dict(id=2, slug="cubic-dev-ai")),
+                       dict(app=dict(id=1082092, slug="other")), dict(pull_requests=[]),
+                       dict(details_url="other"), dict(conclusion="failure")]:
+            self.assertNotEqual(self.evaluate(self.cubic(**change)[0]), "pass")
+
+    def test_cubic_identity_and_required_checks(self):
+        for key, value in [("isRequired", True), ("required_for_pr", 7), ("cubicRewriteBase", "d" * 40),
+                           ("head_sha", "c" * 40), ("completedAt", None)]:
+            pr, _ = self.cubic()
+            pr["requiredCheckEvidence"][0][key] = value
+            self.assertNotEqual(self.evaluate(pr), "pass")
+        for key in ("statusCheckRollup", "requiredCheckEvidence"):
+            pr, _ = self.cubic()
+            pr[key].append(pr[key][0])
+            self.assertNotEqual(self.evaluate(pr), "pass")
+        pr, _ = self.cubic()
+        pr["requiredCheckEvidence"][1]["conclusion"] = "failure"
+        self.assertNotEqual(self.evaluate(pr), "pass")
+
+    def test_cubic_conflicting_rollup(self):
+        for mismatch in [dict(status="NEUTRAL", conclusion="FAILURE"), dict(app={}), dict(head_sha="e" * 40),
+                         dict(id=42), dict(workflowName="build"), dict(isRequired=True)]:
+            pr, _ = self.cubic()
+            pr["statusCheckRollup"][0].update(mismatch)
+            self.assertNotEqual(self.evaluate(pr), "pass")
+        pr, _ = self.cubic()
+        required = required_check_pr(pr["requiredCheckEvidence"], self.head)
+        pr["requiredCheckPolicy"] = required["requiredCheckPolicy"]
+        self.assertNotEqual(self.evaluate(pr), "pass")
+
+    def test_partial_coverage_diagnostic(self):
+        body = ('<!-- This is an auto-generated comment: summarize by coderabbit.ai -->'
+                '<!-- final_review_risk_coverage:{"pathFiltersExcludedFiles":true} -->')
+        hints = MODULE._review_blocker_shape_hints("coderabbitai", "comment", body, self.head)
+        self.assertIn("coderabbit_filtered_coverage", hints)
+        self.assertIn("cannot clear", MODULE.review_clearance_guidance(self.head, diagnostics={"CodeRabbit": list(hints)}))
+        self.assertFalse(MODULE._review_blocker_shape_hints("coderabbitai", "comment", body.replace("true", "false"), self.head))
+
+
 class PrReadinessTests(unittest.TestCase):
     def test_hosted_ready_scope_requires_exact_local_branch_head_and_paths(self):
         root = Path('/fixture')

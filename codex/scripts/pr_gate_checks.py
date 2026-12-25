@@ -104,10 +104,57 @@ def _combine_check_outcomes(
     return combined
 
 
+def _neutral_cubic(row, visible):
+    return (row.get("__typename") == "CheckRun"
+            and row.get("status") == "completed" and row.get("conclusion") == "neutral"
+            and visible.get("status") in ("COMPLETED", "completed")
+            and visible.get("conclusion") in ("NEUTRAL", "neutral")
+            and visible.get("workflowName", "") == ""
+            and all(visible.get(k, row.get(k)) == row.get(k) for k in ("app", "head_sha", "id", "node_id"))
+            and api._rollup_attempt_identity(row) == api._rollup_attempt_identity(visible))
+
+
+def _same_cubic_notice(row, visible, pr, policy, head):
+    slug, number = policy["repository"], pr.get("number")
+    started = api._codex_event_time(row.get("startedAt"))
+    completed = api._codex_event_time(row.get("completedAt"))
+    return (api._positive_check_id(number) and pr.get("headRefOid") == row.get("head_sha") == head
+            and pr.get("url") == f"https://github.com/{slug}/pull/{number}"
+            and row.get("app") == {"id": 1082092, "slug": "cubic-dev-ai"}
+            and row.get("cubicRewriteBase") == pr.get("baseRefOid") == policy["base_sha"]
+            and row.get("isRequired") is False and row.get("required_for_pr") is None
+            and visible.get("isRequired", False) is False and visible.get("required_for_pr") is None
+            and visible.get("detailsUrl") == f"https://www.cubic.dev/pr/{slug}/pull/{number}"
+            and started is not None and completed is not None and started <= completed
+            and _neutral_cubic(row, visible))
+
+
+def _separate_cubic(pr, policy, runs, head):
+    name = "cubic · AI code reviewer"
+    rollup = pr.get("statusCheckRollup")
+    if not isinstance(rollup, list) or not all(isinstance(r, dict) for r in rollup):
+        return runs, pr
+    if any(r["context"].casefold() == name.casefold() for r in policy["required_checks"]):
+        return runs, pr
+    rows = [r for r in runs if r.get("name") == name]
+    visible = [r for r in rollup if r.get("name") == name]
+    if len(rows) != 1 or len(visible) != 1 or not _same_cubic_notice(rows[0], visible[0], pr, policy, head):
+        return runs, pr
+    return [r for r in runs if r is not rows[0]], {**pr, "statusCheckRollup": [r for r in rollup if r is not visible[0]]}
+
+
 def _evaluate_current_check_attempts(
     pr: dict[str, Any], policy: dict[str, Any], evidence: list[dict[str, Any]],
     head_sha: str, root: Path | None,
 ) -> dict[str, Any]:
+    remaining, visible = _separate_cubic(pr, policy, evidence, head_sha)
+    result = _evaluate_remaining(visible, policy, remaining, head_sha, root)
+    if remaining is not evidence:
+        result["details"]["optional_notices"] = ["Cubic skipped after branch rewrite. No review credit."]
+    return result
+
+
+def _evaluate_remaining(pr, policy, evidence, head_sha, root):
     attempts = api._current_check_attempts(evidence, head_sha, pr.get("number"), pr.get("baseRefOid"))
     if root is not None and api._documentation_only(root, pr, head_sha):
         attempts, pr = api._optional_coderabbit_rollup(pr, attempts, policy, head_sha)

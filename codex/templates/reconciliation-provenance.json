@@ -65,13 +65,13 @@
     {
       "path": "codex/instructions/agents/16-git-and-release.md",
       "prior_candidate_sha256": "6831a23a8697fba882b6561d7e528f0842f4aeded557ddac580ff3b0283f5068",
-      "candidate_sha256": "d0eab5f03bb328864d77e4b152ac5ebc02b4d78a0f2f5ccdcababecb36ee356f",
+      "candidate_sha256": "2737b51aaf9582730ea407a326cc94f3f90d8c88bd0df87dc7f20c98de6cad33",
       "transformation": "Qualify Daybreak security, document normalized Codex squash attribution, and admit verified rate limits for thread reconciliation. Route Git operations and distinguish advisory fields from required proof."
     },
     {
       "path": "codex/instructions/agents/16a-review-reply-parsing.md",
       "prior_candidate_sha256": "3161d0862dfd778f43b309e4f862371fe24988b2fb05f3a8963c98a3148e4d07",
-      "candidate_sha256": "9ee443ac64e71a3cac4188958fb217b066c7ebd3f415b1799e42b6c14dc04340"
+      "candidate_sha256": "bbcca913b7d836cb60250e2cebad1e75b3241b47c6ccfeae41712acbdb326128"
     },
     {
       "path": "codex/instructions/managed-configuration.md",
@@ -99,7 +99,7 @@
     {
       "path": "codex/scripts/pr-readiness.py",
       "prior_candidate_sha256": "6c47ce8d869fb46b338f6ed354ec95eb554471c215bc90b9c1d76c69e9cb60ee",
-      "candidate_sha256": "359e170d5194b99c97994d5bd790ceb41965af9f9d901970dfe3fc30e8f99209",
+      "candidate_sha256": "affb33a26953821599ad9f03824ce4cd7084fde410e74d251186b0d3994c237c",
       "transformation": "Add fixed packaged-context admission; retain default disposable admission and original checks.; Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions. Preserve parsed Python behavior and admission ordering during explicit per-import E402 annotation or mechanical layout cleanup; retain all other lint and scope checks. Accept the observed fixed Codex closing phrases Keep it up! and Nice work! while retaining the complete authenticated, head-bound report and footer contract. Consolidate findings 24, 26, 32 and 33: validate receipt shape before use, authenticate required-check policy and exact-head presence without weakening observed failures, evaluate bot concerns before human clearance, and bind consumption to the exact PR and repository. Qualify separately authorised operation-bound lifecycle receipts with exact transitions, five-minute expiry, remote replacement ancestry, original PR/head coverage and post-state readback; these receipts prove no CI, review or merge clearance. Use the provider workflow run ID to group reruns and keep checks without a workflow run separate. Recognize the observed Tessl project-preflight approval only with a same-head native check attesting the exact formal review ID and zero annotations. Authenticate GitHub.com CircleCI commit statuses by exact REST and GraphQL identity and recognize the provider-attested incremental Tessl approval without clearing historical concerns. Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory. Retire earlier failed PR checks only after a later successful run of the same job and workflow on the same PR, base and head. Classify only the literal Finder rule appended to an otherwise unchanged regular root .gitignore as routine configuration. Recognise paired unchecked CodeRabbit Simplify code controls. Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports. Fetch authenticated historical Tessl checks and recognise verified historical authoring reviews as neutral. Diagnose skipped CodeRabbit reviews and differing completed Codex revisions without granting clearance. Match manual request and receipt provenance and classify superseded skips. Bind manual reports and verify edited CodeRabbit explanations against their preceding full review. Bind linked reports and distinguish stale security holds."
     },
     {
@@ -110,7 +110,7 @@
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "69d56605ebfa3b3d188bd22c0a1e35c5eb58688da12873ac67e7ad930eb34893",
+      "candidate_sha256": "b2f461945f4e5be996a286da22f3d2b73670820070f8c471e07492105bc7c45b",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions."
     },
     {
@@ -181,7 +181,7 @@
     {
       "path": "codex/scripts/tests/test_pr_readiness.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "4ef051cd3219fe527042a6f579318815122e9a99001ff3a9cae8b6a3b3b372b9",
+      "candidate_sha256": "751460ac86dcda6b4b01b4272e636db8904322ab84487a0d848fe98134408b8f",
       "transformation": "Preserve selected checks and add synthetic missing-check and dismissed historical-review scenarios from the coordinated follow-up; production policy is unchanged. Exercise the observed Keep it up! report through existing author, head, review-state, footer and appended-failure rejection controls. Recognise the exact observed Nice work! Codex ending; retain stale-head, provider, footer, record-only and appended-finding rejection. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Isolate the fsmonitor test from inherited Git repository overrides and verify the monitor can run. Cover shared, distinct and absent workflow run identities in the readiness gate. Exercise the observed Tessl project-preflight approval and reject failed or ambiguous provider joins and finding-bearing variants. Exercise exact status publisher and PR eligibility, duplicate outcome preservation, and native Tessl approval provenance. Exercise the matched Tessl advisory and reject foreign, stale, malformed and incomplete evidence. Reuse an isolated pinned parser per reply matrix and cross-check the first empty and nonempty result per mode against the normal launcher. Test superseded workflow failures, repeated attempts and pending or mismatched jobs. Require the exact .DS_Store addition and reject broader rules, other paths and mode changes. Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports. Cover historical Tessl discovery and output checks, skipped CodeRabbit reviews and both directions of Codex revision mismatches. Exercise superseded optional no-files skips while retaining required checks.",
       "additional_source": {
         "revision": "d3b8f231dc659bde32ebac5e5c305b75b7589d4e",
@@ -220,7 +220,7 @@
     {
       "path": "tests/test_pending_fixes.py",
       "prior_candidate_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "candidate_sha256": "0d6a3d9b5508e04091b1dd49490278adfa2270408eca50c2eeea63a05ff2070a",
+      "candidate_sha256": "5947b2c7e0cf1352d5e85e3f5c8204cdfacadc0cdb314b6ed46308853bcc250e",
       "transformation": "Clear mechanical Ruff diagnostics and align local handover checks. Preserve source identity, file modes and required validation decisions. Split hook cases into two complementary tests with a shared 90-second worker deadline per test. Keep the readiness suite intact. Verify ordered execution, exact case coverage and rejection of empty or duplicate input."
     }
   ],

@@ -9,7 +9,6 @@ import re
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-
 def _load_content():
     path = Path(__file__).resolve().with_name("pr_coderabbit_content.py")
     spec = importlib.util.spec_from_file_location("pr_coderabbit_content", path)
@@ -30,7 +29,6 @@ _known_provider_assertion = _CONTENT._known_provider_assertion
 
 _VERIFY_SETUP = '### CodeRabbit Verify\n\n- [ ] <!-- {"checkboxId":"run-qa-agent"} --> Set up Verify and test this PR'
 
-
 def _without_verify_invitation(body):
     if "verify_invitation_" not in body:
         return body
@@ -46,7 +44,6 @@ def _without_verify_invitation(body):
     if not after.startswith("\n<!-- recent_review_start -->") or not before.endswith("\n"):
         raise ValueError("misplaced verification invitation")
     return before + after
-
 
 def _quoted_governance_run(quoted, slug):
     prefix = ("**GitHub Check: governance/review**: governance/review\n\nConclusion: `failure`\n\n"
@@ -72,7 +69,6 @@ def structured_summary(body, slug, number, head):
     except ValueError:
         return None
 
-
 def _approval_notice(body, slug, number, head):
     notice, content = _block(body, "approval_notice")
     expected = (
@@ -89,7 +85,6 @@ def _approval_notice(body, slug, number, head):
         return None
     return body.replace(slot, "<!-- recent_review_status_start -->", 1)
 
-
 def _passing_checks(body):
     region, checks = _block(body, "pre_merge_checks_walkthrough")
     title, content = _wrapper(checks)
@@ -98,13 +93,11 @@ def _passing_checks(body):
     rows = [line.split("|") for line in table.splitlines() if line.strip()][2:]
     return region, dict(zip(names, (row[-2].strip() for row in rows), strict=True)), details
 
-
 def _only_added_passes(old, new):
     # Neither changed prose nor a new narrative is a machine verdict.
     added = new.keys() - old.keys()
     return (old.items() <= new.items() and bool(added)
             and all(new[name] in {"Passed.", "Validation passed."} for name in added))
-
 
 def _checks_refresh(body, original, slug, number, head):
     if "<!-- pre_merge_checks_walkthrough_start -->" not in body:
@@ -122,7 +115,6 @@ def _checks_refresh(body, original, slug, number, head):
     return ((body == updated or body.rstrip() == (before + after).rstrip())
             and structured_summary(updated, slug, number, head) is not None)
 
-
 def _compact_matches(body: str, original: str, slug: str, number: int, head: str) -> bool:
     """Classify a display edit pending authentication and native timing."""
     body, original = body.replace("\r\n", "\n"), original.replace("\r\n", "\n")
@@ -138,7 +130,6 @@ def _compact_matches(body: str, original: str, slug: str, number: int, head: str
     body = _approval_notice(body, slug, number, head) if "approval_notice_" in body else body
     return body is not None and (body.rstrip() == (before + after.removeprefix("\n")).rstrip()
                                  or _checks_refresh(body, original, slug, number, head))
-
 
 def _adapt_compact(body, original, slug, number, head):
     if not _compact_matches(body, original, slug, number, head):
@@ -162,12 +153,10 @@ def compact_summary(body: str, history: dict, slug: str, number: int, head: str)
         return None
     return None
 
-
 def _time(value: Any) -> datetime:
     if not isinstance(value, str) or re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", value) is None:
         raise ValueError("invalid evidence timestamp")
     return datetime.fromisoformat(value)
-
 
 def _matches_pull(link: dict, pr: dict, slug: str, head: str) -> bool:
     repository_url = f"https://api.github.com/repos/{slug}"
@@ -195,7 +184,6 @@ def _verify_author(entry, structured, history, *, request_edit_time=None):
         or history["author"] != {"login": "coderabbitai", "__typename": "Bot"}):
         raise ValueError("inconsistent review evidence")
 
-
 def _only_request_toggle(previous, current, head):
     previous = previous.replace("\r\n", "\n")
     current = current.replace("\r\n", "\n")
@@ -204,7 +192,6 @@ def _only_request_toggle(previous, current, head):
     pattern = r"^> - \[ \] <!-- (?:" + manual + "|" + demand + ")$"
     toggled, count = re.subn(pattern, lambda m: m[0].replace("[ ]", "[x]", 1), previous, flags=re.MULTILINE)
     return count == 1 and current == toggled
-
 
 def _verify_editors(nodes, pending, pr, head):
     """Only a pre-run checkbox click may differ from bot-authored history."""
@@ -221,7 +208,6 @@ def _verify_editors(nodes, pending, pr, head):
             or not _only_request_toggle(older["diff"], node["diff"], head)):
             raise ValueError("unexpected review edit")
 
-
 def _edits(entry, history):
     edits = history["userContentEdits"]
     nodes = edits["nodes"]
@@ -236,13 +222,11 @@ def _edits(entry, history):
             raise ValueError("inconsistent review evidence")
     return sorted(nodes, key=lambda node: node["editedAt"], reverse=True)
 
-
 def _verify_latest(nodes, structured, entry):
     terminal = nodes[0]
     if (terminal["diff"] != structured["summary_body"] or terminal["editedAt"] != entry["updated_at"]
         or terminal["createdAt"] != terminal["editedAt"]):
         raise ValueError("inconsistent review evidence")
-
 
 def _versions(nodes, run_line, compact):
     versions = []
@@ -254,7 +238,6 @@ def _versions(nodes, run_line, compact):
                            for node in nodes[len(versions):]):
         raise ValueError("inconsistent review evidence")
     return versions
-
 
 def _rich_edits(versions, compact, rich_body, slug, pr, head):
     original, latest = versions[-1], versions[0]["diff"]
@@ -279,7 +262,10 @@ def _review_edits(nodes, structured, slug, pr, head):
     def compact(node):
         return rich_body is not None and _compact_matches(node["diff"], rich_body, slug, pr["number"], head)
     versions = _versions(nodes, run_line, compact)
-    rich = _rich_edits(versions, compact, rich_body, slug, pr, head)
+    if "first_body" in structured:
+        rich = verify_publication(versions, structured, _time)
+    else:
+        rich = _rich_edits(versions, compact, rich_body, slug, pr, head)
     return versions, rich, _pending(nodes[len(versions):], run_line, structured, slug, head, pr)
 
 
@@ -304,6 +290,8 @@ def _ui_pending(config):
 
 
 def _valid_run(config, structured, slug, head):
+    if "first_body" in structured:
+        return config == structured["defaults_config"]
     commit = re.findall(r"^- \*\*Commit\*\*: (.+)$", config, re.MULTILINE)
     return (re.findall(r"^- \*\*Run ID\*\*: `(" + UUID + r")`$", config, re.MULTILINE) == [structured["run_id"]]
         and (commit == [f"[{head[:7]}](<https://github.com/{slug}/commit/{head}>)"]
@@ -498,3 +486,14 @@ def native_check_binding(entry: dict, structured: dict, history: dict, checks: l
         return _bind(nodes, structured, checks, entry, pr, slug, head)
     except (ValueError, TypeError, KeyError, IndexError, AttributeError):
         return None
+
+
+def verify_publication(versions, structured, time):
+    if len(versions) != 2 or versions[1]["diff"] != structured["first_body"]:
+        raise ValueError("inconsistent original review")
+    if versions[0]["diff"] != structured["summary_body"]:
+        raise ValueError("changed risk publication")
+    delay = time(versions[0]["editedAt"]) - time(versions[1]["editedAt"])
+    if not 0 < delay.total_seconds() <= 5:
+        raise ValueError("invalid publication interval")
+    return versions
