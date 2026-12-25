@@ -198,6 +198,10 @@ class AdvisoryNoticeTests(unittest.TestCase):
         result = MODULE.checks_lane(pr, self.head)
         self.assertEqual(result["status"], "pass", result)
         self.assertIn("No review credit", result["details"]["optional_notices"][0])
+        pr["statusCheckRollup"][0]["workflowName"] = None
+        self.assertEqual(self.evaluate(pr), "pass")
+        pr["statusCheckRollup"][0]["workflowName"] = "required workflow"
+        self.assertNotEqual(self.evaluate(pr), "pass")
         for key, value in [("title", "other"), ("summary", "finding"), ("text", "note"), ("annotations_count", 1)]:
             self.assertNotEqual(self.evaluate(self.cubic(output={**output, key: value})[0]), "pass")
         for change in [dict(host="elsewhere"), dict(app=dict(id=2, slug="cubic-dev-ai")),
@@ -235,6 +239,11 @@ class AdvisoryNoticeTests(unittest.TestCase):
                 '<!-- final_review_risk_coverage:{"pathFiltersExcludedFiles":true} -->')
         hints = MODULE._review_blocker_shape_hints("coderabbitai", "comment", body, self.head)
         self.assertIn("coderabbit_filtered_coverage", hints)
+        guidance = MODULE.review_clearance_guidance(self.head, ["CodeRabbit", "Codex"], diagnostics={
+            "CodeRabbit": list(hints), "Codex": ["codex_security_review_in_progress"]})
+        self.assertIn("excluded changed files", guidance)
+        self.assertIn("CodeRabbit, Codex", guidance)
+        self.assertIn("wait for that run", guidance)
         self.assertIn("cannot clear", MODULE.review_clearance_guidance(self.head, diagnostics={"CodeRabbit": list(hints)}))
         self.assertFalse(MODULE._review_blocker_shape_hints("coderabbitai", "comment", body.replace("true", "false"), self.head))
 

@@ -287,7 +287,7 @@ _PANEL = """<a href="{href}"><picture><source media="(prefers-color-scheme: dark
 -->
 <!-- final_review_risk_coverage:{{"sourceCommitId":"{head}","coveredCommitId":"{head}","kind":"reviewed"}} -->
 
-The changes add weekly dependency updates and changed-line whitespace validation without changing application behavior. No concrete merge-blocking issue is established; hosted execution remains pending.
+{summary}
 
 <!-- final_review_risk_target {target} -->
 <!-- final_review_risk_end -->"""
@@ -322,25 +322,7 @@ The changed surface does not map to a changed system, dependency edge, entrypoin
 
 <!-- coderabbit_walkthrough_overview_removed -->
 
-**Changes: Dependency update schedule**
-
-|Layer / File(s)|Summary|
-|:---|:---|
-|**Configure weekly dependency updates** <br> `.github/dependabot.yml`|Dependabot is configured to check npm dependencies and GitHub Actions weekly.|
-
-**Changed-line validation**
-
-|Layer / File(s)|Summary|
-|:---|:---|
-|**Check changed lines in CI** <br> `.github/workflows/validate.yml`|The workflow fetches full Git history and runs `git diff --check` from the pull request base or previous push SHA to `HEAD`. It uses the empty-tree hash when the selected SHA contains only zeros.|
-
-<!-- This is an auto-generated comment: fix attribution related PRs by coderabbit.ai -->
-
-**Possibly related PRs**
-
-- [{slug}#{related}](https://github.com/{slug}/pull/{related}): This PR is described as carrying forward `#{related}` on current main, re-applying the same CI changed-line whitespace check and weekly Dependabot schedule.
-
-<!-- end of auto-generated comment: fix attribution related PRs by coderabbit.ai -->
+{walkthrough}
 
 </dd>
 </dl>
@@ -371,14 +353,29 @@ _CONFIG = """- **Source mode**: Auto
 - **Layers**: defaults
 - **Review profile**: CHILL
 - **Plan**: Advanced"""
-_FILES = """* `.github/dependabot.yml`
-* `.github/workflows/validate.yml`"""
+_RELATED = "<!-- This is an auto-generated comment: fix attribution related PRs by coderabbit.ai -->"
+_END_RELATED = "<!-- end of auto-generated comment: fix attribution related PRs by coderabbit.ai -->"
 
 
-def _panel(url, head, run, assets):
+def _description(text):
+    if not text.strip() or len(text) > 2048 or re.search(
+        r"[<>|\r\n]|action required|actionable|findings?|must fix|critical|vulnerabilit|"
+        r"changes requested|skipped|incomplete|paused|failed|potential.issue|outside diff", text, re.I
+    ):
+        raise ValueError("unexpected review narrative")
+    return text
+
+
+def _panel(url, head, run, assets, body):
     path, scope = url.split("?scope=")
     target = f"{path}/commits/{head}/runs/{run}/overview?scope={scope}&cs_focus=merge-risk"
-    return _PANEL.format(head=head, short=head[:5], target=target,
+    summary = body.partition('<!-- final_review_risk_coverage:')[2].partition('-->\n\n')[2].partition('\n\n')[0]
+    if summary not in {
+        "The changes add weekly dependency updates and changed-line whitespace validation without changing application behavior. No concrete merge-blocking issue is established; hosted execution remains pending.",
+        "No concrete merge-blocking issue is established.",
+    }:
+        raise ValueError("unrecognised risk summary")
+    return _PANEL.format(head=head, short=head[:5], target=target, summary=summary,
                          href=target.replace("&", "&amp;"), assets=assets)
 
 
@@ -400,9 +397,11 @@ def _fields(content, config, commits, files, head):
     run = re.fullmatch(re.escape(_CONFIG) + r"\n- \*\*Run ID\*\*: `(" + content.UUID + r")`", config[1])
     span = re.fullmatch(r"Reviewing files that changed from the base of the PR and between "
                         r"([a-f0-9]{40}) and " + re.escape(head) + r"\.", commits[1])
-    if not run or not span or files != ("Files selected for processing: 2", _FILES):
+    paths = files[1].splitlines()
+    if (not run or not span or not paths or files[0] != f"Files selected for processing: {len(paths)}"
+            or len(set(paths)) != len(paths) or any(not re.fullmatch(r"\* `[^`\r\n]+`", p) for p in paths)):
         raise ValueError("unverified run, range or selected files")
-    return run[1], span[1], config[1]
+    return run[1], span[1], config[1], paths
 
 
 def _validate_controls(content, body):
@@ -422,25 +421,57 @@ def _validate_controls(content, body):
         raise ValueError("unrecognised trailing content")
 
 
-def _information(content, body, slug, number, head, url):
-    related = re.findall(r"^\- \[" + re.escape(slug) + r"#([1-9][0-9]{0,9})\]", body, re.M)
-    if not url or len(related) != 1 or int(related[0]) >= number:
-        raise ValueError("invalid navigation")
-    return _INFORMATION.format(slug=slug, related=related[0], head=head, short=head[:5], assets=content.ASSETS)
+def _walkthrough_paths(tables):
+    paths = []
+    for section in tables.split("\n\n**"):
+        title, gap, header, rule, *rows = section.splitlines()
+        if gap or not title.endswith("**") or header != "|Layer / File(s)|Summary|" or rule != "|:---|:---|" or not rows:
+            raise ValueError("unknown walkthrough layout")
+        _description(title.removeprefix("**")[:-2])
+        for row in rows:
+            match = re.fullmatch(r"\|\*\*([^*|]+)\*\* <br> (.+)\|([^|]+)\|", row)
+            if not match:
+                raise ValueError("unexpected walkthrough row")
+            _description(match[1])
+            _description(match[3])
+            paths.extend("* " + item for item in match[2].split(", "))
+    return paths
+
+
+def _information(content, body, slug, number, head, files):
+    walkthrough = body.partition("<!-- coderabbit_walkthrough_overview_removed -->\n\n")[2].partition("\n\n</dd>")[0]
+    tables, marker, related = walkthrough.partition("\n\n" + _RELATED)
+    if not tables.startswith("**") or sorted(_walkthrough_paths(tables)) != sorted(files):
+        raise ValueError("walkthrough coverage mismatch")
+    if marker:
+        link = re.fullmatch(r"\n\n\*\*Possibly related PRs\*\*\n\n- \[" + re.escape(slug)
+                            + r"#([1-9][0-9]{0,9})\]\(https://github.com/" + re.escape(slug)
+                            + r"/pull/\1\): ([^\n]+)\n\n" + re.escape(_END_RELATED), related)
+        if not link or int(link[1]) >= number:
+            raise ValueError("invalid navigation")
+        _description(link[2])
+    return _INFORMATION.format(walkthrough=walkthrough, head=head, short=head[:5], assets=content.ASSETS)
 
 
 def parse_publication(content, body, slug, number, head):
     if len(body) > 262144 or content.PENDING_START in body:
         raise ValueError("invalid report")
+    original = body
+    body = body.replace("\r\n", "\n")
     content._check_failures(body)
     nav, url = content._navigation(body, slug, number)
-    recent, (run, base, config) = _recent(content, body, head)
-    info = _information(content, body, slug, number, head, url)
-    panel = _panel(url, head, run, content.ASSETS)
+    recent, (run, base, config, files) = _recent(content, body, head)
+    info = _information(content, body, slug, number, head, files)
+    panel = _panel(url, head, run, content.ASSETS, body)
     prefix = "\n".join((_HEADER, nav, _STATUS, panel, info, ""))
     if not body.startswith(prefix) or not body.endswith("\n" + recent):
         raise ValueError("unexpected review content")
     _validate_controls(content, body[len(prefix):-len(recent)])
-    return dict(summary_body=body, metadata_body=body, first_body=body.replace(panel + "\n", "", 1),
-                run_id=run, review_url=url, defaults_config=config, range_start=base,
-                selected_files=_FILES.splitlines())
+    return _publication_evidence(original, body, run, url, config, base, files)
+
+
+def _publication_evidence(original, body, run, url, config, base, files):
+    start = original.index('<a href=', original.index('<!-- recent_review_status_end -->'))
+    end = original.index('<details>', start)
+    return dict(summary_body=original, metadata_body=body, first_body=original[:start] + original[end:],
+                run_id=run, review_url=url, defaults_config=config, range_start=base, selected_files=files)

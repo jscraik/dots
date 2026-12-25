@@ -109,7 +109,7 @@ def _neutral_cubic(row, visible):
             and row.get("status") == "completed" and row.get("conclusion") == "neutral"
             and visible.get("status") in ("COMPLETED", "completed")
             and visible.get("conclusion") in ("NEUTRAL", "neutral")
-            and visible.get("workflowName", "") == ""
+            and visible.get("workflowName") in (None, "")
             and all(visible.get(k, row.get(k)) == row.get(k) for k in ("app", "head_sha", "id", "node_id"))
             and api._rollup_attempt_identity(row) == api._rollup_attempt_identity(visible))
 

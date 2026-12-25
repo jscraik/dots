@@ -220,10 +220,23 @@ class DefaultsPublicationTests(unittest.TestCase):
     def test_earliest_boundary(self):
         result = self.review()
         self.assertIsNotNone(result)
+        for paths in (FILES, ["docs/guide.md", "src/worker.py"]):
+            def changed(value):
+                return value.replace(FILES[0], paths[0]).replace(FILES[1], paths[1]).replace("\n", "\r\n")
+            first = self.original["diff"]
+            self.original["diff"] = changed(first)
+            try:
+                self.assertIsNotNone(self.review(changed(REPORT), paths))
+                self.assertIsNone(self.review(changed(REPORT), paths[:1]))
+                self.original["diff"] = first
+                self.assertIsNone(self.review(changed(REPORT), paths))
+            finally:
+                self.original["diff"] = first
         self.assertEqual(result["created_at"], self.original["editedAt"])
         self.assertEqual(result["completion_evidence"]["publication_edit_id"], "UCE_terminal")
 
     def test_rejects_changes(self):
+        self.assertIsNone(self.review(REPORT.replace("The changes add", "Do not merge. The changes add")))
         for old, new in (("Minimal", "High"), ("CHILL", "unknown"), ("No actionable", "Two actionable"),
                          ("&amp;cs_focus", "&amp;other"), ("[ ]", "[x]"), ("None identified", "finding"),
                          ("Files selected for processing: 2", "Files selected for processing: 1"),

@@ -591,7 +591,61 @@ for disposable release and recovery checks. Verify the app separately.
 bash scripts/test-app-codex.sh
 ```
 
+### Verify the offline runner proposal and socket policy
+
+In the locked test environment run `python -B -m unittest discover -s tests -p test_migrate_machine_review.py`
+and repeat with `test_policy_generation.py` and `test_governance_port.py`.
+For an authorised offline rehearsal use private copies of the reviewed inputs.
+
+```sh
+python3 -I -B scripts/migrate-machine-review.py \
+  --home "$review_home" --bindings "$bindings" --consent "$consent" \
+  --marker "$marker_sha256" --plan "$plan_sha256" --observed "$config_sha256" \
+  --runner-review "$proposed_project_review" --runner-successor "$successor_sha256"
+```
+
+The command checks the package marker, applied plan, bindings, consent,
+previous generation, backups and observed configuration. The consent file
+matches the applied installation. Supply the proposed Studio project review
+as a separate JSON file tied to the current reference, plan, baseline,
+bindings, observed configuration and added workspaces. Omit both runner
+options for a proposal without runner changes. Runner replacement requires
+the same independent successor digest in the Studio project proof and on
+the command line. The tool removes home trust from the proposal, checks
+the allowed domain and Safari changes, and compares the rendered TOML
+digest with that pin. Expect exit 0, `review_required` and `activation: false`.
+In the disposable copy, change one digit of the observed or successor digest.
+Expect exit 2 and `blocked_validation` with no installation. Check the
+observed successor against the reviewed bytes before accepting an update.
+
+The generator rejects pre-existing workspace socket grants. Only an explicit
+per-Mac opt-in can add the exact 1Password socket to `workspace-net`.
+Repair preserves the matching canonical grant. Missing or different grants,
+malformed policy and unexpected sockets require review. Other profiles
+cannot inherit that approval. Check the repair result and verify that
+blocked repairs leave the disposable config unchanged.
+
 ## Pull request guidance
+
+Use a disposable home in the locked test environment for the defaults,
+check and guidance cases.
+
+```sh
+test_home="$(mktemp -d "$(realpath /tmp)/dots-review.XXXXXXXX")"
+HOME="$test_home" DOTS_TEST_HOME="$test_home" python -B -m unittest \
+  codex.scripts.tests.test_pr_coderabbit_defaults codex.scripts.tests.test_pr_readiness
+```
+
+Only the authenticated optional neutral Cubic history-rewrite notice can
+be excluded, including when its workflow name is null. It grants no review
+credit. A required or conflicting check still blocks readiness.
+
+For a two-stage CodeRabbit defaults report, verify the pending run identity,
+matching check, base and head, selected paths against the full Git diff,
+and both edits in order within five seconds. Parsing accepts CRLF while the
+original publication must match the recorded bytes before the risk panel
+was inserted. Reject partial coverage and retain guidance for every
+outstanding reviewer.
 
 Run the [description review](../CONTRIBUTING.md#prepare-the-pr-before-committing)
 with the same validation environment on PATH for both Git hooks. Use top-level

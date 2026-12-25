@@ -824,7 +824,7 @@
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports."
       ],
-      "candidate_sha256": "affb33a26953821599ad9f03824ce4cd7084fde410e74d251186b0d3994c237c"
+      "candidate_sha256": "8f3e3b14b9d5fef1fc377a3dd5fd86510c7809be8d6b27538c7ba68cb7faa159"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -881,7 +881,7 @@
       "transformations": [
         "Separate checks from the PR readiness entry point."
       ],
-      "candidate_sha256": "0c722a999c263d85d17b5761af7ad5e5a57a87098dc530183f4c221c5281519f"
+      "candidate_sha256": "2a7a1deb5974e4e6004d19e6129ddc45414fe8e6b5ea28c9fd8e3a082869ec83"
     },
     {
       "path": "codex/scripts/pr_gate_review_identity.py",
@@ -931,7 +931,7 @@
       "transformations": [
         "Separate rabbit completion from the PR readiness entry point."
       ],
-      "candidate_sha256": "5849cbc5a63e66e7f56c25f51a8884aba503450979f6ebf01edc60c6af654294"
+      "candidate_sha256": "9b4e911c865cf1f43fe83dfb4a68caec8b3fada1d62cb225eedc0a5191139b57"
     },
     {
       "path": "codex/scripts/pr_gate_reports.py",
@@ -975,7 +975,7 @@
         "Separate concerns from the PR readiness entry point.",
         "Only a later verified code_and_security completion for the current head can supersede an unmatched manual security report."
       ],
-      "candidate_sha256": "85342016eec856ddc988b46beac6e23b9ffbb6e8aba3fee785f4fda283314cd3"
+      "candidate_sha256": "a08d1bffc81d58b86d5ee2e90092c7ba306e581d7373ebc4d287f88d77fc2a1b"
     },
     {
       "path": "codex/scripts/pr_gate_endorsements.py",
@@ -1175,7 +1175,7 @@
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports.",
         "Exercise superseded optional no-files skips and preserve required checks."
       ],
-      "candidate_sha256": "751460ac86dcda6b4b01b4272e636db8904322ab84487a0d848fe98134408b8f"
+      "candidate_sha256": "bec486af9fdf5817efdc2909ab3c9158b63eaa89cf65eb43832de2063b1e6e07"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",
