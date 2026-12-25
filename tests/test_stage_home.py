@@ -87,6 +87,11 @@ class StagingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Invalid mise dependency path'):
                 list(MODULE.locked_pair('uv', {'path': '.mise/locks/tool/1.2.3' + suffix}))
 
+    def test_optional_tools_keep_out_of_the_shared_lock(self):
+        # mise records conf.d tools in mise.lock unless the file name has .local.
+        names = [path.name for path in (MODULE.ROOT / MODULE.MISE / 'conf.d').glob('*.toml*')]
+        self.assertEqual(names, ['existing-tools.local.toml.tmpl'])
+
     def test_existing_machine_override_blocks_without_partial_install(self):
         with tempfile.TemporaryDirectory(dir=TEMP_ROOT) as directory:
             target = Path(directory)
