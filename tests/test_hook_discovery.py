@@ -15,6 +15,14 @@ from pathlib import Path
 from hook_fixture import HookFixture
 
 
+# Desktop validates all managed profile names even in a minimal fixture.
+READ_ONLY_PROFILES = (
+    '[permissions.readonly-net]\nextends = ":read-only"\n'
+    '[permissions.workspace-no-net]\nextends = ":read-only"\n'
+    '[permissions.workspace-net]\nextends = ":read-only"\n'
+)
+
+
 def serve_empty_environment(pipe, stopped):
     """Simulate a local FIFO provider when Linux CLI startup opens .env."""
     while not stopped.wait(0.02):
@@ -179,13 +187,13 @@ class HookDiscoveryTests(unittest.TestCase):
         # A separate minimal discovery config prevents plugin/MCP auth or model
         # use. It replaces only fixture config; it is not the generated policy.
         config = fixture.runtime / 'config.toml'
-        config.write_text('approval_policy = "on-request"\nsandbox_mode = "read-only"\n'
+        config.write_text('approval_policy = "on-request"\ndefault_permissions = "readonly-net"\n'
                           'check_for_update_on_startup = false\n'
                           'model = "fixture-model"\nmodel_provider = "fixture"\n'
                           '[model_providers.fixture]\nname = "Local inert fixture"\n'
                           'base_url = "http://127.0.0.1:1/v1"\nwire_api = "responses"\n'
                           'requires_openai_auth = false\n[features]\nhooks = true\n'
-                          'plugin_hooks = false\n[analytics]\nenabled = false\n')
+                          'plugin_hooks = false\n[analytics]\nenabled = false\n' + READ_ONLY_PROFILES)
         def start():
             instance = AppServer(fixture)
             self.addCleanup(instance.close)

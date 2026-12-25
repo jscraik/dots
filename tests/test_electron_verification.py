@@ -14,6 +14,8 @@ import time
 import unittest
 from unittest.mock import patch
 
+from test_browser_server import can_guard_fixture
+
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/verify-electron.py"
 
 class ProcessDeadline(unittest.TestCase):
@@ -71,8 +73,17 @@ class DesktopVerification(unittest.TestCase):
     def run_main(self, *options):
         """Call the CLI in this process, so that coverage can see it."""
         main = runpy.run_path(str(SCRIPT))["main"]
-        # Only macOS has the real file guard. Other hosts run the tools directly.
-        guard = {} if sys.platform == "darwin" else {"guarded": lambda command: command}
+        # Preserve guard construction even when the host refuses nested Seatbelt.
+        guarded = main.__globals__["guarded"]
+
+        def fixture_command(command):
+            wrapped = guarded(command)
+            self.assertEqual(wrapped[0], "/usr/bin/sandbox-exec")
+            self.assertEqual(wrapped[-len(command):], command)
+            self.assertIn(command[0], ("npm", str(self.root / "node_modules/.bin/electron")))
+            return command
+
+        guard = {} if can_guard_fixture() else {"guarded": fixture_command}
         argv = [str(SCRIPT), "--project", str(self.root), "--head", self.head, *options]
         with (tempfile.TemporaryFile("w+") as stderr, contextlib.redirect_stdout(io.StringIO()) as stdout,
               contextlib.redirect_stderr(stderr), patch.object(sys, "platform", "darwin"),

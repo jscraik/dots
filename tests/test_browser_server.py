@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from functools import cache
 from unittest import mock
 
 
@@ -14,6 +15,18 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts/browser-server.py"
 SPEC = importlib.util.spec_from_file_location("browser_server", SCRIPT)
 SERVER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SERVER)
+
+
+@cache
+def can_guard_fixture():
+    """Only synthetic process tests can run without a native guard."""
+    if sys.platform != "darwin":
+        return False
+    probe = subprocess.run(SERVER.guarded([], ["/usr/bin/true"]), capture_output=True, timeout=10)
+    if probe.returncode == 71 and b"sandbox_apply: Operation not permitted" in probe.stderr:
+        return False
+    probe.check_returncode()
+    return True
 
 
 class BrowserServerTests(unittest.TestCase):
@@ -95,6 +108,15 @@ class BrowserServerTests(unittest.TestCase):
         node.write_text("#!/bin/sh\necho ready\nexec /bin/sleep 30\n")
         node.chmod(0o700)
         command = [sys.executable, "-B", SCRIPT, "--playwright", self.root, "--chromium", node]
+        if not can_guard_fixture():
+            # Exercise the same signal handler and child cleanup with the fixed
+            # fixture executable only. Never start a real browser unguarded.
+            program = (
+                "import runpy, signal, sys; server = runpy.run_path(sys.argv[1]); "
+                "signal.signal(signal.SIGTERM, server['stop']); "
+                "sys.exit(server['serve']([sys.argv[2]]))"
+            )
+            command = [sys.executable, "-I", "-B", "-c", program, SCRIPT, node]
         env = os.environ | {"PATH": f"{self.root}{os.pathsep}{os.defpath}"}
         with subprocess.Popen(command, env=env, stdout=subprocess.PIPE, text=True) as script:
             self.addCleanup(script.kill)
