@@ -8,6 +8,7 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/migrate-machine-review.py"
 SPEC = importlib.util.spec_from_file_location("machine_review", SCRIPT)
@@ -85,12 +86,40 @@ disabled_tools = ["execute_write"]
         compat = review.compatibility(self.api)
         actual = self.api._generation.runner_target(text, self.home, compat)
         self.assertEqual(review.sha(actual.encode()), digest)
+        self.check_runner_binding(text, digest)
         result, projects = review.proposal(
             self.api, self.home, self.base, text, successor=digest
         )
         self.assertEqual(result, digest)
         self.assertEqual(len(projects), 1)
         self.assertFalse((self.home / ".codex/config.toml").exists())
+
+    def check_runner_binding(self, text, digest):
+        marker = self.home / ".codex/.dots-package.json"
+        marker.write_bytes(b"{}")
+        paths = [self.home / str(index) for index in range(4)]
+        for path in paths:
+            path.mkdir()
+        args = SimpleNamespace(marker=review.sha(marker.read_bytes()), bindings=marker,
+                               plan="a" * 64, observed=review.sha(text.encode()),
+                               runner_successor=digest, runner_review=self.home / "review.json")
+        proof = dict(reference_sha256=args.marker, plan_sha256=args.plan, bindings_sha256=args.marker,
+                     observed_config_sha256=args.observed, baseline_config="[projects]\n[hooks]\n[permissions]",
+                     source_revision="b" * 40, reviewed_source_tree="c" * 40,
+                     additional_projects=list(map(str, paths)), runner_successor=digest,
+                     studio=dict(catalogs={}, desktop_paths=[["mcp_servers", "node_repl"]],
+                                 retire_legacy_notifier=False))
+        baseline = tomllib.loads(proof["baseline_config"])
+        args.runner_review.write_text(json.dumps(proof))
+        self.assertEqual(review.reviewed_runner(self.api, self.home, baseline, args),
+                         sorted(review.sha(str(p).encode()) for p in paths))
+        for key in ("runner_successor", "plan_sha256", "observed_config_sha256", "bindings_sha256"):
+            args.runner_review.write_text(json.dumps(proof | {key: "0" * 64}))
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                review.reviewed_runner(self.api, self.home, baseline, args)
+        args.runner_review = None
+        with self.assertRaises(ValueError):
+            review.reviewed_runner(self.api, self.home, baseline, args)
 
     def test_runner_never_replaces_a_preexisting_rule(self):
         text, digest = self.runner_fixture()

@@ -6,10 +6,12 @@ Use this reference for an authorised managed installation, upgrade or rollback. 
 
 For a Mac that needs SSH through 1Password, set `workspace_onepassword_ssh`
 to `true` in its private installation bindings. Omit it to keep agent access
-off. This gives commands in `workspace-net` access to the account's 1Password
-SSH agent, including public identity listing and signature requests subject
-to the agent's existing authorisation settings. Review the absolute socket
-path before applying. Other profiles retain their existing permissions.
+off. This permits the socket in `workspace-net`. It does not export
+`SSH_AUTH_SOCK`. For agent operations set that variable for the individual
+command to the reviewed absolute path, for example
+`SSH_AUTH_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ssh-add -l`.
+The agent can list public identities and accept signature requests subject
+to its existing authorisation settings. Other profiles retain their existing permissions.
 After restarting Desktop, verify GitHub authentication through the active
 Codex network proxy. Keep host key verification enabled.
 

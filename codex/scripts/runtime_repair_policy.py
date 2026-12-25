@@ -310,12 +310,22 @@ def _socket_drift(shell_set: object, expected_socket: str | None) -> list[str]:
     return drift
 
 
+def _workspace_sockets():
+    network = _read_canonical_config()
+    for key in ('permissions', 'workspace-net', 'network', 'unix_sockets'):
+        if not isinstance(network, dict):
+            return None
+        network = network.get(key, {})
+    return network
+
+
 def _socket_differences(profile, sockets):
     prefix = f'permissions.{profile}.network.unix_sockets'
     approved = {api.CANONICAL_MACOS_ONEPASSWORD_AGENT_SOCKET: 'allow'}
     if profile == 'workspace-net':
-        profiles = _read_canonical_config().get('permissions', {})
-        expected = profiles.get(profile, {}).get('network', {}).get('unix_sockets')
+        expected = _workspace_sockets()
+        if expected not in ({}, approved):
+            return [f'{prefix}.requires_review']
         if expected == approved:
             return [] if sockets == approved else [f'{prefix}.requires_review']
     if sockets is None or sockets == {}:

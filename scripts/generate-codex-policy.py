@@ -414,14 +414,14 @@ def configure_ssh_agent(bundle, enabled, home):
     """Only an opted-in machine may request its own 1Password agent."""
     if type(enabled) is not bool:
         raise ValueError("workspace_onepassword_ssh must be a boolean")
+    network = bundle["config"]["permissions"]["workspace-net"]["network"]
+    if "unix_sockets" in network or network.get("dangerously_allow_all_unix_sockets"):
+        raise ValueError("SSH agent conflicts with existing socket policy")
     if not enabled:
         return
     if home is None or not home.is_absolute() or ".." in home.parts:
         raise ValueError("SSH agent requires a verified target home")
     socket = home / "Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
-    network = bundle["config"]["permissions"]["workspace-net"]["network"]
-    if "unix_sockets" in network:
-        raise ValueError("SSH agent conflicts with existing socket policy")
     network["unix_sockets"] = {str(socket): "allow"}
 
 

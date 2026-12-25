@@ -404,7 +404,7 @@ def _component(name: str, digest: str):
 
 
 _desktop = _component('runtime_repair_desktop', 'eb35e8d1d16d6e86093efd24c2efd39c25c13bd5bb20d7966afe68a554f6bc89')
-_policy = _component('runtime_repair_policy', 'e4fd6a44efa1f6f349ecc374964992fe401123e12ede0b4205cccf516505e66c')
+_policy = _component('runtime_repair_policy', 'c1ff6b607d1ba701515a71400b35be4fb6cb50e1ff38eaac9b5c1d0fd838f1e3')
 _toml = _component('runtime_repair_toml', '88fce9e0d78f5c9b265b08f4774342a57c9450cac46fc85449f83e02b43152a8')
 _environment = _component('runtime_repair_environment', '2d0aedc54baa0caa79e0b18e9b650e2fe85207354dbd98e9a218c6c234a3a8ad')
 _edits = _component('runtime_repair_edits', '8f09c2e6848e61c5a0e7b288933f14542ad89e422f9c267615fb4e7e608a2770')

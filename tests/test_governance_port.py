@@ -412,6 +412,13 @@ class GovernancePortTests(unittest.TestCase):
             self.assertNotEqual(blocked.returncode, 0)
             self.assertIn('unix_sockets.requires_review', blocked.stdout + blocked.stderr)
             self.assertEqual(runtime.read_text(), original)
+        for malformed in ('permissions = false', '[permissions]\nworkspace-net = false',
+                          '[permissions.workspace-net]\nnetwork = false'):
+            (self.codex / 'config.toml').write_text(malformed)
+            blocked = subprocess.run(result.args, env=self.env, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(blocked.returncode, 0)
+            self.assertNotIn('Traceback', blocked.stderr)
+            self.assertEqual(runtime.read_text(), original)
         self.assertEqual((target.parent / 'auth.json').read_bytes(), b'caller-owned synthetic sentinel')
 
     def test_generated_project_paths_exist_in_disposable_home(self):

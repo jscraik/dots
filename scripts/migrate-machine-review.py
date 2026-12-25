@@ -8,8 +8,12 @@ import sys
 import tomllib
 from pathlib import Path
 
-RUNNER_HOSTS = ("cloud-images.ubuntu.com", "keyserver.ubuntu.com",
-                "osv-vulnerabilities.storage.googleapis.com", "ports.ubuntu.com")
+RUNNER_HOSTS = (
+    "cloud-images.ubuntu.com",
+    "keyserver.ubuntu.com",
+    "osv-vulnerabilities.storage.googleapis.com",
+    "ports.ubuntu.com",
+)
 DOCS_HOST = "mcp.eu.tessl.io"
 NETWORK = ("permissions", "workspace-net", "network", "domains")
 
@@ -181,15 +185,42 @@ def render_successor(compat, text, home, live, successor):
     return digest
 
 
+def reviewed_runner(api, home, baseline, args):
+    """Bind the proposed transition separately from the applied consent."""
+    if args.runner_successor is None:
+        require(args.runner_review is None)
+        return None
+    require(args.runner_review is not None)
+    review = api.read_json(args.runner_review)
+    return verify_runner_inputs(api, home, baseline, args, review)
+
+
+def verify_runner_inputs(api, home, baseline, args, review):
+    reference = pinned(api, home / ".codex/.dots-package.json", args.marker)
+    api._projects.validate_project_proof(review, reference)
+    api._generation.runner_review(review, args.runner_successor)
+    require(review["plan_sha256"] == args.plan)
+    require(review["observed_config_sha256"] == args.observed)
+    pinned(api, args.bindings, review["bindings_sha256"])
+    require(
+        compatibility(api).equal(tomllib.loads(review["baseline_config"]), baseline)
+    )
+    return sorted(
+        sha(str(p).encode()) for p in api._projects.reviewed_workspaces(review, home)
+    )
+
+
 def migrate(args):
     api = installer()
     home = api.SCOPE.physical(args.home)
     proof, baseline = machine(api, home, args)
+    reviewed = reviewed_runner(api, home, baseline, args)
     path = home / ".codex/config.toml"
     raw = pinned(api, path, args.observed)
     digest, projects = proposal(
         api, home, baseline, raw.decode(), successor=args.runner_successor
     )
+    require(reviewed is None or sorted(projects) == reviewed)
     pinned(api, path, args.observed)
     pinned(api, home / ".codex/.dots-package.json", args.marker)
     return report(args, proof, digest, projects)
@@ -211,6 +242,9 @@ def report(args, proof, digest, projects):
 
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--runner-review", type=Path, help="Proposed Studio project review JSON"
+    )
     parser.add_argument(
         "--runner-successor",
         help="Require the independently pinned Studio runner TOML digest (offline only)",

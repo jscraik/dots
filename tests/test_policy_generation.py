@@ -109,6 +109,11 @@ class PolicyGenerationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'account-relative permission path'):
             GEN.render(self.path, target_home=self.path.parent / 'another-account')
         self.assertEqual(shared_path.read_bytes(), source)
+        for enabled in (False, True):
+            for existing in ({"unix_sockets": {"/other": "allow"}}, {"dangerously_allow_all_unix_sockets": True}):
+                bundle = {"config": {"permissions": {"workspace-net": {"network": existing}}}}
+                with self.assertRaisesRegex(ValueError, "existing socket policy"):
+                    GEN.configure_ssh_agent(bundle, enabled, self.path.parent)
         self.bindings["workspace_onepassword_ssh"] = True
         self.path.write_text(json.dumps(self.bindings))
         opted = GEN.render(self.path, target_home=self.path.parent)
