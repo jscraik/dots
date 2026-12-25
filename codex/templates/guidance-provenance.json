@@ -519,7 +519,7 @@
       "path": "codex/SYNC.md",
       "origin": "local Dots specification",
       "decision": "Route provision and update work through the existing installer while preserving machine-local configuration and consent.",
-      "candidate_sha256": "bccdb4dd0210ab72d08441e6bd4fe3c97dd20ec034f8b09583bd91096c8df5cf",
+      "candidate_sha256": "fd1c4d6f32e535d65da59b18a84b73e5c747f02b1d72126ac9d42680c490a0e0",
       "transformation": "Describe the Desktop setup and fresh-thread hook check. Route workstation copies and installer recovery to their owning guides."
     },
     {

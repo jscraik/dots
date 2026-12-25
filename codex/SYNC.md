@@ -249,6 +249,11 @@ Let a normal turn finish, and record any `Stop` hook warning.
 
 ### Verify a new projectless chat
 
+These commands are for a full installation. If the `state_dir` in
+`~/.codex/.dots-package.json` holds a `hook-plan.json`, a hook-only release is active.
+Skip them and run [that release's check](../docs/installation.md#hook-only-updates)
+before and after the chat instead. It does not count temporary projects.
+
 In a new Terminal, go to the Dots checkout and find the active installation again:
 
 ```sh
@@ -258,8 +263,7 @@ plan_digest=$(shasum -a 256 "$state_dir/plan.json" | cut -d ' ' -f 1)
 printf '%s\n' "$state_dir" "$plan_digest"
 ```
 
-Stop if the digest differs from the one you recorded. A hook-only release has no
-`plan.json`, so use [its own check](../docs/installation.md#hook-only-updates).
+Stop if the digest differs from the one you recorded.
 
 Run this check and note `temporary_projects`:
 
