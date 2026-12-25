@@ -16,10 +16,10 @@ to check what Desktop loads.
 
 | Situation | Next step |
 | --- | --- |
-| New Mac | Follow [Set up the Mac](#set-up-the-mac). Keep any existing unmanaged files for the adoption review in step 5. |
-| Only workstation files changed | Follow [workstation sync](../mise/SYNC.md). Leave Codex in place. |
+| New Mac, or one not yet using chezmoi | Follow [Set up another Mac with chezmoi](#set-up-another-mac-with-chezmoi), then [Set up the Mac](#set-up-the-mac) if Codex also needs installing. Keep any existing unmanaged files for the adoption review in step 5. |
+| Only workstation files changed | On a Mac that uses chezmoi, follow [daily use](../home/README.md#daily-use). Otherwise, [set up chezmoi](#set-up-another-mac-with-chezmoi). Leave Codex in place. |
 | Only instructions changed since the installed revision | For a verified full installation, follow [instruction-only updates](../docs/installation.md#instruction-only-updates). Check the entire revision range, including intervening changes. |
-| Workstation files and Codex files changed | Follow [workstation sync](../mise/SYNC.md) for the workstation files. Review a full Codex update using [steps 4–7](#set-up-the-mac) after checking the prerequisites. |
+| Workstation files and Codex files changed | Update the workstation files as in the row above. Review a full Codex update using [steps 4–7](#set-up-the-mac) after checking the prerequisites. |
 | Codex configuration, profiles, rules, hooks, scripts, schemas, model catalogs or templates changed without workstation changes | Review a full update using [steps 4–7](#set-up-the-mac) after checking the prerequisites. |
 | Instructions changed alongside other repository files outside the routes above | If you need the new instructions, follow the same full update procedure. |
 | Installed files differ from the receipt | Keep the live files and receipt. [Review the differences](#review-a-blocked-update) before preparing anything. |
@@ -67,6 +67,102 @@ paused unless resuming it is separately authorised.
 You can keep using the current installation while investigating a blocked
 update. Preserve local choices and rollback evidence. Avoid uninstalling,
 resetting the live TOML or editing receipts to clear the block.
+
+## Set up another Mac with chezmoi
+
+These steps give a Mac the same Homebrew list, terminal, shell and mise files
+as the others. chezmoi makes real copies. They do not touch `~/.codex`, and
+each Mac keeps its own sign-ins. Finish one Mac before starting the next.
+
+1. **Save local work.** In each Dots checkout on this Mac, list anything GitHub
+   does not have. Back it up before you continue.
+
+   ```bash
+   git status --short
+   git stash list
+   git log --branches --not --remotes --oneline
+   ```
+
+2. **Install the tools.** If this Mac has no Homebrew, first
+   [install it](https://docs.brew.sh/Installation) and follow the steps it prints
+   to add `brew` to your `PATH`. Use mise 2026.12.13 or newer, the version tested with
+   the current lock file. `chezmoi init` makes its own clone of `main` and
+   changes none of your settings. The last command shows the commit it will use.
+   Use the same commit for Codex. If your other Macs are on an older one, update
+   them through [daily use](../home/README.md#daily-use) once this Mac works.
+
+   ```bash
+   brew update
+   brew install chezmoi mise
+   brew upgrade mise
+   mise --version
+   chezmoi init https://github.com/jscraik/dots.git
+   chezmoi git -- log -1 --oneline
+   ```
+
+3. **Read the whole preview.** Lines starting with `-` are what this Mac has now.
+   Copy anything worth keeping into Dots before you apply. If chezmoi stops and
+   lists symlinks, replace each one with a real copy, then preview again.
+
+   ```bash
+   chezmoi diff --recursive
+   ```
+
+4. **Back up and apply.** Follow [stage 1](../docs/chezmoi-cutover.md#stage-1-homebrew-and-terminal),
+   then the preview and apply blocks in
+   [stage 2](../docs/chezmoi-cutover.md#stage-2-shell-and-mise). Each stage has
+   its own undo steps. If `cp` says something does not exist, nothing was applied.
+   Create it empty, using `mkdir -p` for `~/.config/mise` and any other missing
+   folder, and `touch` for a file. Rename the unfinished
+   `~/dots-cutover-backup/stage1` or `stage2` folder, then paste the block again.
+
+   On a new account, stage 2 can stop because no login file loads
+   `~/.local/bin/env`. Add this line to the end of `~/.zprofile`, keeping what is
+   already there, then paste the block again:
+
+   ```bash
+   . "$HOME/.local/bin/env"
+   ```
+
+5. **Install the apps and tools.** Applying the files installs nothing. Open a
+   new terminal and check the notes at the top of `~/.Brewfile` for one-time
+   steps. Then install anything missing from it. Homebrew upgrades an existing
+   package only if a new one needs it.
+
+   ```bash
+   brew bundle install --file="$HOME/.Brewfile" --no-upgrade
+   ```
+
+   Next, run the
+   [local lock step](../mise/SYNC.md#install-and-check-the-selected-component).
+   It does nothing on a Mac that does not need it. Then install the mise tools:
+
+   ```bash
+   mise -C "$HOME" install --locked
+   ```
+
+6. **Check the result.** The first two commands should print nothing. If the
+   first prints only ` M .config`, other accounts can open that folder. Run
+   `chmod 700 ~/.config` to make it private. Then run the login shell check in
+   [stage 2](../docs/chezmoi-cutover.md#stage-2-shell-and-mise).
+   If `gh` is signed out, run `gh auth login` on this Mac.
+
+   ```bash
+   chezmoi status
+   mise -C "$HOME" ls --missing
+   gh auth status
+   ```
+
+   Once `gh` is signed in, test the tools and install the `gh stack` extension:
+
+   ```bash
+   mise -C "$HOME" run dots-check-tools
+   mise -C "$HOME" run dots-gh-stack
+   ```
+
+After that, get later changes by following [daily use](../home/README.md#daily-use).
+Do not use the older `rsync` copy steps on a Mac that uses chezmoi.
+For Codex, continue with [Set up the Mac](#set-up-the-mac) from step 1.
 
 ## Before installing or updating Codex
 
@@ -121,7 +217,8 @@ fi
 
 ## Set up the Mac
 
-1. Sync the [workstation files](../mise/SYNC.md). Install ChatGPT Desktop in
+1. If this Mac does not use chezmoi yet, first
+   [set up the shared files](#set-up-another-mac-with-chezmoi). Install ChatGPT Desktop in
    `/Applications/ChatGPT.app` using the [official download](https://chatgpt.com/download/).
    Open Codex in the app once to initialise the local account. The new app
    supports Apple silicon and Intel on macOS 14 or later. Use the same Dots

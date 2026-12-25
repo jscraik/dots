@@ -25,4 +25,4 @@ Plain `chezmoi update` applies everything before you can preview it.
 - New files need an entry in the root `.gitignore`.
 - chezmoi stops if a managed path is a symlink. `.chezmoiignore` lists the paths
   it checks, so add new files there too.
-- Semgrep and CairoSVG stay only on Macs that already have the listed versions.
+- Semgrep stays only on Macs that already have the listed version.
