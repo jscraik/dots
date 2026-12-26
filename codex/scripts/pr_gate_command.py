@@ -144,7 +144,7 @@ class ParseArgsContext:
 def require_hosted_repository(root, args, repository):
     if (not api._lifecycle_origin_matches(root, repository) or args.remote != api.TRUSTED_REMOTE
             or api.os.environ.get('GH_REPO') or api.os.environ.get('GH_HOST')
-            or (args.expected_repo is not None and args.expected_repo != repository)):
+            or (args.expected_repo is not None and not api._github_repository_matches(args.expected_repo, repository))):
         raise ValueError('GitHub repository differs from the sealed hosted readiness grant')
 
 
