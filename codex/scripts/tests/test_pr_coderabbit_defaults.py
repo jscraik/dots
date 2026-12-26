@@ -262,6 +262,15 @@ class DefaultsPublicationTests(unittest.TestCase):
             self.original["diff"] = changed(first)
             self.assertIsNone(self.review(changed(REPORT), paths))
 
+    def test_deeply_nested_choice_rejects_publication(self):
+        first = self.original["diff"]
+        self.addCleanup(self.original.update, diff=first)
+        marker = '"checkboxId": "6ba7b810-9dad-11d1-80b4-00c04fd430c8"'
+        nested = '"checkboxId": ' + '[' * 4000 + '0' + ']' * 4000
+        self.assertIn(marker, first)
+        self.original["diff"] = first.replace(marker, nested)
+        self.assertIsNone(self.review(REPORT.replace(marker, nested)))
+
     def test_duplicate_choice_keys_in_both_publications(self):
         first = self.original["diff"]
         self.addCleanup(self.original.update, diff=first)
