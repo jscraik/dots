@@ -633,6 +633,11 @@ blocked repairs leave the disposable config unchanged.
 
 ## Pull request guidance
 
+Hosted readiness and lifecycle checks accept ASCII case differences in
+GitHub owner and repository names. The binding keeps the spelling from
+the Git origin. A different owner or repository, or a non-ASCII lookalike,
+still fails the identity check.
+
 Use a disposable home in the locked test environment for the defaults,
 check and guidance cases.
 

@@ -274,6 +274,14 @@ class DefaultsPublicationTests(unittest.TestCase):
         self.assertIsNotNone(self.review(body))
         self.assertIsNone(self.review(body.replace("unknown_comment_id", "42", 1)))
 
+    def test_missing_scope_and_empty_check_pr_list_require_independent_match(self):
+        body = self.change_both_edits("?scope=fixture&amp;cs_source=", "?cs_source=")
+        check = dict(self.case.check, pull_requests=[])
+        pull = dict(self.case.check["pull_requests"][0], html_url=self.case.pr["url"])
+        result = self.review(body, checks=[check], pull_inventory=([[pull]], [[pull]]))
+        self.assertEqual(result["completion_evidence"]["check_pr_association"], "commit_pull_inventory")
+        self.assertIsNone(self.review(body, checks=[check], pull_inventory=([[]],)))
+
     def test_missing_navigation_scope_requires_unique_matching_app_check(self):
         body = self.change_both_edits("?scope=fixture&amp;cs_source=", "?cs_source=")
         check = self.case.check

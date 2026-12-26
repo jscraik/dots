@@ -27,8 +27,9 @@ def choice_ids(content, raw):
 def bound_review_url(context, evidence):
     """Resolve missing navigation scope only from a verified publication and App check."""
     checks, history = api._coderabbit_native_sources(context.root, context.slug, context.head, context.entry)
+    entry = dict(context.entry, reviewed_range_start=evidence["range_start"])
     binding = context.adapter.native_check_binding(
-        context.entry, evidence, history, checks, context.pr, context.slug, context.head
+        entry, evidence, history, checks, context.pr, context.slug, context.head
     )
     if not binding:
         raise ValueError("unverified review scope")
