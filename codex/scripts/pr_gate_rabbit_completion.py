@@ -73,7 +73,7 @@ class CoderabbitCompletionReviewContext:
         if not api._codex_consistent_author(self.entry):
             return _SKIP
         try:
-            self.structured = parse_publication(self.adapter._CONTENT, self.body, self.slug, self.pr['number'], self.head)
+            self.structured = parse_publication(self)
         except (TypeError, ValueError, AttributeError, IndexError, KeyError, RecursionError):
             return _SKIP
         if self.structured['range_start'] != self.pr.get('baseRefOid'):
@@ -415,7 +415,7 @@ def _validate_controls(content, body):
     choices = re.findall(r'^- \[ \] <!-- (\{[^\n]+\}) --> ([^\n]+)$', controls, re.M)
     if [label for _, label in choices] != ["Commit to this branch", "Create a new PR"]:
         raise ValueError("unexpected choices")
-    first, second = (_choice_ids(content, raw) for raw, _ in choices)
+    first, second = (api._rabbit_status_gate.choice_ids(content, raw) for raw, _ in choices)
     if first[0] == second[0] or first[1] != second[1]:
         raise ValueError("invalid choice identifiers")
     if controls.count("Generate unit tests") != 1 or controls.count("- [ ]") != 2:
@@ -424,16 +424,6 @@ def _validate_controls(content, body):
     remaining = content._autopilot(remaining, remaining)
     if remaining.strip() != _CONTROLS or not body.startswith(region):
         raise ValueError("unrecognised trailing content")
-
-
-def _choice_ids(content, raw):
-    choice = json.loads(raw, object_pairs_hook=api._unique_provider_object)
-    checkbox, group = choice.get("checkboxId"), choice.get("radioGroupId")
-    if not isinstance(checkbox, str) or not re.fullmatch(content.UUID, checkbox):
-        raise ValueError("invalid checkbox identifier")
-    if not isinstance(group, str) or not re.fullmatch(r"utg-output-choice-group-[1-9][0-9]*", group):
-        raise ValueError("invalid radio group")
-    return checkbox, group
 
 
 def _walkthrough_row(expected, rows):
@@ -476,21 +466,29 @@ def _information(content, body, slug, number, head, files):
     return _INFORMATION.format(walkthrough=walkthrough, head=head, short=head[:5], assets=content.ASSETS)
 
 
-def parse_publication(content, body, slug, number, head):
+def _normalized_report(content, body):
     if len(body) > 262144 or content.PENDING_START in body:
         raise ValueError("invalid report")
-    original = body
     body = body.replace("\r\n", "\n")
     content._check_failures(body)
+    return body
+
+
+def parse_publication(context):
+    content, slug, number, head = context.adapter._CONTENT, context.slug, context.pr["number"], context.head
+    body = _normalized_report(content, context.body)
     nav, url = content._navigation(body, slug, number)
     recent, (run, base, config, files) = _recent(content, body, head)
     info = _information(content, body, slug, number, head, files)
-    panel = _panel(url, head, run, content.ASSETS, body)
+    evidence = _publication_evidence(context.body, body, run, url, config, base, files)
+    if url is None:
+        evidence["review_url"] = api._rabbit_status_gate.bound_review_url(context, evidence)
+    panel = _panel(evidence["review_url"], head, run, content.ASSETS, body)
     prefix = "\n".join((_HEADER, nav, _STATUS, panel, info, ""))
     if not body.startswith(prefix) or not body.endswith("\n" + recent):
         raise ValueError("unexpected review content")
     _validate_controls(content, body[len(prefix):-len(recent)])
-    return _publication_evidence(original, body, run, url, config, base, files)
+    return evidence
 
 
 def _publication_evidence(original, body, run, url, config, base, files):

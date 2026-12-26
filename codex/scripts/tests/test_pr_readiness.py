@@ -800,6 +800,26 @@ class PrReadinessTests(unittest.TestCase):
                 write.assert_not_called()
                 self.assertIn('cannot be persisted', json.loads(output.getvalue())['error'])
 
+    def test_hosted_repository_case_matches_origin(self):
+        args = MODULE.argparse.Namespace(remote='origin', expected_repo='Owner/Kit')
+        with patch.dict(MODULE.os.environ, {}, clear=True), patch.object(MODULE, 'origin_repository_slug', return_value='owner/kit'):
+            MODULE.require_hosted_repository(Path('/fixture'), args, 'owner/kit')
+            for args.expected_repo in ('owner/other', 'owner/Kit'):
+                with self.assertRaises(ValueError):
+                    MODULE.require_hosted_repository(Path('/fixture'), args, 'owner/kit')
+
+    def test_lifecycle_repository_case_matches_origin(self):
+        args = MODULE.argparse.Namespace(expected_pr=7, lifecycle_head='a' * 40, expected_repo='Owner/Kit',
+                                         lifecycle='ready', base='main', replacement_pr=None)
+        context = MODULE._lifecycle_gate.LifecycleSnapshotContext(Path('/fixture'), args)
+        target = {'head': args.lifecycle_head, 'base': 'main'}
+        with patch.dict(MODULE.os.environ, {}, clear=True), \
+                patch.object(MODULE, 'origin_repository_slug', return_value='Owner/Kit'), \
+                patch.object(MODULE, 'repository_slug', return_value=('owner/kit', None)), \
+                patch.object(MODULE, '_lifecycle_request', return_value=(target, {})):
+            context.read_target()
+            self.assertEqual(context.repo, 'owner/kit')
+
     def lifecycle_data(self, operation='ready'):
         args = MODULE.argparse.Namespace(lifecycle=operation, lifecycle_head='a' * 40,
             expected_repo='o/r', expected_pr=7, expected_head=None, expected_thread_id=None,

@@ -262,6 +262,29 @@ class DefaultsPublicationTests(unittest.TestCase):
             self.original["diff"] = changed(first)
             self.assertIsNone(self.review(changed(REPORT), paths))
 
+    def change_both_edits(self, old, new):
+        first = self.original["diff"]
+        self.addCleanup(self.original.update, diff=first)
+        self.assertIn(old, first)
+        self.original["diff"] = first.replace(old, new)
+        return REPORT.replace(old, new)
+
+    def test_shared_placeholder_group(self):
+        body = self.change_both_edits("utg-output-choice-group-42", "utg-output-choice-group-unknown_comment_id")
+        self.assertIsNotNone(self.review(body))
+        self.assertIsNone(self.review(body.replace("unknown_comment_id", "42", 1)))
+
+    def test_missing_navigation_scope_requires_unique_matching_app_check(self):
+        body = self.change_both_edits("?scope=fixture&amp;cs_source=", "?cs_source=")
+        check = self.case.check
+        self.assertIsNotNone(self.review(body))
+        self.assertIsNone(self.review(body, checks=[check, dict(check, id=51)]))
+        self.assertIsNone(self.review(body, checks=[dict(check, app={"id": 1, "slug": "coderabbitai"})]))
+        changed = dict(check, details_url=check["details_url"].replace("scope=fixture", "scope=other"))
+        self.assertIsNone(self.review(body, checks=[changed]))
+        wrong_output = dict(check["output"], summary="Unrelated review")
+        self.assertIsNone(self.review(body, checks=[dict(check, output=wrong_output)]))
+
     def test_deeply_nested_choice_rejects_publication(self):
         first = self.original["diff"]
         self.addCleanup(self.original.update, diff=first)
