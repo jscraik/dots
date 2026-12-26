@@ -442,8 +442,7 @@ class GovernancePortTests(unittest.TestCase):
                 self.assertIn('config.toml', report['error'])
                 self.assertEqual(runtime.read_bytes(), original)
 
-    def check_after_policy_loss(self, runtime, replacement):
-        code = """import os, runpy, sys
+    POLICY_LOSS_SCRIPT = """import os, runpy, sys
 sys.path.insert(0, os.path.dirname(sys.argv[1]))
 module = runpy.run_path(sys.argv[1])
 request = module['_cli'].RepairRequest
@@ -451,12 +450,18 @@ read = request.read_policy
 def lose_policy(self):
     read(self)
     path = module['CONFIG_PATH']
-    path.unlink() if sys.argv[2] == 'missing' else path.write_bytes(bytes.fromhex(sys.argv[2]))
+    if sys.argv[2] == 'missing':
+        path.unlink()
+    else:
+        path.write_bytes(bytes.fromhex(sys.argv[2]))
 request.read_policy = lose_policy
 sys.exit(module['main'](sys.argv[3:]))
 """
+
+    def check_after_policy_loss(self, runtime, replacement):
         script = self.codex / 'scripts/repair-runtime-config-drift.py'
-        args = [*fixture_python_no_bytecode(self.repo), '-c', code, str(script), replacement, '--config-path', str(runtime)]
+        args = [*fixture_python_no_bytecode(self.repo), '-c', self.POLICY_LOSS_SCRIPT,
+                str(script), replacement, '--config-path', str(runtime)]
         return subprocess.run([*args, '--check', '--json'], env=self.env, capture_output=True, text=True, timeout=30)
 
     def test_reject_malformed_canonical_socket_policy(self):
