@@ -36,16 +36,16 @@ class Repository(NamedTuple):
         if selected:
             return selected['repository']
         if self.native(repository, repository.resolve(), data):
-            return self.desktop_binding(repository, root, data)
+            return self.desktop_binding(repository, root, data, hosted=access.get('hosted_readiness', False))
         return None
 
-    def _github_origin(self, repository, root):
+    def _github_origin(self, repository, root, *, hosted):
         _require_git_checkout(repository, root, self.read)
         config = self.physical(repository / '.git/config')
         original = self.read(config)
         url = _origin_line(root, 'config', '--file', str(config), '--no-includes', '--get-all', 'remote.origin.url')
         match = re.fullmatch(r'(?:https://github\.com/|git@github\.com:)([\w.-]+)/([\w.-]+?)(?:\.git)?', url, re.ASCII)
-        if not match or match[2] != repository.name or match[1] in {'.', '..'}:
+        if not match or match[1] in {'.', '..'} or not _checkout_matches(repository.name, match.groups(), hosted):
             raise ValueError('Readiness requires a matching GitHub repository')
         if (url != _origin_line(root, 'remote', 'get-url', '--all', 'origin')
                 or url != _origin_line(root, 'remote', 'get-url', '--push', '--all', 'origin')
@@ -53,13 +53,13 @@ class Repository(NamedTuple):
             raise ValueError('Readiness origin changed or disagrees with the source')
         return '/'.join(match.groups())
 
-    def desktop_binding(self, repository, root, data):
+    def desktop_binding(self, repository, root, data, *, hosted=False):
         home = Path(data['home'])
         if (data['mode'] != 'machine' or root.name != repository.name or repository != repository.resolve()
                 or not self.native(repository, repository.resolve(), data)):
             raise ValueError('Readiness requires a trusted Desktop checkout')
         self.require_desktop_worktree_source(repository, root, home)
-        return self._github_origin(repository, root)
+        return self._github_origin(repository, root, hosted=hosted)
 
     def require_desktop_worktree_source(self, repository, worktree, home):
         """Require explicit Desktop trust for the physical source of a linked checkout."""
@@ -91,9 +91,9 @@ class Repository(NamedTuple):
         raw = self.read(root / 'scripts/test-app-codex.sh', 16384)
         return hashlib.sha256(raw).hexdigest() == 'c0613b0bb6ad743018cbbb276dfd5e11f18bdc8507947c85f5d8acfc9bac4a3e'
 
-    def admit_source(self, worktree, data, readiness, desktop_event, repository):
+    def admit_source(self, worktree, data, readiness, desktop_event, repository, *, hosted=False):
         if readiness:
-            self.desktop_binding(repository, worktree, data)
+            self.desktop_binding(repository, worktree, data, hosted=hosted)
             return
         if (not desktop_event or data['mode'] != 'machine' or repository != repository.resolve()
                 or repository.name != worktree.name):
@@ -139,6 +139,12 @@ class Repository(NamedTuple):
             return
         recheck = functools.partial(self.recheck, root, path, data, expected_identity, access)
         self.publish(path, raw, recheck)
+
+
+def _checkout_matches(name, origin, hosted):
+    if name == origin[1]:
+        return True
+    return hosted and name == 'rockithub' and origin == ('brAInwav-io', 'RockitHub')
 
 
 def hosted_project(project):
