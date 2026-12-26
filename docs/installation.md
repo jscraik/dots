@@ -558,14 +558,22 @@ change helper access through an existing project alias.
 For Desktop projects, use a managed linked worktree whose directory name
 matches the source repository. Trust the exact source in Desktop. An
 explicitly distrusted worktree stays blocked. The source and worktree must
-agree on one GitHub origin for fetch and push. Use GitHub's repository
-spelling in the origin URL. The checkout directory may differ from that
-name in ASCII letter case, for example `rsearch` for `rSearch`. Dots keeps
-the origin spelling for hosted checks. Keep scope, draft and receipt
+agree on one GitHub origin for fetch and push. Keep scope, draft and receipt
 files inside the worktree. Review the project and intended operation locally
 before publication. A user request to publish, the applicable receipt or
 body preflight, and verification of the hosted head are still required.
 General helper reads, lifecycle close and reopen gain no new access.
+
+For hosted readiness only, the Desktop fallback accepts two lowercase
+source and worktree directory names when the GitHub origin matches exactly.
+
+| Directory | GitHub origin |
+| --- | --- |
+| `rockithub` | `brAInwav-io/RockitHub` |
+| `rsearch` | `jscraik/rSearch` |
+
+The usual trust and origin checks still apply. Draft creation and body
+repair keep their existing name checks.
 
 Existing sealed operation grants remain valid. For a legacy installation
 that requires an explicit create binding for a native-only Git checkout, set

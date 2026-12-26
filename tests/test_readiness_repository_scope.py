@@ -15,12 +15,14 @@ SCOPE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SCOPE)
 
 
-class ReadinessRepositoryTests(unittest.TestCase):
+class DesktopRepositoryFixture(unittest.TestCase):
+    source_name = 'source'
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.home = Path(self.temporary.name).resolve() / 'home'
-        self.source = self.home / 'dev/source'
+        self.source = self.home / 'dev' / self.source_name
         self.source.mkdir(parents=True)
         self.root = self.home / '.codex/worktrees/slot/repository'
         self.root.parent.mkdir(parents=True)
@@ -63,6 +65,58 @@ class ReadinessRepositoryTests(unittest.TestCase):
         subprocess.run(['git', '-C', str(self.source), *args], check=True, env=self.env,
                        capture_output=True, timeout=15)
 
+class RockitHubCheckoutTests(DesktopRepositoryFixture):
+    source_name = 'rockithub'
+
+    def test_lowercase_checkout_preserves_exact_rockithub_identity(self):
+        self.desktop_project()
+        slug = 'brAInwav-io/RockitHub'
+        for url in (f'https://github.com/{slug}.git', f'git@github.com:{slug}.git'):
+            self.run_git('remote', 'set-url', 'origin', url)
+            self.assertEqual(SCOPE.hosted_readiness_binding(self.root), slug)
+            identity = SCOPE.repository_identity(self.root, hosted_readiness=True)
+            self.assertIsNotNone(identity)
+            SCOPE.require_repository_identity(self.root, identity, hosted_readiness=True)
+
+    def test_checkout_alias_is_limited_to_hosted_readiness(self):
+        self.desktop_project()
+        self.run_git('remote', 'set-url', 'origin', 'https://github.com/brAInwav-io/RockitHub.git')
+        for binding in (SCOPE.create_readiness_repository, SCOPE.body_repair_binding):
+            with self.assertRaisesRegex(ValueError, 'matching GitHub repository'):
+                binding(self.root)
+
+    def test_lowercase_checkout_rejects_other_mixed_case_origins(self):
+        self.desktop_project()
+        for slug in ('other/RockitHub', 'brAInwav-io/RockitHub-copy', 'brAInwav-io/ROCKITHUB'):
+            self.run_git('remote', 'set-url', 'origin', f'https://github.com/{slug}.git')
+            with self.assertRaisesRegex(ValueError, 'matching GitHub repository'):
+                SCOPE.hosted_readiness_binding(self.root)
+
+
+class RSearchCheckoutTests(DesktopRepositoryFixture):
+    source_name = 'rsearch'
+
+    def test_rsearch_alias_requires_exact_hosted_origin(self):
+        self.desktop_project()
+        slug = 'jscraik/rSearch'
+        for url in (f'https://github.com/{slug}.git', f'git@github.com:{slug}.git'):
+            self.run_git('remote', 'set-url', 'origin', url)
+            self.assertEqual(SCOPE.hosted_readiness_binding(self.root), slug)
+            identity = SCOPE.repository_identity(self.root, hosted_readiness=True)
+            SCOPE.require_repository_identity(self.root, identity, hosted_readiness=True)
+            for binding in (SCOPE.create_readiness_repository, SCOPE.body_repair_binding):
+                with self.assertRaisesRegex(ValueError, 'matching GitHub repository'):
+                    binding(self.root)
+
+    def test_rsearch_alias_rejects_other_origins(self):
+        self.desktop_project()
+        for slug in ('other/rSearch', 'Jscraik/rSearch', 'jscraik/RSEARCH', 'jscraik/rSearch-copy'):
+            self.run_git('remote', 'set-url', 'origin', f'https://github.com/{slug}.git')
+            with self.assertRaisesRegex(ValueError, 'matching GitHub repository'):
+                SCOPE.hosted_readiness_binding(self.root)
+
+
+class ReadinessRepositoryTests(DesktopRepositoryFixture):
     def test_desktop_readiness_is_project_bound(self):
         self.desktop_project()
         other = {'path': str(self.home / 'dev/other'), 'repository': 'owner/other'}
@@ -76,15 +130,6 @@ class ReadinessRepositoryTests(unittest.TestCase):
             SCOPE.require_repository_path(self.root, self.root / '.tmp/r.json', output=True, body_repair=True)
         with self.assertRaises(ValueError):
             SCOPE.require_repository_path(self.root, self.source, create_readiness=True)
-
-    def test_desktop_keeps_origin_spelling_when_checkout_case_differs(self):
-        self.desktop_project()
-        for url in ('https://github.com/Example/sOurce.git', 'git@github.com:Example/sOurce.git'):
-            with self.subTest(url=url):
-                self.run_git('remote', 'set-url', 'origin', url)
-                self.assertEqual(SCOPE.create_readiness_repository(self.root), 'Example/sOurce')
-                self.assertEqual(SCOPE.hosted_readiness_binding(self.root), 'Example/sOurce')
-                self.assertEqual(SCOPE.body_repair_binding(self.root), 'Example/sOurce')
 
     def test_desktop_requires_current_explicit_trust(self):
         self.desktop_project()
