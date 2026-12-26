@@ -195,7 +195,7 @@ class LifecycleExecuteContext:
                 if 'errors' not in payload and isinstance(node, dict) and (node.get('id') == self.expected['node_id']) and (node.get('headRefOid') == self.expected['head']) and (node.get('state') == self.expected['state'].upper()) and (type(node.get('isDraft')) is bool) and (node['isDraft'] == self.expected['draft']):
                     self.applied = self.expected
             else:
-                self.applied = api._lifecycle_target(payload, self.args.expected_repo, self.args.expected_pr)
+                self.applied = api._lifecycle_target(payload, self.snapshot["repository"], self.args.expected_pr)
         except (KeyError, ValueError, TypeError, AttributeError):
             pass
         if self.applied and (report := self.unreviewed_close(self.applied)):
@@ -254,7 +254,7 @@ class LifecycleExecuteContext:
             query = 'mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{id isDraft state headRefOid}}}'
             command = ['gh', 'api', 'graphql', '--hostname', 'github.com', '-f', 'query=' + query, '-f', 'id=' + self.recorded['target']['node_id']]
         else:
-            command = ['gh', 'api', '--hostname', 'github.com', '--method', 'PATCH', f'repos/{self.args.expected_repo}/pulls/{self.args.expected_pr}', '-f', 'state=' + self.expected_after['state']]
+            command = ['gh', 'api', '--hostname', 'github.com', '--method', 'PATCH', f'repos/{self.snapshot["repository"]}/pulls/{self.args.expected_pr}', '-f', 'state=' + self.expected_after['state']]
         self.require_fresh()
         self.response = api.run_command(command, self.root, check=False)
         self.expected = {**self.recorded['target'], **self.expected_after}
@@ -266,7 +266,7 @@ class LifecycleExecuteContext:
 
     def read_back(self):
         try:
-            after, _raw = api._lifecycle_request(self.root, self.args.expected_repo, self.args.expected_pr)
+            after, _raw = api._lifecycle_request(self.root, self.snapshot["repository"], self.args.expected_pr)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             if self.args.lifecycle == 'ready':
                 raise api.LifecycleOutcomeUnverified(self.args.lifecycle) from exc

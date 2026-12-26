@@ -17,6 +17,7 @@ import unittest
 from contextlib import contextmanager
 from datetime import timedelta
 from functools import wraps
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
@@ -875,9 +876,10 @@ class PrReadinessTests(unittest.TestCase):
                 mutate.assert_called_once()
 
     def test_lifecycle_receipt_performs_only_its_exact_transition_without_clearance(self):
-        for operation in ('close', 'ready', 'reopen'):
+        for operation, repo in product(('close', 'ready', 'reopen'), ('o/r', 'O/R')):
             args, snapshot = self.lifecycle_data(operation)
-            with self.subTest(operation=operation), patch.object(MODULE, '_lifecycle_snapshot', return_value=snapshot), \
+            args.expected_repo = repo
+            with self.subTest(operation=operation, repo=repo), patch.object(MODULE, '_lifecycle_snapshot', return_value=snapshot), \
                     patch.object(MODULE._scope, 'require_policy_repository_path'), \
                     patch.object(MODULE._scope, 'require_policy_repository_identity'), \
                     patch.object(MODULE._scope, 'write_policy_repository_receipt') as write, \
@@ -892,8 +894,9 @@ class PrReadinessTests(unittest.TestCase):
                 mutate.return_value = (self.ready_response(after) if operation == 'ready'
                                        else self.lifecycle_response(after))
                 with patch.object(MODULE._scope, 'policy_repository_read', return_value=json.dumps(receipt).encode()), \
-                        patch.object(MODULE, '_lifecycle_request', return_value=(after, {})):
+                        patch.object(MODULE, '_lifecycle_request', return_value=(after, {})) as readback:
                     result = MODULE._lifecycle_execute(Path('/fixture'), args, 'identity')
+                readback.assert_called_once_with(Path('/fixture'), snapshot['repository'], args.expected_pr)
                 self.assertTrue(result['transition_verified'])
                 self.assertFalse(result['acceptance_claims_proven'])
                 command = mutate.call_args.args[0]
