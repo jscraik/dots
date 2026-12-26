@@ -109,6 +109,15 @@ selected-avatar-id = "test"
         self.assertEqual(report["remaining_project_hashes"], [review.sha(str(self.home / "project").encode())])
         self.assertEqual(self.snapshot(), before)
 
+    def test_missing_hooks_must_match_in_both_configurations(self):
+        baseline = {k: v for k, v in self.base.items() if k != "hooks"}
+        text = self.text.replace("[hooks]\n", "")
+        _, paths = review.proposal(self.api, self.home, baseline, text)
+        self.assertEqual(paths, [review.sha(str(self.home / "project").encode())])
+        for old, new in ((baseline, self.text), (self.base, text)):
+            with self.assertRaises(ValueError):
+                review.proposal(self.api, self.home, old, new)
+
     def test_only_home_omitted(self):
         proposed, paths = review.proposal(self.api, self.home, self.base, self.text)
         self.assertEqual(paths, [review.sha(str(self.home / "project").encode())])

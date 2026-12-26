@@ -55,7 +55,7 @@ def _check_cua_launcher(launch_path: Path, errors: list[str]) -> None:
 def _read_canonical_config() -> dict[str, object]:
     try:
         config, parse_error = api._loads_toml(api.CONFIG_PATH.read_text(encoding='utf-8'))
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:
         raise CanonicalSourceUnavailable(f'{api.CONFIG_PATH}: {exc}') from exc
     if parse_error is not None or not isinstance(config, dict):
         raise CanonicalSourceUnavailable(f"{api.CONFIG_PATH}: {parse_error or 'invalid TOML'}")

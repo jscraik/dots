@@ -427,6 +427,38 @@ class GovernancePortTests(unittest.TestCase):
             self.assertIn('unix_sockets.requires_review', blocked.stdout + blocked.stderr)
             self.assertEqual(runtime.read_text(), original)
 
+    def test_canonical_source_lost_during_drift_check(self):
+        runtime, _ = self.socket_runtime()
+        original = runtime.read_bytes()
+        for replacement in ('missing', 'ff', '5b'):
+            with self.subTest(replacement=replacement):
+                (self.codex / 'config.toml').write_bytes(original)
+                result = self.check_after_policy_loss(runtime, replacement)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(report['status'], 'blocked')
+                self.assertEqual(report['reason'], 'canonical_source_unavailable')
+                self.assertIn('config.toml', report['error'])
+                self.assertEqual(runtime.read_bytes(), original)
+
+    def check_after_policy_loss(self, runtime, replacement):
+        code = """import os, runpy, sys
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+module = runpy.run_path(sys.argv[1])
+request = module['_cli'].RepairRequest
+read = request.read_policy
+def lose_policy(self):
+    read(self)
+    path = module['CONFIG_PATH']
+    path.unlink() if sys.argv[2] == 'missing' else path.write_bytes(bytes.fromhex(sys.argv[2]))
+request.read_policy = lose_policy
+sys.exit(module['main'](sys.argv[3:]))
+"""
+        script = self.codex / 'scripts/repair-runtime-config-drift.py'
+        args = [*fixture_python_no_bytecode(self.repo), '-c', code, str(script), replacement, '--config-path', str(runtime)]
+        return subprocess.run([*args, '--check', '--json'], env=self.env, capture_output=True, text=True, timeout=30)
+
     def test_reject_malformed_canonical_socket_policy(self):
         runtime, _ = self.socket_runtime()
         original = runtime.read_text()

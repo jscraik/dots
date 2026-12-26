@@ -161,8 +161,8 @@ def runner_changes(config):
 def proposal(api, home, baseline, text, *, successor=None):
     live = tomllib.loads(text)
     compat = compatibility(api)
-    for field in ("permissions", "hooks"):
-        require(compat.equal(baseline[field], live[field]))
+    require(compat.equal(baseline["permissions"], live["permissions"]))
+    require(compat.equal(compat.get(baseline, ("hooks",)), compat.get(live, ("hooks",))))
     additions = project_delta(compat, baseline["projects"], live["projects"])
     require(str(home) in additions)
     additions.remove(str(home))
