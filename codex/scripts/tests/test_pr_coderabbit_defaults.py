@@ -262,6 +262,18 @@ class DefaultsPublicationTests(unittest.TestCase):
             self.original["diff"] = changed(first)
             self.assertIsNone(self.review(changed(REPORT), paths))
 
+    def test_duplicate_choice_keys_in_both_publications(self):
+        first = self.original["diff"]
+        self.addCleanup(self.original.update, diff=first)
+        for key in ("checkboxId", "radioGroupId"):
+            for value in ("6ba7b810-9dad-11d1-80b4-00c04fd430c8", "f47ac10b-58cc-4372-a567-0e02b2c3d479"):
+                marker = f'"checkboxId": "{value}"'
+                extra = "f47ac10b-58cc-4372-a567-0e02b2c3d479" if key == "checkboxId" else "utg-output-choice-group-42"
+                duplicate = f'{marker}, "{key}":"{extra}"'
+                self.assertIn(marker, first)
+                self.original["diff"] = first.replace(marker, duplicate)
+                self.assertIsNone(self.review(REPORT.replace(marker, duplicate)))
+
     def test_contradictory_narrative_in_both_edits(self):
         first = self.original["diff"]
         self.addCleanup(self.original.update, diff=first)

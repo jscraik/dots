@@ -11,9 +11,7 @@ from typing import Any
 api: Any = globals()["api"]
 
 _NEXT = object()
-
 _SKIP = object()
-
 _DISPLAY_MARKERS = ('<!-- recent_review_status_start -->', '<!-- pre_merge_checks_walkthrough_start -->')
 
 
@@ -417,9 +415,8 @@ def _validate_controls(content, body):
     choices = re.findall(r'^- \[ \] <!-- (\{[^\n]+\}) --> ([^\n]+)$', controls, re.M)
     if [label for _, label in choices] != ["Commit to this branch", "Create a new PR"]:
         raise ValueError("unexpected choices")
-    ids = re.findall(r'"checkboxId": "(' + content.UUID + r')"', controls)
-    groups = re.findall(r'"radioGroupId": "(utg-output-choice-group-[1-9][0-9]*)"', controls)
-    if len(ids) != 2 or ids[0] == ids[1] or len(groups) != 2 or groups[0] != groups[1]:
+    first, second = (_choice_ids(content, raw) for raw, _ in choices)
+    if first[0] == second[0] or first[1] != second[1]:
         raise ValueError("invalid choice identifiers")
     if controls.count("Generate unit tests") != 1 or controls.count("- [ ]") != 2:
         raise ValueError("unexpected controls")
@@ -427,6 +424,16 @@ def _validate_controls(content, body):
     remaining = content._autopilot(remaining, remaining)
     if remaining.strip() != _CONTROLS or not body.startswith(region):
         raise ValueError("unrecognised trailing content")
+
+
+def _choice_ids(content, raw):
+    choice = json.loads(raw, object_pairs_hook=api._unique_provider_object)
+    checkbox, group = choice.get("checkboxId"), choice.get("radioGroupId")
+    if not isinstance(checkbox, str) or not re.fullmatch(content.UUID, checkbox):
+        raise ValueError("invalid checkbox identifier")
+    if not isinstance(group, str) or not re.fullmatch(r"utg-output-choice-group-[1-9][0-9]*", group):
+        raise ValueError("invalid radio group")
+    return checkbox, group
 
 
 def _walkthrough_row(expected, rows):

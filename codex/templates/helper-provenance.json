@@ -824,7 +824,7 @@
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports."
       ],
-      "candidate_sha256": "5a85d5e213774b21090e8d6a6b6d22994715e644978959acc430bd78a3213bca"
+      "candidate_sha256": "5c372b57ff468e0a157659f43fd640d2a0fd5fb13c97c8755e542767752e38d8"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -931,7 +931,7 @@
       "transformations": [
         "Separate rabbit completion from the PR readiness entry point."
       ],
-      "candidate_sha256": "c82d5b3e55f909f5ca767b76b8c95254fc88ffe2ddcf3a73722e209576961244"
+      "candidate_sha256": "b380ee7a7fe8ae4317e2544a4cc532526d4c489ebf7dca78280742cdcfd980bc"
     },
     {
       "path": "codex/scripts/pr_gate_reports.py",
