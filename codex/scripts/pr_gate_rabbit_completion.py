@@ -74,7 +74,7 @@ class CoderabbitCompletionReviewContext:
             return _SKIP
         try:
             self.structured = parse_publication(self.adapter._CONTENT, self.body, self.slug, self.pr['number'], self.head)
-        except (TypeError, ValueError, AttributeError, IndexError, KeyError):
+        except (TypeError, ValueError, AttributeError, IndexError, KeyError, RecursionError):
             return _SKIP
         if self.structured['range_start'] != self.pr.get('baseRefOid'):
             return _SKIP
@@ -427,10 +427,7 @@ def _validate_controls(content, body):
 
 
 def _choice_ids(content, raw):
-    try:
-        choice = json.loads(raw, object_pairs_hook=api._unique_provider_object)
-    except RecursionError as exc:
-        raise ValueError("invalid choice JSON") from exc
+    choice = json.loads(raw, object_pairs_hook=api._unique_provider_object)
     checkbox, group = choice.get("checkboxId"), choice.get("radioGroupId")
     if not isinstance(checkbox, str) or not re.fullmatch(content.UUID, checkbox):
         raise ValueError("invalid checkbox identifier")
