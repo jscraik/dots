@@ -370,15 +370,16 @@ def _onepassword_socket_errors(profile_name, profile):
     if isinstance(sockets, dict):
         if RETIRED_MACOS_ONEPASSWORD_SOCKET in sockets:
             errors.append(f'{prefix}.unix_sockets."{RETIRED_MACOS_ONEPASSWORD_SOCKET}" must be absent on macOS; 1Password CLI uses signed XPC through its bounded host route')
-        if ONEPASSWORD_SSH_AGENT_SOCKET in sockets:
-            errors.append(f'{prefix}.unix_sockets."{ONEPASSWORD_SSH_AGENT_SOCKET}" must be absent; signed commits use the bounded host-capable Git route')
+        if sockets and (profile_name != ROOT_PERMISSION_PROFILE_NAME or
+                        sockets != {ONEPASSWORD_SSH_AGENT_SOCKET: 'allow'}):
+            errors.append(f'{prefix}.unix_sockets permits only the workspace 1Password SSH agent')
     if isinstance(network, dict) and network.get('dangerously_allow_all_unix_sockets') is True:
         errors.append(f'{prefix}.dangerously_allow_all_unix_sockets must be false or absent; arbitrary Unix sockets are forbidden')
     return errors
 
 
 def validate_no_retired_macos_1password_socket(config: dict[str, object]) -> list[str]:
-    """Reject 1Password socket permissions and unrestricted socket access."""
+    """Reject unrelated sockets and unrestricted socket access."""
     permissions = config.get('permissions')
     if not isinstance(permissions, dict):
         return []

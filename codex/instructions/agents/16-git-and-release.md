@@ -440,6 +440,8 @@ or activation authority.
   blocking. Optional provider controls must be recognised and unchecked.
   A literal `<br>` is formatting within the recent-review section; attributes
   and surrounding unknown prose are not discarded.
+  The two-stage defaults publication defined in the parsing contract also
+  permits one strictly additive risk panel. Keep the original verdict time.
   The supported presentation/configuration variants are defined in the parsing
   contract. A completed native review with unclassified narrative needs existing
   authenticated repair-endorsement where its repository CI route is supported,

@@ -77,6 +77,15 @@ class ReadinessRepositoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SCOPE.require_repository_path(self.root, self.source, create_readiness=True)
 
+    def test_desktop_keeps_origin_spelling_when_checkout_case_differs(self):
+        self.desktop_project()
+        for url in ('https://github.com/Example/sOurce.git', 'git@github.com:Example/sOurce.git'):
+            with self.subTest(url=url):
+                self.run_git('remote', 'set-url', 'origin', url)
+                self.assertEqual(SCOPE.create_readiness_repository(self.root), 'Example/sOurce')
+                self.assertEqual(SCOPE.hosted_readiness_binding(self.root), 'Example/sOurce')
+                self.assertEqual(SCOPE.body_repair_binding(self.root), 'Example/sOurce')
+
     def test_desktop_requires_current_explicit_trust(self):
         self.desktop_project()
         for config in ('', self.trust.replace('trusted', 'untrusted'),

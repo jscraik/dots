@@ -201,10 +201,27 @@ def _status_context_record(status: dict, head: str) -> dict:
     }
 
 
+def _cubic_rewrite_base(check, slug, head, number):
+    """Record an optional non-review only when the provider reports exactly this event."""
+    summary = ("This push rewrote the branch history, so cubic did not start an automatic review. "
+               "Trigger a manual review to review the rewritten content.")
+    output = check.get("output")
+    if (check.get("status") == "completed" and check.get("conclusion") == "neutral"
+            and check.get("details_url") == f"https://www.cubic.dev/pr/{slug}/pull/{number}"
+            and isinstance(output, dict) and "text" in output and output["text"] is None
+            and output.get("title") == "Automatic AI review not started after branch rewrite"
+            and output.get("summary") == summary and type(output.get("annotations_count")) is int
+            and output["annotations_count"] == 0):
+        return api._coderabbit_check_base(check.get("pull_requests"), slug, head, number)
+    return None
+
+
 def _collect_check_runs(pages: list[dict], slug: str, head: str, host: str, number: int) -> list[dict]:
     records = []
     for check in (check for page in pages for check in page["check_runs"]):
         record = api._check_run_record(check, head)
+        if host == "github.com" and record["app"] == {"id": 1082092, "slug": "cubic-dev-ai"}:
+            record["cubicRewriteBase"] = _cubic_rewrite_base(check, slug, head, number)
         if host == "github.com" and record["app"] == api.CODERABBIT_CHECK_APP and record["name"] == "CodeRabbit":
             api._add_coderabbit_join(record, check, slug, head, number)
         if record["name"] == "governance/osv":

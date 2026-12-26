@@ -45,7 +45,8 @@ class Repository(NamedTuple):
         original = self.read(config)
         url = _origin_line(root, 'config', '--file', str(config), '--no-includes', '--get-all', 'remote.origin.url')
         match = re.fullmatch(r'(?:https://github\.com/|git@github\.com:)([\w.-]+)/([\w.-]+?)(?:\.git)?', url, re.ASCII)
-        if not match or match[2] != repository.name or match[1] in {'.', '..'}:
+        if (not match or match[1] in {'.', '..'} or not repository.name.isascii()
+                or match[2].lower() != repository.name.lower()):
             raise ValueError('Readiness requires a matching GitHub repository')
         if (url != _origin_line(root, 'remote', 'get-url', '--all', 'origin')
                 or url != _origin_line(root, 'remote', 'get-url', '--push', '--all', 'origin')

@@ -308,6 +308,7 @@
 !/codex/scripts/deployment_resources.py
 !/codex/scripts/deployment_usage.py
 !/scripts/install-codex.py
+!/scripts/migrate-machine-review.py
 !/codex/scripts/install-codex.py
 !/codex/scripts/installation_storage.py
 !/codex/scripts/installation_rollback.py
@@ -331,6 +332,7 @@
 !/codex/scripts/desktop_repair.py
 !/tests/test_desktop_compatibility.py
 !/tests/test_installation_route.py
+!/tests/test_migrate_machine_review.py
 !/tests/test_ci_coverage.py
 !/tests/test_ci_supply_chain.py
 !/tests/test_ci_shard_runner.py
@@ -463,6 +465,7 @@
 !/codex/scripts/tests/fixtures/tessl-name-mismatch-clean.txt
 !/codex/scripts/tests/test_pending_hook_findings.py
 !/codex/scripts/tests/test_pr_coderabbit_structured.py
+!/codex/scripts/tests/test_pr_coderabbit_defaults.py
 !/codex/scripts/tests/test_pr_codex_completion.py
 !/codex/scripts/tests/test_pr_readiness.py
 !/codex/templates/reconciliation-provenance.json

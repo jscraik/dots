@@ -222,6 +222,7 @@ def desktop_check_environment(state, digest):
 
 
 INSTALLATION_EXPORTS = frozenset({
+    'runner_commands', 'runner_review', 'runner_observation', 'runner_rendered', 'verify_runner_result', 'runner_preferences', 'runner_provider_names', 'normalize_runner_paths', 'runner_network',
     'PUBLIC_CONFIG', 'PACKAGED_PUBLIC_CONFIG', 'STUDIO_SHARED_PATHS', 'verify_desktop_signature',
     'newly_admitted_projects', 'case_variant_of_trusted_project', 'reconcile_studio_shared',
     'studio_shared_defaults', 'prepared_desktop_text', 'desktop_review_baseline', 'temporary_review',
@@ -282,18 +283,27 @@ def component(name, digest):
 
 
 _storage = component('installation_storage', 'e803c6b644ef031dd8a2a312a5b477c3afffdc41e98706828587c01abb24bfba')
-_desktop = component('installation_desktop', 'a0d78348ed41751d5998f39f6eab575fb1259d331a3d1c10255cdb9e8672a2d5')
-_policy = component('installation_policy', 'd5a832c4dc7b3d2616215de095192e9c7c0b10a9695cd2ab99568098497accf5')
-_projects = component('installation_projects', '06e76ac2eaf1933b3098e4b9b1eb91e0ddf0aa6e693fcf5ab42c383fc31bf023')
+_desktop = component('installation_desktop', '80301a69cd0b310c180e5be68d769dd0650225444be6fcbbe9d1ad6f792e9001')
+_policy = component('installation_policy', 'cc2014e891da2a5e89ba24e4ae12da8d84a2ce765179e638812d9ac30a84614a')
+_projects = component('installation_projects', 'b7d192d76545bf923644c3fd5865a56ec2daa67435d960809f5e608fecc15bff')
 _adoption = component('installation_adoption', '9ac960fb7f0e14751eab48c9b3166565ac01a7b81e4140c8b07af98e39f8f6e5')
-_assembly = component('installation_assembly', '140f0e4eb87d518635473dd2b6e062846732f50a871e5e0e36087b9a655759dd')
-_preparation = component('installation_preparation', '3533070aec5bc0756e2ca59b27eb63105d3e15adb029a713411438415a12d26a')
+_assembly = component('installation_assembly', '6a040cbf89e430dd77bda47e047fb9a224b728099a5b1ab10bb8fdde10a60fdd')
+_preparation = component('installation_preparation', 'e20e95ee36ff36f1c4d9c2667c2a41352d6679c48d19980620e4f5b7228a867d')
 _publication = component('installation_publication', '098422a2bd96a52cff0afaa6715acb5c8c1b9cbc70f161f8623f0d85da6166e9')
 _rollback = component('installation_rollback', '1b2a460541efc4383de69c3823f8e0cbb2b01bba896ae7d80f54b7cc87ac5a90')
-_review = component('installation_review', '8104a013622ca68f18c6503e24fdfd5fe10d52420b8f92100ea5c578dbbff761')
-_commands = component('installation_commands', 'e5658b1c61891e5858af1393225b968080d128f2f8314e9bde68f27b7a8236f9')
-_generation = component('installation_generation', '07eb7e9b751916d324e2b31610f6df0e8ed045b64fb2647d24831f2ebe09cde3')
+_review = component('installation_review', '439ecff254b5f785fece8a8faf307351aa2efe6e5f4bd00661c650500b4e676f')
+_commands = component('installation_commands', 'd761497d91b7d4111feaa5bb126f6afd89cfcaaabed59ada93adfdce45c35a29')
+_generation = component('installation_generation', 'ed8560ce5532102ca829acf11ef365099c3de6498545c2da5abacc8a97c929da')
 
+runner_commands = _policy.runner_commands
+runner_review = _generation.runner_review
+runner_observation = _generation.runner_observation
+runner_rendered = _generation.runner_rendered
+verify_runner_result = _generation.verify_runner_result
+runner_preferences = _generation.runner_preferences
+runner_provider_names = _generation.runner_provider_names
+normalize_runner_paths = _review.normalize_runner_paths
+runner_network = _policy.runner_network
 write = _storage.write
 save = _storage.save
 sync_installation_directory = _storage.sync_installation_directory

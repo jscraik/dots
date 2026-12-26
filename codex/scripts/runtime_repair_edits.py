@@ -110,6 +110,8 @@ class ConfigEdits:
         for profile in api.NETWORKED_PERMISSION_PROFILES:
             network = f'permissions.{profile}.network'
             drift = api.detect_drift(self.text, include_missing_env=include_missing, expected_signing_agent_socket=socket)
+            if f'{network}.unix_sockets.requires_review' in drift:
+                self.blocked.append(f'{network}.unix_sockets.requires_review')
             if f'{network}.unix_sockets.1password' in drift:
                 self.remove_sockets(network)
             key = 'dangerously_allow_all_unix_sockets'

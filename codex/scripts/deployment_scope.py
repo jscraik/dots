@@ -19,10 +19,10 @@ _BOOTSTRAP = {
     'installation_transition': 'bfd2de3544b7ac1a0ee9251a1efc5bdeda5ff26d43a90f53ac9050e153ce8c82',
     'installation_copy': '48e982a80365103ce11da5b7f2a010ae385cb96bda915cf33bbc222511d02380',
     'installation_helper': 'f81173a097c159a889a17400878c3fc1b25fe5f604b970a5caa8c8f5ebf3f734',
-    'installation_machine': '76fafb5ed42680e7496985fb374fddb3d44628e8f999bce513ccc6e5166a8458',
+    'installation_machine': '1b46109bdb0291e796134aa642c066fe1e74426c108ee48c8d46ce0cccb04d77',
     'installation_rename': 'e0d7c81d04d928b82a7fa62eaa12d2dd2b12e432f4c415036488cb4e3da3a3b7',
     'installation_source': '533c89fdea5071387cc14569a3c97579d9eccae423aaffe5511b9869f92e2258',
-    'deployment_repository': 'bc22ce8f4c0490d0e518062632c90f660925b4e5cc57c1335f160c8fc556db98',
+    'deployment_repository': '2144a8f94934584048217c714f935198a01449512e9dc4198b962a31e3bfdab8',
     'deployment_package': '81d0e4c5d6c8b4ab43dc3005c2f68d7de60685dbed2295af1fd90d39bc5dc72f',
     'deployment_environment': '15225fa81d50c7c89377b7e98a09afd5df75ddefe102f8d481f23d1993597d5b',
 }

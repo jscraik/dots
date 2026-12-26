@@ -302,7 +302,9 @@ def normalize_studio_catalogs_for_update(old, new, studio_catalogs, compat):
             new['marketplaces'][catalog] = prior
 
 
-def normalize_instruction_config(old, new, compat, studio_catalogs, project_additions, aikido_launcher):
+def normalize_instruction_config(old, new, compat, studio_catalogs, project_additions, aikido_launcher, runner=None):
+    if runner is not None:
+        api.runner_rendered(old, new, compat, runner)
     normalize_studio_catalogs_for_update(old, new, studio_catalogs, compat)
     if project_additions:
         old.setdefault('projects', {}).update(
@@ -347,14 +349,14 @@ def rendered_instruction_pair(name, text, previous_payload, payload, compat, aik
 
 
 def verify_instruction_policy(generated, previous, payload, *, project_additions=(), studio_catalogs=None,
-                              braid_retirement=False, aikido_launcher=None, studio_shared=False, use_shared_pr_instructions=False):
+                              braid_retirement=False, aikido_launcher=None, studio_shared=False, use_shared_pr_instructions=False, runner=None):
     """Block changed private bindings outside the guidance delta."""
     compat = api.module('installed_instruction_delta', api.ROOT / 'codex/scripts/desktop_compatibility.py')
     previous_payload = previous / 'payload'
     for name, text in generated.items():
         old, new = rendered_instruction_pair(name, text, previous_payload, payload, compat, aikido_launcher)
         if name == 'config':
-            normalize_instruction_config(old, new, compat, studio_catalogs, project_additions, aikido_launcher)
+            normalize_instruction_config(old, new, compat, studio_catalogs, project_additions, aikido_launcher, runner)
         if studio_shared and name == 'config':
             normalize_shared_policy(old, new, payload, compat, use_shared_pr_instructions)
         if braid_retirement:
@@ -472,3 +474,8 @@ def normalize_source_addition(old, new, shared, payload):
         raise ValueError('Unexpected policy source transition')
     del after['set'][key]
     after['include_only'] = before['include_only']
+
+
+def normalize_runner_paths(expected, actual, previous, payload, compat):
+    normalize_policy_source(expected, actual, previous, payload)
+    normalize_relocations(expected, actual, instruction_relocations('config', expected, None), previous, payload, compat)

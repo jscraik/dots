@@ -55,7 +55,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New local prepare/apply/check/rollback procedure reusing existing validators and publishers.; Add fixed packaged-context admission; retain default disposable admission and original checks. Apply inode-journalled temporary rename modes on Linux as well as macOS. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Qualify atomic absent-file repair publication, exact published Desktop proposal names, and installation locking across proposal inspection and config publication; verify inherited descriptors against the fixed lock inode without releasing parent ownership.",
-      "candidate_sha256": "d337084423b73492e91e4d94baa92875920677bdb47afc170cd4d6ce04468039"
+      "candidate_sha256": "22ca5ceef8b9a8b578085c23159dd685b6bb36446ded39d02eb0ec8ad6579fe8"
     },
     {
       "path": "codex/scripts/installation_rename.py",
@@ -90,7 +90,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "Extract reviewed machine policy and Desktop project selection from install-codex.py.",
-      "candidate_sha256": "76fafb5ed42680e7496985fb374fddb3d44628e8f999bce513ccc6e5166a8458"
+      "candidate_sha256": "1b46109bdb0291e796134aa642c066fe1e74426c108ee48c8d46ce0cccb04d77"
     },
     {
       "path": "codex/scripts/installation_transition.py",
@@ -111,49 +111,49 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "Extract assembly from install-codex.py.",
-      "candidate_sha256": "140f0e4eb87d518635473dd2b6e062846732f50a871e5e0e36087b9a655759dd"
+      "candidate_sha256": "6a040cbf89e430dd77bda47e047fb9a224b728099a5b1ab10bb8fdde10a60fdd"
     },
     {
       "path": "codex/scripts/installation_commands.py",
       "source_revision": null,
       "source_sha256": null,
       "transformation": "Extract commands from install-codex.py.",
-      "candidate_sha256": "e5658b1c61891e5858af1393225b968080d128f2f8314e9bde68f27b7a8236f9"
+      "candidate_sha256": "d761497d91b7d4111feaa5bb126f6afd89cfcaaabed59ada93adfdce45c35a29"
     },
     {
       "path": "codex/scripts/installation_desktop.py",
       "source_revision": null,
       "source_sha256": null,
       "transformation": "Extract desktop from install-codex.py.",
-      "candidate_sha256": "a0d78348ed41751d5998f39f6eab575fb1259d331a3d1c10255cdb9e8672a2d5"
+      "candidate_sha256": "80301a69cd0b310c180e5be68d769dd0650225444be6fcbbe9d1ad6f792e9001"
     },
     {
       "path": "codex/scripts/installation_generation.py",
       "source_revision": null,
       "source_sha256": null,
       "transformation": "Extract generation from install-codex.py.",
-      "candidate_sha256": "07eb7e9b751916d324e2b31610f6df0e8ed045b64fb2647d24831f2ebe09cde3"
+      "candidate_sha256": "ed8560ce5532102ca829acf11ef365099c3de6498545c2da5abacc8a97c929da"
     },
     {
       "path": "codex/scripts/installation_policy.py",
       "source_revision": null,
       "source_sha256": null,
       "transformation": "Extract policy from install-codex.py.",
-      "candidate_sha256": "d5a832c4dc7b3d2616215de095192e9c7c0b10a9695cd2ab99568098497accf5"
+      "candidate_sha256": "cc2014e891da2a5e89ba24e4ae12da8d84a2ce765179e638812d9ac30a84614a"
     },
     {
       "path": "codex/scripts/installation_preparation.py",
       "source_revision": null,
       "source_sha256": null,
       "transformation": "Extract preparation from install-codex.py.",
-      "candidate_sha256": "3533070aec5bc0756e2ca59b27eb63105d3e15adb029a713411438415a12d26a"
+      "candidate_sha256": "e20e95ee36ff36f1c4d9c2667c2a41352d6679c48d19980620e4f5b7228a867d"
     },
     {
       "path": "codex/scripts/installation_projects.py",
       "source_revision": null,
       "source_sha256": null,
       "transformation": "Extract projects from install-codex.py.",
-      "candidate_sha256": "06e76ac2eaf1933b3098e4b9b1eb91e0ddf0aa6e693fcf5ab42c383fc31bf023"
+      "candidate_sha256": "b7d192d76545bf923644c3fd5865a56ec2daa67435d960809f5e608fecc15bff"
     },
     {
       "path": "codex/scripts/installation_publication.py",
@@ -167,7 +167,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "Extract review from install-codex.py.",
-      "candidate_sha256": "8104a013622ca68f18c6503e24fdfd5fe10d52420b8f92100ea5c578dbbff761"
+      "candidate_sha256": "439ecff254b5f785fece8a8faf307351aa2efe6e5f4bd00661c650500b4e676f"
     },
     {
       "path": "codex/scripts/installation_rollback.py",

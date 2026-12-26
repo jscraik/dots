@@ -4,6 +4,17 @@ Use this reference for an authorised managed installation, upgrade or rollback. 
 
 ## First-machine installation candidate
 
+For a Mac that needs SSH through 1Password, set `workspace_onepassword_ssh`
+to `true` in its private installation bindings. Omit it to keep agent access
+off. This permits the socket in `workspace-net`. It does not export
+`SSH_AUTH_SOCK`. For agent operations set that variable for the individual
+command to the reviewed absolute path, for example
+`SSH_AUTH_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ssh-add -l`.
+The agent can list public identities and accept signature requests subject
+to its existing authorisation settings. Other profiles retain their existing permissions.
+After restarting Desktop, verify GitHub authentication through the active
+Codex network proxy. Keep host key verification enabled.
+
 ### Protected hook tools prerequisite
 
 Prepare the complete Python, jq and GitHub CLI payload on its native platform
@@ -547,7 +558,10 @@ change helper access through an existing project alias.
 For Desktop projects, use a managed linked worktree whose directory name
 matches the source repository. Trust the exact source in Desktop. An
 explicitly distrusted worktree stays blocked. The source and worktree must
-agree on one GitHub origin for fetch and push. Keep scope, draft and receipt
+agree on one GitHub origin for fetch and push. Use GitHub's repository
+spelling in the origin URL. The checkout directory may differ from that
+name in ASCII letter case, for example `rsearch` for `rSearch`. Dots keeps
+the origin spelling for hosted checks. Keep scope, draft and receipt
 files inside the worktree. Review the project and intended operation locally
 before publication. A user request to publish, the applicable receipt or
 body preflight, and verification of the hosted head are still required.

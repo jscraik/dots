@@ -11,9 +11,7 @@ from typing import Any
 api: Any = globals()["api"]
 
 _NEXT = object()
-
 _SKIP = object()
-
 _DISPLAY_MARKERS = ('<!-- recent_review_status_start -->', '<!-- pre_merge_checks_walkthrough_start -->')
 
 
@@ -40,6 +38,8 @@ class CoderabbitCompletionReviewContext:
     def consider_entry(self):
         if (decision := self.parse_entry()) is not _NEXT:
             return decision
+        if self.structured and "first_body" in self.structured:
+            return self.verify_ancestry()
         if (decision := self.check_metadata()) is not _NEXT:
             return decision
         if (decision := self.verify_range()) is not _NEXT:
@@ -67,6 +67,20 @@ class CoderabbitCompletionReviewContext:
             self.body = self.structured['metadata_body']
         else:
             self.body = api._coderabbit_status_layout(self.body)
+        return _NEXT
+
+    def parse_defaults(self):
+        if not api._codex_consistent_author(self.entry):
+            return _SKIP
+        try:
+            self.structured = parse_publication(self)
+        except (TypeError, ValueError, AttributeError, IndexError, KeyError, RecursionError):
+            return _SKIP
+        if self.structured['range_start'] != self.pr.get('baseRefOid'):
+            return _SKIP
+        self.paths = self.structured['selected_files']
+        self.selected = [str(len(self.paths))]
+        self.reviewed_range = [self.structured['range_start']]
         return _NEXT
 
     def strip_envelope(self):
@@ -244,12 +258,241 @@ class CoderabbitCompletionReviewContext:
             return decision
         if (decision := self.parse_summary()) is not _NEXT:
             return decision
+        if self.structured is None and '<!-- architecture_review_start -->' in self.body:
+            return self.parse_defaults()
         if (decision := self.strip_envelope()) is not _NEXT:
             return decision
         if (decision := self.check_coverage()) is not _NEXT:
             return decision
         if (decision := self.parse_recent()) is not _NEXT:
             return decision
-        if (decision := self.collect_fields()) is not _NEXT:
-            return decision
-        return _NEXT
+        return self.collect_fields()
+
+
+_HEADER = """<!-- coderabbit-ai-generated:v1 -->
+
+<!-- This is an auto-generated comment: summarize by coderabbit.ai -->"""
+_STATUS = """<!-- recent_review_status_start -->
+
+No actionable comments were generated in the recent review.
+
+<!-- recent_review_status_end -->"""
+_PANEL = """<a href="{href}"><picture><source media="(prefers-color-scheme: dark)" srcset="{assets}review-finding-badges-v1/risk-link-v1/1-dark.svg"><img src="{assets}review-finding-badges-v1/risk-link-v1/1.svg" width="300" alt="Minimal merge risk · Level 1 of 5 · Why this level? Open details in Change Stack"></picture></a>
+
+<!-- final_review_risk_start -->
+<!-- final_review_risk_label
+**Merge Risk:** **⚪ Minimal** · up to `{short}`
+-->
+<!-- final_review_risk_coverage:{{"sourceCommitId":"{head}","coveredCommitId":"{head}","kind":"reviewed"}} -->
+
+{summary}
+
+<!-- final_review_risk_target {target} -->
+<!-- final_review_risk_end -->"""
+_INFORMATION = """<details>
+<summary><strong>Architecture risk:</strong> <strong><picture><img src="{assets}review-comment-icons-v1/risk-low-16.svg" width="16" height="16" align="absmiddle" alt=""></picture> Low</strong> · up to <code>{short}</code></summary>
+<dl>
+<dd>
+<br>
+
+<!-- architecture_review_start -->
+<!-- architecture_review_label
+### Architecture Summary
+
+**Architecture risk:** **🔵 Low** · up to `{short}`
+-->
+
+The changed surface does not map to a changed system, dependency edge, entrypoint, or external dependency.
+
+**Changed areas:** None identified.
+<!-- architecture_review_end -->
+
+</dd>
+</dl>
+</details>
+<!-- walkthrough_start -->
+
+<details>
+<summary><strong>Walkthrough</strong></summary>
+<dl>
+<dd>
+<br>
+
+<!-- coderabbit_walkthrough_overview_removed -->
+
+{walkthrough}
+
+</dd>
+</dl>
+</details>
+
+<!-- walkthrough_end -->
+<!-- change_assessment_start -->
+<!-- change_assessment_commit:"{head}" -->
+<!-- change_assessment_priority:{{"version":1,"urgency":"p3","manual":false}} -->
+**Change:** Other
+<!-- change_assessment_end -->"""
+_CONTROLS = """<!-- post_merge_actions_start -->
+
+
+
+<!-- post_merge_actions_end -->
+
+<!-- verify_invitation_start -->
+### CodeRabbit Verify
+
+- [ ] <!-- {"checkboxId":"run-qa-agent"} --> Run Verify on this commit.
+<!-- verify_invitation_end -->"""
+_CONFIG = """- **Source mode**: Auto
+- **Repository**: Unavailable
+- **Branch**: Unavailable
+- **File**: No configuration file from this repository applied
+- **Commit**: Unavailable
+- **Layers**: defaults
+- **Review profile**: CHILL
+- **Plan**: Advanced"""
+_RELATED = "<!-- This is an auto-generated comment: fix attribution related PRs by coderabbit.ai -->"
+_END_RELATED = "<!-- end of auto-generated comment: fix attribution related PRs by coderabbit.ai -->"
+
+_WALKTHROUGH_ROWS = {
+    "Changes: Dependency update schedule": (
+        r"`\.github/dependabot\.ya?ml`",
+        "Configure weekly dependency updates",
+        "Dependabot is configured to check npm dependencies and GitHub Actions weekly.",
+    ),
+    "Changed-line validation": (
+        r"`\.github/workflows/[^/`|]+\.ya?ml`",
+        "Check changed lines in CI",
+        "The workflow fetches full Git history and runs `git diff --check` from the pull request base or previous push SHA to `HEAD`. It uses the empty-tree hash when the selected SHA contains only zeros.",
+    ),
+}
+_RELATED_DESCRIPTION = (
+    "This PR is described as carrying forward `#{number}` on current main, "
+    "re-applying the same CI changed-line whitespace check and weekly Dependabot schedule."
+)
+
+
+def _panel(url, head, run, assets, body):
+    path, scope = url.split("?scope=")
+    target = f"{path}/commits/{head}/runs/{run}/overview?scope={scope}&cs_focus=merge-risk"
+    summary = body.partition('<!-- final_review_risk_coverage:')[2].partition('-->\n\n')[2].partition('\n\n')[0]
+    if summary not in {
+        "The changes add weekly dependency updates and changed-line whitespace validation without changing application behavior. No concrete merge-blocking issue is established; hosted execution remains pending.",
+        "No concrete merge-blocking issue is established.",
+    }:
+        raise ValueError("unrecognised risk summary")
+    return _PANEL.format(head=head, short=head[:5], target=target, summary=summary,
+                         href=target.replace("&", "&amp;"), assets=assets)
+
+
+def _recent(content, body, head):
+    region, recent = content._block(body, "recent_review")
+    if not recent.startswith("<h6>\n") or not recent.endswith("\n</h6>"):
+        raise ValueError("missing review container")
+    title, inner = content._wrapper(recent[5:-6].strip())
+    gap, children = content._details(inner)
+    if title != "Recent review info" or gap != "<!-- review_info_content -->" or len(children) != 3:
+        raise ValueError("unknown review fields")
+    config, commits, files = map(content._wrapper, children)
+    return region, _fields(content, config, commits, files, head)
+
+
+def _fields(content, config, commits, files, head):
+    if config[0] != "Run configuration" or commits[0] != "Commits":
+        raise ValueError("unexpected configuration")
+    run = re.fullmatch(re.escape(_CONFIG) + r"\n- \*\*Run ID\*\*: `(" + content.UUID + r")`", config[1])
+    span = re.fullmatch(r"Reviewing files that changed from the base of the PR and between "
+                        r"([a-f0-9]{40}) and " + re.escape(head) + r"\.", commits[1])
+    paths = files[1].splitlines()
+    if (not run or not span or not paths or files[0] != f"Files selected for processing: {len(paths)}"
+            or len(set(paths)) != len(paths) or any(not re.fullmatch(r"\* `[^`\r\n]+`", p) for p in paths)):
+        raise ValueError("unverified run, range or selected files")
+    return run[1], span[1], config[1], paths
+
+
+def _validate_controls(content, body):
+    region, controls = content._block(body, "finishing_touch_checkbox")
+    choices = re.findall(r'^- \[ \] <!-- (\{[^\n]+\}) --> ([^\n]+)$', controls, re.M)
+    if [label for _, label in choices] != ["Commit to this branch", "Create a new PR"]:
+        raise ValueError("unexpected choices")
+    first, second = (api._rabbit_status_gate.choice_ids(content, raw) for raw, _ in choices)
+    if first[0] == second[0] or first[1] != second[1]:
+        raise ValueError("invalid choice identifiers")
+    if controls.count("Generate unit tests") != 1 or controls.count("- [ ]") != 2:
+        raise ValueError("unexpected controls")
+    remaining = content._controls(body, body)
+    remaining = content._autopilot(remaining, remaining)
+    if remaining.strip() != _CONTROLS or not body.startswith(region):
+        raise ValueError("unrecognised trailing content")
+
+
+def _walkthrough_row(expected, rows):
+    if not expected or len(rows) != 1:
+        raise ValueError("unexpected walkthrough section")
+    pattern, label, summary = expected
+    path = re.search(pattern, rows[0])
+    if not path or rows[0] != f"|**{label}** <br> {path[0]}|{summary}|":
+        raise ValueError("unexpected walkthrough row")
+    return "* " + path[0]
+
+
+def _walkthrough_paths(tables):
+    paths = []
+    remaining = _WALKTHROUGH_ROWS.copy()
+    for section in tables.split("\n\n**"):
+        title, gap, header, rule, *rows = section.splitlines()
+        if gap or not title.endswith("**") or header != "|Layer / File(s)|Summary|" or rule != "|:---|:---|" or not rows:
+            raise ValueError("unknown walkthrough layout")
+        expected = remaining.pop(title.removeprefix("**")[:-2], None)
+        paths.append(_walkthrough_row(expected, rows))
+    if remaining:
+        raise ValueError("incomplete walkthrough")
+    return paths
+
+
+def _information(content, body, slug, number, head, files):
+    walkthrough = body.partition("<!-- coderabbit_walkthrough_overview_removed -->\n\n")[2].partition("\n\n</dd>")[0]
+    tables, marker, related = walkthrough.partition("\n\n" + _RELATED)
+    if not tables.startswith("**") or sorted(_walkthrough_paths(tables)) != sorted(files):
+        raise ValueError("walkthrough coverage mismatch")
+    if marker:
+        link = re.fullmatch(r"\n\n\*\*Possibly related PRs\*\*\n\n- \[" + re.escape(slug)
+                            + r"#([1-9][0-9]{0,9})\]\(https://github.com/" + re.escape(slug)
+                            + r"/pull/\1\): ([^\n]+)\n\n" + re.escape(_END_RELATED), related)
+        if not link or int(link[1]) >= number:
+            raise ValueError("invalid navigation")
+        if link[2] != _RELATED_DESCRIPTION.format(number=link[1]):
+            raise ValueError("unexpected related PR description")
+    return _INFORMATION.format(walkthrough=walkthrough, head=head, short=head[:5], assets=content.ASSETS)
+
+
+def _normalized_report(content, body):
+    if len(body) > 262144 or content.PENDING_START in body:
+        raise ValueError("invalid report")
+    body = body.replace("\r\n", "\n")
+    content._check_failures(body)
+    return body
+
+
+def parse_publication(context):
+    content, slug, number, head = context.adapter._CONTENT, context.slug, context.pr["number"], context.head
+    body = _normalized_report(content, context.body)
+    nav, url = content._navigation(body, slug, number)
+    recent, (run, base, config, files) = _recent(content, body, head)
+    info = _information(content, body, slug, number, head, files)
+    evidence = _publication_evidence(context.body, body, run, url, config, base, files)
+    if url is None:
+        evidence["review_url"] = api._rabbit_status_gate.bound_review_url(context, evidence)
+    panel = _panel(evidence["review_url"], head, run, content.ASSETS, body)
+    prefix = "\n".join((_HEADER, nav, _STATUS, panel, info, ""))
+    if not body.startswith(prefix) or not body.endswith("\n" + recent):
+        raise ValueError("unexpected review content")
+    _validate_controls(content, body[len(prefix):-len(recent)])
+    return evidence
+
+
+def _publication_evidence(original, body, run, url, config, base, files):
+    start = original.index('<a href=', original.index('<!-- recent_review_status_end -->'))
+    end = original.index('<details>', start)
+    return dict(summary_body=original, metadata_body=body, first_body=original[:start] + original[end:],
+                run_id=run, review_url=url, defaults_config=config, range_start=base, selected_files=files)

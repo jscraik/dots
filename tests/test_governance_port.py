@@ -300,6 +300,15 @@ class GovernancePortTests(unittest.TestCase):
             result = self.validate(self.generated['config'].replace(old, new))
             self.assertEqual(result.returncode, 65, result.stdout + result.stderr)
 
+    def test_only_workspace_accepts_the_exact_agent_socket(self):
+        socket = str(self.home / 'Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock')
+        for name, path, status in (('workspace-net', socket, 0), ('readonly-net', socket, 65),
+                                   ('workspace-net', socket + '.other', 65)):
+            candidate = tomllib.loads(self.generated['config'])
+            candidate['permissions'][name]['network']['unix_sockets'] = {path: 'allow'}
+            result = self.validate(GEN.toml_document(candidate))
+            self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+
     def test_networked_profiles_deny_auth_fifo(self):
         fifo = str(self.home / '.codex/.env')
         for profile_name in ('workspace-net', 'readonly-net'):
@@ -380,17 +389,92 @@ class GovernancePortTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         profile_path.write_text(self.generated['oss-cloud'])
 
-    def test_runtime_repair_preserves_policy_and_state(self):
+    def socket_runtime(self):
+        agent = str(self.home / 'Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock')
+        network = self.root['permissions']['workspace-net']['network']
+        network['unix_sockets'] = {agent: 'allow'}
+        self.generated['config'] = GEN.toml_document(self.root)
+        (self.codex / 'config.toml').write_text(self.generated['config'])
         _source, target = self.runtime_fixture()
         runtime = target.parent / 'config.toml'
-        runtime.write_text(runtime.read_text().replace('approval_policy = "on-request"',
-                                                      'approval_policy = "never"', 1))
-        result = subprocess.run([*fixture_python_no_bytecode(self.repo), str(self.codex / 'scripts/repair-runtime-config-drift.py'),
+        return runtime, agent
+
+    def repair(self, runtime):
+        return subprocess.run([*fixture_python_no_bytecode(self.repo), str(self.codex / 'scripts/repair-runtime-config-drift.py'),
             '--config-path', str(runtime), '--repair', '--json'], env=self.env,
             capture_output=True, text=True, timeout=30, check=False)
+
+    def test_runtime_repair_preserves_policy_and_state(self):
+        runtime, agent = self.socket_runtime()
+        runtime.write_text(runtime.read_text().replace('approval_policy = "on-request"',
+                                                      'approval_policy = "never"', 1))
+        result = self.repair(runtime)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(tomllib.loads(runtime.read_text())['approval_policy'], 'on-request')
-        self.assertEqual((target.parent / 'auth.json').read_bytes(), b'caller-owned synthetic sentinel')
+        actual = tomllib.loads(runtime.read_text())['permissions']['workspace-net']['network']
+        self.assertEqual(actual['unix_sockets'], {agent: 'allow'})
+        self.assertEqual((runtime.parent / 'auth.json').read_bytes(), b'caller-owned synthetic sentinel')
+
+    def test_reject_changed_socket_grants(self):
+        runtime, agent = self.socket_runtime()
+        network = self.root['permissions']['workspace-net']['network']
+        for changed in ({}, {agent: 'allow', agent + '.other': 'allow'}):
+            network['unix_sockets'] = changed
+            original = GEN.toml_document(self.root)
+            runtime.write_text(original)
+            blocked = self.repair(runtime)
+            self.assertNotEqual(blocked.returncode, 0)
+            self.assertIn('unix_sockets.requires_review', blocked.stdout + blocked.stderr)
+            self.assertEqual(runtime.read_text(), original)
+
+    def test_canonical_source_lost_during_drift_check(self):
+        runtime, _ = self.socket_runtime()
+        original = runtime.read_bytes()
+        for replacement in ('missing', 'ff', '5b'):
+            with self.subTest(replacement=replacement):
+                (self.codex / 'config.toml').write_bytes(original)
+                result = self.check_after_policy_loss(runtime, replacement)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(report['status'], 'blocked')
+                self.assertEqual(report['reason'], 'canonical_source_unavailable')
+                self.assertIn('config.toml', report['error'])
+                self.assertEqual(runtime.read_bytes(), original)
+
+    POLICY_LOSS_SCRIPT = """import os, runpy, sys
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
+module = runpy.run_path(sys.argv[1])
+request = module['_cli'].RepairRequest
+read = request.read_policy
+def lose_policy(self):
+    read(self)
+    path = module['CONFIG_PATH']
+    if sys.argv[2] == 'missing':
+        path.unlink()
+    else:
+        path.write_bytes(bytes.fromhex(sys.argv[2]))
+request.read_policy = lose_policy
+sys.exit(module['main'](sys.argv[3:]))
+"""
+
+    def check_after_policy_loss(self, runtime, replacement):
+        script = self.codex / 'scripts/repair-runtime-config-drift.py'
+        args = [*fixture_python_no_bytecode(self.repo), '-c', self.POLICY_LOSS_SCRIPT,
+                str(script), replacement, '--config-path', str(runtime)]
+        return subprocess.run([*args, '--check', '--json'], env=self.env, capture_output=True, text=True, timeout=30)
+
+    def test_reject_malformed_canonical_socket_policy(self):
+        runtime, _ = self.socket_runtime()
+        original = runtime.read_text()
+        for malformed in ('permissions = false', '[permissions]\nworkspace-net = false',
+                          '[permissions.workspace-net]\nnetwork = false'):
+            (self.codex / 'config.toml').write_text(malformed)
+            blocked = self.repair(runtime)
+            self.assertNotEqual(blocked.returncode, 0)
+            self.assertNotIn('Traceback', blocked.stderr)
+            self.assertEqual(runtime.read_text(), original)
+            self.assertEqual(json.loads(blocked.stdout)['reason'], 'canonical_source_unavailable')
 
     def test_generated_project_paths_exist_in_disposable_home(self):
         for value in self.root['projects']:

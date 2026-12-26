@@ -26,7 +26,8 @@ def _lifecycle_request(root: Path, repo: str, number: int) -> tuple[dict[str, An
 
 
 def _github_repository_matches(value: Any, expected: str) -> bool:
-    return isinstance(value, str) and value.isascii() and value.casefold() == expected.casefold()
+    return (isinstance(value, str) and isinstance(expected, str) and value.isascii()
+            and expected.isascii() and value.casefold() == expected.casefold())
 
 
 def _github_pr_url_matches(value: Any, repo: str, number: int) -> bool:
@@ -107,7 +108,7 @@ class LifecycleSnapshotContext:
         if type(self.args.expected_pr) is not int or self.args.expected_pr <= 0 or (not isinstance(self.args.lifecycle_head, str)) or (not api.SHA_RE.fullmatch(self.args.lifecycle_head)) or api.os.environ.get('GH_REPO') or api.os.environ.get('GH_HOST') or (not isinstance(self.args.expected_repo, str)) or (not api._lifecycle_origin_matches(self.root, self.args.expected_repo)):
             raise ValueError('Lifecycle operations need an explicit unchanged repository, PR and head')
         self.repo, error = api.repository_slug(self.root, required_host='github.com')
-        if error or not self.repo or self.repo != self.args.expected_repo:
+        if error or not self.repo or not api._github_repository_matches(self.repo, self.args.expected_repo):
             raise ValueError('Lifecycle operations need an explicit unchanged repository, PR and head')
         self.target, self.raw = api._lifecycle_request(self.root, self.repo, self.args.expected_pr)
         if self.target['head'] != self.args.lifecycle_head or (self.args.base and self.args.base != self.target['base']):

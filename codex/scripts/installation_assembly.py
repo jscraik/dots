@@ -66,6 +66,7 @@ def assembly_evidence(args):
     if project_review is not None and (not isinstance(project_review, dict)
             or project_review.get('source_revision') != args.source_revision):
         raise ValueError('Reviewed project trust must pin the exact source revision')
+    api.runner_review(project_review, getattr(args, 'runner_successor_sha256', None))
     return adoption, project_review
 
 
@@ -195,7 +196,9 @@ def validate_session_root(session_root, excluded, state):
             raise ValueError('Bound session-evidence root overlaps a native-only project')
 
 
-def add_studio_preferences(changes, project_review, local_policy):
+def add_studio_preferences(changes, project_review, local_policy, home=None):
+    if 'runner_successor' in project_review:
+        runner_desktop(home, project_review, changes, local_policy[1])
     compat = api.module('studio_predecessor_preferences', api.ROOT / 'codex/scripts/desktop_compatibility.py')
     baseline = tomllib.loads(project_review['baseline_config'])
     selected = {tuple(row['path']) for row in changes}
@@ -216,7 +219,7 @@ def assembly_desktop(args, home, review, selection):
     if project_review is not None and 'studio' in project_review:
         _, _, _, changes, retained_hook_state = api.reviewed_project_config(
             home, selection.previous, selection.reference, project_review)
-        add_studio_preferences(changes, project_review, local_policy)
+        add_studio_preferences(changes, project_review, local_policy, home)
         if args.mode == 'machine':
             api.verify_studio_bundled_catalog(home, project_review['studio']['catalogs']['openai-bundled']['last_revision'])
         desktop_review = {'changes': changes}
@@ -291,7 +294,7 @@ def render_assembly(args, target, generator, bindings, transition):
 def stage_machine_policy(args, payload, review, selection, generated, approved, desktop_review, generator):
     if review.adoption is None and not selection.local_policy:
         return
-    launcher = payload / 'codex/scripts/aikido-mcp.sh' if selection.aikido_review is not None else None
+    launcher = selected_launcher(payload, review, selection)
     template = generator.load_bundle(public_path=payload / api.PACKAGED_PUBLIC_CONFIG)['config']
     generated['config'], machine = api.selected_machine_policy(
         generated['config'], template, review.observed, selection.local_policy, approved,
@@ -310,7 +313,7 @@ def check_generated_policy(args, generated, payload, project_review, previous, a
     if project_review is not None:
         studio = project_review.get('studio', {})
         api.verify_instruction_policy(generated, previous, payload, project_additions=project_review['additional_projects'],
-                                  studio_catalogs=studio.get('catalogs'),
+                                  studio_catalogs=studio.get('catalogs'), runner=runner_input(args.home, project_review),
                                   braid_retirement='braid_retirement' in studio, aikido_launcher=aikido_launcher,
                                   studio_shared=studio.get('reconcile_shared_defaults', False),
                                   use_shared_pr_instructions=studio.get('use_shared_pr_instructions') is True)
@@ -440,3 +443,31 @@ def assemble(args, *, policy_update=False):
     before = stage_projection(target.payload, target.state, selection.source['files'], target.home)
     seal_assembly(args, target, selection.source, session_root, before)
     return prepare_child(target)
+
+
+def runner_input(home, proof):
+    if 'runner_successor' not in proof:
+        return None
+    raw = api.SCOPE.read_regular(Path(home) / '.codex/config.toml', 2 * 1024 * 1024)
+    if hashlib.sha256(raw).hexdigest() != proof['observed_config_sha256']:
+        raise ValueError('Runner settings changed during preparation')
+    return tomllib.loads(raw.decode())
+
+
+def runner_desktop(home, proof, changes, canonical):
+    data = runner_input(home, proof)
+    path = ['desktop', 'selected-avatar-id']
+    compat = api.module('runner_avatar', api.ROOT / 'codex/scripts/desktop_compatibility.py')
+    changes.append({'path': path, 'after': compat.get(data, path), 'before': compat.get(canonical, path)})
+
+
+def selected_launcher(payload, review, selection):
+    runner = ((review.project_review or {}).get('runner_successor')
+              or (selection.local_policy and selection.local_policy[0].get('runner_policy')))
+    launcher = payload / 'codex/scripts/aikido-mcp.sh'
+    if runner:
+        previous = Path(json.loads(selection.reference)['state_dir']) / 'payload'
+        prior = previous / 'codex/scripts/aikido-mcp.sh'
+        if api.SCOPE.read_regular(prior) != api.SCOPE.read_regular(launcher):
+            raise ValueError('Runner cannot replace Aikido implementation')
+    return launcher if runner or selection.aikido_review else None

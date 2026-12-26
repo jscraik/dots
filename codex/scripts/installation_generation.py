@@ -355,3 +355,142 @@ def repair_usage_directory(args):
         raise ValueError('Usage repair requires a separate private state directory')
     with api.installation_lock(home):
         return locked_usage_repair(args, home, state)
+
+
+# This replacement is separate from additive project trust. The operator pins the
+# entire successor independently of the bindings and the predecessor receipt.
+RUNNER_HOSTS = ('cloud-images.ubuntu.com', 'keyserver.ubuntu.com', 'osv-vulnerabilities.storage.googleapis.com',
+                'ports.ubuntu.com', 'mcp.eu.tessl.io')
+RUNNER_HEADERS = ('context7', 'codex-repo', 'linear')
+RUNNER_FIELDS = {
+    'github': {'command', 'args', 'env', 'env_vars'},
+    'aikido': {'command'}, 'tessl-docs': {'disabled_tools', 'url'},
+    **{name: {'bearer_token_env_var', 'http_headers_helper'} for name in RUNNER_HEADERS},
+}
+
+
+def runner_domains(data):
+    return data['permissions']['workspace-net']['network']['domains']
+
+
+def runner_target(original, home, compat):
+    data = tomllib.loads(original)
+    projects = data['projects']
+    if projects.pop(str(home), None) != {'trust_level': 'trusted'}:
+        raise ValueError('Runner requires exactly the new home trust entry')
+    domains = runner_domains(data)
+    if not domains.keys().isdisjoint(RUNNER_HOSTS):
+        raise ValueError('Runner cannot replace existing network decisions')
+    domains.update(dict.fromkeys(RUNNER_HOSTS, 'allow'))
+    data['mcp_servers']['safari-mcp'].update(required=False, startup_timeout_sec=30)
+    rows = [{'path': [key], 'after': {'present': True, 'value': data[key]}} for key in ('permissions', 'projects', 'mcp_servers')]
+    return compat.overlay(original, rows)
+
+
+def runner_review(proof, pin):
+    if not isinstance(proof, dict) or 'runner_successor' not in proof:
+        if pin is not None:
+            raise ValueError('Runner needs a matching project proof')
+        return
+    keys = {'reference_sha256', 'plan_sha256', 'observed_config_sha256', 'bindings_sha256', 'baseline_config',
+            'additional_projects', 'source_revision', 'studio', 'reviewed_source_tree', 'runner_successor'}
+    if (not isinstance(pin, str) or pin != proof['runner_successor'] or len(pin) != 64
+            or set(pin) - set('0123456789abcdef')
+            or set(proof) != keys or set(proof['studio']) != {'desktop_paths', 'catalogs', 'retire_legacy_notifier'}
+            or proof['studio']['retire_legacy_notifier'] is not False or len(proof['additional_projects']) != 4
+            or proof['studio']['desktop_paths'] not in ([['mcp_servers', 'node_repl']],
+                                                        [['model'], ['mcp_servers', 'node_repl']])):
+        raise ValueError('Runner requires an independently pinned, exclusive replacement review')
+
+
+def runner_provider_delta(old, new, compat):
+    if set(old) - set(new) != {'ditto-local', 'repo-prompt'} or set(new) - set(old) != {'safari-mcp'}:
+        raise ValueError('Unexpected runner provider inventory')
+    for name in old.keys() & new.keys():
+        before, after = old[name], new[name]
+        changed = {key for key in before.keys() | after.keys() if not compat.equal(before.get(key), after.get(key))}
+        allowed = {'env'} if name == 'node_repl' else RUNNER_FIELDS.get(name, set())
+        if changed != allowed:
+            raise ValueError('Unexpected runner provider change')
+    if not set(RUNNER_FIELDS) <= old.keys() & new.keys():
+        raise ValueError('Missing runner provider')
+    runner_launchers(new)
+
+
+def runner_launchers(new):
+    docs, github = new['tessl-docs'], new['github']
+    if (docs.get('enabled', True) is not True or docs['url'] != 'https://mcp.eu.tessl.io/mcp'
+            or docs['disabled_tools'] != ['execute_write']
+            or new['safari-mcp'] != {'command': '/usr/bin/safaridriver', 'args': ['--mcp']}
+            or github['command'] != '/opt/homebrew/bin/op' or set(github['env']) != {'OP_BIOMETRIC_UNLOCK_ENABLED'}
+            or not isinstance(github['args'], list) or github['args'][-1:] != ['stdio']):
+        raise ValueError('Unexpected runner provider selection')
+    for name in RUNNER_HEADERS:
+        if ('bearer_token_env_var' in new[name] or not isinstance(new[name].get('http_headers_helper'), str)
+                or not new[name]['http_headers_helper'].strip()):
+            raise ValueError('Runner requires reviewed header helpers')
+
+
+def runner_observation(home, proof, expected, observed, package, compat, mode):
+    runner_review(proof, proof['runner_successor'])
+    target = runner_target(observed.decode(), home, compat)
+    if compat.sha(target.encode()) != proof['runner_successor'] or str(home) in expected['projects']:
+        raise ValueError('Runner successor or home trust baseline differs from review')
+    data = tomllib.loads(observed.decode())
+    runner_provider_delta(expected['mcp_servers'], data['mcp_servers'], compat)
+    api.runner_commands(expected['mcp_servers'], data['mcp_servers'], home, mode)
+    if data['mcp_servers']['aikido']['command'] != str(package / 'codex/scripts/aikido-mcp.sh'):
+        raise ValueError('Runner needs the predecessor Aikido launcher')
+    del data['projects'][str(home)]
+    # The existing Studio validator must see the actual Desktop environment delta.
+    data['mcp_servers'] = dict(expected['mcp_servers'], node_repl=data['mcp_servers']['node_repl'])
+    normalize_runner_preferences(data, expected, compat)
+    return data
+
+
+def runner_preferences():
+    return {
+        ('tui', 'model_availability_nux', 'gpt-6.1-sol'): {'present': True, 'value': 1},
+        ('tui', 'screen_reader_detection_done'): {'present': True, 'value': True},
+        ('marketplaces', 'openai-bundled', 'last_updated'): {'present': False},
+        ('marketplaces', 'openai-bundled', 'last_revision'): {'present': False},
+    }
+
+
+def normalize_runner_preferences(data, expected, compat):
+    for path, after in runner_preferences().items():
+        before = compat.get(expected, path)
+        if not compat.equal(compat.get(data, path), after) or before['present'] == after['present']:
+            raise ValueError('Unexpected runner preference or catalogue metadata')
+        compat.put(data, path, before)
+    avatar = ('desktop', 'selected-avatar-id')
+    compat.validate_desktop_change(avatar, compat.get(data, avatar))
+    compat.put(data, avatar, compat.get(expected, avatar))
+
+
+def runner_rendered(old, new, compat, providers):
+    before, after = runner_domains(old), runner_domains(new)
+    if not before.keys().isdisjoint(RUNNER_HOSTS) or any(after.get(host) != 'allow' for host in RUNNER_HOSTS):
+        raise ValueError('Missing runner network transition')
+    before.update(dict.fromkeys(RUNNER_HOSTS, 'allow'))
+    # The approved providers were compared to the observed config before assembly.
+    # Check every provider again against that snapshot in the final effective view.
+    providers['mcp_servers']['safari-mcp'].update(required=False, startup_timeout_sec=30)
+    for name in set(runner_provider_names()) - {'aikido'}:
+        path = ('mcp_servers', name)
+        compat.put(old, path, compat.get(providers, path))
+
+
+def verify_runner_result(original, merged, proof, home, compat):
+    target = runner_target(original, home, compat)
+    if compat.sha(target.encode()) != proof['runner_successor']:
+        raise ValueError('Unreviewed runner successor')
+    expected, actual = tomllib.loads(target), tomllib.loads(merged)
+    previous = Path(api.read_json(home / '.codex/.dots-package.json')['state_dir']) / 'payload'
+    api.normalize_runner_paths(expected, actual, previous, api.ROOT, compat)
+    if not compat.equal(expected, actual):
+        raise ValueError('Effective runner policy differs from pinned successor')
+
+
+def runner_provider_names():
+    return (*RUNNER_FIELDS, 'ditto-local', 'repo-prompt', 'safari-mcp')

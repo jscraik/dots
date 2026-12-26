@@ -824,7 +824,7 @@
         "Verify the exact hosted reply, anchored finding, formal summaries and native checks before reconciling one historical Tessl advisory.",
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports."
       ],
-      "candidate_sha256": "359e170d5194b99c97994d5bd790ceb41965af9f9d901970dfe3fc30e8f99209"
+      "candidate_sha256": "76e220d76ef08d930fdce8417efaf95edd8cb61891225d3b6fde946a57d08827"
     },
     {
       "path": "codex/scripts/pr_gate_scope.py",
@@ -856,7 +856,7 @@
       "transformations": [
         "Separate inventory from the PR readiness entry point."
       ],
-      "candidate_sha256": "f062a5e0d8a777c2617550d4d707d43707ca86406a76014dfd421ddbde09119d"
+      "candidate_sha256": "b7797f0a7e84d697e22749fe85e9c7c954b74e2519d3c23b8be0a1d5ce992888"
     },
     {
       "path": "codex/scripts/pr_gate_workflows.py",
@@ -881,7 +881,7 @@
       "transformations": [
         "Separate checks from the PR readiness entry point."
       ],
-      "candidate_sha256": "5014e54eab1e5f7f34e9a926df8826708648e5cccdbb2ee98f2db99e4728d067"
+      "candidate_sha256": "2a7a1deb5974e4e6004d19e6129ddc45414fe8e6b5ea28c9fd8e3a082869ec83"
     },
     {
       "path": "codex/scripts/pr_gate_review_identity.py",
@@ -923,7 +923,7 @@
       "transformations": [
         "Separate rabbit status from the PR readiness entry point."
       ],
-      "candidate_sha256": "e5798eed8dfd5607b50e8b0e284fd662e75e4463c996985440c8b485f29bc41d"
+      "candidate_sha256": "cf70b8447bff0a83c1142c4c4d7b5a1e010d22d77b22c97007d6f29cc980da3e"
     },
     {
       "path": "codex/scripts/pr_gate_rabbit_completion.py",
@@ -931,7 +931,7 @@
       "transformations": [
         "Separate rabbit completion from the PR readiness entry point."
       ],
-      "candidate_sha256": "5c75358e70fcd54f92778e0174b771fc29f39ba3dbd53ed6530969c83d2eed23"
+      "candidate_sha256": "b7838d52fd0585749c910a7baa32c87be374df01d76e59c0f3d236a21ea3e76b"
     },
     {
       "path": "codex/scripts/pr_gate_reports.py",
@@ -966,7 +966,7 @@
         "Explain skipped CodeRabbit reviews and mismatched Codex commits without granting clearance.",
         "Separate review comments from the PR readiness entry point."
       ],
-      "candidate_sha256": "d7206ad2bdc29bf0fd1a9e0a3970b29fb7aef86023148240cc61013cbe58a614"
+      "candidate_sha256": "fe68c8f6f8020475139fe2a7c5f69d0c8fca486f69de1385e8fc1b58968636c5"
     },
     {
       "path": "codex/scripts/pr_gate_concerns.py",
@@ -975,7 +975,7 @@
         "Separate concerns from the PR readiness entry point.",
         "Only a later verified code_and_security completion for the current head can supersede an unmatched manual security report."
       ],
-      "candidate_sha256": "201185ae3a7406c3fe8f700acf83b67ed6ecfb571f04f03673c28d881bdb47d7"
+      "candidate_sha256": "a08d1bffc81d58b86d5ee2e90092c7ba306e581d7373ebc4d287f88d77fc2a1b"
     },
     {
       "path": "codex/scripts/pr_gate_endorsements.py",
@@ -1032,7 +1032,7 @@
       "transformations": [
         "Separate lifecycle from the PR readiness entry point."
       ],
-      "candidate_sha256": "6bde967b966a0aeb3e157b6cc83e744b295df4166dcfe64c42b4b973ce57a680"
+      "candidate_sha256": "c92179b2e1b9e32532dd22ed673d1fd7b80506ed239baa02b4b9a5a51ac45937"
     },
     {
       "path": "codex/scripts/pr_gate_command.py",
@@ -1040,7 +1040,7 @@
       "transformations": [
         "Separate command from the PR readiness entry point."
       ],
-      "candidate_sha256": "85d13169e04313e3a56ba40f41a04501cee409f3bac1e972bdcaa008a8a8fe30"
+      "candidate_sha256": "a2c4b192bb01931e7b3001efea4562778d950c37b942b21d19ce2cd961354c28"
     },
     {
       "path": "codex/scripts/pr_coderabbit_summary.py",
@@ -1050,7 +1050,7 @@
         "Clear mechanical Ruff diagnostics and align local handover checks; preserve source identity, file modes and required validation decisions.",
         "November 2026 process review: scoped guidance, supported neutral PreToolUse output, PR inspection routing and accurate startup audit status"
       ],
-      "candidate_sha256": "69d56605ebfa3b3d188bd22c0a1e35c5eb58688da12873ac67e7ad930eb34893"
+      "candidate_sha256": "b2f461945f4e5be996a286da22f3d2b73670820070f8c471e07492105bc7c45b"
     },
     {
       "path": "codex/scripts/pr_coderabbit_content.py",
@@ -1175,7 +1175,7 @@
         "Recognise the exact Codex closing question in the synthetic fixture and retain rejection of altered reports.",
         "Exercise superseded optional no-files skips and preserve required checks."
       ],
-      "candidate_sha256": "4ef051cd3219fe527042a6f579318815122e9a99001ff3a9cae8b6a3b3b372b9"
+      "candidate_sha256": "5aed9b5f5b9ea5a17d43b19008d9c3ca68667c9ccd97da2bb1515dc76761402b"
     },
     {
       "path": "codex/scripts/tests/test_pr_maintainer_acceptance.py",
