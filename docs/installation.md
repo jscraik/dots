@@ -553,6 +553,11 @@ before publication. A user request to publish, the applicable receipt or
 body preflight, and verification of the hosted head are still required.
 General helper reads, lifecycle close and reopen gain no new access.
 
+For hosted readiness, the Desktop fallback accepts `rockithub` as the
+source and worktree directory name when the GitHub origin is exactly
+`brAInwav-io/RockitHub`. The usual trust and origin checks still apply.
+Draft creation and body repair keep their existing name checks.
+
 Existing sealed operation grants remain valid. For a legacy installation
 that requires an explicit create binding for a native-only Git checkout, set
 `create_readiness_project` to one object or a nonempty list of objects in

@@ -22,7 +22,7 @@ _BOOTSTRAP = {
     'installation_machine': '76fafb5ed42680e7496985fb374fddb3d44628e8f999bce513ccc6e5166a8458',
     'installation_rename': 'e0d7c81d04d928b82a7fa62eaa12d2dd2b12e432f4c415036488cb4e3da3a3b7',
     'installation_source': '533c89fdea5071387cc14569a3c97579d9eccae423aaffe5511b9869f92e2258',
-    'deployment_repository': 'bc22ce8f4c0490d0e518062632c90f660925b4e5cc57c1335f160c8fc556db98',
+    'deployment_repository': 'ffb5a80388e3d5ceedc5d6dc14d9eb819e5289ebbe8f83eb922caf68af5c0bd4',
     'deployment_package': '81d0e4c5d6c8b4ab43dc3005c2f68d7de60685dbed2295af1fd90d39bc5dc72f',
     'deployment_environment': '15225fa81d50c7c89377b7e98a09afd5df75ddefe102f8d481f23d1993597d5b',
 }
@@ -308,7 +308,7 @@ def _require_managed_event_directory(value, *, data, create_readiness=False, bod
     events = _load_sibling('deployment_events')
     grant = functools.partial(_managed_source_grant, data, create_readiness, body_repair, hosted_readiness)
     readiness = create_readiness or body_repair or hosted_readiness
-    desktop = functools.partial(_repository().admit_source, Path(value).absolute(), data, readiness, desktop_event)
+    desktop = functools.partial(_repository().admit_source, Path(value).absolute(), data, readiness, desktop_event, hosted=hosted_readiness)
     return events.admit_managed_event(
         value, data, events.WorktreeFilesystem(physical, read_regular, _event_directory_identity),
         lambda path: require_path(path, data=data),
