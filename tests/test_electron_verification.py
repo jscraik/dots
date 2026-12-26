@@ -83,7 +83,10 @@ class DesktopVerification(unittest.TestCase):
             self.assertIn(command[0], ("npm", str(self.root / "node_modules/.bin/electron")))
             return command
 
-        guard = {} if can_guard_fixture() else {"guarded": fixture_command}
+        guard = {}
+        if not can_guard_fixture():
+            print("Electron fixture only: checking command construction without native Seatbelt.", file=sys.stderr)
+            guard["guarded"] = fixture_command
         argv = [str(SCRIPT), "--project", str(self.root), "--head", self.head, *options]
         with (tempfile.TemporaryFile("w+") as stderr, contextlib.redirect_stdout(io.StringIO()) as stdout,
               contextlib.redirect_stderr(stderr), patch.object(sys, "platform", "darwin"),

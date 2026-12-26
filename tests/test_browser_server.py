@@ -21,9 +21,11 @@ SPEC.loader.exec_module(SERVER)
 def can_guard_fixture():
     """Only synthetic process tests can run without a native guard."""
     if sys.platform != "darwin":
+        print("Fixture only: native Seatbelt requires macOS.", file=sys.stderr)
         return False
     probe = subprocess.run(SERVER.guarded([], ["/usr/bin/true"]), capture_output=True, timeout=10)
     if probe.returncode == 71 and b"sandbox_apply: Operation not permitted" in probe.stderr:
+        print("Fixture only: this host denied nested Seatbelt. Native protection is unverified.", file=sys.stderr)
         return False
     probe.check_returncode()
     return True
@@ -109,6 +111,7 @@ class BrowserServerTests(unittest.TestCase):
         node.chmod(0o700)
         command = [sys.executable, "-B", SCRIPT, "--playwright", self.root, "--chromium", node]
         if not can_guard_fixture():
+            print("Browser termination fixture only: no native path guard.", file=sys.stderr)
             # Exercise the same signal handler and child cleanup with the fixed
             # fixture executable only. Never start a real browser unguarded.
             program = (
