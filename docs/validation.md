@@ -595,7 +595,12 @@ bash scripts/test-app-codex.sh
 
 In the locked test environment run `python -B -m unittest discover -s tests -p test_migrate_machine_review.py`
 and repeat with `test_policy_generation.py` and `test_governance_port.py`.
-For an authorised offline rehearsal use private copies of the reviewed inputs.
+For an authorised offline rehearsal, restore private copies in an isolated
+environment where the physical home and both installation state directories
+have their original absolute paths. Set `review_home` to that home. The plan
+records the home and the package references point to the state directories.
+Moving the installation to another path fails with exit 2 and
+`blocked_validation`. Keep the references and reviewed digests intact.
 
 ```sh
 python3 -I -B scripts/migrate-machine-review.py \
@@ -613,7 +618,8 @@ options for a proposal without runner changes. Runner replacement requires
 the same independent successor digest in the Studio project proof and on
 the command line. The tool removes home trust from the proposal, checks
 the allowed domain and Safari changes, and compares the rendered TOML
-digest with that pin. Expect exit 0, `review_required` and `activation: false`.
+digest with that pin. With the reviewed paths preserved and all checks
+passing, expect exit 0, `review_required` and `activation: false`.
 In the disposable copy, change one digit of the observed or successor digest.
 Expect exit 2 and `blocked_validation` with no installation. Check the
 observed successor against the reviewed bytes before accepting an update.
@@ -636,9 +642,15 @@ HOME="$test_home" DOTS_TEST_HOME="$test_home" python -B -m unittest \
   codex.scripts.tests.test_pr_coderabbit_defaults codex.scripts.tests.test_pr_readiness
 ```
 
-Only the authenticated optional neutral Cubic history-rewrite notice can
-be excluded, including when its workflow name is null. It grants no review
-credit. A required or conflicting check still blocks readiness.
+The readiness gate can exclude two kinds of optional checks.
+
+- Cubic’s authenticated neutral notice after a history rewrite can be
+  excluded even when its workflow name is null.
+- For eligible documentation-only changes, the gate can also exclude an
+  authenticated CodeRabbit check that is rate-limited or still in progress.
+
+Neither exclusion grants review credit. A required or conflicting check
+still blocks readiness.
 
 For a two-stage CodeRabbit defaults report, verify the pending run identity,
 matching check, base and head, selected paths against the full Git diff,
