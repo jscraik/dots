@@ -638,13 +638,11 @@ GitHub owner and repository names. The binding keeps the spelling from
 the Git origin. A different owner or repository, or a non-ASCII lookalike,
 still fails the identity check.
 
-Use a disposable home in the locked test environment for the defaults,
-check and guidance cases.
+Run the defaults and readiness suites from the checkout root. The test
+wrappers stage the helpers and their dependencies inside a disposable home.
 
 ```sh
-test_home="$(mktemp -d "$(realpath /tmp)/dots-review.XXXXXXXX")"
-HOME="$test_home" DOTS_TEST_HOME="$test_home" python -B -m unittest \
-  codex.scripts.tests.test_pr_coderabbit_defaults codex.scripts.tests.test_pr_readiness
+uv run --frozen --isolated --with-requirements requirements/codex-validation-ci.lock --with-requirements requirements/codex-coverage-ci.lock python -B -m unittest discover -s tests -p test_pending_fixes.py -k test_two_stage_publications -k test_reconciled_review_evidence_suites -v
 ```
 
 The readiness gate can exclude two kinds of optional checks.

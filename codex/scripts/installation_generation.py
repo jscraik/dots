@@ -403,17 +403,19 @@ def runner_review(proof, pin):
         raise ValueError('Runner requires an independently pinned, exclusive replacement review')
 
 
-def runner_provider_delta(old, new, compat):
+def runner_provider_delta(old, new, compat, package):
     if set(old) - set(new) != {'ditto-local', 'repo-prompt'} or set(new) - set(old) != {'safari-mcp'}:
         raise ValueError('Unexpected runner provider inventory')
     for name in old.keys() & new.keys():
         before, after = old[name], new[name]
         changed = {key for key in before.keys() | after.keys() if not compat.equal(before.get(key), after.get(key))}
         allowed = {'env'} if name == 'node_repl' else RUNNER_FIELDS.get(name, set())
-        if changed != allowed:
+        if changed != allowed and not (name == 'aikido' and not changed):
             raise ValueError('Unexpected runner provider change')
     if not set(RUNNER_FIELDS) <= old.keys() & new.keys():
         raise ValueError('Missing runner provider')
+    if new['aikido'].get('command') != str(package / 'codex/scripts/aikido-mcp.sh'):
+        raise ValueError('Runner needs the predecessor Aikido launcher')
     runner_launchers(new)
 
 
@@ -437,10 +439,8 @@ def runner_observation(home, proof, expected, observed, package, compat, mode):
     if compat.sha(target.encode()) != proof['runner_successor'] or str(home) in expected['projects']:
         raise ValueError('Runner successor or home trust baseline differs from review')
     data = tomllib.loads(observed.decode())
-    runner_provider_delta(expected['mcp_servers'], data['mcp_servers'], compat)
+    runner_provider_delta(expected['mcp_servers'], data['mcp_servers'], compat, package)
     api.runner_commands(expected['mcp_servers'], data['mcp_servers'], home, mode)
-    if data['mcp_servers']['aikido']['command'] != str(package / 'codex/scripts/aikido-mcp.sh'):
-        raise ValueError('Runner needs the predecessor Aikido launcher')
     del data['projects'][str(home)]
     # The existing Studio validator must see the actual Desktop environment delta.
     data['mcp_servers'] = dict(expected['mcp_servers'], node_repl=data['mcp_servers']['node_repl'])

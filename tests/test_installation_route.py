@@ -3162,6 +3162,7 @@ raise SystemExit(module.main())
         baseline = config.read_text()
         data = tomllib.loads(baseline)
         additions = self.runner_observed(data)
+        self.check_runner_launcher(tomllib.loads(baseline)['mcp_servers'], data['mcp_servers'])
         config.write_text(GEN.toml_document(data))
         del data['projects'][str(self.home)]
         data['mcp_servers']['safari-mcp'].update(required=False, startup_timeout_sec=30)
@@ -3173,6 +3174,18 @@ raise SystemExit(module.main())
         evidence = self.home / 'runner-proof.json'
         evidence.write_text(json.dumps(proof))
         return data, evidence, successor
+
+    def check_runner_launcher(self, old, new):
+        installer = self.import_installer(self.source_root)
+        compat = installer.module('runner_compat', self.source_root / 'codex/scripts/desktop_compatibility.py')
+        check = installer._generation.runner_provider_delta
+        packaged = old | {'aikido': dict(new['aikido'])}
+        check(packaged, new, compat, self.payload)
+        wrong = dict(new['aikido'], command='/unreviewed/aikido-mcp.sh')
+        with self.assertRaisesRegex(ValueError, 'predecessor Aikido'):
+            check(old | {'aikido': wrong}, new | {'aikido': wrong}, compat, self.payload)
+        with self.assertRaisesRegex(ValueError, 'provider change'):
+            check(packaged, new | {'aikido': dict(new['aikido'], extra=True)}, compat, self.payload)
 
     def runner_prepare_replacement(self, evidence, successor):
         self.runner_select_installation('runner')
