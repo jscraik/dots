@@ -427,7 +427,10 @@ def _validate_controls(content, body):
 
 
 def _choice_ids(content, raw):
-    choice = json.loads(raw, object_pairs_hook=api._unique_provider_object)
+    try:
+        choice = json.loads(raw, object_pairs_hook=api._unique_provider_object)
+    except RecursionError as exc:
+        raise ValueError("invalid choice JSON") from exc
     checkbox, group = choice.get("checkboxId"), choice.get("radioGroupId")
     if not isinstance(checkbox, str) or not re.fullmatch(content.UUID, checkbox):
         raise ValueError("invalid checkbox identifier")
