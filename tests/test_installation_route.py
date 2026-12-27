@@ -3238,6 +3238,7 @@ raise SystemExit(module.main())
         self.success(self.operation('check', update))
         self.assertEqual(tomllib.loads(config.read_text())['marketplaces']['openai-bundled']['last_updated'], timestamp)
         self.success(self.operation('rollback', update))
+        self.assertEqual(tomllib.loads(config.read_text())['marketplaces']['openai-bundled']['last_updated'], timestamp)
         self.state, self.payload = original
         config.write_bytes(raw)
 
