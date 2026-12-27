@@ -325,6 +325,10 @@ def _main_locked(args) -> int:
     request = RepairRequest(args)
     try:
         return request.run()
+    except api.CanonicalSourceUnavailable as exc:
+        _emit(_payload(status='blocked', path=request.path, reason='canonical_source_unavailable',
+                       error=str(exc)), args.json)
+        return 1
     except RepairBlocked as exc:
         _emit(_payload(status='blocked', path=request.path, **exc.details), args.json)
         return 1

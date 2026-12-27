@@ -272,7 +272,7 @@ def validate_project_proof(proof, reference):
             or 'studio' in proof and type(proof['studio']) is not dict
             or set(proof) - {'failed_snapshot_sha256', 'reviewed_source_tree', 'studio', 'create_readiness_project',
                              'body_repair_project', 'hosted_readiness_project', 'hook_event_directory',
-                             'aikido_launcher'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
+                             'aikido_launcher', 'runner_successor'} != pins | {'baseline_config', 'additional_projects', 'source_revision'}
             or any(type(proof[key]) is not str or not re.fullmatch('[0-9a-f]{64}', proof[key]) for key in pins)
             or not api.git_object_id(proof['source_revision'])
             or 'reviewed_source_tree' in proof and not api.git_object_id(proof['reviewed_source_tree'])
@@ -382,10 +382,11 @@ def retained_studio_consent(home, proof, reference, package, expected, observed_
 def project_desktop_delta(home, reference, proof, package, marker, expected, observed, plan):
     compat = api.module('reviewed_project_comparison', api.ROOT / 'codex/scripts/desktop_compatibility.py')
     observed_config = tomllib.loads(observed.decode())
+    if 'runner_successor' in proof:
+        observed_config = api.runner_observation(home, proof, expected, observed, package, compat, marker['mode'])
     if 'aikido_launcher' in proof:
         api.validate_aikido_migration(home, proof, plan, observed_config)
-    changes = []
-    retained_hook_state = None
+    changes, retained_hook_state = [], None
     if 'studio' in proof:
         retained_hook_state = retained_studio_consent(home, proof, reference, package, expected, observed_config, compat)
         changes = studio_config_delta(expected, observed_config, proof['studio'], home, mode=marker['mode'],

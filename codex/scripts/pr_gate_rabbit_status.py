@@ -14,6 +14,29 @@ api: Any = globals()["api"]
 _NEXT = object()
 
 
+def choice_ids(content, raw):
+    choice = json.loads(raw, object_pairs_hook=api._unique_provider_object)
+    checkbox, group = choice.get("checkboxId"), choice.get("radioGroupId")
+    if not isinstance(checkbox, str) or not re.fullmatch(content.UUID, checkbox):
+        raise ValueError("invalid checkbox identifier")
+    if not isinstance(group, str) or not re.fullmatch(r"utg-output-choice-group-(?:[1-9][0-9]*|unknown_comment_id)", group):
+        raise ValueError("invalid radio group")
+    return checkbox, group
+
+
+def bound_review_url(context, evidence):
+    """Resolve missing navigation scope only from a verified publication and App check."""
+    checks, history = api._coderabbit_native_sources(context.root, context.slug, context.head, context.entry)
+    entry = dict(context.entry, reviewed_range_start=evidence["range_start"])
+    binding = context.adapter.native_check_binding(
+        entry, evidence, history, checks, context.pr, context.slug, context.head
+    )
+    if not binding:
+        raise ValueError("unverified review scope")
+    context.compact_sources[context.entry['id']] = checks, history
+    return binding["review_url"]
+
+
 def _coderabbit_statuses(root: Path, slug: str, head: str) -> list[dict[str, Any]] | None:
     result = api.run_command(["gh", "api", f"repos/{slug}/commits/{head}/statuses", "--paginate", "--slurp"], root, check=False)
     if result.returncode:

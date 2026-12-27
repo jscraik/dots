@@ -415,3 +415,31 @@ Unknown narrative, contradictory counters, malformed run
 identity and findings remain blocking. Neither dismissal nor zero counters alone
 prove a clean review. Historical neutrality never provides current-head review
 coverage, quorum or clearance of an earlier finding.
+
+### Two-stage defaults publication
+
+For the default configuration, CodeRabbit can publish the file review first and
+add its minimal-risk panel within five seconds. Require a single authenticated
+pending run followed immediately by these two distinct revisions. Reconstruct
+the original byte for byte by removing only the validated panel and its link.
+Require matching run configuration, scope, PR, base, head and all changed paths.
+The observed dependency schedule and whitespace walkthrough is informational.
+Accept only its complete recognised wording and unchecked controls. Reject
+additional prose, changed coverage and missing or duplicate fields.
+
+Match exactly one native check across the two publication windows. Keep the
+first verdict time for subsequent findings. The risk addition can corroborate
+publication but cannot move the clearance boundary. Keep the full report,
+history identifiers and existing independent review and check requirements.
+
+## Optional Cubic notices and partial CodeRabbit coverage
+
+A single optional Cubic check that explicitly skipped review after a branch
+rewrite earns no review credit. Only separate the exact neutral notice when
+GitHub confirms the app, repository, PR, base, head, times, empty annotations
+and matching rollup. Required checks, ambiguous attempts and other results
+keep their existing gates.
+
+CodeRabbit's path filter exclusion flag identifies partial coverage. Check
+excluded files and obtain full independent review on the same head. A clean
+summary about selected files cannot clear the full dependency change.

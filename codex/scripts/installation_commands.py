@@ -330,7 +330,7 @@ def installation_arguments(parser):
     parser.add_argument('--helper-adoption', type=Path)
     parser.add_argument('--first-install-adoption', type=Path)
     parser.add_argument('--reviewed-project-trust', type=Path)
-    # Older local updater jobs may still pass this option. It cannot select an executable.
+    parser.add_argument('--runner-successor-sha256')
     parser.add_argument('--braid-bin', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--mode', choices=('rehearsal', 'machine'))
     parser.add_argument('--source-revision')

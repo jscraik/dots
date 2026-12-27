@@ -3,6 +3,8 @@ import copy
 import hashlib
 import json
 import os
+import re
+import shlex
 import stat
 import tomllib
 from pathlib import Path
@@ -390,4 +392,57 @@ def selected_machine_policy(generated, template, observed, previous, approved,
     else:
         policy, expected = previous_machine_selection(machine, compat, previous, upstream, desktop_review, project_review)
     apply_machine_reviews(machine, compat, policy, expected, native_only, project_review, desktop_review)
+    if project_review and 'runner_successor' in project_review:
+        update_runner_tables(expected, approved, compat, policy, project_review)
+    if policy.get('runner_policy'):
+        generated = runner_network(generated)
     return machine.overlay(generated, policy, expected, approved, aikido_launcher, compat, LOCAL_POLICY_TABLES)
+
+
+def update_runner_tables(expected, approved, compat, policy, review):
+    policy['runner_policy'] = review['runner_successor']
+    # Desktop node_repl remains under the normal, separately pinned overlay.
+    for name in api.runner_provider_names():
+        path = ('mcp_servers', name)
+        compat.put(expected, path, compat.get(approved, path))
+
+
+def runner_network(text):
+    compat = api.module('runner_network', api.ROOT / 'codex/scripts/desktop_compatibility.py')
+    path = ['permissions', 'workspace-net', 'network', 'domains', 'mcp.eu.tessl.io']
+    if compat.get(tomllib.loads(text), tuple(path))['present']:
+        raise ValueError('Runner docs permission must be machine-only')
+    return compat.overlay(text, [{'path': path, 'after': {'present': True, 'value': 'allow'}}])
+
+
+def runner_commands(old, servers, home, mode):
+    github = servers['github']
+    args = github['args']
+    if (type(args) is not list or len(args) != 14 or github['env_vars'] != []
+            or github['env'] != {'OP_BIOMETRIC_UNLOCK_ENABLED': 'true'}
+            or not all(isinstance(v, str) and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.-]*', v) for v in (args[1], args[4]))):
+        raise ValueError('Unexpected runner GitHub environment')
+    selection = ['--account', args[1], 'run', '--environment', args[4]]
+    python = ['/usr/bin/python3', '-I', '-S', '-c']
+    if args != selection + ['--', *python, args[10], str(home), '/opt/homebrew/bin/github-mcp-server', 'stdio']:
+        raise ValueError('Unexpected runner GitHub arguments')
+    runner_script(args[10], '62f3a5bfa39e73f186ff3faa969a4e2f229b125e718bbf9c03e1fe481d377bb8', mode)
+    runner_headers(old, servers, selection, python, mode)
+
+
+def runner_script(code, digest, mode):
+    if not isinstance(code, str) or hashlib.sha256(code.encode()).hexdigest() != digest:
+        if mode != 'rehearsal' or code != 'raise SystemExit(1)':
+            raise ValueError('Unreviewed runner launcher implementation')
+
+
+def runner_headers(old, servers, selection, python, mode):
+    prefix = ['/usr/bin/env', 'OP_BIOMETRIC_UNLOCK_ENABLED=true', '/opt/homebrew/bin/op',
+              *selection, '--no-masking', '--', *python]
+    for name in ('context7', 'linear', 'codex-repo'):
+        helper = servers[name]['http_headers_helper']
+        parts = shlex.split(helper)
+        if (len(parts) != 16 or parts[:-2] != prefix or parts[-1] != old[name]['bearer_token_env_var']
+                or shlex.join(parts) != helper):
+            raise ValueError('Unexpected runner header helper')
+        runner_script(parts[-2], 'c02514d85fff10851f075a6cc8df3ce10228029f98fa462f3917a1caa4262c21', mode)

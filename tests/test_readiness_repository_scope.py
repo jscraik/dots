@@ -93,6 +93,29 @@ class RockitHubCheckoutTests(DesktopRepositoryFixture):
                 SCOPE.hosted_readiness_binding(self.root)
 
 
+class RSearchCheckoutTests(DesktopRepositoryFixture):
+    source_name = 'rsearch'
+
+    def test_rsearch_alias_requires_exact_hosted_origin(self):
+        self.desktop_project()
+        slug = 'jscraik/rSearch'
+        for url in (f'https://github.com/{slug}.git', f'git@github.com:{slug}.git'):
+            self.run_git('remote', 'set-url', 'origin', url)
+            self.assertEqual(SCOPE.hosted_readiness_binding(self.root), slug)
+            identity = SCOPE.repository_identity(self.root, hosted_readiness=True)
+            SCOPE.require_repository_identity(self.root, identity, hosted_readiness=True)
+            for binding in (SCOPE.create_readiness_repository, SCOPE.body_repair_binding):
+                with self.assertRaisesRegex(ValueError, 'matching GitHub repository'):
+                    binding(self.root)
+
+    def test_rsearch_alias_rejects_other_origins(self):
+        self.desktop_project()
+        for slug in ('other/rSearch', 'Jscraik/rSearch', 'jscraik/RSEARCH', 'jscraik/rSearch-copy'):
+            self.run_git('remote', 'set-url', 'origin', f'https://github.com/{slug}.git')
+            with self.assertRaisesRegex(ValueError, 'matching GitHub repository'):
+                SCOPE.hosted_readiness_binding(self.root)
+
+
 class ReadinessRepositoryTests(DesktopRepositoryFixture):
     def test_desktop_readiness_is_project_bound(self):
         self.desktop_project()

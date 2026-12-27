@@ -104,10 +104,57 @@ def _combine_check_outcomes(
     return combined
 
 
+def _completed_notice(row, visible, conclusion):
+    return (row.get("__typename") == "CheckRun"
+            and row.get("status") == "completed" and row.get("conclusion") == conclusion
+            and visible.get("status") in ("COMPLETED", "completed")
+            and visible.get("conclusion") in (conclusion.upper(), conclusion)
+            and visible.get("workflowName") in (None, "")
+            and all(visible.get(k, row.get(k)) == row.get(k) for k in ("app", "head_sha", "id", "node_id"))
+            and api._rollup_attempt_identity(row) == api._rollup_attempt_identity(visible))
+
+
+def _same_cubic_notice(row, visible, pr, policy, head, binding="cubicRewriteBase"):
+    slug, number = policy["repository"], pr.get("number")
+    started = api._codex_event_time(row.get("startedAt"))
+    completed = api._codex_event_time(row.get("completedAt"))
+    return (api._positive_check_id(number) and pr.get("headRefOid") == row.get("head_sha") == head
+            and pr.get("url") == f"https://github.com/{slug}/pull/{number}"
+            and row.get("app") == {"id": 1082092, "slug": "cubic-dev-ai"}
+            and row.get(binding) == pr.get("baseRefOid") == policy["base_sha"]
+            and row.get("isRequired") is False and row.get("required_for_pr") is None
+            and visible.get("isRequired", False) is False and visible.get("required_for_pr") is None
+            and visible.get("detailsUrl") == f"https://www.cubic.dev/pr/{slug}/pull/{number}"
+            and started is not None and completed is not None and started <= completed
+            and _completed_notice(row, visible, "neutral"))
+
+
+def _separate_cubic(pr, policy, runs, head):
+    name = "cubic · AI code reviewer"
+    rollup = pr.get("statusCheckRollup")
+    if not isinstance(rollup, list) or not all(isinstance(r, dict) for r in rollup):
+        return runs, pr
+    if any(r["context"].casefold() == name.casefold() for r in policy["required_checks"]):
+        return runs, pr
+    rows = [r for r in runs if r.get("name") == name]
+    visible = [r for r in rollup if r.get("name") == name]
+    if len(rows) != 1 or len(visible) != 1 or not _same_cubic_notice(rows[0], visible[0], pr, policy, head):
+        return runs, pr
+    return [r for r in runs if r is not rows[0]], {**pr, "statusCheckRollup": [r for r in rollup if r is not visible[0]]}
+
+
 def _evaluate_current_check_attempts(
     pr: dict[str, Any], policy: dict[str, Any], evidence: list[dict[str, Any]],
     head_sha: str, root: Path | None,
 ) -> dict[str, Any]:
+    remaining, visible = _separate_cubic(pr, policy, evidence, head_sha)
+    result = _evaluate_remaining(visible, policy, remaining, head_sha, root)
+    if remaining is not evidence:
+        result["details"]["optional_notices"] = ["Cubic skipped after branch rewrite. No review credit."]
+    return result
+
+
+def _evaluate_remaining(pr, policy, evidence, head_sha, root):
     attempts = api._current_check_attempts(evidence, head_sha, pr.get("number"), pr.get("baseRefOid"))
     if root is not None and api._documentation_only(root, pr, head_sha):
         attempts, pr = api._optional_coderabbit_rollup(pr, attempts, policy, head_sha)
@@ -315,10 +362,59 @@ def _known_reconciliation_checks(result: dict[str, Any]) -> bool:
             and details.get("failures") == [])
 
 
+def _paused_rabbit(row, visible, pr, policy, head):
+    slug, number = policy["repository"], pr.get("number")
+    started = api._codex_event_time(row.get("startedAt"))
+    completed = api._codex_event_time(row.get("completedAt"))
+    return (api._positive_check_id(number) and pr.get("url") == f"https://github.com/{slug}/pull/{number}"
+            and row.get("coderabbitPausedBase") == pr.get("baseRefOid") == policy["base_sha"]
+            and row.get("coderabbitTitle") == "Review paused" and api._optional_coderabbit_attempt(row, pr, head)
+            and visible.get("isRequired", False) is False and visible.get("required_for_pr") is None
+            and visible.get("detailsUrl") == f"https://app.coderabbit.ai/change-stack/{slug}/pull/{number}"
+            and started is not None and completed is not None and started <= completed
+            and _completed_notice(row, visible, "skipped"))
+
+
+def _single_notice(items, name):
+    matches = [item for item in items if isinstance(item, dict)
+               and any(str(item.get(k)).casefold() == name.casefold() for k in ("name", "context"))]
+    return matches[0] if len(matches) == 1 and matches[0].get("name") == name else None
+
+
+def _optional_notice_view(pr, policy, head, name):
+    evidence, rollup = pr.get("requiredCheckEvidence"), pr.get("statusCheckRollup")
+    if not isinstance(evidence, list) or not isinstance(rollup, list):
+        return pr
+    row, visible = _single_notice(evidence, name), _single_notice(rollup, name)
+    if not row or not visible or any(r["context"].casefold() == name.casefold() for r in policy["required_checks"]):
+        return pr
+    if row.get("workflowRunId") is not None:
+        return pr
+    if name == "CodeRabbit":
+        matched = _paused_rabbit(row, visible, pr, policy, head)
+    else:
+        matched = _same_cubic_notice(row, visible, pr, policy, head, "cubicQuotaBase")
+    return api._with_rate_limit_pending(pr, evidence, rollup, row, visible) if matched else pr
+
+
+def _reconciliation_notices(pr, head):
+    policy, error = api._validated_required_check_policy(pr)
+    if error or policy is None or pr.get("requiredCheckPolicyError"):
+        return pr, []
+    notices = []
+    for name, reason in (("CodeRabbit", "Review paused"), ("cubic · AI code reviewer", "AI review line limit reached")):
+        view = _optional_notice_view(pr, policy, head, name)
+        if view is not pr:
+            notices.append(f"{name}: {reason}")
+            pr = view
+    return pr, notices
+
+
 def _reconciliation_check_outcome(
     pr: dict[str, Any], head_sha: str, checks: dict[str, Any], root: Path | None,
 ) -> dict[str, Any]:
-    snapshot = api._reconciliation_rate_limit_view(pr, head_sha)
+    limited = api._reconciliation_rate_limit_view(pr, head_sha)
+    snapshot, notices = _reconciliation_notices(limited, head_sha)
     eligible = checks if snapshot is pr else api.checks_lane(snapshot, head_sha, root=root)
     known_states = api._reconciliation_rollup_is_known(snapshot, head_sha)
     if not _known_reconciliation_checks(eligible) or not known_states:
@@ -328,7 +424,7 @@ def _reconciliation_check_outcome(
                 head_sha=head_sha, ci_status=checks["status"],
                 ci_evidence=checks["evidence"], pending=details["pending"], failures=details["failures"],
                 policy_digest=details.get("policy_digest"), missing=[],
-                coderabbit_rate_limited=snapshot is not pr, acceptance_claims_proven=False)
+                optional_notices=notices, coderabbit_rate_limited=limited is not pr, acceptance_claims_proven=False)
 
 
 def phase_checks_lane(

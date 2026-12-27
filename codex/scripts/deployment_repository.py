@@ -144,7 +144,10 @@ class Repository(NamedTuple):
 def _checkout_matches(name, origin, hosted):
     if name == origin[1]:
         return True
-    return hosted and name == 'rockithub' and origin == ('brAInwav-io', 'RockitHub')
+    return hosted and (name, origin) in (
+        ('rockithub', ('brAInwav-io', 'RockitHub')),
+        ('rsearch', ('jscraik', 'rSearch')),
+    )
 
 
 def hosted_project(project):

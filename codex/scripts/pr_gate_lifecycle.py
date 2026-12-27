@@ -26,7 +26,8 @@ def _lifecycle_request(root: Path, repo: str, number: int) -> tuple[dict[str, An
 
 
 def _github_repository_matches(value: Any, expected: str) -> bool:
-    return isinstance(value, str) and value.isascii() and value.casefold() == expected.casefold()
+    return (isinstance(value, str) and isinstance(expected, str) and value.isascii()
+            and expected.isascii() and value.casefold() == expected.casefold())
 
 
 def _github_pr_url_matches(value: Any, repo: str, number: int) -> bool:
@@ -107,7 +108,7 @@ class LifecycleSnapshotContext:
         if type(self.args.expected_pr) is not int or self.args.expected_pr <= 0 or (not isinstance(self.args.lifecycle_head, str)) or (not api.SHA_RE.fullmatch(self.args.lifecycle_head)) or api.os.environ.get('GH_REPO') or api.os.environ.get('GH_HOST') or (not isinstance(self.args.expected_repo, str)) or (not api._lifecycle_origin_matches(self.root, self.args.expected_repo)):
             raise ValueError('Lifecycle operations need an explicit unchanged repository, PR and head')
         self.repo, error = api.repository_slug(self.root, required_host='github.com')
-        if error or not self.repo or self.repo != self.args.expected_repo:
+        if error or not self.repo or not api._github_repository_matches(self.repo, self.args.expected_repo):
             raise ValueError('Lifecycle operations need an explicit unchanged repository, PR and head')
         self.target, self.raw = api._lifecycle_request(self.root, self.repo, self.args.expected_pr)
         if self.target['head'] != self.args.lifecycle_head or (self.args.base and self.args.base != self.target['base']):
@@ -194,7 +195,7 @@ class LifecycleExecuteContext:
                 if 'errors' not in payload and isinstance(node, dict) and (node.get('id') == self.expected['node_id']) and (node.get('headRefOid') == self.expected['head']) and (node.get('state') == self.expected['state'].upper()) and (type(node.get('isDraft')) is bool) and (node['isDraft'] == self.expected['draft']):
                     self.applied = self.expected
             else:
-                self.applied = api._lifecycle_target(payload, self.args.expected_repo, self.args.expected_pr)
+                self.applied = api._lifecycle_target(payload, self.snapshot["repository"], self.args.expected_pr)
         except (KeyError, ValueError, TypeError, AttributeError):
             pass
         if self.applied and (report := self.unreviewed_close(self.applied)):
@@ -253,7 +254,7 @@ class LifecycleExecuteContext:
             query = 'mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{id isDraft state headRefOid}}}'
             command = ['gh', 'api', 'graphql', '--hostname', 'github.com', '-f', 'query=' + query, '-f', 'id=' + self.recorded['target']['node_id']]
         else:
-            command = ['gh', 'api', '--hostname', 'github.com', '--method', 'PATCH', f'repos/{self.args.expected_repo}/pulls/{self.args.expected_pr}', '-f', 'state=' + self.expected_after['state']]
+            command = ['gh', 'api', '--hostname', 'github.com', '--method', 'PATCH', f'repos/{self.snapshot["repository"]}/pulls/{self.args.expected_pr}', '-f', 'state=' + self.expected_after['state']]
         self.require_fresh()
         self.response = api.run_command(command, self.root, check=False)
         self.expected = {**self.recorded['target'], **self.expected_after}
@@ -265,7 +266,7 @@ class LifecycleExecuteContext:
 
     def read_back(self):
         try:
-            after, _raw = api._lifecycle_request(self.root, self.args.expected_repo, self.args.expected_pr)
+            after, _raw = api._lifecycle_request(self.root, self.snapshot["repository"], self.args.expected_pr)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             if self.args.lifecycle == 'ready':
                 raise api.LifecycleOutcomeUnverified(self.args.lifecycle) from exc

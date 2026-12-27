@@ -73,6 +73,9 @@ class PendingFixTests(unittest.TestCase):
         self.assertFalse(any('test_pr_review_request.' in case for case in cases),
                          'The dedicated review-request wrapper already runs these cases')
 
+    def test_two_stage_publications(self):
+        self.assert_fixture_suite('test_pr_coderabbit_defaults.py', timeout=90)
+
     def assert_fixture_suite(self, pattern, timeout, *, part=None):
         completed = []
         failures = []

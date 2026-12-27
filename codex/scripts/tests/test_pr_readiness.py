@@ -17,6 +17,7 @@ import unittest
 from contextlib import contextmanager
 from datetime import timedelta
 from functools import wraps
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
@@ -156,6 +157,168 @@ def required_check_pr(
         "requiredCheckEvidence": evidence,
         "statusCheckRollup": evidence,
     }
+
+
+class AdvisoryNoticeTests(unittest.TestCase):
+    head = "a" * 40
+    url = "https://github.com/o/r/runs/15"
+
+    def setUp(self):
+        self.job = dict(name="Greptile Review", id=10, node_id="job", head_sha=self.head,
+                        details_url="https://github.com/o/r/actions/runs/50/job/10",
+                        status="completed", conclusion="success", started_at="2026-12-10T12:00:00Z",
+                        completed_at="2026-12-10T12:00:04Z", app={"id": 15368, "slug": "github-actions"})
+        self.output = dict(title="Greptile Review Pending", text=None, annotations_count=0,
+                           summary="Greptile has not yet reviewed this PR. The check will update automatically "
+                           "when Greptile posts a review. Merge is allowed but Greptile review is still expected.")
+        self.notice = dict(self.job, id=15, node_id="note", details_url=self.url, external_id="",
+                           conclusion="neutral", output=self.output, completed_at="2026-12-10T12:00:05Z")
+
+
+    def evaluate(self, pr):
+        return MODULE.checks_lane(pr, self.head)["status"]
+
+    def cubic(self, host="github.com", **changes):
+        output = dict(title="Automatic AI review not started after branch rewrite", text=None, annotations_count=0,
+                      summary="This push rewrote the branch history, so cubic did not start an automatic review. "
+                      "Trigger a manual review to review the rewritten content.")
+        link = dict(number=7, url="https://api.github.com/repos/o/r/pulls/7",
+                    head=dict(sha=self.head), base=dict(sha="b" * 40))
+        raw = dict(self.notice, name="cubic · AI code reviewer", output=output, pull_requests=[link],
+                   app=dict(id=1082092, slug="cubic-dev-ai"), details_url="https://www.cubic.dev/pr/o/r/pull/7")
+        raw.update(changes)
+        row, ci = MODULE._collect_check_runs([{"check_runs": [raw, dict(self.job, name="validate")]}],
+                                             "o/r", self.head, host, 7)
+        row.update(isRequired=False, required_for_pr=None)
+        pr = required_check_pr([row, ci], self.head, [{"context": "validate", "app_id": 15368}])
+        pr.update(url="https://github.com/o/r/pull/7", statusCheckRollup=[dict(row, detailsUrl=raw["details_url"]), ci])
+        return pr, output
+
+    def unavailable_review(self, rabbit, **changes):
+        title = "Review paused" if rabbit else "AI review line limit reached"
+        summary = ("Result: Skipped - Review paused\nRun ID: `123`" if rabbit else
+                   "You've reached your plan's monthly review limit. cubic has reviewed 42,000 lines.")
+        output = dict(title=title, summary=summary, text=None, annotations_count=0)
+        extra = dict(name="CodeRabbit", app=MODULE.CODERABBIT_CHECK_APP, conclusion="skipped",
+                     check_suite={"id": 52}, external_id="coderabbit-review-progress-v1:" + "a" * 64,
+                     details_url="https://app.coderabbit.ai/change-stack/o/r/pull/7") if rabbit else {}
+        pr, _ = self.cubic(output={**output, **changes}, **extra)
+        if rabbit:
+            pr["requiredCheckEvidence"][0]["coderabbitSuite"] = 52
+        return pr
+
+    def reconcile(self, pr):
+        return MODULE.phase_checks_lane(pr, self.head, "review_reconciliation")
+
+    def test_unavailable_reviews_allow_only_reconciliation(self):
+        rabbit, cubic = self.unavailable_review(True), self.unavailable_review(False)
+        both = {**rabbit, **{key: [cubic[key][0], *rabbit[key]] for key in ("requiredCheckEvidence", "statusCheckRollup")}}
+        for pr in (rabbit, cubic, both):
+            original = json.dumps(pr)
+            result = self.reconcile(pr)
+            self.assertEqual(result["status"], "pass", result)
+            self.assertEqual(len(result["details"]["optional_notices"]), len(pr["requiredCheckEvidence"]) - 1)
+            self.assertFalse(result["details"]["acceptance_claims_proven"])
+            self.assertFalse(result["details"]["coderabbit_rate_limited"])
+            self.assertEqual(MODULE.phase_checks_lane(pr, self.head, "update")["status"], "blocked")
+            self.assertEqual(json.dumps(pr), original)
+
+    def test_unavailable_reviews_require_exact_evidence(self):
+        for rabbit in (True, False):
+            for change in (dict(title="other"), dict(summary="finding"), dict(text="note"), dict(annotations_count=1)):
+                self.assertEqual(self.reconcile(self.unavailable_review(rabbit, **change))["status"], "blocked")
+            for key in ("requiredCheckEvidence", "statusCheckRollup"):
+                for change in (dict(isRequired=True), dict(app={"id": 1}), dict(completedAt=None),
+                               dict(head_sha="f" * 40), dict(conclusion="unknown")):
+                    pr = self.unavailable_review(rabbit)
+                    pr[key][0].update(change)
+                    self.assertEqual(self.reconcile(pr)["status"], "blocked", (key, change))
+                pr = self.unavailable_review(rabbit)
+                pr[key].append(dict(pr[key][0]))
+                self.assertEqual(self.reconcile(pr)["status"], "blocked")
+
+    def test_unavailable_reviews_require_current_provider_binding(self):
+        for rabbit in (True, False):
+            binding = "coderabbitPausedBase" if rabbit else "cubicQuotaBase"
+            for change in ({binding: "c" * 40}, dict(workflowRunId=123)):
+                pr = self.unavailable_review(rabbit)
+                pr["requiredCheckEvidence"][0].update(change)
+                self.assertEqual(self.reconcile(pr)["status"], "blocked")
+            pr = self.unavailable_review(rabbit)
+            pr["statusCheckRollup"][0]["detailsUrl"] += "0"
+            self.assertEqual(self.reconcile(pr)["status"], "blocked")
+        pr = self.unavailable_review(True)
+        del pr["requiredCheckEvidence"][0]["coderabbitSuite"]
+        self.assertEqual(self.reconcile(pr)["status"], "blocked")
+
+    def test_unavailable_reviews_preserve_other_blockers(self):
+        for rabbit in (True, False):
+            pr = self.unavailable_review(rabbit)
+            policy = pr["requiredCheckPolicy"]
+            policy["required_checks"] = [{"context": pr["requiredCheckEvidence"][0]["name"], "app_id": None}]
+            policy["digest"] = MODULE._required_policy_digest(policy)
+            self.assertEqual(self.reconcile(pr)["status"], "blocked")
+            pr = self.unavailable_review(rabbit)
+            pr["requiredCheckEvidence"].pop()
+            self.assertEqual(self.reconcile(pr)["status"], "blocked")
+            pr = self.unavailable_review(rabbit)
+            pr["statusCheckRollup"].append(dict(__typename="StatusContext", context="other", state="UNKNOWN"))
+            self.assertEqual(self.reconcile(pr)["status"], "blocked")
+
+
+    def test_optional_cubic_skip(self):
+        pr, output = self.cubic()
+        result = MODULE.checks_lane(pr, self.head)
+        self.assertEqual(result["status"], "pass", result)
+        self.assertIn("No review credit", result["details"]["optional_notices"][0])
+        pr["statusCheckRollup"][0]["workflowName"] = None
+        self.assertEqual(self.evaluate(pr), "pass")
+        pr["statusCheckRollup"][0]["workflowName"] = "required workflow"
+        self.assertNotEqual(self.evaluate(pr), "pass")
+        for key, value in [("title", "other"), ("summary", "finding"), ("text", "note"), ("annotations_count", 1)]:
+            self.assertNotEqual(self.evaluate(self.cubic(output={**output, key: value})[0]), "pass")
+        for change in [dict(host="elsewhere"), dict(app=dict(id=2, slug="cubic-dev-ai")),
+                       dict(app=dict(id=1082092, slug="other")), dict(pull_requests=[]),
+                       dict(details_url="other"), dict(conclusion="failure")]:
+            self.assertNotEqual(self.evaluate(self.cubic(**change)[0]), "pass")
+
+    def test_cubic_identity_and_required_checks(self):
+        for key, value in [("isRequired", True), ("required_for_pr", 7), ("cubicRewriteBase", "d" * 40),
+                           ("head_sha", "c" * 40), ("completedAt", None)]:
+            pr, _ = self.cubic()
+            pr["requiredCheckEvidence"][0][key] = value
+            self.assertNotEqual(self.evaluate(pr), "pass")
+        for key in ("statusCheckRollup", "requiredCheckEvidence"):
+            pr, _ = self.cubic()
+            pr[key].append(pr[key][0])
+            self.assertNotEqual(self.evaluate(pr), "pass")
+        pr, _ = self.cubic()
+        pr["requiredCheckEvidence"][1]["conclusion"] = "failure"
+        self.assertNotEqual(self.evaluate(pr), "pass")
+
+    def test_cubic_conflicting_rollup(self):
+        for mismatch in [dict(status="NEUTRAL", conclusion="FAILURE"), dict(app={}), dict(head_sha="e" * 40),
+                         dict(id=42), dict(workflowName="build"), dict(isRequired=True)]:
+            pr, _ = self.cubic()
+            pr["statusCheckRollup"][0].update(mismatch)
+            self.assertNotEqual(self.evaluate(pr), "pass")
+        pr, _ = self.cubic()
+        required = required_check_pr(pr["requiredCheckEvidence"], self.head)
+        pr["requiredCheckPolicy"] = required["requiredCheckPolicy"]
+        self.assertNotEqual(self.evaluate(pr), "pass")
+
+    def test_partial_coverage_diagnostic(self):
+        body = ('<!-- This is an auto-generated comment: summarize by coderabbit.ai -->'
+                '<!-- final_review_risk_coverage:{"pathFiltersExcludedFiles":true} -->')
+        hints = MODULE._review_blocker_shape_hints("coderabbitai", "comment", body, self.head)
+        self.assertIn("coderabbit_filtered_coverage", hints)
+        guidance = MODULE.review_clearance_guidance(self.head, ["CodeRabbit", "Codex"], diagnostics={
+            "CodeRabbit": list(hints), "Codex": ["codex_security_review_in_progress"]})
+        self.assertIn("excluded changed files", guidance)
+        self.assertIn("CodeRabbit, Codex", guidance)
+        self.assertIn("wait for that run", guidance)
+        self.assertIn("cannot clear", MODULE.review_clearance_guidance(self.head, diagnostics={"CodeRabbit": list(hints)}))
+        self.assertFalse(MODULE._review_blocker_shape_hints("coderabbitai", "comment", body.replace("true", "false"), self.head))
 
 
 class PrReadinessTests(unittest.TestCase):
@@ -710,6 +873,26 @@ class PrReadinessTests(unittest.TestCase):
                 write.assert_not_called()
                 self.assertIn('cannot be persisted', json.loads(output.getvalue())['error'])
 
+    def test_hosted_repository_case_matches_origin(self):
+        args = MODULE.argparse.Namespace(remote='origin', expected_repo='Owner/Kit')
+        with patch.dict(MODULE.os.environ, {}, clear=True), patch.object(MODULE, 'origin_repository_slug', return_value='owner/kit'):
+            MODULE.require_hosted_repository(Path('/fixture'), args, 'owner/kit')
+            for args.expected_repo in ('owner/other', 'owner/Kit'):
+                with self.assertRaises(ValueError):
+                    MODULE.require_hosted_repository(Path('/fixture'), args, 'owner/kit')
+
+    def test_lifecycle_repository_case_matches_origin(self):
+        args = MODULE.argparse.Namespace(expected_pr=7, lifecycle_head='a' * 40, expected_repo='Owner/Kit',
+                                         lifecycle='ready', base='main', replacement_pr=None)
+        context = MODULE._lifecycle_gate.LifecycleSnapshotContext(Path('/fixture'), args)
+        target = {'head': args.lifecycle_head, 'base': 'main'}
+        with patch.dict(MODULE.os.environ, {}, clear=True), \
+                patch.object(MODULE, 'origin_repository_slug', return_value='Owner/Kit'), \
+                patch.object(MODULE, 'repository_slug', return_value=('owner/kit', None)), \
+                patch.object(MODULE, '_lifecycle_request', return_value=(target, {})):
+            context.read_target()
+            self.assertEqual(context.repo, 'owner/kit')
+
     def lifecycle_data(self, operation='ready'):
         args = MODULE.argparse.Namespace(lifecycle=operation, lifecycle_head='a' * 40,
             expected_repo='o/r', expected_pr=7, expected_head=None, expected_thread_id=None,
@@ -765,9 +948,10 @@ class PrReadinessTests(unittest.TestCase):
                 mutate.assert_called_once()
 
     def test_lifecycle_receipt_performs_only_its_exact_transition_without_clearance(self):
-        for operation in ('close', 'ready', 'reopen'):
+        for operation, repo in product(('close', 'ready', 'reopen'), ('o/r', 'O/R')):
             args, snapshot = self.lifecycle_data(operation)
-            with self.subTest(operation=operation), patch.object(MODULE, '_lifecycle_snapshot', return_value=snapshot), \
+            args.expected_repo = repo
+            with self.subTest(operation=operation, repo=repo), patch.object(MODULE, '_lifecycle_snapshot', return_value=snapshot), \
                     patch.object(MODULE._scope, 'require_policy_repository_path'), \
                     patch.object(MODULE._scope, 'require_policy_repository_identity'), \
                     patch.object(MODULE._scope, 'write_policy_repository_receipt') as write, \
@@ -782,8 +966,9 @@ class PrReadinessTests(unittest.TestCase):
                 mutate.return_value = (self.ready_response(after) if operation == 'ready'
                                        else self.lifecycle_response(after))
                 with patch.object(MODULE._scope, 'policy_repository_read', return_value=json.dumps(receipt).encode()), \
-                        patch.object(MODULE, '_lifecycle_request', return_value=(after, {})):
+                        patch.object(MODULE, '_lifecycle_request', return_value=(after, {})) as readback:
                     result = MODULE._lifecycle_execute(Path('/fixture'), args, 'identity')
+                readback.assert_called_once_with(Path('/fixture'), snapshot['repository'], args.expected_pr)
                 self.assertTrue(result['transition_verified'])
                 self.assertFalse(result['acceptance_claims_proven'])
                 command = mutate.call_args.args[0]

@@ -231,6 +231,8 @@ class ReviewBlockerShapeHintsContext:
         marker = '<!-- This is an auto-generated comment: skip review by coderabbit.ai -->'
         if marker in self.body and '> ## Review skipped' in self.body.splitlines():
             hints.add('coderabbit_review_skipped')
+        if re.search(r'<!-- final_review_risk_coverage:.*"pathFiltersExcludedFiles"\s*:\s*true', self.body):
+            hints.add('coderabbit_filtered_coverage')
         for name in ('walkthrough', 'pre_merge_checks_walkthrough'):
             start, end = (f'<!-- {name}_start -->', f'<!-- {name}_end -->')
             section = re.search(re.escape(start) + '(.*?)' + re.escape(end), self.body, re.DOTALL)

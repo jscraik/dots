@@ -85,6 +85,7 @@ class HelperFixture(PolicyFixture):
             shutil.copy2(source, target)
         for name in (
             "codex/scripts/helper_fixture_scope.py",
+            "codex/scripts/tests/test_pr_coderabbit_defaults.py",
             "codex/templates/helper-provenance.json",
             "codex/scripts/adapt-hook-fixture-event.py",
             "codex/scripts/core-hook-fixture-manifest.py",

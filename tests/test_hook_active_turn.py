@@ -7,7 +7,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from test_hook_discovery import AppServer
+from test_hook_discovery import AppServer, READ_ONLY_PROFILES
 import test_installation_route as installation_tests
 
 
@@ -64,7 +64,9 @@ class LocalProvider:
             # The denied form has no durable side effect even if a regression
             # accidentally admits it. It reaches the hook, unlike no-verify,
             # which native execution policy can reject before hook dispatch.
-            command = 'git status --short' if step == 0 else 'cd .; git status --short'
+            # macOS system Git invokes xcrun, which needs a writable cache.
+            # Read a known fixture directly under the read-only profile.
+            command = '/bin/cat native-turn-sentinel.txt' if step == 0 else 'cd .; git status --short'
             if 'exec_command' in names:
                 name = 'exec_command'
                 arguments = {'cmd': command, 'workdir': str(self.repo), 'login': False,
@@ -129,7 +131,7 @@ class HookActiveTurnTests(unittest.TestCase):
         fixture.target.write_text(json.dumps({'hooks': selected}))
         expected_count = 5 if include_core else 1
         config = fixture.runtime / 'config.toml'
-        config.write_text('approval_policy = "never"\nsandbox_mode = "read-only"\n'
+        config.write_text('approval_policy = "never"\ndefault_permissions = "readonly-net"\n'
                           'check_for_update_on_startup = false\n'
                           'model = "fixture-model"\nmodel_provider = "fixture"\n'
                           '[model_providers.fixture]\nname = "Local deterministic fixture"\n'
@@ -137,7 +139,7 @@ class HookActiveTurnTests(unittest.TestCase):
                           'requires_openai_auth = false\nsupports_websockets = false\n'
                           'request_max_retries = 0\nstream_max_retries = 0\n'
                           '[features]\nhooks = true\nplugin_hooks = false\n'
-                          '[analytics]\nenabled = false\n')
+                          '[analytics]\nenabled = false\n' + READ_ONLY_PROFILES)
         fixture.env.update({'HTTP_PROXY': 'http://127.0.0.1:1',
                             'HTTPS_PROXY': 'http://127.0.0.1:1',
                             'ALL_PROXY': 'http://127.0.0.1:1', 'NO_PROXY': '127.0.0.1,localhost'})
@@ -206,11 +208,11 @@ class HookActiveTurnTests(unittest.TestCase):
         denied_output = tool_output(provider.requests[2], 'call_1')
         escaping = [str(path.relative_to(fixture.home)) for path in fixture.home.rglob('*')
                     if path.is_symlink() and not path.resolve().is_relative_to(fixture.home)]
-        self.assertIn('native-turn-sentinel.txt', safe_output,
+        self.assertIn('synthetic native proof', safe_output,
                       safe_output + '; outside-fixture link names: ' + str(escaping))
         self.assertIn('Blocked protected or uninspectable indirect shell execution', denied_output)
         self.assertIn('native-turn-proof-complete', json.dumps(notices))
         server.close()
         fixture.assert_preserved(self)
-        print('Active native turn: safe status executed; indirect shell form denied by hook; loopback-only provider; '
+        print('Active native turn: sentinel read; indirect shell form denied by hook; loopback-only provider; '
               + info.get('userAgent', 'unknown'))

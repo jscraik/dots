@@ -76,6 +76,10 @@ allow_local_binding = true
 [permissions.workspace-net.network.domains]
 "api.cloudflare.com" = "allow"
 "circleci.com" = "allow"
+"cloud-images.ubuntu.com" = "allow"
+"keyserver.ubuntu.com" = "allow"
+"osv-vulnerabilities.storage.googleapis.com" = "allow"
+"ports.ubuntu.com" = "allow"
 "tessl.io" = "allow"
 "api.github.com" = "allow"
 "api.openai.com" = "allow"
