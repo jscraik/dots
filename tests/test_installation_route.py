@@ -3237,10 +3237,22 @@ raise SystemExit(module.main())
         update = self.runner_apply_reviewed_update(digest, 'runner-timestamp')
         self.success(self.operation('check', update))
         self.assertEqual(tomllib.loads(config.read_text())['marketplaces']['openai-bundled']['last_updated'], timestamp)
+        self.runner_followup_timestamp(config, update, timestamp)
         self.success(self.operation('rollback', update))
         self.assertEqual(tomllib.loads(config.read_text())['marketplaces']['openai-bundled']['last_updated'], timestamp)
         self.state, self.payload = original
         config.write_bytes(raw)
+
+    def runner_followup_timestamp(self, config, update, timestamp):
+        previous = self.state, self.payload
+        bindings = self.bindings.read_bytes()
+        self.runner_bind_machine_policy(tomllib.loads(config.read_text()))
+        followup = self.runner_apply_reviewed_update(update, 'runner-followup')
+        self.success(self.operation('check', followup))
+        self.assertEqual(tomllib.loads(config.read_text())['marketplaces']['openai-bundled']['last_updated'], timestamp)
+        self.success(self.operation('rollback', followup))
+        self.bindings.write_bytes(bindings)
+        self.state, self.payload = previous
 
     def runner_ordinary_update(self, installed, config):
         original = self.state, self.payload

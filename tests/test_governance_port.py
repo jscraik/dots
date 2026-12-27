@@ -467,14 +467,26 @@ sys.exit(module['main'](sys.argv[3:]))
     def test_reject_malformed_canonical_socket_policy(self):
         runtime, _ = self.socket_runtime()
         original = runtime.read_text()
-        for malformed in ('permissions = false', '[permissions]\nworkspace-net = false',
-                          '[permissions.workspace-net]\nnetwork = false'):
-            (self.codex / 'config.toml').write_text(malformed)
-            blocked = self.repair(runtime)
-            self.assertNotEqual(blocked.returncode, 0)
-            self.assertNotIn('Traceback', blocked.stderr)
-            self.assertEqual(runtime.read_text(), original)
-            self.assertEqual(json.loads(blocked.stdout)['reason'], 'canonical_source_unavailable')
+        for depth, key in enumerate(('permissions', 'workspace-net', 'network')):
+            with self.subTest(key=key):
+                canonical = tomllib.loads(self.generated['config'])
+                parent = canonical
+                for name in ('permissions', 'workspace-net')[:depth]:
+                    parent = parent[name]
+                parent[key] = False
+                (self.codex / 'config.toml').write_text(GEN.toml_document(canonical))
+                self.assert_malformed_policy_blocked(runtime, original, key)
+
+    def assert_malformed_policy_blocked(self, runtime, original, key):
+        blocked = self.repair(runtime)
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertNotIn('Traceback', blocked.stderr)
+        self.assertEqual(runtime.read_text(), original)
+        report = json.loads(blocked.stdout)
+        self.assertEqual(report['reason'], 'canonical_source_unavailable')
+        self.assertIn('permissions.', report['error'])
+        if key == 'network':
+            self.assertIn('network.unix_sockets.requires_review', report['error'])
 
     def test_generated_project_paths_exist_in_disposable_home(self):
         for value in self.root['projects']:

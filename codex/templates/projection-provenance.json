@@ -55,7 +55,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "New local prepare/apply/check/rollback procedure reusing existing validators and publishers.; Add fixed packaged-context admission; retain default disposable admission and original checks. Apply inode-journalled temporary rename modes on Linux as well as macOS. Qualify the consolidated Daybreak security contract with isolated regressions and accurate guidance. Qualify atomic absent-file repair publication, exact published Desktop proposal names, and installation locking across proposal inspection and config publication; verify inherited descriptors against the fixed lock inode without releasing parent ownership.",
-      "candidate_sha256": "858f3a28cc483ddd7a24bae8badb3aef73de8b00934f61fad433f8871cbef404"
+      "candidate_sha256": "025e323f0192a9c889bf88f519aac851217bd8e5fdc47651468add8ce750bcff"
     },
     {
       "path": "codex/scripts/installation_rename.py",
@@ -125,7 +125,7 @@
       "source_revision": null,
       "source_sha256": null,
       "transformation": "Extract desktop from install-codex.py.",
-      "candidate_sha256": "80301a69cd0b310c180e5be68d769dd0650225444be6fcbbe9d1ad6f792e9001"
+      "candidate_sha256": "2b47a0f1fd2ad308871fc85ddf9622f379f18f5c77947ac8ebff8a9cef65caa9"
     },
     {
       "path": "codex/scripts/installation_generation.py",

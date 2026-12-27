@@ -190,7 +190,7 @@ def render_successor(compat, text, home, live, successor):
 def reviewed_runner(api, home, baseline, args):
     """Bind the proposed transition separately from the applied consent."""
     if args.runner_successor is None:
-        require(args.runner_review is None)
+        require(args.runner_review is None and args.runner_bindings is None)
         return None
     require(args.runner_review is not None)
     review = api.read_json(args.runner_review)
@@ -203,7 +203,7 @@ def verify_runner_inputs(api, home, baseline, args, review):
     api._generation.runner_review(review, args.runner_successor)
     require(review["plan_sha256"] == args.plan)
     require(review["observed_config_sha256"] == args.observed)
-    pinned(api, args.bindings, review["bindings_sha256"])
+    pinned(api, args.runner_bindings or args.bindings, review["bindings_sha256"])
     require(
         compatibility(api).equal(tomllib.loads(review["baseline_config"]), baseline)
     )
@@ -244,13 +244,7 @@ def report(args, proof, digest, projects):
 
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--runner-review", type=Path, help="Proposed Studio project review JSON"
-    )
-    parser.add_argument(
-        "--runner-successor",
-        help="Require the independently pinned Studio runner TOML digest (offline only)",
-    )
+    runner_arguments(parser)
     for name in ("home", "bindings", "consent"):
         parser.add_argument("--" + name, type=Path, required=True)
     for name in ("marker", "plan", "observed"):
@@ -265,6 +259,21 @@ def main():
         print(json.dumps({"status": "blocked_validation", "activation": False}))
         return 2
     return 0
+
+
+def runner_arguments(parser):
+    parser.add_argument(
+        "--runner-review", type=Path, help="Proposed Studio project review JSON"
+    )
+    parser.add_argument(
+        "--runner-successor",
+        help="Require the independently pinned Studio runner TOML digest (offline only)",
+    )
+    parser.add_argument(
+        "--runner-bindings",
+        type=Path,
+        help="Proposed bindings if different from the applied --bindings",
+    )
 
 
 if __name__ == "__main__":

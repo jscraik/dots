@@ -73,8 +73,8 @@ selected-avatar-id = "test"
         (state / "result.json").write_text(json.dumps(dict(status="applied", after=expected)))
         return ref, review.sha(raw), expected
 
-    def migration_inputs(self):
-        self.baseline = b"[projects]\n[permissions]\n[hooks]\n"
+    def migration_inputs(self, extra=b""):
+        self.baseline = b"[projects]\n[permissions]\n[hooks]\n" + extra
         absent = {key: {"kind": "absent"} for key in (".dots-package.json", "config.toml")}
         ref, plan, before = self.generation(self.home / "prior", absent)
         predecessor = dict(reference_sha256=review.sha(ref), plan_sha256=plan)
@@ -179,7 +179,7 @@ disabled_tools = ["execute_write"]
         paths = [self.home / str(index) for index in range(4)]
         for path in paths:
             path.mkdir()
-        args = SimpleNamespace(marker=review.sha(marker.read_bytes()), bindings=marker,
+        args = SimpleNamespace(marker=review.sha(marker.read_bytes()), bindings=marker, runner_bindings=None,
                                plan="a" * 64, observed=review.sha(text.encode()),
                                runner_successor=digest, runner_review=self.home / "review.json")
         proof = dict(reference_sha256=args.marker, plan_sha256=args.plan, bindings_sha256=args.marker,
@@ -199,6 +199,58 @@ disabled_tools = ["execute_write"]
         args.runner_review = None
         with self.assertRaises(ValueError):
             review.reviewed_runner(self.api, self.home, baseline, args)
+
+    def runner_cli(self):
+        projects = [self.home / "project"]
+        for name in ("two", "three", "four"):
+            path = self.home / name
+            path.mkdir()
+            projects.append(path)
+            self.text += f'[projects."{path}"]\ntrust_level = "trusted"\n'
+        text, digest = self.runner_fixture()
+        ref, plan, _ = self.migration_inputs(b'[permissions.workspace-net.network.domains]\n"existing.test" = "deny"\n')
+        (self.home / ".codex/.dots-package.json").write_bytes(ref)
+        (self.home / ".codex/config.toml").write_text(text)
+        return self.runner_arguments(projects, text, digest, ref, plan)
+
+    def runner_arguments(self, projects, text, digest, ref, plan):
+        proposed = self.home / "proposed.json"
+        live = tomllib.loads(text)
+        del live["projects"][str(self.home)]
+        policy = {k: live[k] for k in ("projects", "mcp_servers")}
+        proposed.write_text(json.dumps({"reviewed_machine_policy": policy}))
+        proof = dict(reference_sha256=review.sha(ref), plan_sha256=plan, bindings_sha256=review.sha(proposed.read_bytes()),
+                     observed_config_sha256=review.sha(text.encode()), baseline_config=self.baseline.decode(),
+                     source_revision="b" * 40, reviewed_source_tree="c" * 40,
+                     additional_projects=list(map(str, projects)), runner_successor=digest,
+                     studio=dict(catalogs={}, desktop_paths=[["mcp_servers", "node_repl"]],
+                                 retire_legacy_notifier=False))
+        (self.home / "review.json").write_text(json.dumps(proof))
+        return [sys.executable, "-I", "-B", str(SCRIPT), "--home", str(self.home),
+                "--bindings", str(self.home / "bindings"), "--consent", str(self.home / "consent"),
+                "--marker", review.sha(ref), "--plan", plan, "--observed", proof["observed_config_sha256"],
+                "--runner-review", str(self.home / "review.json"), "--runner-successor", digest,
+                "--runner-bindings", str(proposed)]
+
+    def test_runner_cli_binds_applied_and_proposed_inputs_separately(self):
+        args = self.runner_cli()
+        before = self.snapshot()
+        result = subprocess.run(args, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(json.loads(result.stdout)["runner_successor_verified"])
+        for option, wrong in (("--bindings", "proposed.json"), ("--runner-bindings", "bindings")):
+            invalid = args.copy()
+            invalid[invalid.index(option) + 1] = str(self.home / wrong)
+            self.assert_blocked(invalid)
+        proposed = args.index("--runner-bindings")
+        self.assert_blocked(args[:proposed])
+        self.assert_blocked(args[:args.index("--runner-review")] + args[proposed:])
+        self.assertEqual(self.snapshot(), before)
+
+    def assert_blocked(self, args):
+        result = subprocess.run(args, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(json.loads(result.stdout), {"status": "blocked_validation", "activation": False})
 
     def test_runner_never_replaces_a_preexisting_rule(self):
         text, digest = self.runner_fixture()

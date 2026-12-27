@@ -606,6 +606,7 @@ Moving the installation to another path fails with exit 2 and
 python3 -I -B scripts/migrate-machine-review.py \
   --home "$review_home" --bindings "$bindings" --consent "$consent" \
   --marker "$marker_sha256" --plan "$plan_sha256" --observed "$config_sha256" \
+  --runner-bindings "$proposed_bindings" \
   --runner-review "$proposed_project_review" --runner-successor "$successor_sha256"
 ```
 
@@ -613,8 +614,11 @@ The command checks the package marker, applied plan, bindings, consent,
 previous generation, backups and observed configuration. The consent file
 matches the applied installation. Supply the proposed Studio project review
 as a separate JSON file tied to the current reference, plan, baseline,
-bindings, observed configuration and added workspaces. Omit both runner
-options for a proposal without runner changes. Runner replacement requires
+bindings, observed configuration and added workspaces. Use `--bindings` for
+the file pinned by the applied consent and `--runner-bindings` for the file
+pinned by the proposed review. Omit `--runner-bindings` only when the same
+file matches both digests. Omit all three runner options for a proposal
+without runner changes. Runner replacement requires
 the same independent successor digest in the Studio project proof and on
 the command line. The tool removes home trust from the proposal, checks
 the allowed domain and Safari changes, and compares the rendered TOML

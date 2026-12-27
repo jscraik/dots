@@ -118,15 +118,14 @@ def rebase_hook_states(states, old_prefix, new_prefix):
     return rebased
 
 
-def reviewed_runner_preferences(policy):
+def reviewed_runner_preferences(policy, compat):
     preferences = api.runner_preferences()
     if 'runner_successor' in (policy.get('project_review') or {}):
         return preferences
     review = api.packaged_previous_review()
     timestamp = ('marketplaces', 'openai-bundled', 'last_updated')
-    for row in review['changes'] if review else ():
-        if tuple(row['path']) == timestamp:
-            preferences[timestamp] = row['after']
+    if review:
+        preferences[timestamp] = compat.get(tomllib.loads(review['observed']), timestamp)
     return preferences
 
 
@@ -142,7 +141,7 @@ def machine_desktop_review():
     rows = machine.desktop_rows(policy, canonical, compat, api.LOCAL_DESKTOP_PATHS,
                                 api.studio_baseline_preferences(compat), api.LOCAL_DESKTOP_PLUGINS)
     if policy.get('runner_policy'):
-        for key, after in reviewed_runner_preferences(policy).items():
+        for key, after in reviewed_runner_preferences(policy, compat).items():
             rows.append({'path': list(key), 'before': compat.get(canonical, key), 'after': after})
     return {'state_dir': str(api.ROOT.parent), 'changes': rows}
 
