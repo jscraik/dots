@@ -656,7 +656,12 @@ The readiness gate can exclude two kinds of optional checks.
 - For eligible documentation-only changes, the gate can also exclude an
   authenticated CodeRabbit check that is rate-limited or still in progress.
 
-Neither exclusion grants review credit. A required or conflicting check
+For thread reconciliation only, the gate records CodeRabbit’s paused review
+and Cubic’s monthly line limit as pending when each optional check matches
+one authenticated run for the current PR, head and base. The update gate
+still evaluates the original skipped and neutral results.
+
+None of these notices grants review credit. A required or conflicting check
 still blocks readiness.
 
 For a two-stage CodeRabbit defaults report, verify the pending run identity,

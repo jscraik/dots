@@ -194,6 +194,78 @@ class AdvisoryNoticeTests(unittest.TestCase):
         pr.update(url="https://github.com/o/r/pull/7", statusCheckRollup=[dict(row, detailsUrl=raw["details_url"]), ci])
         return pr, output
 
+    def unavailable_review(self, rabbit, **changes):
+        title = "Review paused" if rabbit else "AI review line limit reached"
+        summary = ("Result: Skipped - Review paused\nRun ID: `123`" if rabbit else
+                   "You've reached your plan's monthly review limit. cubic has reviewed 42,000 lines.")
+        output = dict(title=title, summary=summary, text=None, annotations_count=0)
+        extra = dict(name="CodeRabbit", app=MODULE.CODERABBIT_CHECK_APP, conclusion="skipped",
+                     check_suite={"id": 52}, external_id="coderabbit-review-progress-v1:" + "a" * 64,
+                     details_url="https://app.coderabbit.ai/change-stack/o/r/pull/7") if rabbit else {}
+        pr, _ = self.cubic(output={**output, **changes}, **extra)
+        if rabbit:
+            pr["requiredCheckEvidence"][0]["coderabbitSuite"] = 52
+        return pr
+
+    def reconcile(self, pr):
+        return MODULE.phase_checks_lane(pr, self.head, "review_reconciliation")
+
+    def test_unavailable_reviews_allow_only_reconciliation(self):
+        rabbit, cubic = self.unavailable_review(True), self.unavailable_review(False)
+        both = {**rabbit, **{key: [cubic[key][0], *rabbit[key]] for key in ("requiredCheckEvidence", "statusCheckRollup")}}
+        for pr in (rabbit, cubic, both):
+            original = json.dumps(pr)
+            result = self.reconcile(pr)
+            self.assertEqual(result["status"], "pass", result)
+            self.assertEqual(len(result["details"]["optional_notices"]), len(pr["requiredCheckEvidence"]) - 1)
+            self.assertFalse(result["details"]["acceptance_claims_proven"])
+            self.assertFalse(result["details"]["coderabbit_rate_limited"])
+            self.assertEqual(MODULE.phase_checks_lane(pr, self.head, "update")["status"], "blocked")
+            self.assertEqual(json.dumps(pr), original)
+
+    def test_unavailable_reviews_require_exact_evidence(self):
+        for rabbit in (True, False):
+            for change in (dict(title="other"), dict(summary="finding"), dict(text="note"), dict(annotations_count=1)):
+                self.assertEqual(self.reconcile(self.unavailable_review(rabbit, **change))["status"], "blocked")
+            for key in ("requiredCheckEvidence", "statusCheckRollup"):
+                for change in (dict(isRequired=True), dict(app={"id": 1}), dict(completedAt=None),
+                               dict(head_sha="f" * 40), dict(conclusion="unknown")):
+                    pr = self.unavailable_review(rabbit)
+                    pr[key][0].update(change)
+                    self.assertEqual(self.reconcile(pr)["status"], "blocked", (key, change))
+                pr = self.unavailable_review(rabbit)
+                pr[key].append(dict(pr[key][0]))
+                self.assertEqual(self.reconcile(pr)["status"], "blocked")
+
+    def test_unavailable_reviews_require_current_provider_binding(self):
+        for rabbit in (True, False):
+            binding = "coderabbitPausedBase" if rabbit else "cubicQuotaBase"
+            for change in ({binding: "c" * 40}, dict(workflowRunId=123)):
+                pr = self.unavailable_review(rabbit)
+                pr["requiredCheckEvidence"][0].update(change)
+                self.assertEqual(self.reconcile(pr)["status"], "blocked")
+            pr = self.unavailable_review(rabbit)
+            pr["statusCheckRollup"][0]["detailsUrl"] += "0"
+            self.assertEqual(self.reconcile(pr)["status"], "blocked")
+        pr = self.unavailable_review(True)
+        del pr["requiredCheckEvidence"][0]["coderabbitSuite"]
+        self.assertEqual(self.reconcile(pr)["status"], "blocked")
+
+    def test_unavailable_reviews_preserve_other_blockers(self):
+        for rabbit in (True, False):
+            pr = self.unavailable_review(rabbit)
+            policy = pr["requiredCheckPolicy"]
+            policy["required_checks"] = [{"context": pr["requiredCheckEvidence"][0]["name"], "app_id": None}]
+            policy["digest"] = MODULE._required_policy_digest(policy)
+            self.assertEqual(self.reconcile(pr)["status"], "blocked")
+            pr = self.unavailable_review(rabbit)
+            pr["requiredCheckEvidence"].pop()
+            self.assertEqual(self.reconcile(pr)["status"], "blocked")
+            pr = self.unavailable_review(rabbit)
+            pr["statusCheckRollup"].append(dict(__typename="StatusContext", context="other", state="UNKNOWN"))
+            self.assertEqual(self.reconcile(pr)["status"], "blocked")
+
+
     def test_optional_cubic_skip(self):
         pr, output = self.cubic()
         result = MODULE.checks_lane(pr, self.head)

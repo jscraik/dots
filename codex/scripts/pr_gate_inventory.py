@@ -216,14 +216,36 @@ def _cubic_rewrite_base(check, slug, head, number):
     return None
 
 
+def _review_notice_base(check, slug, head, number, title, prefix, url):
+    output = check.get("output")
+    if (isinstance(output, dict) and output.get("title") == title
+            and isinstance(output.get("summary"), str) and output["summary"].startswith(prefix)
+            and "text" in output and output["text"] is None
+            and type(output.get("annotations_count")) is int and output["annotations_count"] == 0
+            and check.get("details_url") == f"{url}/{slug}/pull/{number}"):
+        return api._coderabbit_check_base(check.get("pull_requests"), slug, head, number)
+    return None
+
+
+def _add_review_notices(record, check, slug, head, number):
+    if record["app"] == {"id": 1082092, "slug": "cubic-dev-ai"}:
+        record["cubicRewriteBase"] = _cubic_rewrite_base(check, slug, head, number)
+        record["cubicQuotaBase"] = _review_notice_base(
+            check, slug, head, number, "AI review line limit reached",
+            "You've reached your plan's monthly review limit. cubic has reviewed ", "https://www.cubic.dev/pr")
+    if record["app"] == api.CODERABBIT_CHECK_APP and record["name"] == "CodeRabbit":
+        api._add_coderabbit_join(record, check, slug, head, number)
+        record["coderabbitPausedBase"] = _review_notice_base(
+            check, slug, head, number, "Review paused", "Result: Skipped - Review paused\nRun ID: ",
+            "https://app.coderabbit.ai/change-stack")
+
+
 def _collect_check_runs(pages: list[dict], slug: str, head: str, host: str, number: int) -> list[dict]:
     records = []
     for check in (check for page in pages for check in page["check_runs"]):
         record = api._check_run_record(check, head)
-        if host == "github.com" and record["app"] == {"id": 1082092, "slug": "cubic-dev-ai"}:
-            record["cubicRewriteBase"] = _cubic_rewrite_base(check, slug, head, number)
-        if host == "github.com" and record["app"] == api.CODERABBIT_CHECK_APP and record["name"] == "CodeRabbit":
-            api._add_coderabbit_join(record, check, slug, head, number)
+        if host == "github.com":
+            _add_review_notices(record, check, slug, head, number)
         if record["name"] == "governance/osv":
             record["external_id"] = check.get("external_id")
         records.append(record)
