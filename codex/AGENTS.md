@@ -26,6 +26,8 @@ Never edit a projected copy to change shared policy.
   Jamie's project templates. Prefer verified inheritance. Where copies are needed,
   check them against the upstream revision and preserve the effective template.
 
+For Jamie Scott Craik or brAInwav brand work, resolve the default branch of private `jscraik/brainwav-guide` through authenticated GitHub. Read `BRAND-SOURCE.md` and the relevant sources at that commit, or use a verified checkout of it. Cite the revision in private handoffs. Treat bundled examples and the portfolio as historical when they disagree. If access is missing, pause brand decisions and request access. Keep private content out of public outputs. Respect other clients’ identities.
+
 ## Work modes
 
 - Default to Direct Work. Preserve other work. Investigate reviews and

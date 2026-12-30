@@ -424,8 +424,8 @@
       "deferred_context_pointers": [
         "../scripts/build-log-summary.md"
       ],
-      "candidate_sha256": "ecab59ae2cd3b0a5a6e35b67ed39cab18ce25053f23ad5144490c8e15725aa16",
-      "transformation": "State installation authority separately from each machine's verified active or rollback state."
+      "candidate_sha256": "d245ba43d7101ecffeb19178647da8d15d5f9fbb7018842ce1544acd837b9066",
+      "transformation": "State installation authority separately from each machine's verified active or rollback state. Resolve Jamie and brAInwav brand decisions through the authenticated private guide."
     },
     {
       "path": "codex/templates/rules/automation.rules",
