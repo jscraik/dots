@@ -1,6 +1,0 @@
-{{- /* Keep Semgrep only on Macs that already have it. New installs omit it
-       because its dependencies are not locked. */ -}}
-{{- if stat (joinPath .chezmoi.homeDir ".local/share/mise/installs/semgrep/1.161.0") -}}
-[tools]
-semgrep = "1.161.0"
-{{ end -}}

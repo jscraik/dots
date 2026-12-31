@@ -1,227 +1,184 @@
-# Sync workstation files on a Mac
+# mise on macOS
 
-Use a clean Dots checkout at the revision you selected. These steps install
-regular files for Homebrew, mise, Ghostty, Zellij and the shared shell
-environment. Start in the checkout root, using a native Terminal on the target.
+Inspect first. Change only an authorised Mac. Use a dedicated native zsh
+session. Stop on errors, Rosetta or a prefix mismatch.
 
-## Preview
-
-```sh
-git rev-parse HEAD
-git status --short
-uname -m
-git diff --exit-code HEAD -- home
-dots_preview=$(mktemp -d /private/tmp/dots-workstation.XXXXXXXX)
-python3 -B scripts/stage-home.py --target-home "$dots_preview"
+```zsh
+dots_native() {
+  case "$(/usr/bin/uname -sm)" in
+    'Darwin arm64') prefix=/opt/homebrew; platform=macos-arm64 ;;
+    'Darwin x86_64')
+      local translated
+      translated=$(/usr/sbin/sysctl -in sysctl.proc_translated) || return 1
+      [[ -z $translated || $translated == 0 ]] || return 1
+      prefix=/usr/local; platform=macos-x64 ;;
+    *) return 1 ;;
+  esac
+  print -r -- "$platform $prefix"
+}
+dots_native
 ```
 
-Continue when those workstation inputs match the reviewed commit. Review the files below and any
-target-local overrides in `~/.config/mise/conf.d/`. The manifest and lockfile
-belong together with the referenced dependency files in
-`home/private_dot_config/mise/dot_mise/locks/`.
-Start with a fresh preview so it contains only the reviewed files.
-Keep the checkout separate from the installed files.
+## Prepare
 
-## Copy and verify
+Check `xcode-select -p` for Cargo builds and `"$prefix/bin/brew" --prefix`
+for [Homebrew](https://brew.sh/). If mise is missing, run
+`"$prefix/bin/brew" install mise`. Use 2026.12.13 or a compatible v5 lock reader.
 
-Before copying mise files, run `"$(brew --prefix)/bin/mise" --version`
-and `"$(brew --prefix)/bin/mise" install --help`. Use the tested 2026.12.6
-release or a compatible v5 reader with `--locked`. If the current version
-is older, upgrade mise with `brew upgrade mise` and check again first.
-
-Run in the same shell. Set `component` to `brew`, `mise` or `terminal`.
-Review the dry-run output before the apply block.
-Existing destination parent directories should be physical directories
-owned by your account. Resolve unexpected directory symlinks first.
-
-```sh
-cd "$dots_preview"
-component=mise
-case "$component" in
-  brew) dots_files=(.Brewfile) ;;
-  mise)
-    dots_files=(.config/mise/config.toml .config/mise/mise.lock)
-    dots_files+=(.config/mise/.mise/locks/*/*/*)
-    ;;
-  terminal)
-    dots_files=(.config/ghostty/config .config/zellij/config.kdl .local/bin/env)
-    if [ ! -e "$HOME/.zshenv" ] && [ ! -L "$HOME/.zshenv" ]; then
-      dots_files+=(.zshenv)
-    fi
-    ;;
-esac
-/usr/bin/rsync -nRtci --no-implied-dirs "${dots_files[@]}" "$HOME/"
+```zsh
+export MISE_AUTO_INSTALL=0
+m="$prefix/bin/mise"
+"$m" --version
+"$m" -C "$HOME" config ls
+"$m" -C "$HOME" ls --current
+"$m" -C "$HOME" ls --current --missing
 ```
 
-When the dry run has no differences, skip the copy and run the component check
-below. Otherwise save existing files and links before installing. Keep the backup path for
-recovery. The list in the backup identifies which paths existed before sync.
+Stop on symlinks, ownership conflicts or another manager. Privately back up
+changed files in `~/.config/mise` with permissions, including `mise.lock`,
+`mise.local.lock` and `locks/` or `.mise/locks/`. Note absent paths.
 
-```sh
+Merge the [tool pins](#tool-pins) into `~/.config/mise/config.toml`.
+Skip matches. Keep tasks, local overrides and project versions.
+Never copy installs, caches or shims.
+
+## Lock dependencies
+
+Keep a current lock. Check it with
+`"$m" -C "$HOME" lock --global --platform "$platform" --check`.
+Investigate unexpected changes and [local overrides](#optional-local-settings) separately.
+
+Only for a missing lock or reviewed pin change, preview the platform and
+versions, then repeat without `--dry-run` after review.
+
+```zsh
+"$m" -C "$HOME" lock --global --platform "$platform" --dry-run
+```
+
+Check `npm-ts-node/10.9.2/aube-lock.yaml` in the referenced lock directory.
+TypeScript 7 crashed ts-node. If its `typescript@5.9.3` peer is
+missing, run once and recheck. Only ts-node's lock and parent entry should
+change. Keep the standalone CLI at 7.0.2.
+
+```zsh
+"$m" -C "$HOME" lock --global --platform "$platform" --bump npm:ts-node --minimum-release-age 2025-12-20
+```
+
+## Install and verify
+
+```zsh
 (
   set -e
-  dots_backup=$(mktemp -d "$HOME/.dots-workstation-backup.XXXXXXXX")
-  printf 'Backup: %s\n' "$dots_backup"
-  : > "$dots_backup/absent"
-  for item in "${dots_files[@]}"; do
-    if [ -e "$HOME/$item" ] || [ -L "$HOME/$item" ]; then
-      if [ "$item" = .zshenv ]; then
-        printf 'Startup file appeared since preview. Repeat the dry run.\n' >&2
-        exit 1
-      fi
-      printf '%s\n' "$item"
-    else
-      printf '%s\n' "$item" >> "$dots_backup/absent"
-    fi
-  done > "$dots_backup/existing"
-  tar -cf "$dots_backup/before.tar" -C "$HOME" -T "$dots_backup/existing"
-  /usr/bin/rsync -Rtci --no-implied-dirs "${dots_files[@]}" "$HOME/"
-  for item in "${dots_files[@]}"; do
-    test -f "$HOME/$item" && test ! -L "$HOME/$item" && cmp "$item" "$HOME/$item" || exit 1
-  done
+  "$m" -C "$HOME" lock --global --platform "$platform" --check
+  "$m" -C "$HOME" install --locked
+  "$m" -C "$HOME" reshim
+  "$m" -C "$HOME" ls --current --missing
+  "$m" -C "$HOME" exec -- node --version
+  "$m" -C "$HOME" exec -- python --version
+  "$m" -C "$HOME" exec -- zellij --version
+  "$m" -C "$HOME" exec -- tsc --version
+  "$m" -C "$HOME" exec -- ts-node --skip-project --compiler-options '{"module":"CommonJS"}' -e 'const n: number = 42; console.log(n)'
 )
 ```
 
-Repeat the dry run to check for outstanding copies. The backup variable
-expires when the subshell exits. For recovery, paste the full path printed
-after `Backup:` at the prompt and inspect the archive.
+Verify all pins with `"$m" -C "$HOME" ls --current`. Require no missing
+tools, unchanged locks and `42` from ts-node. Expect no commands for the
+libraries `agentation`, `beautiful-mermaid` and `dialkit`.
 
-```sh
-printf 'Backup directory: '
-IFS= read -r dots_backup
-tar -tvf "$dots_backup/before.tar"
+If interrupted, check disk space and rerun this block. Never prune.
+To roll back, restore only this run's changes, preserve newer edits and reshim.
+
+## Optional local settings
+
+- Preserve existing Bun 1.4.3 and Semgrep 1.161.0 pins in `conf.d/*.local.toml`.
+  Skip both on fresh Macs.
+  If an existing Bun pin lacks its local lock entry, preview
+  `"$m" -C "$HOME" lock --global --local --platform "$platform" --dry-run bun`.
+  With approval repeat without `--dry-run` and verify Semgrep is unchanged.
+- For a requested gh-stack, check `"$m" -C "$HOME" exec -- gh extension list`.
+  Only if absent, sign in locally and run
+  `"$m" -C "$HOME" exec -- gh extension install github/gh-stack --pin v0.3.0`.
+  Verify `"$m" -C "$HOME" exec -- gh stack --help`. Leave other versions alone.
+
+## Tool pins
+
+Expect 66 tools on Apple silicon and 65 on Intel. Keep fd 10.3.0 for Intel.
+The 1Password beta is ARM-only.
+
+```toml
+[tools]
+node = "25.9.0"
+python = "3.14.4"
+rust = "1.99.0"
+ruby = "3.3.0"
+pnpm = "10.33.2"
+uv = "0.13.15"
+go = "1.26.4"
+biome = "2.5.15"
+vale = "3.15.1"
+betterleaks = "1.9.0"
+ruff = "0.17.7"
+golangci-lint = "2.12.2"
+fzf = "0.74.4"
+ripgrep = "15.1.0"
+bat = "0.26.1"
+eza = "0.23.5"
+zoxide = "0.10.0"
+fd = "10.3.0"
+jq = "1.8.2"
+gh = "2.102.0"
+ffmpeg = "9.0.2"
+yt-dlp = { version = "2026.08.19", rename_exe = "yt-dlp" }
+yazi = "26.9.1"
+tree-sitter = "0.26.9"
+trivy = "0.70.0"
+cosign = "3.0.6"
+cloudflared = "2026.3.0"
+sccache = "0.18.0"
+starship = "1.26.0"
+"npm:typescript" = "7.0.2"
+"npm:ts-node" = "10.9.2"
+"npm:vite" = "8.3.7"
+"npm:vitest" = "4.1.5"
+"npm:create-vite" = "9.2.1"
+"npm:@tauri-apps/cli" = "2.12.1"
+"npm:storybook" = "10.6.2"
+"npm:react-native-cli" = "2.0.1"
+"npm:@argos-ci/cli" = "4.2.0"
+"npm:beautiful-mermaid" = "1.1.3"
+"npm:semver" = "7.8.6"
+"npm:wrangler" = "4.84.1"
+"npm:markdownlint-cli2" = "0.22.1"
+"npm:next" = "16.4.5"
+"npm:eslint" = "10.2.1"
+"npm:agent-react-devtools" = "0.5.0"
+"npm:@gitbook/cli" = "0.32.8"
+"npm:portless" = "0.15.4"
+"npm:playwright" = "1.63.0"
+"cargo:prek" = "0.3.10"
+"cargo:lychee" = "0.24.2"
+"npm:agent-browser" = "0.26.0"
+"npm:agentation" = "3.0.2"
+"npm:agentation-mcp" = { version = "1.2.0", allow_builds = ["better-sqlite3"] }
+"npm:ctx7" = "0.4.2"
+"npm:@mermaid-js/mermaid-cli" = "11.12.0"
+"npm:dialkit" = "2.0.2"
+"npm:@brainwav/wsearch-cli" = "0.1.9"
+yq = "4.54.1"
+"cargo:taplo-cli" = "0.10.0"
+"npm:@brainwav/rsearch" = "0.1.6"
+"gem:bundler" = "2.4.19"
+zellij = "0.45.1"
+"npm:@brainwav/diagram" = "1.1.0"
+xcodegen = "2.46.0"
+xcbeautify = "3.2.1"
+[tools."http:op-beta"]
+version = "2.38.1-beta.01"
+os = ["macos/arm64"]
+rename_exe = "op-beta"
+[tools."http:op-beta".platforms]
+macos-arm64 = { url = "https://cache.agilebits.com/dist/1P/op2/pkg/v{{ version }}/op_darwin_arm64_v{{ version }}.zip", checksum = "sha256:ca6bb537833c57269a7f87426e350434c35f3f0f0d725c5bb21c895ce2f3b3d7" }
+
+[settings.ruby]
+compile = false
 ```
-
-Restore the affected entries from that archive after checking for newer edits.
-For each path in `absent`, move the new file into the backup directory
-only after comparing it with the staged source. Preserve any later edits or
-unexpected links for manual review. Verify each original path is restored
-and each previously absent path is absent again.
-
-If ZDOTDIR points outside your home, review the active startup directory
-before syncing the terminal component. Back up an existing startup file
-and any link target before manually merging the staged source line.
-Preserve existing customisations and protected tool paths.
-
-The terminal step installs and verifies the staged `.zshenv` when no file or
-link exists. It loads `~/.local/bin/env`, except in login shells, where macOS
-would then put system tools before mise. On an existing account, review how
-that file is sourced and preserve the order of any protected tool paths.
-
-After copying, check that login shells load it from `.zprofile`:
-
-```sh
-env -i HOME="$HOME" ZDOTDIR="${ZDOTDIR:-$HOME}" PATH=/usr/bin:/bin \
-  zsh -lfxc '. "$ZDOTDIR/.zprofile"' 2>&1 |
-  grep -qF "+$HOME/.local/bin/env:" && echo "Login shells load it"
-```
-
-If this prints nothing, as on a new account, add this line to the end of
-`${ZDOTDIR:-$HOME}/.zprofile` and check again:
-
-```sh
-. "$HOME/.local/bin/env"
-```
-
-Check `brew --prefix` and `command -v mise` in a new native shell.
-The native Homebrew prefix is `/usr/local` on Intel and `/opt/homebrew`
-on Apple silicon. Use a native shell and verify `brew --prefix` first.
-
-## Install and check the selected component
-
-**Homebrew.** Run these with the installed file. Bundle installs missing
-packages, including mise and Ghostty. Existing packages keep their installed
-versions during this sync.
-
-```sh
-brew bundle install --file="$HOME/.Brewfile" --no-upgrade
-brew bundle check --file="$HOME/.Brewfile" --no-upgrade
-```
-
-**mise.** Use the native Homebrew mise outside a project so an unrelated
-project toolchain cannot select the versions. Review any trust prompt for the
-installed manifest. The optional 1Password beta tool is selected on Apple
-silicon. Each Mac keeps its own 1Password integration and credential pipe.
-If GitHub CLI asks you to sign in, use `gh auth login` on that Mac and rerun
-the extension task. Never copy the sign-in state between machines.
-
-chezmoi keeps Semgrep 1.161.0 on Macs that already have it. It lists it in
-`~/.config/mise/conf.d/existing-tools.local.toml`, and mise records it in that
-Mac's own `mise.local.lock`. An older `existing-tools.toml` puts it in the
-shared lock instead. With mise
-2026.12.13 or newer, run this before `install --locked`. It keeps the old file
-as a backup that mise ignores, then creates the local lock. It does nothing on
-a Mac with neither file:
-
-```sh
-dots_old="$HOME/.config/mise/conf.d/existing-tools.toml"
-dots_tools="$HOME/.config/mise/conf.d/existing-tools.local.toml"
-[ ! -f "$dots_old" ] || [ -f "$dots_tools" ] || cp "$dots_old" "$dots_tools"
-[ ! -f "$dots_old" ] || mv "$dots_old" "$dots_old.backup"
-[ ! -f "$dots_tools" ] || "$(brew --prefix)/bin/mise" -C "$HOME" lock --global \
-  $(sed -n 's/^"*\([^" ]*\)"* = .*/\1/p' "$dots_tools")
-```
-
-```sh
-dots_mise="$(brew --prefix)/bin/mise"
-"$dots_mise" -C "$HOME" install --locked
-"$dots_mise" -C "$HOME" ls --current --missing
-"$dots_mise" -C "$HOME" current node
-"$dots_mise" -C "$HOME" exec -- node --version
-"$dots_mise" -C "$HOME" run dots-check-tools
-"$dots_mise" -C "$HOME" run dots-gh-stack
-cmp "$dots_preview/.config/mise/mise.lock" "$HOME/.config/mise/mise.lock"
-```
-
-The tool check runs ts-node outside a project, opens SQLite in memory,
-installs Puppeteer's matching headless shell and renders a disposable
-Mermaid graph to SVG. Only Agentation's locked `better-sqlite3` can
-run its install script.
-
-If Portless was running during an upgrade, finish active work, stop the old
-proxy and start it again with the updated binary and the same intended
-settings. Verify the running listener is local unless you explicitly selected
-LAN access. Checking the new CLI version alone misses an older running proxy.
-
-The task uses mise's GitHub CLI to install `github/gh-stack` at the reviewed
-release if missing. It checks the source, version and `gh stack --help`.
-If a different extension or version owns `stack`, review `gh extension list`
-before replacing it. Keep its pin in the task because GitHub CLI manages
-extensions separately from the mise tool lock.
-
-Expect an empty missing-tool list and the same Node version as the reviewed
-manifest. A missing platform artifact, a different effective version, or a
-modified lockfile leaves this Mac pending. Check `mise config ls`, startup
-files, and the executable selected by a fresh login shell before retrying.
-
-When migrating an existing Mac, also check `mise ls --installed npm:@openai/codex`.
-Removing the pin from the manifest can leave a standalone installation and an
-inactive `codex` shim on PATH. For each obsolete version, save the directory
-reported by `mise where npm:@openai/codex@VERSION` in the private rollback
-backup, run `mise uninstall npm:@openai/codex@VERSION`, then `mise reshim`.
-Check the installed list again. Launch Codex from ChatGPT Desktop.
-
-**Updates.** Repeat this guide on each Mac after reviewing a new Dots
-revision. The locked mise install and Homebrew's `--no-upgrade` do not
-refresh the tracked files. Review changes to `config.toml`,
-`mise.lock` and `dot_mise/locks/` in `home/private_dot_config/mise` together. Use mise
-2026.12.6 or a compatible v5 reader. Installing Python dependency locks
-requires uv 0.12.10 or newer. To regenerate ts-node's TypeScript 5.9.3 peer independently
-of the TypeScript 7 CLI, run `mise lock --bump npm:ts-node --minimum-release-age 2025-12-20`
-in the maintenance copy and rerun the tool check.
-
-Local Semgrep is temporarily omitted pending upstream dependency fixes. Hosted scanning continues. Leave existing local
-installations intact and avoid running a blanket prune during sync.
-Review changes to package selection in `home/dot_Brewfile`
-separately from upgrading installed packages. If a dependency fails a
-publisher trust check, keep the last verified pins and investigate the
-release before changing them.
-
-**Terminals.** Open a new Ghostty window and run `zellij --version`, then
-start Zellij and try the configured unlock binding (`Ctrl g`). Run
-`node --version` from the account home and compare it with the mise check.
-For rollback, retain the current reviewed revision and the last verified
-predecessor. Keep the migration archive for any displaced files until the
-new revision passes. Package and app updates have their own recovery steps.
-
-For Codex, follow the [ChatGPT Desktop setup and hook check](../codex/SYNC.md).
