@@ -79,7 +79,7 @@ Intel skips the ARM-only [mitmproxy cask](https://formulae.brew.sh/cask/mitmprox
 and [Ghidra](https://formulae.brew.sh/formula/ghidra), whose [Gradle](https://formulae.brew.sh/formula/gradle)
 build needs [ARM-only OpenJDK](https://formulae.brew.sh/formula/openjdk).
 
-Append only requested extras. Stable 1Password CLI is independent of the ARM beta.
+Append only requested extras. Manage stable `op` separately from `op-beta`.
 
 ```ruby
 brew "coreutils"
@@ -114,3 +114,29 @@ and run `brew bundle install --file=./Brewfile --no-upgrade` once.
 Confirm the native prefix and compare versions. Dependencies can change.
 If included, test `openai --version` even when Bundle passes.
 Never undo a failure with cleanup or by removing existing packages.
+
+## Stable 1Password CLI
+
+If selected, check `"$prefix/bin/op" --version` and `type -a op`. On Intel,
+Homebrew already uses `/usr/local/bin/op`. Never link that path to itself.
+On a fresh Apple silicon Mac, use `/opt/homebrew/bin/op` directly.
+
+For an authorised Apple silicon upgrade where callers need `/usr/local/bin/op`:
+
+1. Check which package owns each path. If the old path already links to
+   `/opt/homebrew/bin/op`, skip to verification. Stop for an unexpected link,
+   a managed installation or a caller that requires the old version.
+2. Verify both executables with `codesign --verify --strict` and check their
+   versions. Privately archive the standalone file with its ownership and
+   permissions. Restore it in isolation, compare it with `cmp` and verify its
+   signature and version before replacing it.
+3. With administrator approval, create a temporary link in `/usr/local/bin`
+   targeting `/opt/homebrew/bin/op`. Recheck the original against the backup,
+   then rename the link over the standalone file. Avoid versioned Caskroom
+   targets so Homebrew can update the CLI.
+4. Check `readlink /usr/local/bin/op` and compare `op --version` with
+   `/opt/homebrew/bin/op --version` in fresh terminals and Codex sessions.
+   Leave vault access, sign-in, SSH settings and `op-beta` alone.
+5. If verification fails, confirm the link still matches this change.
+   Restore the verified backup with its original owner and mode using an
+   administrator-approved rename, then check the previous version.
