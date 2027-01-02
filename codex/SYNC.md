@@ -8,9 +8,9 @@ rules. No Dots daemon, installer, global guard or custom sandbox profile.
 ## Identify the target
 
 Confirm the authorised Mac, account, operation and optional integrations.
-Without installation authority, report a redacted plan only. Work as the
-owner in native zsh. Stop the affected step on any failed check, Rosetta or an unexpected
-target. Run each block in order, checking each command before continuing.
+Without installation authority, use the read-only audit route below. Work
+as the owner in native zsh. Stop the affected step on any failed check,
+Rosetta or an unexpected target.
 
 ```zsh
 dots_native() {
@@ -31,6 +31,30 @@ dots_native
 Check the OS and date with `sw_vers -productVersion` and `date +%F`.
 If Homebrew is present, verify `brew --prefix` matches the result above.
 Resolve executables on this Mac. Never copy binaries between architectures.
+
+## Read-only audit
+
+If the requested operation is an audit, follow this route even if you
+have installation authority:
+
+1. Run the native architecture, OS, date and Homebrew prefix checks above.
+2. If ChatGPT is installed, use only the version, signature and architecture
+   checks in the [app bundle inspection block](#prepare-desktop). Check the
+   verified bundled CLI's version and where the shell resolves `codex`.
+   Record missing or incompatible components.
+3. Inspect the intended Codex home's relevant settings, instructions, rules
+   and hook registrations, following the privacy limits in
+   [Inspect before changing anything](#inspect-before-changing-anything).
+   Note managed policy, overrides and suspected Dots entries without
+   executing hooks or changing settings.
+
+Skip app installs and updates, sign-in, Desktop initialisation and creation
+of staging or rollback directories. Return a redacted report of findings,
+blocked checks and proposed changes, then stop before staging, uninstalling
+or applying anything.
+
+For an authorised install or upgrade, continue below and check each command
+before proceeding.
 
 ## Prepare Desktop
 
