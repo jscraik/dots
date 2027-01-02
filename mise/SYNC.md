@@ -51,6 +51,23 @@ check for scripts or workflows that rely on the old global pins
 from this setup, retire those pins and their matching shared lock entries.
 Keep installed copies and dependency lock directories for recovery.
 
+Skip the 1Password CLI beta on fresh Macs. Preserve stable `op` and existing
+1Password settings. For an Apple silicon upgrade with the old shared
+`http:op-beta` 2.38.1-beta.01 pin, proceed only if retirement is authorised.
+
+1. Stop if a project needs the mise copy or other versions are installed.
+   Check callers and verify the approved standalone copy with
+   `/usr/local/bin/op-beta --version`. Stop if it is missing or incompatible.
+2. Archive the mise `installs/http-op-beta` directory and `shims/op-beta` link
+   with the configuration backup. Restore privately, compare hashes and links,
+   and run the restored beta with `--version` before removing anything.
+3. Remove only the old pin, its shared lock entry, the verified mise copy
+   and its shim.
+4. In a fresh shell, check that `command -v op-beta` returns
+   `/usr/local/bin/op-beta`, its version matches step 1 and `op` is unchanged.
+   Use version checks only. If routing fails, restore the archived entries
+   and revert just these configuration changes.
+
 Skip matches. Keep tasks, local overrides and project versions.
 Never copy installs, caches or shims.
 
@@ -129,8 +146,7 @@ To roll back, restore only this run's changes, preserve newer edits and reshim.
 
 ## Tool pins
 
-Expect 63 shared tools on Apple silicon and 62 on Intel. Keep fd 10.3.0 for Intel.
-The 1Password beta is ARM-only.
+Expect 62 shared tools on both architectures. Keep fd 10.3.0 for Intel.
 
 ```toml
 [tools]
@@ -196,12 +212,6 @@ zellij = "0.45.1"
 "npm:@brainwav/diagram" = "1.1.0"
 xcodegen = "2.46.0"
 xcbeautify = "3.2.1"
-[tools."http:op-beta"]
-version = "2.38.1-beta.01"
-os = ["macos/arm64"]
-rename_exe = "op-beta"
-[tools."http:op-beta".platforms]
-macos-arm64 = { url = "https://cache.agilebits.com/dist/1P/op2/pkg/v{{ version }}/op_darwin_arm64_v{{ version }}.zip", checksum = "sha256:ca6bb537833c57269a7f87426e350434c35f3f0f0d725c5bb21c895ce2f3b3d7" }
 
 [settings.ruby]
 compile = false
