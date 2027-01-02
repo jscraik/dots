@@ -69,7 +69,8 @@ Skip the 1Password CLI beta on fresh Macs. Preserve stable `op` and existing
    and revert just these configuration changes.
 
 Skip matches. Keep tasks, local overrides and project versions.
-Never copy installs, caches or shims.
+Never copy caches. Copy installs or shims only for private backup and
+restoration on the same Mac.
 
 ## Lock dependencies
 
