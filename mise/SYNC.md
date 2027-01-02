@@ -39,6 +39,12 @@ changed files in `~/.config/mise` with permissions, including `mise.lock`,
 `mise.local.lock` and `locks/` or `.mise/locks/`. Note absent paths.
 
 Merge the [tool pins](#tool-pins) into `~/.config/mise/config.toml`.
+Check order even when versions match. Put GitBook before Node to prevent
+a global npm executable from shadowing the pin. Use Ruby’s bundled Bundler.
+On upgrades, retire the old shared `gem:bundler` 2.4.19 pin only after
+confirming its origin and testing the bundled version. Leave the installed
+gem and project-specific requirements intact.
+
 Skip matches. Keep tasks, local overrides and project versions.
 Never copy installs, caches or shims.
 
@@ -54,6 +60,13 @@ versions, then repeat without `--dry-run` after review.
 ```zsh
 "$m" -C "$HOME" lock --global --platform "$platform" --dry-run
 ```
+
+On upgrades check `"$m" -C "$HOME" which eza`. A stale `asdf:eza` lock can
+hide an installed `vfox:jdx/vfox-eza` executable. If they disagree, preview
+a targeted refresh with `"$m" -C "$HOME" lock --global --platform "$platform" --dry-run eza`.
+Preserve both architectures for a shared lock by using
+`--platform macos-arm64,macos-x64`. Verify the backend and checksums in a
+test copy before updating the live lock.
 
 Check `npm-ts-node/10.9.2/aube-lock.yaml` in the referenced lock directory.
 TypeScript 7 crashed ts-node. If its `typescript@5.9.3` peer is
@@ -75,6 +88,9 @@ change. Keep the standalone CLI at 7.0.2.
   "$m" -C "$HOME" ls --current --missing
   "$m" -C "$HOME" exec -- node --version
   "$m" -C "$HOME" exec -- python --version
+  "$m" -C "$HOME" exec -- gitbook --version
+  "$m" -C "$HOME" exec -- bundle --version
+  "$m" -C "$HOME" exec -- eza --version
   "$m" -C "$HOME" exec -- zellij --version
   "$m" -C "$HOME" exec -- tsc --version
   "$m" -C "$HOME" exec -- ts-node --skip-project --compiler-options '{"module":"CommonJS"}' -e 'const n: number = 42; console.log(n)'
@@ -82,7 +98,8 @@ change. Keep the standalone CLI at 7.0.2.
 ```
 
 Verify all pins with `"$m" -C "$HOME" ls --current`. Require no missing
-tools, unchanged locks and `42` from ts-node. Expect no commands for the
+tools, unchanged locks and `42` from ts-node. Verify GitBook 0.32.8,
+Bundler 2.5.3 and eza 0.23.5 in a fresh terminal too. Expect no commands for the
 libraries `agentation`, `beautiful-mermaid` and `dialkit`.
 
 If interrupted, check disk space and rerun this block. Never prune.
@@ -91,7 +108,11 @@ To roll back, restore only this run's changes, preserve newer edits and reshim.
 ## Optional local settings
 
 - Preserve existing Bun 1.4.3 and Semgrep 1.161.0 pins in `conf.d/*.local.toml`.
-  Skip both on fresh Macs.
+  Skip both on fresh Macs. Where Bun is pinned, compare `bun --version`
+  and `"$m" -C "$HOME" exec -- bun --version` from the account home.
+  Keep the native mise shim. Avoid a second `~/.local/bin/bun` link.
+  Before retiring an existing link, check absolute callers and jobs with
+  restricted PATHs and back up the link itself.
   If an existing Bun pin lacks its local lock entry, preview
   `"$m" -C "$HOME" lock --global --local --platform "$platform" --dry-run bun`.
   With approval repeat without `--dry-run` and verify Semgrep is unchanged.
@@ -102,11 +123,12 @@ To roll back, restore only this run's changes, preserve newer edits and reshim.
 
 ## Tool pins
 
-Expect 66 tools on Apple silicon and 65 on Intel. Keep fd 10.3.0 for Intel.
+Expect 65 shared tools on Apple silicon and 64 on Intel. Keep fd 10.3.0 for Intel.
 The 1Password beta is ARM-only.
 
 ```toml
 [tools]
+"npm:@gitbook/cli" = "0.32.8"
 node = "25.9.0"
 python = "3.14.4"
 rust = "1.99.0"
@@ -152,7 +174,6 @@ starship = "1.26.0"
 "npm:next" = "16.4.5"
 "npm:eslint" = "10.2.1"
 "npm:agent-react-devtools" = "0.5.0"
-"npm:@gitbook/cli" = "0.32.8"
 "npm:portless" = "0.15.4"
 "npm:playwright" = "1.63.0"
 "cargo:prek" = "0.3.10"
@@ -167,7 +188,6 @@ starship = "1.26.0"
 yq = "4.54.1"
 "cargo:taplo-cli" = "0.10.0"
 "npm:@brainwav/rsearch" = "0.1.6"
-"gem:bundler" = "2.4.19"
 zellij = "0.45.1"
 "npm:@brainwav/diagram" = "1.1.0"
 xcodegen = "2.46.0"
