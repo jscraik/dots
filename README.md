@@ -16,8 +16,8 @@ the guide for the part you want to check and review its prerequisites.
 3. [Ghostty, Zellij and zsh](terminal/SYNC.md) — Configure the shell and
    terminal, then test the search path, shortcuts and pane layout.
 4. [Codex in ChatGPT Desktop](codex/SYNC.md) — Check Mac compatibility
-   and app signatures, then stage and verify the working agreements,
-   rules and hooks.
+   and app signatures, then stage and verify the vanilla settings,
+   working agreements and Git safety rules.
 
 ## Before changing a Mac
 

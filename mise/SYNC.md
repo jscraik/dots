@@ -39,8 +39,38 @@ changed files in `~/.config/mise` with permissions, including `mise.lock`,
 `mise.local.lock` and `locks/` or `.mise/locks/`. Note absent paths.
 
 Merge the [tool pins](#tool-pins) into `~/.config/mise/config.toml`.
+Check order even when versions match. Put GitBook and cf before Node to prevent
+a global npm executable from shadowing the pin. Use Ruby’s bundled Bundler.
+On upgrades, retire the old shared `gem:bundler` 2.4.19 pin only after
+confirming its origin and testing the bundled version. Leave the installed
+gem and project-specific requirements intact.
+
+Use project dependencies for React Native tooling and DialKit. On upgrades,
+check for scripts or workflows that rely on the old global pins
+`npm:react-native-cli` 2.0.1 and `npm:dialkit` 2.0.2. If unused and inherited
+from this setup, retire those pins and their matching shared lock entries.
+Keep installed copies and dependency lock directories for recovery.
+
+Skip the 1Password CLI beta on fresh Macs. Preserve stable `op` and existing
+1Password settings. For an Apple silicon upgrade with the old shared
+`http:op-beta` 2.38.1-beta.01 pin, proceed only if retirement is authorised.
+
+1. Stop if a project needs the mise copy or other versions are installed.
+   Check callers and verify the approved standalone copy with
+   `/usr/local/bin/op-beta --version`. Stop if it is missing or incompatible.
+2. Archive the mise `installs/http-op-beta` directory and `shims/op-beta` link
+   with the configuration backup. Restore privately, compare hashes and links,
+   and run the restored beta with `--version` before removing anything.
+3. Remove only the old pin, its shared lock entry, the verified mise copy
+   and its shim.
+4. In a fresh shell, check that `command -v op-beta` returns
+   `/usr/local/bin/op-beta`, its version matches step 1 and `op` is unchanged.
+   Use version checks only. If routing fails, restore the archived entries
+   and revert just these configuration changes.
+
 Skip matches. Keep tasks, local overrides and project versions.
-Never copy installs, caches or shims.
+Never copy caches. Copy installs or shims only for private backup and
+restoration on the same Mac.
 
 ## Lock dependencies
 
@@ -54,6 +84,13 @@ versions, then repeat without `--dry-run` after review.
 ```zsh
 "$m" -C "$HOME" lock --global --platform "$platform" --dry-run
 ```
+
+On upgrades check `"$m" -C "$HOME" which eza`. A stale `asdf:eza` lock can
+hide an installed `vfox:jdx/vfox-eza` executable. If they disagree, preview
+a targeted refresh with `"$m" -C "$HOME" lock --global --platform "$platform" --dry-run eza`.
+Preserve both architectures for a shared lock by using
+`--platform macos-arm64,macos-x64`. Verify the backend and checksums in a
+test copy before updating the live lock.
 
 Check `npm-ts-node/10.9.2/aube-lock.yaml` in the referenced lock directory.
 TypeScript 7 crashed ts-node. If its `typescript@5.9.3` peer is
@@ -75,6 +112,9 @@ change. Keep the standalone CLI at 7.0.2.
   "$m" -C "$HOME" ls --current --missing
   "$m" -C "$HOME" exec -- node --version
   "$m" -C "$HOME" exec -- python --version
+  "$m" -C "$HOME" exec -- gitbook --version
+  "$m" -C "$HOME" exec -- bundle --version
+  "$m" -C "$HOME" exec -- eza --version
   "$m" -C "$HOME" exec -- zellij --version
   "$m" -C "$HOME" exec -- tsc --version
   "$m" -C "$HOME" exec -- ts-node --skip-project --compiler-options '{"module":"CommonJS"}' -e 'const n: number = 42; console.log(n)'
@@ -82,16 +122,46 @@ change. Keep the standalone CLI at 7.0.2.
 ```
 
 Verify all pins with `"$m" -C "$HOME" ls --current`. Require no missing
-tools, unchanged locks and `42` from ts-node. Expect no commands for the
-libraries `agentation`, `beautiful-mermaid` and `dialkit`.
+tools, unchanged locks and `42` from ts-node. Verify GitBook 0.32.8,
+Bundler 2.5.3 and eza 0.23.5 in a fresh terminal too. Expect no commands for the
+libraries `agentation` and `beautiful-mermaid`.
 
 If interrupted, check disk space and rerun this block. Never prune.
 To roll back, restore only this run's changes, preserve newer edits and reshim.
 
+## Cloudflare CLI and Beautiful Mermaid
+
+Check both `cf --version` and `cloudflare --version` in a fresh shell at
+home and in RockitHub. Both should return 1.2.0 from the same mise build.
+Keep Wrangler and cloudflared separate. Beautiful Mermaid 1.1.3 is a library.
+Preserve any existing custom launcher and its module override.
+
+On upgrades, check for a Node-global cf package and its two executable
+links, plain mise installs and callers that need exact version paths.
+Before retiring authorised duplicates, archive those directories and links.
+Restore privately, compare file hashes, modes and link targets, then run
+both restored CLI names and render a sample with the restored library.
+
+If a project pin or launcher needs the plain path, move the verified old
+copy aside and use `"$m" link npm:cf@1.2.0 "$cf_build"` or
+`"$m" link npm:beautiful-mermaid@1.1.3 "$mermaid_build"` as needed.
+Set each variable to the absolute physical directory of that Mac’s matching
+locked build. Verify the package version first. Never link to a floating
+alias. Recheck links after lock updates.
+
+With the Node-global duplicate and its links set aside, repeat the version
+checks, RockitHub’s cloud and prototype dry runs and any custom launcher's
+SVG and ASCII checks. Remove only verified duplicates after these pass.
+On failure, undo only new links and restore the saved paths and configuration.
+
 ## Optional local settings
 
 - Preserve existing Bun 1.4.3 and Semgrep 1.161.0 pins in `conf.d/*.local.toml`.
-  Skip both on fresh Macs.
+  Skip both on fresh Macs. Where Bun is pinned, compare `bun --version`
+  and `"$m" -C "$HOME" exec -- bun --version` from the account home.
+  Keep the native mise shim. Avoid a second `~/.local/bin/bun` link.
+  Before retiring an existing link, check absolute callers and jobs with
+  restricted PATHs and back up the link itself.
   If an existing Bun pin lacks its local lock entry, preview
   `"$m" -C "$HOME" lock --global --local --platform "$platform" --dry-run bun`.
   With approval repeat without `--dry-run` and verify Semgrep is unchanged.
@@ -102,11 +172,12 @@ To roll back, restore only this run's changes, preserve newer edits and reshim.
 
 ## Tool pins
 
-Expect 66 tools on Apple silicon and 65 on Intel. Keep fd 10.3.0 for Intel.
-The 1Password beta is ARM-only.
+Expect 63 shared tools on both architectures. Keep fd 10.3.0 for Intel.
 
 ```toml
 [tools]
+"npm:@gitbook/cli" = "0.32.8"
+"npm:cf" = "1.2.0"
 node = "25.9.0"
 python = "3.14.4"
 rust = "1.99.0"
@@ -143,7 +214,6 @@ starship = "1.26.0"
 "npm:create-vite" = "9.2.1"
 "npm:@tauri-apps/cli" = "2.12.1"
 "npm:storybook" = "10.6.2"
-"npm:react-native-cli" = "2.0.1"
 "npm:@argos-ci/cli" = "4.2.0"
 "npm:beautiful-mermaid" = "1.1.3"
 "npm:semver" = "7.8.6"
@@ -152,7 +222,6 @@ starship = "1.26.0"
 "npm:next" = "16.4.5"
 "npm:eslint" = "10.2.1"
 "npm:agent-react-devtools" = "0.5.0"
-"npm:@gitbook/cli" = "0.32.8"
 "npm:portless" = "0.15.4"
 "npm:playwright" = "1.63.0"
 "cargo:prek" = "0.3.10"
@@ -162,22 +231,14 @@ starship = "1.26.0"
 "npm:agentation-mcp" = { version = "1.2.0", allow_builds = ["better-sqlite3"] }
 "npm:ctx7" = "0.4.2"
 "npm:@mermaid-js/mermaid-cli" = "11.12.0"
-"npm:dialkit" = "2.0.2"
 "npm:@brainwav/wsearch-cli" = "0.1.9"
 yq = "4.54.1"
 "cargo:taplo-cli" = "0.10.0"
 "npm:@brainwav/rsearch" = "0.1.6"
-"gem:bundler" = "2.4.19"
 zellij = "0.45.1"
 "npm:@brainwav/diagram" = "1.1.0"
 xcodegen = "2.46.0"
 xcbeautify = "3.2.1"
-[tools."http:op-beta"]
-version = "2.38.1-beta.01"
-os = ["macos/arm64"]
-rename_exe = "op-beta"
-[tools."http:op-beta".platforms]
-macos-arm64 = { url = "https://cache.agilebits.com/dist/1P/op2/pkg/v{{ version }}/op_darwin_arm64_v{{ version }}.zip", checksum = "sha256:ca6bb537833c57269a7f87426e350434c35f3f0f0d725c5bb21c895ce2f3b3d7" }
 
 [settings.ruby]
 compile = false

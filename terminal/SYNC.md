@@ -28,7 +28,7 @@ Install only missing tools with `brew install --cask ghostty` and
 back up the mise config and locks before running
 `"$prefix/bin/mise" -C "$HOME" use --global zellij@0.45.1`.
 
-Inspect the [six files](#files). Stop on symlinks, ownership conflicts or
+Inspect the [seven files](#files). Stop on symlinks, ownership conflicts or
 another manager. Back up affected files privately with permissions and note
 absent paths. Create missing directories. Merge in order, keeping local
 settings and skipping matches. On failure use the open Terminal to undo
@@ -53,7 +53,10 @@ Run from the account home.
 - In all four shells verify the native prefix, Zellij 0.45.1 and the active
   virtual environment's Python (`command -v python`) when applicable.
   Confirm Zellij reports the intended file as well defined.
-  Compare Node and gh with mise if installed.
+  Compare Node and gh with mise if installed. Where Bun is pinned, check
+  `command -v bun` and `bun --version` in each mode from home and after
+  changing projects. Either the active mise binary or its shim is valid.
+  Repeat with an active virtual environment to verify Python precedence.
 - In Ghostty check the two-line prompt, font, Ctrl + grave quick terminal
   and split shortcuts. Leave macOS permission prompts to the user.
 - Start Zellij manually. Check the compact Dracula layout. Press Ctrl + G
@@ -90,13 +93,24 @@ if [ -n "${VIRTUAL_ENV:-}" ]; then
   esac
 fi
 export PATH
-export COREPACK_HOME="${COREPACK_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/corepack}"
+```
+
+### ~/.profile
+
+Keep this file POSIX-compatible. Use Corepack’s native cache location.
+Before retiring a legacy `COREPACK_HOME` export, verify the required package
+manager versions work offline without it. Preserve the old cache.
+
+```sh
+if [ -r "$HOME/.local/bin/env" ]; then
+  . "$HOME/.local/bin/env"
+fi
 ```
 
 ### ~/.zprofile
 
 ```zsh
-[[ ! -r "$HOME/.local/bin/env" ]] || . "$HOME/.local/bin/env"
+[[ ! -r "$HOME/.profile" ]] || . "$HOME/.profile"
 ```
 
 ### ~/.zshenv
@@ -113,9 +127,12 @@ fi
 ### ~/.zshrc
 
 ```zsh
-# Inherited virtual environments already have the shims behind them.
-if [[ -z ${VIRTUAL_ENV:-} ]] && command -v mise >/dev/null; then
+# Login and non-login shells already loaded the shared environment.
+if command -v mise >/dev/null; then
   eval "$(mise activate --quiet zsh)"
+fi
+if [[ -n ${VIRTUAL_ENV:-} && -d "$VIRTUAL_ENV/bin" ]]; then
+  path=("$VIRTUAL_ENV/bin" "${path[@]}")
 fi
 PROMPT=$'%F{cyan}%~%f\n%F{green}>%f '
 ```
