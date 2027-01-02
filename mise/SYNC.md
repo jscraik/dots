@@ -39,7 +39,7 @@ changed files in `~/.config/mise` with permissions, including `mise.lock`,
 `mise.local.lock` and `locks/` or `.mise/locks/`. Note absent paths.
 
 Merge the [tool pins](#tool-pins) into `~/.config/mise/config.toml`.
-Check order even when versions match. Put GitBook before Node to prevent
+Check order even when versions match. Put GitBook and cf before Node to prevent
 a global npm executable from shadowing the pin. Use Ruby’s bundled Bundler.
 On upgrades, retire the old shared `gem:bundler` 2.4.19 pin only after
 confirming its origin and testing the bundled version. Leave the installed
@@ -129,6 +129,31 @@ libraries `agentation` and `beautiful-mermaid`.
 If interrupted, check disk space and rerun this block. Never prune.
 To roll back, restore only this run's changes, preserve newer edits and reshim.
 
+## Cloudflare CLI and Beautiful Mermaid
+
+Check both `cf --version` and `cloudflare --version` in a fresh shell at
+home and in RockitHub. Both should return 1.2.0 from the same mise build.
+Keep Wrangler and cloudflared separate. Beautiful Mermaid 1.1.3 is a library.
+Preserve any existing custom launcher and its module override.
+
+On upgrades, check for a Node-global cf package and its two executable
+links, plain mise installs and callers that need exact version paths.
+Before retiring authorised duplicates, archive those directories and links.
+Restore privately, compare file hashes, modes and link targets, then run
+both restored CLI names and render a sample with the restored library.
+
+If a project pin or launcher needs the plain path, move the verified old
+copy aside and use `"$m" link npm:cf@1.2.0 "$cf_build"` or
+`"$m" link npm:beautiful-mermaid@1.1.3 "$mermaid_build"` as needed.
+Set each variable to the absolute physical directory of that Mac’s matching
+locked build. Verify the package version first. Never link to a floating
+alias. Recheck links after lock updates.
+
+With the Node-global duplicate and its links set aside, repeat the version
+checks, RockitHub’s cloud and prototype dry runs and any custom launcher's
+SVG and ASCII checks. Remove only verified duplicates after these pass.
+On failure, undo only new links and restore the saved paths and configuration.
+
 ## Optional local settings
 
 - Preserve existing Bun 1.4.3 and Semgrep 1.161.0 pins in `conf.d/*.local.toml`.
@@ -147,11 +172,12 @@ To roll back, restore only this run's changes, preserve newer edits and reshim.
 
 ## Tool pins
 
-Expect 62 shared tools on both architectures. Keep fd 10.3.0 for Intel.
+Expect 63 shared tools on both architectures. Keep fd 10.3.0 for Intel.
 
 ```toml
 [tools]
 "npm:@gitbook/cli" = "0.32.8"
+"npm:cf" = "1.2.0"
 node = "25.9.0"
 python = "3.14.4"
 rust = "1.99.0"
