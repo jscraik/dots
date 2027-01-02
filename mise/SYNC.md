@@ -45,6 +45,12 @@ On upgrades, retire the old shared `gem:bundler` 2.4.19 pin only after
 confirming its origin and testing the bundled version. Leave the installed
 gem and project-specific requirements intact.
 
+Use project dependencies for React Native tooling and DialKit. On upgrades,
+check for scripts or workflows that rely on the old global pins
+`npm:react-native-cli` 2.0.1 and `npm:dialkit` 2.0.2. If unused and inherited
+from this setup, retire those pins and their matching shared lock entries.
+Keep installed copies and dependency lock directories for recovery.
+
 Skip matches. Keep tasks, local overrides and project versions.
 Never copy installs, caches or shims.
 
@@ -100,7 +106,7 @@ change. Keep the standalone CLI at 7.0.2.
 Verify all pins with `"$m" -C "$HOME" ls --current`. Require no missing
 tools, unchanged locks and `42` from ts-node. Verify GitBook 0.32.8,
 Bundler 2.5.3 and eza 0.23.5 in a fresh terminal too. Expect no commands for the
-libraries `agentation`, `beautiful-mermaid` and `dialkit`.
+libraries `agentation` and `beautiful-mermaid`.
 
 If interrupted, check disk space and rerun this block. Never prune.
 To roll back, restore only this run's changes, preserve newer edits and reshim.
@@ -123,7 +129,7 @@ To roll back, restore only this run's changes, preserve newer edits and reshim.
 
 ## Tool pins
 
-Expect 65 shared tools on Apple silicon and 64 on Intel. Keep fd 10.3.0 for Intel.
+Expect 63 shared tools on Apple silicon and 62 on Intel. Keep fd 10.3.0 for Intel.
 The 1Password beta is ARM-only.
 
 ```toml
@@ -165,7 +171,6 @@ starship = "1.26.0"
 "npm:create-vite" = "9.2.1"
 "npm:@tauri-apps/cli" = "2.12.1"
 "npm:storybook" = "10.6.2"
-"npm:react-native-cli" = "2.0.1"
 "npm:@argos-ci/cli" = "4.2.0"
 "npm:beautiful-mermaid" = "1.1.3"
 "npm:semver" = "7.8.6"
@@ -183,7 +188,6 @@ starship = "1.26.0"
 "npm:agentation-mcp" = { version = "1.2.0", allow_builds = ["better-sqlite3"] }
 "npm:ctx7" = "0.4.2"
 "npm:@mermaid-js/mermaid-cli" = "11.12.0"
-"npm:dialkit" = "2.0.2"
 "npm:@brainwav/wsearch-cli" = "0.1.9"
 yq = "4.54.1"
 "cargo:taplo-cli" = "0.10.0"
